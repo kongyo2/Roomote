@@ -7,6 +7,7 @@ import {
   FastAgentSessionStoppedError,
   findFastAgentDurableRetryScheduledError,
   findTerminalFastAgentInferenceFailure,
+  postFastAgentAbandonedSetupTurnNotice,
   publishFastAgentSessionRefresh,
   type FastAgentTurnLockHandle,
 } from '@roomote/cloud-agents/server';
@@ -34,6 +35,7 @@ import {
   ACP_ENVELOPE_EVENT_TYPES,
   RunStatus,
   exitedRunStatuses,
+  formatErrorForLog,
   formatSingleLineLog,
   type FastAgentParent,
   type FastAgentHumanFollowUpEvent,
@@ -603,6 +605,34 @@ async function finalizeScheduledWakeup(
   });
 }
 
+/**
+ * A person is waiting on a setup platform turn, and nothing schedules it again
+ * once its row is settled, so giving up on one has to be said in the session.
+ * Best effort: the row is discarded whether or not the notice lands.
+ */
+async function reportAbandonedSetupTurn(
+  conversationId: string,
+  event: FastAgentParentEvent,
+): Promise<void> {
+  if (
+    event.type !== 'human_follow_up' ||
+    !event.setupSession ||
+    event.turnSource !== 'platform_event'
+  ) {
+    return;
+  }
+  try {
+    await postFastAgentAbandonedSetupTurnNotice({
+      sessionId: conversationId,
+      turnId: event.currentMessageId,
+    });
+  } catch (error) {
+    console.error(
+      `[FastAgentParentEventQueue] Failed to report abandoned setup turn ${event.currentMessageId}: ${formatErrorForLog(error)}`,
+    );
+  }
+}
+
 /** Drain one parent's durable inbox in creation order under one turn lock. */
 export async function drainFastAgentParentEvents(
   request: FastAgentParentEventQueueRequest,
@@ -669,6 +699,7 @@ export async function drainFastAgentParentEvents(
         );
         await finalizeAutomationLaunch(row.event, 'failed', abandonError);
         await finalizeScheduledWakeup(row.event, 'failed', abandonError);
+        await reportAbandonedSetupTurn(request.conversationId, row.event);
         await markDiscarded(row.id, abandonError);
         continue;
       }

@@ -18,6 +18,7 @@ type SessionEntry = {
 
 type FastAgentOpenCodeSessionRunInput<T> = {
   conversationId: string;
+  /** `null` means the durable session was forgotten or never recorded. */
   persistedSessionId?: string | null;
   prompt: string;
   bootstrapPrompt: string | (() => string);
@@ -99,6 +100,11 @@ export class FastAgentOpenCodeSessionManager {
         if (persistedSessionId && entry.session.id !== persistedSessionId) {
           entry.session.id = persistedSessionId;
           entry.resumeValidationPending = true;
+        } else if (persistedSessionId === null) {
+          // Another process may have forgotten the durable session so that
+          // this turn rebuilds from history; a warm id here would skip that.
+          entry.session.id = undefined;
+          entry.resumeValidationPending = false;
         }
       }
 

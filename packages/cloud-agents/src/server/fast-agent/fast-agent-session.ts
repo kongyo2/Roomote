@@ -268,3 +268,49 @@ export async function setFastAgentOpenCodeSession({
     openCodeSessionId,
   });
 }
+
+/**
+ * Tell the user, once, about a setup turn that ended without a reply because
+ * its delivery was given up on. The event id derives from the turn, so the
+ * queue and the web runner cannot both post it. The caller holds the turn lock.
+ */
+export async function postFastAgentAbandonedSetupTurnNotice({
+  sessionId,
+  turnId,
+}: {
+  sessionId: string;
+  turnId: string;
+}): Promise<void> {
+  const text =
+    'I could not finish this part of setup after several attempts. You can try again, or reply here to continue.';
+  const { inserted } = await upsertFastAgentMessage({
+    sessionId,
+    insertOnly: true,
+    message: {
+      eventId: `${turnId}:abandoned`,
+      turnId,
+      turnSeq: 2_000_000_000,
+      ts: Date.now(),
+      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      role: 'assistant',
+      contentBlocks: [{ type: 'text', text }],
+      metadata: {
+        visibleInTranscript: true,
+        purpose: 'closeout',
+        setupTurnFailed: true,
+      },
+      payload: { purpose: 'closeout' },
+      source: 'web',
+    },
+  });
+  if (!inserted) return;
+
+  // OpenCode's own transcript lacks this notice. Record it in the history the
+  // model context is rebuilt from, and forget the native session so the next
+  // turn rebuilds from that history and can make sense of a retry.
+  await appendFastAgentVisibleMessages({
+    sessionId,
+    messages: [{ role: 'assistant', content: [{ type: 'text', text }] }],
+  });
+  await setFastAgentOpenCodeSession({ sessionId, openCodeSessionId: null });
+}

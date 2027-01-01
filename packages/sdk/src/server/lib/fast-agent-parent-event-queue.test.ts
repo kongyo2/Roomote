@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     selectRows: vi.fn(),
     acquireLock: vi.fn(),
     publishRefresh: vi.fn(),
+    postAbandonedSetupNotice: vi.fn(),
     releaseLock: Object.assign(vi.fn(), {
       signal: new AbortController().signal,
     }),
@@ -67,6 +68,7 @@ vi.mock('@roomote/cloud-agents/server', () => ({
     return null;
   },
   publishFastAgentSessionRefresh: mocks.publishRefresh,
+  postFastAgentAbandonedSetupTurnNotice: mocks.postAbandonedSetupNotice,
   findFastAgentDurableRetryScheduledError: (error: unknown) =>
     error instanceof Error &&
     error.name === 'FastAgentDurableRetryScheduledError'
@@ -1700,6 +1702,91 @@ describe('Fast parent event durable queue', () => {
       `Gave up after ${FAST_AGENT_PARENT_EVENT_MAX_ATTEMPTS} delivery attempts.`,
     );
     expect(discarded?.lastError).toContain('provider offline');
+  });
+
+  describe('when it gives up on a turn in the setup session', () => {
+    const setupInputResponse = {
+      type: 'human_follow_up' as const,
+      eventId: 'input-response:request-1',
+      currentMessageId: 'input-response:request-1',
+      userId: 'user-1',
+      question: '<structured_input_response>{}</structured_input_response>',
+      turnSource: 'platform_event' as const,
+      platformEventKind: 'input_response' as const,
+      platformEventVisibility: 'required' as const,
+      setupSession: true,
+    };
+
+    async function abandon(queuedEvent: FastAgentParentEvent) {
+      const spent = {
+        ...pendingRow('event-1', queuedEvent),
+        attempts: FAST_AGENT_PARENT_EVENT_MAX_ATTEMPTS,
+      };
+      mocks.findPending
+        .mockResolvedValueOnce(spent)
+        .mockResolvedValueOnce(spent)
+        .mockResolvedValueOnce(undefined);
+      await drainFastAgentParentEvents({
+        conversationId: parent.sessionId,
+        eventKey: spent.eventKey,
+      });
+      expect(mocks.deliver).not.toHaveBeenCalled();
+      expect(mocks.updateSet).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          discardedAt: expect.any(Date),
+          lastError: expect.stringMatching(/^Gave up after /),
+        }),
+      );
+    }
+
+    it('reports a submitted answer once, before discarding its row', async () => {
+      await abandon(setupInputResponse);
+
+      expect(mocks.postAbandonedSetupNotice).toHaveBeenCalledExactlyOnceWith({
+        sessionId: parent.sessionId,
+        turnId: 'input-response:request-1',
+      });
+      expect(
+        mocks.postAbandonedSetupNotice.mock.invocationCallOrder[0],
+      ).toBeLessThan(mocks.updateSet.mock.invocationCallOrder[0]!);
+    });
+
+    it.each<{ name: string; queuedEvent: FastAgentParentEvent }>([
+      {
+        name: 'a platform turn of another session',
+        queuedEvent: { ...setupInputResponse, setupSession: undefined },
+      },
+      {
+        name: 'a message a person wrote',
+        queuedEvent: {
+          type: 'human_follow_up',
+          eventId: 'message-1',
+          currentMessageId: 'message-1',
+          userId: 'user-1',
+          question: 'Continue',
+          setupSession: true,
+        },
+      },
+      { name: 'a task report', queuedEvent: event },
+    ])('posts nothing for $name', async ({ queuedEvent }) => {
+      await abandon(queuedEvent);
+
+      expect(mocks.postAbandonedSetupNotice).not.toHaveBeenCalled();
+    });
+
+    it('still discards the row when the notice cannot be posted', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.postAbandonedSetupNotice.mockRejectedValueOnce(
+        new Error('database unavailable'),
+      );
+
+      await abandon(setupInputResponse);
+
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to report abandoned setup turn'),
+      );
+      errorSpy.mockRestore();
+    });
   });
 
   it('abandons an attempted event once it is too old, but still delivers one never attempted', async () => {

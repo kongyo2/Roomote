@@ -11,6 +11,7 @@ import {
   createFastAgentWebTaskLauncher,
   FastAgentDurableRetryScheduledError,
   getOrCreateFastAgentSession,
+  postFastAgentAbandonedSetupTurnNotice,
   requestFastAgentTurnStop,
   resolveApiBaseUrl,
   type FastAgentPlatformEventKind,
@@ -229,8 +230,9 @@ async function hasCompletedWebFastAgentTurn(input: {
 }
 
 /**
- * Tell the user about a setup turn the parent-event queue gave up on, which
- * ends there with only a log line. Turns that were delivered, superseded, or
+ * Tell the user about a setup turn the parent-event queue gave up on without
+ * saying so: a row discarded before the queue posted this notice itself, or
+ * one whose notice failed to post. Turns that were delivered, superseded, or
  * stopped need no notice, and neither does a conversation that has moved on
  * since. The caller holds the turn lock.
  */
@@ -270,30 +272,9 @@ async function reportAbandonedSetupTurn(input: {
   console.warn(
     `[Fast Web] Reporting setup turn ${input.turnId}: the queue gave up on it without a reply.`,
   );
-  await upsertFastAgentMessage({
+  await postFastAgentAbandonedSetupTurnNotice({
     sessionId: input.conversationId,
-    insertOnly: true,
-    message: {
-      eventId: `${input.turnId}:abandoned`,
-      turnId: input.turnId,
-      turnSeq: 2_000_000_000,
-      ts: Date.now(),
-      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
-      role: 'assistant',
-      contentBlocks: [
-        {
-          type: 'text',
-          text: 'I could not finish this setup step after several attempts. Retry, or reply here, to continue setup.',
-        },
-      ],
-      metadata: {
-        visibleInTranscript: true,
-        purpose: 'closeout',
-        setupTurnFailed: true,
-      },
-      payload: { purpose: 'closeout' },
-      source: 'web',
-    },
+    turnId: input.turnId,
   });
 }
 

@@ -29,6 +29,7 @@ describe('settled setup turns', () => {
         surface: 'web',
         workspaceId: owner.id,
         conversationId: crypto.randomUUID(),
+        openCodeSessionId: 'opencode-session-1',
       })
       .returning();
     const turnId = `setup-event:${crypto.randomUUID()}`;
@@ -83,11 +84,16 @@ describe('settled setup turns', () => {
           .select()
           .from(fastAgentMessages)
           .where(eq(fastAgentMessages.conversationId, conversation!.id)),
+      conversation: () =>
+        db.query.fastAgentConversations.findFirst({
+          where: eq(fastAgentConversations.id, conversation!.id),
+        }),
     };
   }
 
   it('reports a turn the queue gave up on once, without running it again', async () => {
-    const { answer, messages, poll, settle, turnId } = await fixture();
+    const { answer, conversation, messages, poll, settle, turnId } =
+      await fixture();
     await settle({
       discardedAt: new Date(),
       lastError: 'Gave up after 20 delivery attempts. Last error: timeout',
@@ -109,6 +115,14 @@ describe('settled setup turns', () => {
         }),
       }),
     ]);
+    // A following retry has to make sense to the model too.
+    const [notice] = await messages();
+    expect(await conversation()).toMatchObject({
+      compatibilityMessages: [
+        { role: 'assistant', content: notice!.contentBlocks },
+      ],
+      openCodeSessionId: null,
+    });
   });
 
   it.each([
@@ -128,13 +142,17 @@ describe('settled setup turns', () => {
     },
     { name: 'delivered', values: { deliveredAt: new Date() } },
   ])('stays quiet about a $name turn', async ({ values }) => {
-    const { answer, messages, poll, settle } = await fixture();
+    const { answer, conversation, messages, poll, settle } = await fixture();
     await settle(values);
 
     await poll();
 
     expect(answer).toHaveBeenCalledOnce();
     expect(await messages()).toEqual([]);
+    expect(await conversation()).toMatchObject({
+      compatibilityMessages: [],
+      openCodeSessionId: 'opencode-session-1',
+    });
   });
 
   it('stays quiet when the conversation has continued since', async () => {

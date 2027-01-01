@@ -293,6 +293,32 @@ describe('FastAgentOpenCodeSessionManager', () => {
     });
   });
 
+  it('rebuilds from history once the durable session was forgotten elsewhere', async () => {
+    const manager = new FastAgentOpenCodeSessionManager();
+    const execute = vi.fn(async (session, prompt: string, context) => {
+      session.id ??= 'opencode-session-1';
+      return { prompt, path: context.path };
+    });
+    const run = (persistedSessionId: string | null) =>
+      manager.run({
+        conversationId: 'forgotten',
+        persistedSessionId,
+        prompt: 'delta',
+        bootstrapPrompt: 'compatibility history',
+        execute,
+      });
+
+    await run(null);
+    await expect(run('opencode-session-1')).resolves.toEqual({
+      prompt: 'delta',
+      path: 'warm',
+    });
+    await expect(run(null)).resolves.toEqual({
+      prompt: 'compatibility history',
+      path: 'cold_rebuild',
+    });
+  });
+
   it('falls back before prompting when durable validation fails', async () => {
     const manager = new FastAgentOpenCodeSessionManager();
     const execute = vi
