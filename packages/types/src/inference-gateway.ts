@@ -165,6 +165,17 @@ export interface InferenceGatewayProvider {
   };
   /** How the upstream expects its API key when the gateway forwards. */
   authHeader?: InferenceGatewayAuthHeader;
+  /**
+   * Auth headers that replace `authHeader` for upstream paths starting with
+   * `pathPrefix`, for multi-protocol routers that read the key from a
+   * different header per protocol. Only the matching header is sent: OpenCode
+   * forwards unrecognized request headers to the model vendor, so sending the
+   * key in several headers would disclose it to third parties.
+   */
+  pathAuthHeaders?: readonly {
+    pathPrefix: string;
+    authHeader: InferenceGatewayAuthHeader;
+  }[];
   /** A configured upstream key is forwarded when present but is not required. */
   optionalApiKey?: boolean;
   /**
@@ -180,6 +191,12 @@ export interface InferenceGatewayProvider {
    * `/v1/ai`) and whose API has no account surface under those prefixes.
    */
   allowNestedPaths?: boolean;
+  /**
+   * Path prefixes below which nested paths are also allowed, for upstreams
+   * where only some routes need it. `allowNestedPaths` applies to every
+   * `allowedPaths` entry instead.
+   */
+  nestedAllowedPaths?: readonly string[];
   /**
    * Base-path suffix the provider's SDK expects on a baseURL override,
    * mirroring the upstream default base path (the SDK appends endpoint paths
@@ -407,8 +424,20 @@ export const INFERENCE_GATEWAY_PROVIDERS: readonly InferenceGatewayProvider[] =
       name: 'OpenCode Zen',
       envVarNames: ['OPENCODE_API_KEY'],
       upstreamBaseUrl: 'https://opencode.ai/zen',
+      // Zen serves each model over its vendor's protocol: GPT and Grok on
+      // `/responses`, Claude on `/messages`, Gemini on `/models/<id>:<action>`.
       authHeader: { name: 'authorization', scheme: 'bearer' },
-      allowedPaths: OPENAI_COMPATIBLE_INFERENCE_PATHS,
+      pathAuthHeaders: [
+        { pathPrefix: '/v1/messages', authHeader: { name: 'x-api-key' } },
+        // The trailing slash keeps the `/v1/models` listing on bearer auth.
+        { pathPrefix: '/v1/models/', authHeader: { name: 'x-goog-api-key' } },
+      ],
+      allowedPaths: [
+        ...OPENAI_COMPATIBLE_INFERENCE_PATHS,
+        ...OPENAI_RESPONSES_INFERENCE_PATHS,
+        ...ANTHROPIC_COMPATIBLE_INFERENCE_PATHS,
+      ],
+      nestedAllowedPaths: ['/v1/models'],
       openCodeBaseUrlSuffix: '/v1',
     },
     {
@@ -417,6 +446,9 @@ export const INFERENCE_GATEWAY_PROVIDERS: readonly InferenceGatewayProvider[] =
       envVarNames: [OPENCODE_GO_API_KEY_ENV_VAR_NAME],
       upstreamBaseUrl: 'https://opencode.ai/zen/go',
       authHeader: { name: 'authorization', scheme: 'bearer' },
+      pathAuthHeaders: [
+        { pathPrefix: '/v1/messages', authHeader: { name: 'x-api-key' } },
+      ],
       allowedPaths: [
         ...OPENAI_COMPATIBLE_INFERENCE_PATHS,
         ...OPENAI_RESPONSES_INFERENCE_PATHS,

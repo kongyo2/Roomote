@@ -1123,7 +1123,7 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     }),
     recommendedPresets: buildDefaultAndRecommendedModelPresets({
       defaultModelId: 'opencode/gpt-5.6-luna',
-      recommendedCodingModelId: 'opencode/big-pickle',
+      recommendedCodingModelId: 'opencode/gpt-5.6-terra',
       recommendedRoleModels: {
         helper: 'opencode/gemini-3.8-flash',
         vision: 'opencode/claude-sonnet-5-5',
