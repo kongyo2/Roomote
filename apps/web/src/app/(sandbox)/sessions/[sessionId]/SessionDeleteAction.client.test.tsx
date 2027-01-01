@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   invalidateQueries: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  deleteResult: { deleted: true } as { deleted: boolean; reason?: string },
 }));
 
 vi.mock('next/navigation', () => ({
@@ -59,7 +60,7 @@ vi.mock('@tanstack/react-query', () => ({
           : options.kind === 'archive'
             ? { id: 'session-1' }
             : options.kind === 'delete'
-              ? { deleted: true }
+              ? mocks.deleteResult
               : {
                   id: 'session-1',
                   cachedStatus: (input as { status: string }).status,
@@ -190,7 +191,10 @@ import {
 } from './SessionDeleteAction';
 
 describe('SessionActions', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.deleteResult = { deleted: true };
+  });
 
   it('orders status, stop, archive, and destructive actions without confirmation', () => {
     render(<SessionActions sessionId="session-1" />);
@@ -295,6 +299,31 @@ describe('SessionActions', () => {
       queryKey: ['sessions', 'search'],
     });
     expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'session_busy',
+      "The session's response could not be stopped. Try again shortly.",
+    ],
+    ['stop_failed', 'An active task could not be stopped. Try again shortly.'],
+    [
+      'artifact_uploads_pending',
+      'Artifact uploads are still finishing. Try again shortly.',
+    ],
+    [undefined, 'Failed to delete session.'],
+  ])('explains why a session was not deleted (%s)', (reason, message) => {
+    mocks.deleteResult = { deleted: false, reason };
+    render(<SessionActions sessionId="session-1" />);
+    fireEvent.click(screen.getByText('Delete session'));
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Delete session' }).at(-1)!,
+    );
+    expect(mocks.error).toHaveBeenCalledExactlyOnceWith(message);
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('heading', { name: 'Delete this session?' }),
+    ).toBeInTheDocument();
   });
 
   it.each([true, false])(

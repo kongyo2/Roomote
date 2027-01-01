@@ -156,7 +156,9 @@ row also offers **Stop**, **Archive**, and **Delete**. Stopping a session pauses
 all of its active tasks without permanently canceling them. Archiving is
 reversible and hides the session and its linked tasks from ordinary lists and
 search until it is unarchived. Deleting a session uses the existing confirmation
-and cleanup safeguards.
+and cleanup safeguards. Archiving and deleting first stop an active response,
+including one that is waiting for the model or retrying. If the response cannot
+be stopped, the session is left in place so you can try again.
 
 In the Sessions list or board, choose **Select sessions** to show checkboxes.
 Select sessions individually, or choose **All** to select every session you can
@@ -540,6 +542,7 @@ a technical block. Review the proposed destination before approving it.
 The boundary is enforced through Roomote's normal UI and APIs. It does not hide
 content from deployment operators with direct infrastructure access, upstream
 integration providers, configured inference providers, native agent-session
-infrastructure, or retained backups. Deleting a private session stops active
-linked tasks and removes Roomote-managed records and artifacts; provider-side
-history deletion depends on the provider's capabilities and retention terms.
+infrastructure, or retained backups. Deleting a private session stops the active
+response and linked tasks and removes Roomote-managed records and artifacts;
+provider-side history deletion depends on the provider's capabilities and
+retention terms.

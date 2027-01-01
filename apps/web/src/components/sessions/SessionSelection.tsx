@@ -27,7 +27,10 @@ import {
   Trash2,
   X,
 } from '@/components/system';
-import { SESSION_DELETION_DESCRIPTION } from '@/app/(sandbox)/sessions/[sessionId]/SessionDeleteAction';
+import {
+  getSessionDeletionFailureCause,
+  SESSION_DELETION_DESCRIPTION,
+} from '@/app/(sandbox)/sessions/[sessionId]/SessionDeleteAction';
 
 type Selection = {
   active: boolean;
@@ -85,12 +88,18 @@ export function SessionSelection({
     if (pending || selected.size === 0) return;
     setPending(true);
     const deleted = new Set<string>();
+    const failureCauses = new Set<string>();
     // Reuse each session's authorization, stop, artifact, and memory safeguards.
     // Keep failures selected so a partial deletion can be retried safely.
     for (const sessionId of selected) {
       try {
         const result = await deleteSession.mutateAsync({ sessionId });
-        if (result.deleted) deleted.add(sessionId);
+        if (result.deleted) {
+          deleted.add(sessionId);
+        } else {
+          const cause = getSessionDeletionFailureCause(result.reason);
+          if (cause) failureCauses.add(cause);
+        }
       } catch {
         // Continue processing the other selected sessions.
       }
@@ -103,7 +112,11 @@ export function SessionSelection({
     }
     if (failedCount > 0) {
       toast.error(
-        `${failedCount} session${failedCount === 1 ? '' : 's'} could not be deleted. Try again shortly.`,
+        [
+          `${failedCount} session${failedCount === 1 ? '' : 's'} could not be deleted.`,
+          ...failureCauses,
+          'Try again shortly.',
+        ].join(' '),
       );
       setSelectedIds(new Set([...selected].filter((id) => !deleted.has(id))));
     } else {

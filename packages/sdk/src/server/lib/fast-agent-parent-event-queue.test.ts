@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => {
     }
   }
 
+  class SessionStoppedError extends Error {}
+
   return {
     queueAdd: vi.fn(),
     insertValues: vi.fn(),
@@ -38,6 +40,7 @@ const mocks = vi.hoisted(() => {
     recordAutomationOutcome: vi.fn(),
     recordWakeupOutcome: vi.fn(),
     DeliveryError,
+    SessionStoppedError,
   };
 });
 
@@ -51,6 +54,7 @@ vi.mock('@roomote/redis', () => ({ getRedis: vi.fn(() => ({})) }));
 
 vi.mock('@roomote/cloud-agents/server', () => ({
   acquireFastAgentTurnLock: mocks.acquireLock,
+  FastAgentSessionStoppedError: mocks.SessionStoppedError,
   findTerminalFastAgentInferenceFailure: (error: unknown) => {
     for (
       let current: unknown = error, depth = 0;
@@ -257,6 +261,7 @@ describe('Fast parent event durable queue', () => {
     mocks.selectRows.mockResolvedValue([]);
     mocks.acquireLock.mockResolvedValue(mocks.releaseLock);
     mocks.releaseLock.mockResolvedValue(undefined);
+    mocks.releaseLock.signal = new AbortController().signal;
     mocks.deliver.mockResolvedValue('delivered');
     mocks.publishRefresh.mockResolvedValue(undefined);
   });
@@ -1406,6 +1411,158 @@ describe('Fast parent event durable queue', () => {
     ]);
     expect(mocks.updateSet.mock.calls[0]?.[0]).toMatchObject({
       retryAt: null,
+    });
+  });
+
+  describe('when the turn is interrupted', () => {
+    const scheduledWakeup = {
+      type: 'scheduled_wakeup' as const,
+      eventId: 'wakeup-1:1',
+      wakeupId: 'wakeup-1',
+      name: 'Check PR',
+      prompt: 'Check whether the PR merged.',
+      runNumber: 1,
+      maxRuns: null,
+      firedAt: new Date().toISOString(),
+      nextRunAt: null,
+      reportPolicy: 'always' as const,
+      createdByUserId: 'user-1',
+    };
+
+    /** Abort the turn lock mid-delivery, the way a stop or a shutdown does. */
+    function interruptDelivery(reason: Error, replyPosted = false) {
+      const controller = new AbortController();
+      mocks.releaseLock.signal = controller.signal;
+      mocks.deliver.mockImplementationOnce(async () => {
+        controller.abort(reason);
+        throw new mocks.DeliveryError(reason.message, {
+          replyPosted,
+          cause: reason,
+        });
+      });
+    }
+
+    /** Every row write after the one that started the attempt. */
+    const settlementWrites = () =>
+      mocks.updateSet.mock.calls.slice(1).map(([values]) => values);
+
+    it.each([false, true])(
+      'settles a user-stopped event instead of parking it (replyPosted=%s)',
+      async (replyPosted) => {
+        const row = pendingRow('stopped-event', scheduledWakeup);
+        const stopped = new mocks.SessionStoppedError('Stopped by the user.');
+        mocks.findPending
+          .mockResolvedValueOnce(row)
+          .mockResolvedValueOnce(row)
+          .mockResolvedValueOnce(undefined);
+        interruptDelivery(stopped, replyPosted);
+
+        await drainFastAgentParentEvents({
+          conversationId: parent.sessionId,
+          eventKey: row.eventKey,
+        });
+
+        expect(settlementWrites()).toEqual([
+          expect.objectContaining(
+            replyPosted
+              ? { deliveredAt: expect.any(Date) }
+              : { discardedAt: expect.any(Date), lastError: stopped.message },
+          ),
+        ]);
+        expect(settlementWrites()[0]).not.toHaveProperty('retryAt');
+        expect(mocks.queueAdd).not.toHaveBeenCalled();
+        expect(mocks.recordWakeupOutcome).toHaveBeenCalledExactlyOnceWith({
+          id: 'wakeup-1',
+          status: replyPosted ? 'succeeded' : 'failed',
+          ...(replyPosted ? {} : { error: stopped.message }),
+        });
+        expect(mocks.releaseLock).toHaveBeenCalledOnce();
+      },
+    );
+
+    it.each([false, true])(
+      'leaves the event behind a stopped one for a fresh lock (replyPosted=%s)',
+      async (replyPosted) => {
+        const first = pendingRow('stopped-event');
+        const second = pendingRow('next-event', {
+          ...event,
+          messageId: 'message-2',
+        });
+        mocks.findPending
+          .mockResolvedValueOnce(first)
+          .mockResolvedValueOnce(first)
+          .mockResolvedValueOnce(second);
+        interruptDelivery(
+          new mocks.SessionStoppedError('Stopped by the user.'),
+          replyPosted,
+        );
+
+        await expect(
+          drainFastAgentParentEvents({
+            conversationId: parent.sessionId,
+            eventKey: first.eventKey,
+          }),
+        ).rejects.toBeInstanceOf(FastAgentParentBusyError);
+
+        expect(mocks.deliver).toHaveBeenCalledOnce();
+        // Nothing was written to the second row, not even an attempt.
+        expect(mocks.updateWhere.mock.calls.slice(1)).toEqual([
+          [['id', first.id]],
+        ]);
+        expect(mocks.releaseLock).toHaveBeenCalledOnce();
+      },
+    );
+
+    it.each([false, true])(
+      'discards a stopped inline turn only if it did not settle itself (stillPending=%s)',
+      async (stillPending) => {
+        const row = {
+          ...pendingRow('inline-event'),
+          admission: 'inline',
+          inferenceRetries: 0,
+          retryAt: null,
+        };
+        mocks.findPending
+          .mockResolvedValueOnce(row)
+          .mockResolvedValueOnce(row)
+          .mockResolvedValueOnce({
+            deliveredAt: null,
+            discardedAt: stillPending ? null : new Date(),
+          })
+          .mockResolvedValueOnce(undefined);
+        interruptDelivery(
+          new mocks.SessionStoppedError('Stopped by the user.'),
+          // The service replaces a visible retry notice before rethrowing.
+          true,
+        );
+
+        await drainFastAgentParentEvents({
+          conversationId: parent.sessionId,
+          eventKey: row.eventKey,
+        });
+
+        expect(settlementWrites()).toEqual(
+          stillPending
+            ? [expect.objectContaining({ discardedAt: expect.any(Date) })]
+            : [],
+        );
+      },
+    );
+
+    it('parks a queued event interrupted by a process shutdown', async () => {
+      const row = pendingRow('interrupted-event');
+      mocks.findPending.mockResolvedValueOnce(row).mockResolvedValueOnce(row);
+      interruptDelivery(new Error('Process is shutting down.'));
+
+      await drainFastAgentParentEvents({
+        conversationId: parent.sessionId,
+        eventKey: row.eventKey,
+      });
+
+      expect(settlementWrites()).toEqual([
+        expect.objectContaining({ retryAt: expect.any(Date) }),
+      ]);
+      expect(settlementWrites()[0]).not.toHaveProperty('discardedAt');
     });
   });
 

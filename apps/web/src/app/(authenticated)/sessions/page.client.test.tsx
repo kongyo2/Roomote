@@ -7,11 +7,12 @@ import {
   within,
 } from '@testing-library/react';
 
-const { getSessionsMock, sessionStatusState, remove, refresh, push } =
+const { getSessionsMock, sessionStatusState, remove, refresh, push, toast } =
   vi.hoisted(() => ({
     remove: vi.fn(),
     refresh: vi.fn(),
     push: vi.fn(),
+    toast: { success: vi.fn(), error: vi.fn() },
     getSessionsMock: vi.fn(),
     sessionStatusState: {
       current: ['active', 'needs_input', 'blocked', 'ready', 'done'] as Array<
@@ -20,6 +21,7 @@ const { getSessionsMock, sessionStatusState, remove, refresh, push } =
     },
   }));
 
+vi.mock('sonner', () => ({ toast }));
 vi.mock('next/navigation', () => ({
   usePathname: () => '/sessions',
   useRouter: () => ({ replace: vi.fn(), refresh, push }),
@@ -90,6 +92,7 @@ vi.mock('@/lib/server/sessions', () => ({
 describe('Sessions list', () => {
   beforeEach(() => {
     getSessionsMock.mockClear();
+    toast.error.mockClear();
     remove.mockReset().mockResolvedValue({ deleted: true });
     sessionStatusState.current = [
       'active',
@@ -223,6 +226,9 @@ describe('Sessions list', () => {
       }),
     );
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "2 sessions could not be deleted. The session's response could not be stopped. Try again shortly.",
+    );
     expect(
       screen.getByRole('checkbox', { name: /^Select Review needs_input/ }),
     ).toBeChecked();

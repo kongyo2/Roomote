@@ -4,6 +4,7 @@ import { Queue } from 'bullmq';
 
 import {
   acquireFastAgentTurnLock,
+  FastAgentSessionStoppedError,
   findFastAgentDurableRetryScheduledError,
   findTerminalFastAgentInferenceFailure,
   publishFastAgentSessionRefresh,
@@ -645,6 +646,9 @@ export async function drainFastAgentParentEvents(
     for (;;) {
       const row = await getNextPendingEvent(request.conversationId);
       if (!row) return;
+      // An aborted lock cannot carry another event. Leave the rest pending and
+      // let the worker retry this wakeup under a fresh lock.
+      if (turnLock.signal.aborted) throw new FastAgentParentBusyError();
       if (
         row.parent.sessionId !== request.conversationId ||
         !isFastAgentParentEvent(row.event)
@@ -811,6 +815,22 @@ export async function drainFastAgentParentEvents(
         }
         const deliveryError =
           error instanceof FastAgentParentEventDeliveryError ? error : null;
+        const stopReason: unknown = turnLock.signal.reason;
+        if (
+          stopReason instanceof FastAgentSessionStoppedError &&
+          (row.admission === 'inline' || !deliveryError?.replyPosted)
+        ) {
+          // A user stop is final for this event, so it is never parked to run
+          // again. A resumed inline turn normally settles its own row.
+          if (row.admission !== 'inline') {
+            await finalizeAutomationLaunch(row.event, 'failed', stopReason);
+            await finalizeScheduledWakeup(row.event, 'failed', stopReason);
+            await markDiscarded(row.id, stopReason);
+          } else if (await isStillPending(row.id)) {
+            await markDiscarded(row.id, stopReason);
+          }
+          continue;
+        }
         if (deliveryError?.replyPosted) {
           await finalizeAutomationLaunch(row.event, 'succeeded');
           await finalizeScheduledWakeup(row.event, 'succeeded');
