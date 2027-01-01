@@ -101,6 +101,12 @@ To publish a release of this fork, push a tag of your own. A suffixed tag such
 as `v1.25.3-kongyo2.1` sorts below `v1.25.3`, so a deployment that already runs
 version 1.25.3 shows no update notice for it.
 
+For update notices, published images compare the `version` in `package.json`, not
+the tag. Before you push a tag that sorts above it, such as `v1.25.4` or
+`v1.25.4-kongyo2.1` while `package.json` says `1.25.3`, commit the tag's version
+without the leading `v` to `package.json` and tag that commit. Otherwise,
+upgraded deployments keep showing an update notice for the release they run.
+
 ### Switch from upstream
 
 Running this fork's installer on a host that runs upstream's published images
@@ -121,15 +127,21 @@ To switch back to upstream's files and images together, run the installer with
 By default, this fork sends nothing to upstream's Ping service and checks its own
 repository for updates. Two optional settings change that. Set them in
 `/opt/roomote/.env` and run `sudo roomote up`, or set them in `.env.production`
-and run the Compose command again:
+and run the Compose command again. Update notices need published images, as
+explained below:
 
 - `R_PING_BASE_URL=https://ping.roomote.dev` sends product-update email
   subscriptions, and platform issue reports that an admin confirms, to upstream.
-- `ROOMOTE_REPO=RooCodeInc/Roomote` shows update notices for upstream releases.
-  With published images, it also makes `roomote upgrade` take versions, the
-  Compose file, and the Caddyfile from upstream while images still come from
-  `IMAGE_NAMESPACE`, and the next installer run resets it. Use the installer's
-  `--repo` option instead when you want to run upstream.
+- `ROOMOTE_REPO=RooCodeInc/Roomote` shows update notices for upstream releases on
+  deployments that run published images. There, it also makes `roomote upgrade`
+  take versions, the Compose file, and the Caddyfile from upstream while images
+  still come from `IMAGE_NAMESPACE`, and the next installer run resets it. Use the
+  installer's `--repo` option instead when you want to run upstream.
+
+A build from a checkout has no release version to compare, so it never shows an
+update notice, whatever `ROOMOTE_REPO` is. To hear about upstream releases on
+that route, watch [RooCodeInc/Roomote](https://github.com/RooCodeInc/Roomote) on
+GitHub with **Watch > Custom > Releases**.
 
 ## Deployment Modes
 
@@ -277,6 +289,13 @@ preserve it. They also preserve a customized
 hostnames, even when it is empty. Switching `--tls-mode` resets that value to
 the default for the new mode.
 
+With `acme`, an empty value turns off on-demand preview certificates. Caddy then
+needs a wildcard certificate from a DNS-01 challenge, which the bundled Caddy
+image cannot solve, so previews have no working HTTPS. To avoid public
+per-preview certificates with the bundled image, set the value to `tls internal`
+instead; preview clients must then trust Caddy's local CA. With `internal`, an
+empty value is the normal default.
+
 ### Cloudflare Tunnel
 
 Cloudflare Tunnel works with the supported `internal` TLS mode: Cloudflare
@@ -311,8 +330,9 @@ worker-reachable source-control hostname instead of disabling those network
 guards or overriding Docker DNS globally.
 
 Useful flags and env vars: `--version <tag>` pins a release, and
-`--preview-domain <host>` overrides the preview root. Both published images
-are public, so pulls need no credentials. Re-running the installer is safe:
+`--preview-domain <host>` overrides the preview root. This fork's packages
+may be private at first; see the owner checklist in
+[Use published images](#use-published-images). Re-running the installer is safe:
 existing secrets and the existing domain are preserved.
 
 Day-2 operations go through the installed CLI:

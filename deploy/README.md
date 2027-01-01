@@ -5,13 +5,15 @@ shape (`/opt/roomote`, `compose/docker-compose.prod.yml`, Caddy,
 `roomote-compose.service`):
 
 - **Self-serve one-command install** — a user runs [`install.sh`](install.sh)
-  on their own server via `curl -fsSL https://get.roomote.dev | sudo bash` and
-  finishes setup in the browser. The [`host/roomote`](host/roomote) CLI is
-  installed alongside it for day-2 operations (`status`, `logs`, `upgrade`,
+  on their own server and finishes setup in the browser. Download it from
+  `https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh`
+  and pass `--version`, as described in
+  [Running this fork](../SELF_HOSTING.md#running-this-fork). The
+  [`host/roomote`](host/roomote) CLI is installed alongside it for day-2 operations (`status`, `logs`, `upgrade`,
   `backup`, `restore`). See the One-Command Install section in
-  [SELF_HOSTING.md](../SELF_HOSTING.md). `get.roomote.dev` is a small Vercel
-  proxy in [`get-roomote/`](get-roomote/README.md) that serves the installer
-  and mirrors its GitHub fetches while the source repo is private.
+  [SELF_HOSTING.md](../SELF_HOSTING.md). `get.roomote.dev` installs upstream
+  Roomote, not this fork. It is a small Vercel proxy in
+  [`get-roomote/`](get-roomote/README.md) that serves the installer and mirrors its GitHub fetches while the source repo is private.
 - **Operator-run deployer** — the rest of this README: provisions one
   DigitalOcean VM per customer with Terraform, installs Docker through
   cloud-init, pulls immutable GHCR image tags, runs the stack with Docker
@@ -51,15 +53,18 @@ customers on the same VM or database.
 - DNS control for the app and preview domains
 - An operator env file with production secrets
 
-The published GHCR images are public and need no pull credentials.
+The GHCR packages of this fork may be private after the first publish. Make them
+public, or run `docker login ghcr.io` on the host with a token that has the
+`read:packages` scope. See the repository owner checklist in
+[Use published images](../SELF_HOSTING.md#use-published-images).
 
 ## Images
 
 Production deployments pull these images by immutable tag:
 
 ```text
-ghcr.io/roocodeinc/roomote-app:<version>
-ghcr.io/roocodeinc/roomote-worker:<version>
+ghcr.io/kongyo2/roomote-app:<version>
+ghcr.io/kongyo2/roomote-worker:<version>
 ```
 
 Every control-plane service (web, API, controller, BullMQ, preview proxy, and
@@ -110,8 +115,8 @@ empty. Explicit values always win over the derived default.
 The optional Memory service follows the same release convention. With the
 `brain` Compose profile enabled and `GBRAIN_IMAGE` unset, production Compose
 pulls `${IMAGE_REGISTRY}/${IMAGE_NAMESPACE}/roomote-gbrain:${ROOMOTE_VERSION}`;
-official installs therefore use
-`ghcr.io/roocodeinc/roomote-gbrain:<matching-v*-release-tag>`. Set
+default installs of this fork therefore use
+`ghcr.io/kongyo2/roomote-gbrain:<version>`. Set
 `GBRAIN_IMAGE` only to pin a complete custom image reference. Installer reruns
 and upgrades preserve that explicit override.
 
