@@ -164,6 +164,7 @@ vi.mock('@roomote/db/server', () => ({
   taskRuns: {
     machineId: 'machineId',
     createdAt: 'createdAt',
+    dequeuedAt: 'dequeuedAt',
     startedAt: 'startedAt',
     sleepAt: 'sleepAt',
     taskPhase: 'taskPhase',
@@ -1561,6 +1562,152 @@ describe('sleepCheckJob', () => {
       sleepAt: expect.any(Date),
     });
     expect(returningFn).toHaveBeenCalledWith({ id: 'id' });
+  });
+
+  describe('active runs whose provider reports no remaining lifetime', () => {
+    const MINUTE_MS = 60 * 1_000;
+
+    function buildActiveReviewJob(overrides: Record<string, unknown> = {}) {
+      return {
+        id: 36,
+        machineId: 'sb-no-lifetime',
+        sandboxCmdId: null,
+        payloadKind: TaskPayloadKind.GithubPrReview,
+        status: RunStatus.Running,
+        taskPhase: 'running',
+        vendor: 'docker',
+        taskId: 'task-36',
+        snapshotId: null,
+        sleepRequestedAt: null,
+        snapshotRequestedAt: null,
+        dequeuedAt: new Date(Date.now() - 10 * MINUTE_MS),
+        workerHeartbeatAt: new Date(Date.now() - 20_000),
+        ...overrides,
+      };
+    }
+
+    function expectOnlyExtended(sweepStartedAtMs: number) {
+      expect(mockDestroyInstance).not.toHaveBeenCalled();
+      expect(mockEnterStandby).not.toHaveBeenCalled();
+      expect(mockCreateSnapshot).not.toHaveBeenCalled();
+      expect(mockFinishRun).not.toHaveBeenCalled();
+      expect(setFn).toHaveBeenCalledTimes(1);
+      expect(setFn).toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
+      const { sleepAt } = setFn.mock.calls[0]![0] as { sleepAt: Date };
+      // Longer than the one-minute sweep interval, so the next sweep does not
+      // find the same lease lapsed again.
+      expect(sleepAt.getTime()).toBeGreaterThan(sweepStartedAtMs + MINUTE_MS);
+      expect(sleepAt.getTime()).toBeLessThanOrEqual(Date.now() + 90_000);
+    }
+
+    beforeEach(() => {
+      mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+      returningFn.mockResolvedValue([{ id: 36 }]);
+    });
+
+    it.each(['docker', 'modal', 'daytona', 'roomote', 'azure'])(
+      'extends the lapsed deadline of a live %s run',
+      async (vendor) => {
+        const sweepStartedAtMs = Date.now();
+        mockJobQueries({ dueJobs: [buildActiveReviewJob({ vendor })] });
+
+        await sleepCheckJob();
+
+        expectOnlyExtended(sweepStartedAtMs);
+      },
+    );
+
+    it('extends a live resumable run that waits for user input', async () => {
+      const sweepStartedAtMs = Date.now();
+      mockJobQueries({
+        dueJobs: [
+          buildActiveReviewJob({
+            payloadKind: TaskPayloadKind.StandardTask,
+            taskPhase: 'waiting_for_user_input',
+          }),
+        ],
+      });
+
+      await sleepCheckJob();
+
+      expectOnlyExtended(sweepStartedAtMs);
+    });
+
+    it('does not age out a live run that is reached late in a slow sweep', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        mockJobQueries({ dueJobs: [buildActiveReviewJob()] });
+        let evaluatedAtMs = 0;
+        mockGetInstanceStatus.mockImplementation(async () => {
+          vi.setSystemTime(Date.now() + 3 * MINUTE_MS);
+          evaluatedAtMs = Date.now();
+          return { status: 'running' };
+        });
+
+        await sleepCheckJob();
+
+        expectOnlyExtended(evaluatedAtMs);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('leaves the run alone when its row changed before the extension', async () => {
+      mockJobQueries({ dueJobs: [buildActiveReviewJob()] });
+      returningFn.mockResolvedValue([]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).not.toHaveBeenCalled();
+      expect(setFn).toHaveBeenCalledTimes(1);
+      expect(setFn).toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
+    });
+
+    it.each([
+      [
+        'is close to its sandbox deadline',
+        { dequeuedAt: new Date(Date.now() - 291 * MINUTE_MS) },
+      ],
+      [
+        'has a stale worker heartbeat',
+        { workerHeartbeatAt: new Date(Date.now() - 10 * MINUTE_MS) },
+      ],
+      ['has no worker heartbeat', { workerHeartbeatAt: null }],
+      ['has no dequeue time', { dequeuedAt: null }],
+      ['is waiting for a prompt', { taskPhase: 'waiting_for_prompt' }],
+    ])('shuts down a due run that %s', async (_reason, overrides) => {
+      mockJobQueries({ dueJobs: [buildActiveReviewJob(overrides)] });
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledWith({
+        instanceId: 'sb-no-lifetime',
+      });
+      expect(setFn).toHaveBeenCalledWith(
+        expect.objectContaining({ status: RunStatus.Completed }),
+      );
+      expect(setFn).not.toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
+    });
+
+    it('snapshots a live resumable run that is close to its sandbox deadline', async () => {
+      mockCreateSnapshot.mockResolvedValue(true);
+      mockJobQueries({
+        dueJobs: [
+          buildActiveReviewJob({
+            payloadKind: TaskPayloadKind.StandardTask,
+            vendor: 'modal',
+            dequeuedAt: new Date(Date.now() - 291 * MINUTE_MS),
+          }),
+        ],
+      });
+
+      await sleepCheckJob();
+
+      expect(mockCreateSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({ runId: 36, triggerPath: 'due_sleep' }),
+      );
+      expect(setFn).not.toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
+    });
   });
 
   it('snapshots booting resumable jobs when the initial worker heartbeat never arrives', async () => {

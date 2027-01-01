@@ -7,6 +7,7 @@ import {
   isTaskResumeCapableComputeProvider,
   isResumableTaskPayloadKind,
   ACTIVE_TASK_PHASES,
+  SANDBOX_TIMEOUT_MS,
   SNAPSHOT_CHECK_THRESHOLD_MS,
   ORPHANED_AFTER_DEQUEUE_THRESHOLD_MS,
   WAITING_FOR_SANDBOX_PROVIDER_TASK_PHASE,
@@ -127,6 +128,7 @@ type SleepCheckJob = Pick<
   | 'sandboxCmdId'
   | 'sleepAt'
   | 'sleepRequestedAt'
+  | 'dequeuedAt'
   | 'startedAt'
   | 'workerHeartbeatAt'
 >;
@@ -164,6 +166,7 @@ const SLEEP_CHECK_JOB_COLUMNS = {
   sandboxCmdId: taskRuns.sandboxCmdId,
   sleepAt: taskRuns.sleepAt,
   sleepRequestedAt: taskRuns.sleepRequestedAt,
+  dequeuedAt: taskRuns.dequeuedAt,
   startedAt: taskRuns.startedAt,
   workerHeartbeatAt: taskRuns.workerHeartbeatAt,
 } satisfies Record<keyof SleepCheckJob, unknown>;
@@ -567,6 +570,7 @@ export const sleepCheckJob = async () => {
           path: 'due_sleep',
           status,
           timeoutRemainingMs,
+          sweptAt: now,
           client,
         });
         snapshotted += result.snapshotted;
@@ -586,6 +590,7 @@ export const sleepCheckJob = async () => {
           path: 'hard_limit',
           status,
           timeoutRemainingMs,
+          sweptAt: now,
           client,
         });
         snapshotted += result.snapshotted;
@@ -1279,6 +1284,7 @@ export async function sleepTaskRunNow(
       sandboxCmdId: true,
       sleepAt: true,
       sleepRequestedAt: true,
+      dequeuedAt: true,
       startedAt: true,
       workerHeartbeatAt: true,
       snapshotId: true,
@@ -1459,14 +1465,40 @@ async function finalizeRunForMissingInstance(
   });
 }
 
+/**
+ * Remaining sandbox lifetime for a live run whose provider reports none
+ * (Docker, Modal, and others), or null when the worker heartbeat is missing or
+ * stale. Lifetime counts from the dequeue, which precedes sandbox creation, so
+ * it is never overestimated and the shutdown ahead of the sandbox deadline
+ * still happens. Freshness is judged as of when the sweep read the rows, so a
+ * slow sweep cannot age out a live worker.
+ */
+function estimateLiveRunRemainingMs(
+  job: SleepCheckJob,
+  sweptAt: Date,
+): number | null {
+  if (
+    !job.dequeuedAt ||
+    !job.workerHeartbeatAt ||
+    sweptAt.getTime() - job.workerHeartbeatAt.getTime() >=
+      WORKER_HEARTBEAT_STALE_MS
+  ) {
+    return null;
+  }
+
+  return job.dequeuedAt.getTime() + SANDBOX_TIMEOUT_MS - Date.now();
+}
+
 async function handleTimedSleepCandidate(params: {
   job: SleepCheckJob;
   path: 'due_sleep' | 'hard_limit';
   status: string;
   timeoutRemainingMs: number | null | undefined;
+  /** When this sweep read its candidate rows. */
+  sweptAt: Date;
   client: ReturnType<typeof createComputeProviderClient>;
 }): Promise<{ snapshotted: number; shutDown: number; failed: number }> {
-  const { job, path, status, timeoutRemainingMs, client } = params;
+  const { job, path, status, timeoutRemainingMs, sweptAt, client } = params;
   const isResumable = isResumableSleepCandidate(job);
   const sleepRequestedAt = new Date();
 
@@ -1522,15 +1554,20 @@ async function handleTimedSleepCandidate(params: {
     return { snapshotted: 0, shutDown: 0, failed: 1 };
   }
 
+  // A due deadline in an active phase means either that the worker missed a
+  // renewal, for example during an API outage, or that it is asking for the
+  // shutdown ahead of the sandbox deadline. Only the first has lifetime left.
+  const remainingMs =
+    timeoutRemainingMs ?? estimateLiveRunRemainingMs(job, sweptAt);
+
   if (
     path === 'due_sleep' &&
     ACTIVE_TASK_PHASES.has((job.taskPhase ?? '') as TaskPhase) &&
-    typeof timeoutRemainingMs === 'number' &&
-    timeoutRemainingMs > SNAPSHOT_CHECK_THRESHOLD_MS
+    remainingMs !== null &&
+    remainingMs > SNAPSHOT_CHECK_THRESHOLD_MS
   ) {
     const nextSleepAt = new Date(
-      Date.now() +
-        Math.min(ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS, timeoutRemainingMs),
+      Date.now() + Math.min(ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS, remainingMs),
     );
 
     const [extended] = await db
@@ -1562,7 +1599,8 @@ async function handleTimedSleepCandidate(params: {
         path: 'due_sleep',
         decision: 'extend_active_deadline',
         nextSleepAt: nextSleepAt.toISOString(),
-        timeoutRemainingMs,
+        timeoutRemainingMs: timeoutRemainingMs ?? null,
+        remainingMs,
         ...buildSleepCheckDetails(job),
       },
     );
