@@ -4,6 +4,17 @@ This file provides a quick-start guide for AI agents working with the Roomote co
 
 Roomote is a product centered on **Roomote agents**. Those agents are the core user-facing product: they can be configured in the web app, triggered from the web UI, and interacted with through integrations such as Slack, Teams, Telegram, Linear, and GitHub.
 
+## Personal fork
+
+This repository is [kongyo2/Roomote](https://github.com/kongyo2/Roomote), an unofficial, modified personal fork of [RooCodeInc/Roomote](https://github.com/RooCodeInc/Roomote) (upstream). Branch from `develop` and open PRs against `develop` in `kongyo2/Roomote`.
+
+- `gh` can resolve to upstream when a clone has an `upstream` remote. Run `gh repo set-default kongyo2/Roomote` once per clone before using `gh` or a skill that calls it. `GH_REPO=kongyo2/Roomote` also works for `gh pr` and `gh issue`, but `gh repo view` ignores it, so pass `--repo kongyo2/Roomote` to the `cleanup-stale-prs` script when no default is set.
+- Upstream is fetch-only. Do not push, comment, or open, edit, or close issues or PRs there unless the user explicitly asks.
+- Bare `#123` references in existing history and `CHANGELOG.md` are upstream numbers. In new commits and PR text, write "upstream issue 123" without `#` or a link: `#123` would link to this fork, and a qualified reference or URL would notify upstream.
+- Keep the diff against upstream small so that syncs stay easy. Fork identity comes from `DISTRIBUTION_GITHUB_REPOSITORY` in `packages/types/src/constants.ts`, the repository expressions in `.github/workflows/`, and the default repository and image namespace in `deploy/`; do not hard-code it elsewhere when one of these can supply it.
+- Fetch upstream with `git fetch --no-tags upstream`, and never push upstream `v*` tags to this fork: each pushed tag starts an image publish and creates a GitHub Release.
+- Use the `changeset-release-pr` skill only if the owner has opted in to release automation. It needs a `main` branch, this fork's own baseline tag and published GitHub Release, the `RELEASE_BOT_TOKEN` secret, and the `ROOMOTE_RELEASE_AUTOMATION=true` repository variable.
+
 ## Open source and public surfaces
 
 This repository is open source. Treat GitHub and other public surfaces as fully public:

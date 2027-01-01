@@ -30,7 +30,7 @@ ports:
 services:
   - postgres16
 repositories:
-  - repository: RooCodeInc/Roomote
+  - repository: kongyo2/Roomote
     branch: develop
     tool_versions:
       pnpm: 10.29.3
