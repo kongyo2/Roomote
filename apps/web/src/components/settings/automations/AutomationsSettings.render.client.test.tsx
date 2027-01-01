@@ -2759,52 +2759,61 @@ describe('AutomationsSettings', () => {
   });
 
   it('humanizes custom schedules and shows the last run when available', async () => {
-    state.environments = [{ id: 'env-1', name: 'Production' }];
-    state.customAutomations = [
-      {
-        id: 'automation-1',
-        name: 'Weekday scan',
-        prompt: 'Find flaky tests.',
-        enabled: true,
-        scheduleMode: 'cron',
-        cronExpression: '0 9 * * 1-5',
-        model: null,
-        environmentId: 'env-1',
-        target: { provider: 'slack', externalRef: 'C123MANAGER' },
-        lastRunAt: new Date(),
-        nextRunAt: new Date('2026-09-11T13:00:00Z'),
-        lastSucceededAt: null,
-        lastFailedAt: null,
-        lastError: null,
-        lastLaunchedTaskId: null,
-        createdByName: 'Ada',
-        createdAt: new Date('2026-01-01T00:00:00Z'),
-        updatedAt: new Date('2026-01-01T00:00:00Z'),
-      },
-    ];
+    // The next-run label adds the year outside the current one, so pin "now".
+    // Only Date is faked to leave the timers behind findByText running.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-10T12:00:00Z'));
 
-    render(<AutomationsSettings />);
+    try {
+      state.environments = [{ id: 'env-1', name: 'Production' }];
+      state.customAutomations = [
+        {
+          id: 'automation-1',
+          name: 'Weekday scan',
+          prompt: 'Find flaky tests.',
+          enabled: true,
+          scheduleMode: 'cron',
+          cronExpression: '0 9 * * 1-5',
+          model: null,
+          environmentId: 'env-1',
+          target: { provider: 'slack', externalRef: 'C123MANAGER' },
+          lastRunAt: new Date(),
+          nextRunAt: new Date('2026-09-11T13:00:00Z'),
+          lastSucceededAt: null,
+          lastFailedAt: null,
+          lastError: null,
+          lastLaunchedTaskId: null,
+          createdByName: 'Ada',
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ];
 
-    expect(
-      await screen.findByText(
-        'At 09:00 AM, Monday through Friday (UTC), in Production →',
-      ),
-    ).toBeInTheDocument();
-    const creatorMetadata = screen.getByText(/Created by Ada/, {
-      selector: 'span',
-    });
-    expect(creatorMetadata).toHaveTextContent(
-      /Created by Ada · Last run \d+s ago/,
-    );
-    expect(creatorMetadata).not.toHaveTextContent('Next run');
-    expect(screen.getByText('Next run Sep 11 at 1:00 PM')).toHaveClass(
-      'basis-full',
-    );
-    expect(screen.getByText('Next run Sep 11 at 1:00 PM')).toHaveAttribute(
-      'title',
-      '2026-09-11T13:00:00.000Z',
-    );
-    expect(screen.queryByText('0 9 * * 1-5')).not.toBeInTheDocument();
+      render(<AutomationsSettings />);
+
+      expect(
+        await screen.findByText(
+          'At 09:00 AM, Monday through Friday (UTC), in Production →',
+        ),
+      ).toBeInTheDocument();
+      const creatorMetadata = screen.getByText(/Created by Ada/, {
+        selector: 'span',
+      });
+      expect(creatorMetadata).toHaveTextContent(
+        /Created by Ada · Last run \d+s ago/,
+      );
+      expect(creatorMetadata).not.toHaveTextContent('Next run');
+      expect(screen.getByText('Next run Sep 11 at 1:00 PM')).toHaveClass(
+        'basis-full',
+      );
+      expect(screen.getByText('Next run Sep 11 at 1:00 PM')).toHaveAttribute(
+        'title',
+        '2026-09-11T13:00:00.000Z',
+      );
+      expect(screen.queryByText('0 9 * * 1-5')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('includes the year only when the next run is outside the current year', () => {
