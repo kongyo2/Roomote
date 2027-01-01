@@ -251,8 +251,9 @@ Notes:
   `/setup?token=<value>` also works.
 - `R_PING_BASE_URL` is the endpoint for platform issue reports, sent
   only after an admin confirms **Send to Roomote**, and for product update
-  email subscriptions, sent only when a user opts in during onboarding. It is
-  unset by default in the image; the template points at the upstream service,
+  email subscriptions, sent when a user finishes onboarding with the product
+  updates checkbox selected (it is selected by default). It is unset by
+  default in the image; the template points at the upstream service,
   `https://ping.roomote.dev`. Leave it empty to send neither. Self-hosted
   deployments send no analytics, and the daily update check reads GitHub
   Releases directly.
