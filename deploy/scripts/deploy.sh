@@ -20,7 +20,7 @@ Options:
   --preview-domain <host>        Dedicated preview hostname (default: flat
                                  <task>-<port>-preview.<domain> hostnames)
   --image-registry <host>        Registry (default: ghcr.io)
-  --image-namespace <namespace>  Registry namespace (default: roocodeinc)
+  --image-namespace <namespace>  Registry namespace (default: kongyo2)
   --database local|external      local starts Compose Postgres; external requires DATABASE_URL (default: local)
   --ssh-public-key <path|key>    Public key or file (default: ~/.ssh/id_ed25519.pub or id_rsa.pub)
   --ssh-key-fingerprint <fp>     Existing DigitalOcean SSH key fingerprint
@@ -42,7 +42,7 @@ preview_subdomain_suffix=''
 env_file=''
 roomote_version="${ROOMOTE_VERSION:-v0.1.0}"
 image_registry='ghcr.io'
-image_namespace='roocodeinc'
+image_namespace='kongyo2'
 database_mode='local'
 ssh_public_key=''
 ssh_key_fingerprint=''

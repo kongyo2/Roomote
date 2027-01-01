@@ -2,13 +2,11 @@
 #
 # Roomote one-command installer for a single self-managed host.
 #
-#   curl -fsSL https://get.roomote.dev | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh | sudo bash
 #
-# get.roomote.dev serves this file and mirrors the release lookup and
-# deployment-file fetches (see deploy/get-roomote/README.md); GitHub is the
-# direct fallback:
-#
-#   curl -fsSL https://raw.githubusercontent.com/RooCodeInc/Roomote/develop/deploy/install.sh | bash
+# get.roomote.dev serves the upstream RooCodeInc/Roomote installer, not this
+# one. With --repo RooCodeInc/Roomote it also mirrors the release lookup and
+# deployment-file fetches (see deploy/get-roomote/README.md).
 #
 # With no arguments this installs Docker if needed, generates every secret,
 # derives a zero-DNS sslip.io domain from the host's public IP, starts the
@@ -17,7 +15,7 @@
 #
 # Bring your own domain (recommended for production):
 #
-#   curl -fsSL https://get.roomote.dev | sudo bash -s -- --domain roomote.example.com
+#   curl -fsSL https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh | sudo bash -s -- --domain roomote.example.com
 #
 # Re-running is safe: an existing /opt/roomote/.env keeps its secrets and only
 # deployment-owned metadata (image tags, URLs) is refreshed.
@@ -40,9 +38,10 @@ Options:
   --skip-dns-check           Skip public-DNS verification for --domain
   --version <tag>            Roomote image tag (default: latest GitHub release)
   --repo <owner/name>        GitHub repo for compose/Caddyfile fetch
-                             (default: RooCodeInc/Roomote)
+                             (default: kongyo2/Roomote)
   --image-registry <host>    Image registry (default: ghcr.io)
-  --image-namespace <ns>     Image namespace (default: roocodeinc)
+  --image-namespace <ns>     Image namespace (default: lower-cased owner of
+                             --repo)
   --no-setup-url             Do not print the tokenized first-admin setup URL
   --help                     Show this help
 
@@ -51,7 +50,7 @@ Environment overrides:
   ROOMOTE_TLS_MODE            Certificate mode: acme or internal
   ROOMOTE_FETCH_BASE           Mirror for the release lookup and deployment
                                file fetches (default https://get.roomote.dev
-                               for the official repo; GitHub is the fallback)
+                               for RooCodeInc/Roomote; GitHub is the fallback)
   GITHUB_TOKEN                 Token for GitHub API + raw file fetches while
                                the source repo is private
   ROOMOTE_INSTALL_SOURCE_DIR   Copy compose/Caddyfile/CLI from a local checkout
@@ -87,9 +86,9 @@ preview_subdomain_suffix=''
 tls_mode="${ROOMOTE_TLS_MODE:-}"
 skip_dns_check='false'
 roomote_version="${ROOMOTE_VERSION:-}"
-repo='RooCodeInc/Roomote'
+repo='kongyo2/Roomote'
 image_registry='ghcr.io'
-image_namespace='roocodeinc'
+image_namespace=''
 source_dir="${ROOMOTE_INSTALL_SOURCE_DIR:-}"
 install_root='/opt/roomote'
 print_setup_url='true'
@@ -142,6 +141,12 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+# Images are published under the repository owner's registry namespace, so
+# --repo alone selects matching deployment files and images.
+if [ -z "$image_namespace" ]; then
+  image_namespace="$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')"
+fi
 
 # get.roomote.dev mirrors the release lookup and the deployment-file fetches
 # so installs work while the source repo is private (deploy/get-roomote/).
@@ -204,7 +209,7 @@ cannot run on ${host_kernel}.
 SSH into the Ubuntu/Debian server you want to run Roomote on and run the
 installer there:
 
-  curl -fsSL https://get.roomote.dev | sudo bash
+  curl -fsSL https://raw.githubusercontent.com/$repo/develop/deploy/install.sh | sudo bash
 
 For local development on this machine, clone the repo and use 'pnpm dev'
 instead (see README.md).
@@ -215,7 +220,7 @@ EOF
 fi
 
 if [ "$(id -u)" -ne 0 ]; then
-  die "run as root, e.g.: curl -fsSL https://get.roomote.dev | sudo bash -s -- [options]"
+  die "run as root, e.g.: curl -fsSL https://raw.githubusercontent.com/$repo/develop/deploy/install.sh | sudo bash -s -- [options]"
 fi
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
@@ -288,7 +293,7 @@ if [ -z "$roomote_version" ]; then
   roomote_version="$(resolve_latest_version)"
   [ -n "$roomote_version" ] || die "could not resolve a release tag from github.com/$repo; pass --version explicitly"
 fi
-log "Installing Roomote $roomote_version"
+log "Installing Roomote $roomote_version from github.com/$repo with images from $image_registry/$image_namespace"
 
 # --- Domains -----------------------------------------------------------------
 

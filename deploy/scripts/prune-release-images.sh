@@ -31,7 +31,7 @@ image_registry="$(read_env_value IMAGE_REGISTRY)"
 image_namespace="$(read_env_value IMAGE_NAMESPACE)"
 current_version="$(read_env_value ROOMOTE_VERSION)"
 image_registry="${image_registry:-ghcr.io}"
-image_namespace="${image_namespace:-roocodeinc}"
+image_namespace="${image_namespace:-kongyo2}"
 repo_prefix="$image_registry/$image_namespace/roomote-"
 
 tags_file=''

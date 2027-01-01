@@ -323,7 +323,7 @@ prune_roomote_images() {
   image_namespace="$(read_env_value IMAGE_NAMESPACE)"
   current_version="$(read_env_value ROOMOTE_VERSION)"
   image_registry="${image_registry:-ghcr.io}"
-  image_namespace="${image_namespace:-roocodeinc}"
+  image_namespace="${image_namespace:-kongyo2}"
   repo_prefix="$image_registry/$image_namespace/roomote-"
 
   tags_file="$(mktemp)" || return
@@ -523,7 +523,7 @@ cmd_upgrade() {
   done
 
   repo="$(read_env_value ROOMOTE_REPO)"
-  repo="${repo:-RooCodeInc/Roomote}"
+  repo="${repo:-kongyo2/Roomote}"
 
   if [ -z "$version" ]; then
     log "Resolving the latest Roomote release"
@@ -556,7 +556,7 @@ cmd_upgrade() {
   image_registry="$(read_env_value IMAGE_REGISTRY)"
   image_namespace="$(read_env_value IMAGE_NAMESPACE)"
   image_registry="${image_registry:-ghcr.io}"
-  image_namespace="${image_namespace:-roocodeinc}"
+  image_namespace="${image_namespace:-kongyo2}"
   previous_worker_image="$(read_env_value DOCKER_WORKER_IMAGE)"
   worker_image="$image_registry/$image_namespace/roomote-worker:$version"
   app_domain="$(read_env_value ROOMOTE_APP_DOMAIN)"

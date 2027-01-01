@@ -2,7 +2,14 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const validationRunner = resolve(
   import.meta.dirname,
@@ -107,4 +114,97 @@ test('the app entrypoint re-execs under an init when it runs as PID 1', (t) => {
     env: { ...process.env, ROOMOTE_INIT_BIN: fakeInit },
   });
   assert.doesNotMatch(notPid1.stdout, /^init:/);
+});
+
+const distributionRepository = 'kongyo2/Roomote';
+const distributionNamespace = 'kongyo2';
+const deployRoot = resolve(import.meta.dirname, '..');
+const readDeployFile = (path) =>
+  readFileSync(resolve(deployRoot, path), 'utf8');
+
+test('the installer defaults to this distribution', (t) => {
+  // An unsupported kernel makes the installer stop before it touches the host.
+  const fakeBin = mkdtempSync(resolve(tmpdir(), 'roomote-installer-'));
+  t.after(() => rmSync(fakeBin, { recursive: true, force: true }));
+  const fakeUname = resolve(fakeBin, 'uname');
+  writeFileSync(fakeUname, '#!/bin/sh\necho FreeBSD\n');
+  chmodSync(fakeUname, 0o755);
+
+  const runInstaller = (...args) =>
+    spawnSync('bash', [resolve(deployRoot, 'install.sh'), ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` },
+    });
+  const installCommand = (repository) =>
+    `https://raw.githubusercontent.com/${repository}/develop/deploy/install.sh | sudo bash`;
+
+  for (const [args, repository] of [
+    [[], distributionRepository],
+    [['--repo', 'RooCodeInc/Roomote'], 'RooCodeInc/Roomote'],
+  ]) {
+    const result = runInstaller(...args);
+    assert.equal(result.status, 1);
+    assert.ok(
+      result.stderr.includes(installCommand(repository)),
+      result.stderr,
+    );
+  }
+
+  const help = runInstaller('--help');
+  assert.equal(help.status, 0, help.stderr);
+  assert.ok(help.stdout.includes(`(default: ${distributionRepository})`));
+});
+
+test('the installer derives the image namespace from the repository owner', () => {
+  const derivation = readDeployFile('install.sh').match(
+    /^if \[ -z "\$image_namespace" \]; then\n[\s\S]*?^fi$/m,
+  )?.[0];
+  assert.ok(derivation, 'install.sh must derive an unset image namespace');
+
+  for (const [repo, explicitNamespace, expected] of [
+    [distributionRepository, '', distributionNamespace],
+    ['RooCodeInc/Roomote', '', 'roocodeinc'],
+    ['RooCodeInc/Roomote', 'mirror/roomote', 'mirror/roomote'],
+  ]) {
+    const result = spawnSync(
+      'bash',
+      ['-euc', `${derivation}\nprintf '%s' "$image_namespace"`],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, repo, image_namespace: explicitNamespace },
+      },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, expected);
+  }
+});
+
+test('deployment fallbacks select the images of this distribution', () => {
+  for (const [path, pattern] of [
+    ['compose/docker-compose.prod.yml', /\$\{IMAGE_NAMESPACE:-([^}]*)\}/g],
+    ['host/roomote', /\$\{image_namespace:-([^}]*)\}/g],
+    ['scripts/deploy.sh', /^image_namespace='([^']*)'/gm],
+    ['scripts/upgrade.sh', /\$\{image_namespace:-([^}]*)\}/g],
+    ['scripts/prune-release-images.sh', /\$\{image_namespace:-([^}]*)\}/g],
+    [
+      'providers/digitalocean/variables.tf',
+      /variable "image_namespace" \{[^}]*default\s*=\s*"([^"]*)"/g,
+    ],
+  ]) {
+    const fallbacks = [...readDeployFile(path).matchAll(pattern)].map(
+      (match) => match[1],
+    );
+    assert.ok(fallbacks.length > 0, `${path} must define a namespace fallback`);
+    assert.deepEqual(
+      [...new Set(fallbacks)],
+      [distributionNamespace],
+      `${path} must fall back to this distribution's images`,
+    );
+  }
+  assert.ok(
+    readDeployFile('host/roomote').includes(
+      `repo="\${repo:-${distributionRepository}}"`,
+    ),
+    'host/roomote must fall back to the repository of this distribution',
+  );
 });

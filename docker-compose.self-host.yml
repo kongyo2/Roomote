@@ -21,6 +21,11 @@ x-roomote-env: &roomote-env
   S3_BUCKET_ARTIFACTS: ${S3_BUCKET_ARTIFACTS:-roomote-artifacts}
   R_APP_URL: ${R_PUBLIC_URL:-http://localhost:13000}
   R_INSTANCE_ID: ${R_INSTANCE_ID:-}
+  # GitHub repository checked for the in-app update notice, and the Ping
+  # endpoint for product-update email and platform issue reports. Empty values
+  # select the application defaults.
+  ROOMOTE_REPO: ${ROOMOTE_REPO:-}
+  R_PING_BASE_URL: ${R_PING_BASE_URL:-}
   R_CURATED_INTEGRATIONS_DISABLED: ${R_CURATED_INTEGRATIONS_DISABLED:-false}
   # The Brain: optional provider keys for the shared memory agents consult.
   # They power the brain service's embeddings and synthesis; an enabled Brain
