@@ -736,13 +736,10 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
       .for('update');
 
     // The snapshot's own teardown can make the worker report that it is
-    // stopping. That hides whether a turn was under way, so the phase from the
-    // start of the job stands.
-    if (
-      lockedRun &&
-      lockedRun.taskPhase !== 'shutting_down' &&
-      lockedRun.taskPhase !== 'stopped'
-    ) {
+    // shutting down. That hides whether a turn was under way, so the phase from
+    // the start of the job stands. `stopped` is different: only an explicit
+    // cancel sets it, and a canceled turn has ended.
+    if (lockedRun && lockedRun.taskPhase !== 'shutting_down') {
       phaseBeforeCompletion = lockedRun.taskPhase;
     }
 

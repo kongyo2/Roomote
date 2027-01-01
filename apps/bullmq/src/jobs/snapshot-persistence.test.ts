@@ -346,6 +346,16 @@ describe('snapshot id persistence (real database)', () => {
       settled: true,
     },
     {
+      name: 'settles when the turn is canceled during the snapshot',
+      phases: ['running', 'stopped'],
+      settled: true,
+    },
+    {
+      name: 'settles when a question is canceled during the snapshot',
+      phases: ['waiting_for_user_input', 'stopped'],
+      settled: true,
+    },
+    {
       name: 'settles when the teardown stops a waiting worker',
       phases: ['waiting_for_prompt', 'shutting_down'],
       settled: true,
