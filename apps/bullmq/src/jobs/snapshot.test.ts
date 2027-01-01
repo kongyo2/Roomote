@@ -22,6 +22,7 @@ const {
   mockDrainLinearMessagesToResumeRun,
   mockDrainSlackMessagesToResumeRun,
   mockRecordComputeProviderUsage,
+  mockFinalizeGithubPrReview,
   mockFinishRun,
   mockMaybeEnqueueBrainMemoryForCompletedRun,
   mockWithSandboxServerRpcClient,
@@ -60,6 +61,7 @@ const {
     mockDrainLinearMessagesToResumeRun: vi.fn() as AnyMock,
     mockDrainSlackMessagesToResumeRun: vi.fn() as AnyMock,
     mockRecordComputeProviderUsage: vi.fn() as AnyMock,
+    mockFinalizeGithubPrReview: vi.fn() as AnyMock,
     mockFinishRun: vi.fn() as AnyMock,
     mockMaybeEnqueueBrainMemoryForCompletedRun: vi.fn() as AnyMock,
     mockWithSandboxServerRpcClient: vi.fn() as AnyMock,
@@ -152,6 +154,7 @@ vi.mock('@roomote/slack', () => ({
 }));
 
 vi.mock('@roomote/sdk/server', () => ({
+  finalizeGithubPrReviewForExitedRun: mockFinalizeGithubPrReview,
   finishRun: mockFinishRun,
   maybeEnqueueBrainMemoryForCompletedRun:
     mockMaybeEnqueueBrainMemoryForCompletedRun,
@@ -479,6 +482,74 @@ describe('snapshotJob', () => {
       expect.anything(),
       'task_snapshot_events',
     );
+  });
+
+  describe('GitHub review of the snapshotted run', () => {
+    beforeEach(() => {
+      mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+      mockCreateSnapshot.mockResolvedValue({ snapshotId: 'snap_review' });
+      mockTaskFindFirst.mockResolvedValue({
+        slackThreadTs: '1700000000.000100',
+        linearSessionId: null,
+        linearIssueId: null,
+        linearOrganizationId: null,
+      });
+    });
+
+    const runSnapshotJob = () =>
+      snapshotJob({
+        data: { runId: 123, sandboxId: 'sb-review' },
+      } as never);
+
+    it('settles before queued messages can start a resume run', async () => {
+      await runSnapshotJob();
+
+      expect(mockFinalizeGithubPrReview).toHaveBeenCalledExactlyOnceWith(123);
+      expect(mockDrainSlackMessagesToResumeRun).toHaveBeenCalled();
+      const settledAt = mockFinalizeGithubPrReview.mock.invocationCallOrder[0]!;
+      expect(settledAt).toBeGreaterThan(
+        transactionFn.mock.invocationCallOrder[0]!,
+      );
+      expect(settledAt).toBeLessThan(
+        mockDrainSlackMessagesToResumeRun.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('stays open when the run is preserved mid-turn', async () => {
+      mockFindFirst.mockResolvedValue({ ...baseTaskRun, taskPhase: 'running' });
+
+      await runSnapshotJob();
+
+      expect(transactionFn).toHaveBeenCalled();
+      expect(mockFinalizeGithubPrReview).not.toHaveBeenCalled();
+    });
+
+    it('stays open when a redelivery no longer knows the phase', async () => {
+      mockFindFirst.mockResolvedValue({
+        ...baseTaskRun,
+        status: RunStatus.Completed,
+        taskPhase: null,
+        snapshotId: 'snap_review',
+      });
+
+      await runSnapshotJob();
+
+      expect(transactionFn).toHaveBeenCalled();
+      expect(mockFinalizeGithubPrReview).not.toHaveBeenCalled();
+    });
+
+    it('stays open when another writer completes the run first', async () => {
+      updateWhereFn.mockImplementation(() =>
+        Object.assign(Promise.resolve([]), {
+          returning: () => Promise.resolve([]),
+        }),
+      );
+
+      await runSnapshotJob();
+
+      expect(transactionFn).toHaveBeenCalled();
+      expect(mockFinalizeGithubPrReview).not.toHaveBeenCalled();
+    });
   });
 
   it('does not reattach a snapshot when the snapshot attachment is stale', async () => {

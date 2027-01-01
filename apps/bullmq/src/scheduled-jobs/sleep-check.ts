@@ -45,6 +45,7 @@ import {
 } from '@roomote/compute-providers';
 import {
   createSnapshot,
+  finalizeGithubPrReviewForExitedRun,
   finishRun,
   maybeEnqueueBrainMemoryForCompletedRun,
   refreshTaskTitleOnCompletion,
@@ -54,6 +55,7 @@ import { releaseTaskRun } from '@roomote/cloud-agents/server';
 
 import { tryRecordComputeProviderUsage } from '../compute-provider-usage';
 import { captureBullMqMessage } from '../monitoring/sentry';
+import { settleReviewOfPreservedRun } from '../settle-preserved-review';
 
 const ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS = 90 * 1_000;
 const SLEEP_CHECK_BATCH_LIMIT = 500;
@@ -1217,7 +1219,7 @@ async function claimAndEnterStandby(
         taskActivityClaimGuard(job, expectedTaskActivityAt),
       ),
     )
-    .returning({ id: taskRuns.id });
+    .returning({ id: taskRuns.id, taskPhase: taskRuns.taskPhase });
 
   if (!claimed) return 'skipped';
 
@@ -1290,6 +1292,13 @@ async function claimAndEnterStandby(
       await terminateCredentialEgressWorkloadsForRun(job.id, 'stopped', tx);
     });
     await releaseCompletedRunLock(job.id);
+    // The claim returned the current phase; the swept row may predate a turn
+    // that a follow-up message started.
+    await settleReviewOfPreservedRun({
+      id: job.id,
+      status: job.status,
+      taskPhase: claimed.taskPhase,
+    });
 
     await recordSleepCheckEvent(
       job,
@@ -1688,47 +1697,47 @@ async function handleTimedSleepCandidate(params: {
     return { snapshotted: 0, shutDown: 0, failed: 0 };
   }
 
+  // Terminal cancels stamp cancelRequestedAt. They must destroy/finalize
+  // rather than snapshot, enter standby or complete, on every provider.
+  const stopRequestedStatus = await resolveSweptJobFinalStatus(job.id);
+  if (stopRequestedStatus === RunStatus.Canceled) {
+    await destroyInstanceWithAudit(
+      job,
+      client,
+      {
+        path,
+        phase: 'destroy_and_cancel_after_stop_request',
+        reason:
+          path === 'hard_limit'
+            ? 'provider_timeout_backstop'
+            : 'due_sleep_shutdown',
+      },
+      'sleepCheck',
+    );
+
+    await finishRun({
+      id: job.id,
+      status: RunStatus.Canceled,
+      error: `${describeSleepCheckPath(path)} destroyed instance ${job.machineId} after a terminal stop request`,
+    });
+
+    await recordSleepCheckEvent(
+      job,
+      'decision',
+      `Destroyed instance ${job.machineId} and canceled task run #${job.id} after its stop request.`,
+      {
+        path,
+        decision: 'destroy_and_cancel_after_stop_request',
+        ...buildSleepCheckDetails(job),
+      },
+    );
+    console.warn(
+      `[sleepCheck] Destroyed instance and canceled task run #${job.id} after stop request`,
+    );
+    return { snapshotted: 0, shutDown: 1, failed: 0 };
+  }
+
   if (isResumable) {
-    // Terminal cancels stamp cancelRequestedAt. They must destroy/finalize
-    // rather than snapshot or enter standby, even on resume-capable providers.
-    const stopRequestedStatus = await resolveSweptJobFinalStatus(job.id);
-    if (stopRequestedStatus === RunStatus.Canceled) {
-      await destroyInstanceWithAudit(
-        job,
-        client,
-        {
-          path,
-          phase: 'destroy_and_cancel_after_stop_request',
-          reason:
-            path === 'hard_limit'
-              ? 'provider_timeout_backstop'
-              : 'due_sleep_shutdown',
-        },
-        'sleepCheck',
-      );
-
-      await finishRun({
-        id: job.id,
-        status: RunStatus.Canceled,
-        error: `${describeSleepCheckPath(path)} destroyed instance ${job.machineId} after a terminal stop request`,
-      });
-
-      await recordSleepCheckEvent(
-        job,
-        'decision',
-        `Destroyed instance ${job.machineId} and canceled task run #${job.id} after its stop request.`,
-        {
-          path,
-          decision: 'destroy_and_cancel_after_stop_request',
-          ...buildSleepCheckDetails(job),
-        },
-      );
-      console.warn(
-        `[sleepCheck] Destroyed instance and canceled task run #${job.id} after stop request`,
-      );
-      return { snapshotted: 0, shutDown: 1, failed: 0 };
-    }
-
     const preserved = await claimResumableSleep(job, client, path);
 
     if (preserved) {
@@ -1812,6 +1821,7 @@ async function handleTimedSleepCandidate(params: {
     });
   });
   await releaseCompletedRunLock(job.id);
+  await finalizeGithubPrReviewForExitedRun(job.id);
 
   if (job.taskId) {
     try {

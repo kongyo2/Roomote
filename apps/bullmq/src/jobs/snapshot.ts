@@ -46,6 +46,7 @@ import { z } from 'zod';
 
 import { tryRecordComputeProviderUsage } from '../compute-provider-usage';
 import { captureBullMqMessage } from '../monitoring/sentry';
+import { settleReviewOfPreservedRun } from '../settle-preserved-review';
 
 export interface SnapshotJobData {
   runId: number;
@@ -800,6 +801,9 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     },
     logPrefix: 'SnapshotQueue',
   });
+
+  // Before the message drains below, which can start a resume run.
+  await settleReviewOfPreservedRun(taskRun);
 
   const environmentId = taskRun.payload.environmentId;
 

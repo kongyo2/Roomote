@@ -17,6 +17,7 @@ export {
 } from './trpc';
 
 export {
+  finalizeGithubPrReviewForExitedRun,
   finishRun,
   maybeEnqueueBrainMemoryForCompletedRun,
 } from './lib/task-runs/finish-run';

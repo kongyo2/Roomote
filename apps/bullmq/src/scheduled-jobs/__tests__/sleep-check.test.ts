@@ -108,7 +108,8 @@ const {
   };
 });
 
-const { mockReleaseTaskRun } = vi.hoisted(() => ({
+const { mockFinalizeGithubPrReview, mockReleaseTaskRun } = vi.hoisted(() => ({
+  mockFinalizeGithubPrReview: vi.fn(),
   mockReleaseTaskRun: vi.fn(),
 }));
 
@@ -140,6 +141,7 @@ vi.mock('@roomote/compute-providers', () => ({
 
 vi.mock('@roomote/sdk/server', () => ({
   createSnapshot: mockCreateSnapshot,
+  finalizeGithubPrReviewForExitedRun: mockFinalizeGithubPrReview,
   finishRun: mockFinishRun,
   maybeEnqueueBrainMemoryForCompletedRun:
     mockMaybeEnqueueBrainMemoryForCompletedRun,
@@ -322,6 +324,43 @@ describe('sleepTaskRunNow', () => {
       123,
     );
   });
+
+  it.each([
+    // The turn can end, and its review can settle, only after a resume.
+    [RunStatus.Running, 'running', false],
+    [RunStatus.Idle, 'running', false],
+    [RunStatus.Idle, 'waiting_for_user_input', false],
+    [RunStatus.Running, null, false],
+    [RunStatus.Running, 'shutting_down', false],
+    [RunStatus.Running, 'waiting_for_prompt', true],
+    [RunStatus.Idle, 'waiting_for_prompt', true],
+    [RunStatus.Idle, 'shutting_down', true],
+  ])(
+    'settles the review of a standby run in status %s and phase %s: %s',
+    async (status, taskPhase, settles) => {
+      mockDbQueryTaskRunsFindFirst.mockResolvedValue({
+        id: 123,
+        payloadKind: TaskPayloadKind.SnapshotResume,
+        status,
+        // The phase at claim time decides, not the one read earlier.
+        taskPhase: 'waiting_for_prompt',
+        machineId: 'docker-machine-1',
+        vendor: 'docker',
+        taskId: 'task-1',
+        snapshotId: null,
+      });
+      returningFn.mockResolvedValue([{ id: 123, taskPhase }]);
+
+      await sleepTaskRunNow(123);
+
+      expect(mockEnterStandby).toHaveBeenCalled();
+      if (settles) {
+        expect(mockFinalizeGithubPrReview).toHaveBeenCalledWith(123);
+      } else {
+        expect(mockFinalizeGithubPrReview).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it('routes an active snapshot-capable task through the snapshot queue', async () => {
     mockDbQueryTaskRunsFindFirst.mockResolvedValue({
@@ -1176,6 +1215,80 @@ describe('sleepCheckJob', () => {
     // finishRun is bypassed here, so the queue-scope lock is released
     // explicitly; otherwise the PR stays locked for the full lock TTL.
     expect(mockReleaseTaskRun).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['due', 'hard limit'])(
+    'settles the GitHub review of a Docker review run on %s shutdown',
+    async (path) => {
+      const job = {
+        id: 101,
+        machineId: 'roomote-worker-101',
+        payloadKind: TaskPayloadKind.GithubPrReview,
+        status: RunStatus.Idle,
+        taskPhase: 'waiting_for_prompt',
+        vendor: 'docker',
+        taskId: 'task-review-1',
+        snapshotId: null,
+        sleepRequestedAt: null,
+        snapshotRequestedAt: null,
+      };
+      mockJobQueries(
+        path === 'due' ? { dueJobs: [job] } : { hardLimitJobs: [job] },
+      );
+      mockGetInstanceStatus.mockResolvedValue({
+        status: 'running',
+        timeoutRemainingMs: path === 'due' ? undefined : 5 * 60 * 1_000,
+      });
+      returningFn.mockResolvedValue([{ id: 101 }]);
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledWith({
+        instanceId: 'roomote-worker-101',
+      });
+      expect(mockEnterStandby).not.toHaveBeenCalled();
+      expect(mockFinalizeGithubPrReview).toHaveBeenCalledExactlyOnceWith(101);
+      expect(
+        mockFinalizeGithubPrReview.mock.invocationCallOrder[0],
+      ).toBeGreaterThan(transactionFn.mock.invocationCallOrder[0]!);
+    },
+  );
+
+  it('cancels a due non-resumable run when a terminal stop was requested', async () => {
+    mockJobQueries({
+      dueJobs: [
+        {
+          id: 102,
+          machineId: 'roomote-worker-102',
+          payloadKind: TaskPayloadKind.GithubPrReview,
+          status: RunStatus.Idle,
+          taskPhase: 'stopped',
+          vendor: 'docker',
+          taskId: 'task-review-2',
+          snapshotId: null,
+          sleepRequestedAt: null,
+          snapshotRequestedAt: null,
+        },
+      ],
+    });
+    mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+    mockDbQueryTaskRunsFindFirst.mockResolvedValue({
+      cancelRequestedAt: new Date(),
+    });
+    returningFn.mockResolvedValue([{ id: 102 }]);
+
+    await sleepCheckJob();
+
+    expect(mockDestroyInstance).toHaveBeenCalledWith({
+      instanceId: 'roomote-worker-102',
+    });
+    expect(mockFinishRun).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 102, status: RunStatus.Canceled }),
+    );
+    expect(setFn).not.toHaveBeenCalledWith(
+      expect.objectContaining({ status: RunStatus.Completed }),
+    );
+    expect(mockFinalizeGithubPrReview).not.toHaveBeenCalled();
   });
 
   it('reports provider-timeout backstop shutdowns to Sentry', async () => {

@@ -398,7 +398,7 @@ vi.mock('../record-task-message-envelope', () => ({
     mockRefreshTaskSessionTitleOnCompletion(...args),
 }));
 
-import { finishRun } from '../finish-run';
+import { finalizeGithubPrReviewForExitedRun, finishRun } from '../finish-run';
 import { createTaskRunGitHubToken } from '@roomote/github';
 import { enqueueTask } from '@roomote/cloud-agents/server';
 
@@ -2992,6 +2992,158 @@ describe('finishRun', () => {
           conclusion: 'success',
         }),
       );
+    });
+
+    const reviewSummary = (status: string, checklist = '') =>
+      `<!-- roomote-review-summary sha=abc1234 -->\n<!-- roomote-review-status:start -->\n${status}\n<!-- roomote-review-status:end -->\n<!-- roomote-review-checklist:start -->\n${checklist}<!-- roomote-review-checklist:end -->`;
+
+    it('keeps a verdict that is already published when the run fails later', async () => {
+      mockFindFirstRun.mockResolvedValue(
+        makeRun(
+          { payloadKind: TaskPayloadKind.GithubPrReview },
+          { workflow: 'pr_review', surface: 'github' },
+        ),
+      );
+      mockFindManyTaskPullRequests.mockResolvedValue([
+        { ...reviewPrRow, githubReactionId: 789 },
+      ]);
+      mockGetCheckRun.mockResolvedValueOnce({
+        data: { status: 'completed', external_id: 'roomote-review:1' },
+      });
+
+      await finishRun({ id: 1, status: RunStatus.Failed });
+
+      expect(mockUpdateCheckRun).not.toHaveBeenCalled();
+      expect(mockDeleteReaction).toHaveBeenCalledWith(
+        'github-token',
+        expect.objectContaining({ reaction_id: 789 }),
+      );
+      expect(mockFinalizeGithubPrReviewComment).toHaveBeenCalled();
+    });
+
+    it('rejects a summary of another commit when the payload has no head SHA', async () => {
+      mockFindFirstRun.mockResolvedValue(
+        makeRun(
+          { payloadKind: TaskPayloadKind.SnapshotResume },
+          { workflow: 'pr_review', surface: 'github' },
+        ),
+      );
+      mockFindManyTaskPullRequests.mockResolvedValue([reviewPrRow]);
+      mockGetCheckRun.mockResolvedValueOnce({
+        data: {
+          status: 'in_progress',
+          head_sha: 'def5678def5678',
+          external_id: 'roomote-review:1',
+        },
+      });
+      mockFinalizeGithubPrReviewComment.mockResolvedValueOnce({
+        finalized: false,
+        body: reviewSummary('No issues found.'),
+      });
+
+      await finishRun({ id: 1, status: RunStatus.Completed });
+
+      expect(mockUpdateCheckRun).toHaveBeenCalledWith(
+        'github-token',
+        expect.objectContaining({ conclusion: 'failure' }),
+      );
+    });
+
+    it('leaves the check open while the run is only idle', async () => {
+      mockFindFirstRun.mockResolvedValue(
+        makeRun(
+          { payloadKind: TaskPayloadKind.GithubPrReview },
+          { workflow: 'pr_review', surface: 'github' },
+        ),
+      );
+      mockFindManyTaskPullRequests.mockResolvedValue([reviewPrRow]);
+
+      await finishRun({ id: 1, status: RunStatus.Idle });
+
+      expect(mockGetCheckRun).toHaveBeenCalled();
+      expect(mockUpdateCheckRun).not.toHaveBeenCalled();
+    });
+
+    describe('finalizeGithubPrReviewForExitedRun', () => {
+      beforeEach(() => {
+        mockFindFirstRun.mockResolvedValue(
+          makeRun(
+            {
+              payloadKind: TaskPayloadKind.GithubPrReview,
+              status: RunStatus.Completed,
+            },
+            { workflow: 'pr_review', surface: 'github' },
+          ),
+        );
+        mockFindManyTaskPullRequests.mockResolvedValue([reviewPrRow]);
+      });
+
+      it.each([
+        ['a clean summary', reviewSummary('No issues found.'), 'success'],
+        [
+          'a summary with findings',
+          reviewSummary('1 issue outstanding.', '- [ ] Fix the bug\n'),
+          'failure',
+        ],
+        ['no summary', undefined, 'failure'],
+      ])('completes the check for %s', async (_name, body, conclusion) => {
+        mockFinalizeGithubPrReviewComment.mockResolvedValueOnce({
+          finalized: false,
+          body,
+        });
+
+        await finalizeGithubPrReviewForExitedRun(1);
+
+        expect(mockUpdateCheckRun).toHaveBeenCalledTimes(1);
+        expect(mockUpdateCheckRun).toHaveBeenCalledWith(
+          'github-token',
+          expect.objectContaining({
+            check_run_id: 123,
+            status: 'completed',
+            conclusion,
+            completed_at: expect.any(String),
+          }),
+        );
+      });
+
+      it.each([
+        ['an idle run', { status: RunStatus.Idle }, 'pr_review'],
+        ['another workflow', { status: RunStatus.Completed }, 'standard'],
+      ] as const)('ignores %s', async (_name, run, workflow) => {
+        mockFindFirstRun.mockResolvedValue(
+          makeRun(run, { workflow, surface: 'github' }),
+        );
+
+        await finalizeGithubPrReviewForExitedRun(1);
+
+        expect(mockAcquireRedisLock).not.toHaveBeenCalled();
+        expect(mockUpdateCheckRun).not.toHaveBeenCalled();
+      });
+
+      it('ignores a check that another run owns', async () => {
+        mockGetCheckRun.mockResolvedValueOnce({
+          data: { status: 'in_progress', external_id: 'roomote-review:2' },
+        });
+
+        await finalizeGithubPrReviewForExitedRun(1);
+
+        expect(mockFinalizeGithubPrReviewComment).not.toHaveBeenCalled();
+        expect(mockUpdateCheckRun).not.toHaveBeenCalled();
+      });
+
+      it('resolves when the run lookup or the lifecycle lock fails', async () => {
+        mockFindFirstRun.mockRejectedValueOnce(new Error('database down'));
+        await expect(
+          finalizeGithubPrReviewForExitedRun(1),
+        ).resolves.toBeUndefined();
+
+        mockAcquireRedisLock.mockRejectedValueOnce(new Error('redis down'));
+        await expect(
+          finalizeGithubPrReviewForExitedRun(1),
+        ).resolves.toBeUndefined();
+
+        expect(mockUpdateCheckRun).not.toHaveBeenCalled();
+      });
     });
   });
 
