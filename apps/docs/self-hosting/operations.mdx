@@ -250,6 +250,11 @@ once because their credential fingerprints change.
   provider in **Settings > Models**, then reply in that conversation. The
   provider's own error is in the service logs on the line that starts with
   `[Fast Agent] Inference attempt failed.`
+- **After an upgrade, setup shows no error and does not continue.** A release up
+  to v1.25.3 could give up on a setup turn without showing an error. Newer
+  releases do not run that turn again when you return to setup. Correct the
+  provider in **Settings > Models** if it was failing, then send a reply in the
+  setup conversation to continue.
 - **The first task cannot clone a repository.** Workers authenticate git with a
   short-lived GitHub App installation token created when the run starts — they
   do not read a `GH_TOKEN`/`GITHUB_TOKEN` from the container environment. If a
