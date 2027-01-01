@@ -247,6 +247,9 @@ escape hatches (`ROOMOTE_FORCE_TELEMETRY`,
 - `ROOMOTE_PREVIOUS_VERSION`, `ROOMOTE_BACKUP_PASSPHRASE`,
   `ROOMOTE_IMAGE_RETENTION_RELEASES` — host CLI upgrade/backup/prune state and
   knobs, owned by the same installer machinery.
+- `ROOMOTE_REPO` — the repository whose releases drive the in-app update notice
+  and `roomote upgrade`; the installer writes this key and the host CLI reads
+  it from the same `.env`, so the application cannot use another name.
 - `ROOMOTE_WORKER_IMAGE_REPO` — read at runtime by the previous release while
   both releases run during the upgrade expand window, so it cannot be renamed
   without breaking mirrored-registry worker resolution mid-upgrade.
@@ -502,9 +505,11 @@ workflow. While it has none, they skip the upgrade with a warning annotation;
 deployment acceptance still verifies a fresh install.
 
 Workflows run on GitHub-hosted runners unless the `CI_RUNNER_AMD64` and
-`CI_RUNNER_ARM64` repository variables name other runner labels. Outside the
-upstream repository, the promotion and tagging workflows run only when the
-`ROOMOTE_RELEASE_AUTOMATION` repository variable is `true`.
+`CI_RUNNER_ARM64` repository variables name other runner labels. In a public
+repository, a pull request can run its own code on a persistent self-hosted
+runner; keep the GitHub-hosted default or use ephemeral, isolated self-hosted
+runners. Outside the upstream repository, the promotion and tagging workflows
+run only when the `ROOMOTE_RELEASE_AUTOMATION` repository variable is `true`.
 
 ## Back Up a Deployment
 

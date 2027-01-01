@@ -51,10 +51,16 @@ image route.
 
 ### Use published images
 
-Every push to `develop` runs the **Publish GHCR Images** workflow, which
+A push to `develop` starts the **Publish GHCR Images** workflow, which
 publishes an immutable `develop-<sha8>` tag, where `<sha8>` is the first eight
-characters of the commit, and moves the `develop` tag. After it has succeeded
-once, download and inspect this fork's installer, then run it with that tag:
+characters of the commit, and moves the `develop` tag. Runs are queued one at a
+time and GitHub keeps only the newest waiting run, so when pushes arrive in
+quick succession, a commit in between can end up without an image. Use the tag
+of the newest commit, or re-run the canceled workflow run of the commit you
+want; the re-run also moves the `develop` tag to that commit.
+
+After the workflow has succeeded once, download and inspect this fork's
+installer, then run it with that tag:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh -o install.sh
@@ -106,6 +112,8 @@ the tag. Before you push a tag that sorts above it, such as `v1.25.4` or
 `v1.25.4-kongyo2.1` while `package.json` says `1.25.3`, commit the tag's version
 without the leading `v` to `package.json` and tag that commit. Otherwise,
 upgraded deployments keep showing an update notice for the release they run.
+Builds from a checkout compare the newest release in `CHANGELOG.md` instead, so
+add a `## <version>` section for that release there in the same commit.
 
 ### Switch from upstream
 
@@ -119,6 +127,9 @@ switch:
 - Choose a build of this fork that already contains the upstream release you
   run. An older build may not work with the newer database schema.
 
+An **Update available** notice for an upstream release that was stored before the
+switch can remain until the next daily version check replaces or clears it.
+
 To switch back to upstream's files and images together, run the installer with
 `--repo RooCodeInc/Roomote`. The same schema rule applies.
 
@@ -127,21 +138,23 @@ To switch back to upstream's files and images together, run the installer with
 By default, this fork sends nothing to upstream's Ping service and checks its own
 repository for updates. Two optional settings change that. Set them in
 `/opt/roomote/.env` and run `sudo roomote up`, or set them in `.env.production`
-and run the Compose command again. Update notices need published images, as
-explained below:
+and run the Compose command again:
 
 - `R_PING_BASE_URL=https://ping.roomote.dev` sends product-update email
   subscriptions, and platform issue reports that an admin confirms, to upstream.
-- `ROOMOTE_REPO=RooCodeInc/Roomote` shows update notices for upstream releases on
-  deployments that run published images. There, it also makes `roomote upgrade`
-  take versions, the Compose file, and the Caddyfile from upstream while images
-  still come from `IMAGE_NAMESPACE`, and the next installer run resets it. Use the
-  installer's `--repo` option instead when you want to run upstream.
+- `ROOMOTE_REPO=RooCodeInc/Roomote` checks upstream's releases for the update
+  notice instead of this fork's. On deployments that run published images, it also
+  makes `roomote upgrade` take versions, the Compose file, and the Caddyfile from
+  upstream while images still come from `IMAGE_NAMESPACE`, and the next installer
+  run resets it. Use the installer's `--repo` option instead when you want to run
+  upstream.
 
-A build from a checkout has no release version to compare, so it never shows an
-update notice, whatever `ROOMOTE_REPO` is. To hear about upstream releases on
-that route, watch [RooCodeInc/Roomote](https://github.com/RooCodeInc/Roomote) on
-GitHub with **Watch > Custom > Releases**.
+On both routes, admins see an update notice once the daily version check finds
+that the repository's latest GitHub Release is newer than the running version.
+Published images take the running version from `package.json`, and
+builds from a checkout take it from the newest release in `CHANGELOG.md`. With
+the default repository, no notice appears until this fork publishes a newer
+release of its own.
 
 ## Deployment Modes
 
