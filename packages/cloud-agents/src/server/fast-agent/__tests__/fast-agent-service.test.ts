@@ -51,6 +51,8 @@ const mocks = vi.hoisted(() => ({
   captureTurnSettled: vi.fn(),
   captureCapabilityOffer: vi.fn(),
   captureEvent: vi.fn(),
+  captureInstanceEvent: vi.fn(),
+  resolveModelRuntimeEnv: vi.fn(),
   markShutdownCloseoutPending: vi.fn(),
   markShutdownCloseoutSettled: vi.fn(),
   revokeMcpCapabilities: vi.fn(),
@@ -185,6 +187,7 @@ vi.mock('@roomote/sdk/server/platform-issue-reporting', () => ({
 
 vi.mock('@roomote/telemetry/server', () => ({
   captureEvent: mocks.captureEvent,
+  captureInstanceEvent: mocks.captureInstanceEvent,
 }));
 
 vi.mock('../fast-agent-session', () => ({
@@ -257,6 +260,7 @@ vi.mock('@roomote/db/server', () => ({
   lt: vi.fn((...values) => values),
   or: vi.fn((...values) => values),
   sql: vi.fn(),
+  fastAgentConversations: { id: 'id', model: 'model' },
   fastAgentParentEvents: {
     admission: 'admission',
     conversationId: 'conversationId',
@@ -268,6 +272,7 @@ vi.mock('@roomote/db/server', () => ({
     id: 'id',
   },
   getDeploymentTaskModelOptions: mocks.getTaskModelOptions,
+  resolveEffectiveModelRuntimeEnv: mocks.resolveModelRuntimeEnv,
   listCustomSkills: mocks.listCustomSkills,
   getCustomSkill: mocks.getCustomSkill,
   appendFastAgentMemory: mocks.appendMemory,
@@ -476,6 +481,7 @@ import {
   ACP_ENVELOPE_EVENT_TYPES,
   ACP_UI_TOOL_OUTPUT_MAX_CHARS,
   ALL_REPOSITORIES,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
   NO_REPOSITORIES,
   RunStatus,
 } from '@roomote/types';
@@ -635,6 +641,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       goal: null,
     });
     mocks.updateParentEventWhere.mockResolvedValue(undefined);
+    mocks.resolveModelRuntimeEnv.mockResolvedValue({});
     mocks.claimHumanFollowUpSteers.mockImplementation(
       async (ids: string[]) => new Set(ids),
     );
@@ -15652,6 +15659,91 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe('session model fallback', () => {
+    const codingModel = 'openrouter/coding-model';
+    const orchestrationModel = 'openrouter/orchestration-model';
+    const fallbackModel = 'openrouter/fallback-model';
+    const attemptedModels = () =>
+      mocks.generateText.mock.calls.map(([params]) => params.model);
+    const fallbackNotices = () =>
+      mocks.upsertMessage.mock.calls.flatMap(([{ message }]) => {
+        const notice = message.metadata?.[MODEL_FALLBACK_NOTICE_PAYLOAD_KEY];
+        return notice ? [notice] : [];
+      });
+
+    beforeEach(() => {
+      mocks.updateParentEventWhere.mockReturnValue({
+        returning: vi.fn().mockResolvedValue([{ id: 'conversation-1' }]),
+      });
+      mocks.classifyInferenceError.mockReturnValue({
+        message: 'The inference provider rejected these credentials.',
+        reason: 'invalid_credentials',
+        retryable: false,
+      });
+      mocks.generateText.mockImplementation(
+        async (params, _session, options) => {
+          if (params.model !== fallbackModel) {
+            throw Object.assign(new Error('Invalid API key.'), {
+              data: { statusCode: 401, message: 'Invalid API key.' },
+            });
+          }
+          await options.onSessionReady('opencode-session-2');
+          options.onPromptStarted?.();
+          await invokeTool(nativeToolNames.sendChatReply, {
+            purpose: 'closeout',
+            message: 'Answered by the fallback.',
+          });
+          return '';
+        },
+      );
+    });
+
+    it.each([
+      {
+        name: 'the inherited coding model',
+        env: { R_MODEL: codingModel },
+        fromModelId: codingModel,
+      },
+      {
+        name: 'an explicit orchestration model',
+        env: {
+          R_MODEL: codingModel,
+          R_ORCHESTRATION_MODEL: orchestrationModel,
+        },
+        fromModelId: orchestrationModel,
+      },
+    ])('switches away from $name', async ({ env, fromModelId }) => {
+      mocks.resolveModelRuntimeEnv.mockResolvedValue({
+        ...env,
+        R_ORCHESTRATION_MODEL_FALLBACK: fallbackModel,
+      });
+
+      await expect(
+        answerFastAgentQuestion({ ...baseParams, adapter: callbacks() }),
+      ).resolves.toBe('Answered by the fallback.');
+
+      expect(attemptedModels()).toEqual([undefined, fallbackModel]);
+      expect(fallbackNotices()).toEqual([
+        expect.objectContaining({ fromModelId, toModelId: fallbackModel }),
+      ]);
+    });
+
+    it('does not switch when the inherited coding model is the fallback', async () => {
+      mocks.resolveModelRuntimeEnv.mockResolvedValue({
+        R_MODEL: fallbackModel,
+        R_ORCHESTRATION_MODEL_FALLBACK: fallbackModel,
+      });
+
+      await answerFastAgentQuestion({
+        ...baseParams,
+        adapter: callbacks(),
+      }).catch(() => undefined);
+
+      expect(attemptedModels()).toEqual([undefined]);
+      expect(fallbackNotices()).toEqual([]);
     });
   });
 

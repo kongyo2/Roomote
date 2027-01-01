@@ -7368,20 +7368,22 @@ export async function answerFastAgentQuestion({
                 return true;
               },
               switchToFallback: async (error, _failure, retriesUsed) => {
-                if (
-                  orchestrationFallbackUsed ||
-                  !orchestrationFallbackModel ||
-                  orchestrationFallbackModel === model
-                ) {
+                if (orchestrationFallbackUsed || !orchestrationFallbackModel) {
+                  return false;
+                }
+                // "Same as coding model" leaves R_ORCHESTRATION_MODEL unset;
+                // the request then runs on the coding model.
+                const fromModel =
+                  model ??
+                  modelRuntimeEnv.R_ORCHESTRATION_MODEL ??
+                  modelRuntimeEnv.R_MODEL;
+                if (!fromModel || fromModel === orchestrationFallbackModel) {
                   return false;
                 }
                 const trigger = classifyModelFallbackTrigger(error, {
                   retriesUsed,
                 });
                 if (!trigger) return false;
-                const fromModel =
-                  model ?? modelRuntimeEnv.R_ORCHESTRATION_MODEL;
-                if (!fromModel) return false;
                 const nextReasoning = REASONING_EFFORT_VALUES.includes(
                   orchestrationFallbackReasoning as ReasoningEffort,
                 )
