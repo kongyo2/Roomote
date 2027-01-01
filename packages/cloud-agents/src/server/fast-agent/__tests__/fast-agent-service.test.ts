@@ -15662,6 +15662,252 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     });
   });
 
+  describe('failed setup turns', () => {
+    const closeout =
+      'Could not authenticate with the configured inference provider. An administrator needs to reconnect or replace its credentials.';
+    const setupEvent = {
+      ...baseParams,
+      conversation: {
+        surface: 'web' as const,
+        workspaceId: 'user-1',
+        conversationId: 'setup-1',
+      },
+      turnSource: 'platform_event' as const,
+      platformEventKind: 'setup' as const,
+      platformEventVisibility: 'required' as const,
+      setupSession: true,
+    };
+    const visibleCloseouts = () =>
+      mocks.upsertMessage.mock.calls
+        .map(([input]) => input.message)
+        .filter(
+          (message) =>
+            message.role === 'assistant' &&
+            message.metadata?.purpose === 'closeout' &&
+            message.metadata?.visibleInTranscript !== false,
+        );
+    const expectOneRetryableError = (adapter: FastAgentTurnAdapter) => {
+      expect(adapter.postReply).toHaveBeenCalledOnce();
+      expect(adapter.postReply).toHaveBeenCalledWith(
+        expect.objectContaining({ purpose: 'closeout' }),
+      );
+      expect(visibleCloseouts()).toEqual([
+        expect.objectContaining({
+          metadata: expect.objectContaining({ setupTurnFailed: true }),
+        }),
+      ]);
+    };
+    const rejectCredentials = () => {
+      mocks.classifyInferenceError.mockReturnValue({
+        message: 'The inference provider rejected these credentials.',
+        reason: 'invalid_credentials',
+        retryable: false,
+      });
+      mocks.generateText.mockRejectedValue(new Error('APIError: 401'));
+    };
+
+    it('reports an outage once its bounded retries are spent', async () => {
+      vi.useFakeTimers();
+      try {
+        mocks.generateText.mockRejectedValue(
+          new Error('TypeError: fetch failed'),
+        );
+        const adapter = callbacks();
+
+        const settled = expect(
+          answerFastAgentQuestion({ ...setupEvent, adapter }),
+        ).resolves.toEqual(expect.any(String));
+        await vi.runAllTimersAsync();
+        await settled;
+
+        expectOneRetryableError(adapter);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports a provider rejection that survives its durable retry', async () => {
+      mocks.classifyInferenceError.mockReturnValue({
+        message: 'The inference provider rejected the request.',
+        reason: 'provider_error',
+        retryable: false,
+      });
+      mocks.generateText.mockRejectedValue(
+        new Error('BadRequestError: Invalid request'),
+      );
+      const adapter = callbacks({
+        requestDurableRetry: vi.fn().mockResolvedValue(undefined),
+      });
+
+      await expect(
+        answerFastAgentQuestion({
+          ...setupEvent,
+          adapter,
+          durableAdmission: { eventId: 'durable-row-1', inferenceRetries: 1 },
+          resumedAfterInferenceRetry: true,
+        }),
+      ).resolves.toEqual(expect.any(String));
+
+      expectOneRetryableError(adapter);
+      expect(mocks.scheduleDurableRetry).not.toHaveBeenCalled();
+      expect(mocks.markDurableDelivered).toHaveBeenCalledWith('durable-row-1');
+    });
+
+    it('reports a failure outside inference without exposing its detail', async () => {
+      mocks.runSession.mockRejectedValue(new Error('internal detail'));
+      const adapter = callbacks();
+
+      await expect(
+        answerFastAgentQuestion({
+          ...setupEvent,
+          adapter,
+          durableAdmission: { eventId: 'durable-row-1' },
+        }),
+      ).resolves.toBe(
+        'I hit an error while handling that request. Please try again in a moment.',
+      );
+
+      expectOneRetryableError(adapter);
+      expect(mocks.markDurableDelivered).toHaveBeenCalledWith('durable-row-1');
+    });
+
+    it('leaves a failure before the conversation loads to queue recovery', async () => {
+      mocks.getSession.mockRejectedValueOnce(new Error('database unavailable'));
+      const adapter = callbacks();
+
+      await expect(
+        answerFastAgentQuestion({ ...setupEvent, adapter }),
+      ).rejects.toThrow('database unavailable');
+
+      expect(adapter.postReply).not.toHaveBeenCalled();
+    });
+
+    it('repeats an error the conversation already ends with', async () => {
+      rejectCredentials();
+      mocks.getSession.mockResolvedValueOnce({
+        id: 'conversation-1',
+        compatibilityMessages: [{ role: 'assistant', content: closeout }],
+        openCodeSessionId: null,
+      });
+      const adapter = callbacks();
+
+      await expect(
+        answerFastAgentQuestion({ ...setupEvent, adapter }),
+      ).resolves.toBe(closeout);
+
+      expectOneRetryableError(adapter);
+    });
+
+    describe('answering a question', () => {
+      const answerEvent = {
+        ...setupEvent,
+        platformEventKind: 'input_response' as const,
+      };
+
+      it('reports a failure outside inference in the setup session', async () => {
+        mocks.runSession.mockRejectedValue(new Error('internal detail'));
+        const adapter = callbacks();
+
+        await expect(
+          answerFastAgentQuestion({
+            ...answerEvent,
+            adapter,
+            durableAdmission: { eventId: 'durable-row-1' },
+          }),
+        ).resolves.toBe(
+          'I hit an error while handling that request. Please try again in a moment.',
+        );
+
+        expectOneRetryableError(adapter);
+        expect(mocks.markDurableDelivered).toHaveBeenCalledWith(
+          'durable-row-1',
+        );
+      });
+
+      it('leaves a failure in any other session to queue recovery', async () => {
+        mocks.runSession.mockRejectedValue(new Error('internal detail'));
+        const adapter = callbacks();
+
+        await expect(
+          answerFastAgentQuestion({
+            ...answerEvent,
+            setupSession: false,
+            adapter,
+          }),
+        ).rejects.toThrow('internal detail');
+
+        expect(adapter.postReply).not.toHaveBeenCalled();
+        expect(visibleCloseouts()).toEqual([]);
+      });
+
+      it.each([true, false])(
+        'repeats the last error only in the setup session (setupSession=%s)',
+        async (setupSession) => {
+          rejectCredentials();
+          mocks.getSession.mockResolvedValueOnce({
+            id: 'conversation-1',
+            compatibilityMessages: [{ role: 'assistant', content: closeout }],
+            openCodeSessionId: null,
+          });
+          const adapter = callbacks();
+
+          await expect(
+            answerFastAgentQuestion({ ...answerEvent, setupSession, adapter }),
+          ).resolves.toBe(closeout);
+
+          expect(adapter.postReply).toHaveBeenCalledTimes(setupSession ? 1 : 0);
+        },
+      );
+    });
+
+    it('stays pending without an error while a durable retry is scheduled', async () => {
+      vi.useFakeTimers();
+      try {
+        mocks.getUnifiedSession.mockResolvedValue({ id: 'session-1' });
+        mocks.generateText.mockRejectedValue(
+          new Error('TypeError: fetch failed'),
+        );
+        const adapter = callbacks({
+          requestDurableRetry: vi.fn().mockResolvedValue(undefined),
+        });
+
+        const settled = expect(
+          answerFastAgentQuestion({
+            ...setupEvent,
+            adapter,
+            durableAdmission: { eventId: 'durable-row-1' },
+          }),
+        ).rejects.toBeInstanceOf(FastAgentDurableRetryScheduledError);
+        await vi.runAllTimersAsync();
+        await settled;
+
+        expect(adapter.postReply).not.toHaveBeenCalled();
+        expect(visibleCloseouts()).toEqual([]);
+        expect(mocks.markDurableDelivered).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([true, false])(
+      'marks a failed reply as retryable only in the setup session (setupSession=%s)',
+      async (setupSession) => {
+        rejectCredentials();
+
+        await answerFastAgentQuestion({
+          ...baseParams,
+          setupSession,
+          adapter: callbacks(),
+        });
+
+        expect(visibleCloseouts()).toHaveLength(1);
+        expect(visibleCloseouts()[0]?.metadata?.setupTurnFailed).toBe(
+          setupSession ? true : undefined,
+        );
+      },
+    );
+  });
+
   describe('session model fallback', () => {
     const codingModel = 'openrouter/coding-model';
     const orchestrationModel = 'openrouter/orchestration-model';

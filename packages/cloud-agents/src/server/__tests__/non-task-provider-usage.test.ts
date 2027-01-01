@@ -3346,6 +3346,16 @@ describe('resolveOpenCodeSmallModel', () => {
       true,
     ],
     [{ status: 429, extra: { isRetryable: false } }, 'provider_error', false],
+    [
+      { name: 'APIError', data: { statusCode: 401, isRetryable: false } },
+      'invalid_credentials',
+      false,
+    ],
+    ...[400, 403, 404].map((statusCode): [unknown, string, boolean] => [
+      { name: 'APIError', data: { statusCode, isRetryable: false } },
+      'provider_error',
+      false,
+    ]),
     [{ status: 429, isRetryable: 'false' }, 'rate_limited', true],
     [{ status: 429, isRetryable: 0 }, 'rate_limited', true],
     [

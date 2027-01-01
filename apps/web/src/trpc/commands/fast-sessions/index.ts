@@ -185,7 +185,9 @@ type WebFastAgentTurnInput = {
   };
   /** Skip an idempotent platform turn only after it has a durable terminal
    * response. The synthetic prompt is deliberately not a completion marker:
-   * it is persisted before inference and must remain retryable after failure. */
+   * it is persisted before inference and must remain retryable after failure.
+   * An error closeout is a completion: the user resumes from it, so status
+   * polling does not rerun the same failing inference. */
   skipIfTurnCompleted?: { conversationId: string; turnId: string };
   setupSnapshot?: string;
   setupSession?: boolean;

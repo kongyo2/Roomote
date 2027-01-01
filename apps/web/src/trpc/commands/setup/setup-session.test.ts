@@ -42,6 +42,7 @@ import {
   eq,
   fastAgentConversations,
   fastAgentMessages,
+  fastAgentParentEvents,
   sessions,
   userFactory,
   users,
@@ -1127,6 +1128,73 @@ describe('optional setup integration discovery', () => {
       'capability_milestone_correction',
     );
     expect(mocks.schedule.mock.calls[1]![0].question).toContain('integrations');
+  });
+
+  async function insertAssistantCloseout(
+    eventId: string,
+    metadata: Record<string, unknown>,
+  ) {
+    await db.insert(fastAgentMessages).values({
+      conversationId,
+      eventId,
+      turnId: eventId,
+      turnSeq: 0,
+      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      role: 'assistant',
+      ts: ts++,
+      source: 'web',
+      metadata: { visibleInTranscript: true, purpose: 'closeout', ...metadata },
+      payload: {},
+    });
+  }
+
+  it('waits for the user after a failed setup turn instead of correcting it', async () => {
+    await reconcileSetupPlatformEvents(auth);
+    const { onTurnSettled } =
+      mocks.schedule.mock.calls[0]![0].adapterExtensions;
+    await insertAssistantCloseout('failed', { setupTurnFailed: true });
+    await insertAssistantCloseout('hidden', { visibleInTranscript: false });
+
+    await onTurnSettled();
+    expect(mocks.schedule).toHaveBeenCalledTimes(1);
+
+    await insertAssistantCloseout('recovered', {});
+    await onTurnSettled();
+    expect(mocks.schedule).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not correct a milestone while a turn is still pending', async () => {
+    await reconcileSetupPlatformEvents(auth);
+    const { onTurnSettled } =
+      mocks.schedule.mock.calls[0]![0].adapterExtensions;
+    const [pending] = await db
+      .insert(fastAgentParentEvents)
+      .values({
+        conversationId,
+        eventKey: `pending:${conversationId}`,
+        parent: {
+          sessionId: conversationId,
+          conversation: {
+            surface: 'web',
+            workspaceId: auth.userId,
+            conversationId: `setup-test:${auth.userId}`,
+          },
+        },
+        event: { type: 'human_follow_up' },
+        admission: 'inline',
+        retryAt: new Date(Date.now() + 60_000),
+      })
+      .returning();
+
+    await onTurnSettled();
+    expect(mocks.schedule).toHaveBeenCalledTimes(1);
+
+    await db
+      .update(fastAgentParentEvents)
+      .set({ deliveredAt: new Date() })
+      .where(eq(fastAgentParentEvents.id, pending!.id));
+    await onTurnSettled();
+    expect(mocks.schedule).toHaveBeenCalledTimes(2);
   });
 
   it('counts every selected launch call as attempted even when launches fail', async () => {

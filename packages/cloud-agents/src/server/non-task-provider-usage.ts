@@ -3038,6 +3038,15 @@ export function classifyNonTaskInferenceError(
   }
 
   if (isInferenceErrorExplicitlyNonRetryable(inferenceError)) {
+    // SDKs also mark a 401 non-retryable, but it identifies the credentials
+    // as the problem, so it keeps its specific reason.
+    if (statusCode === 401) {
+      return {
+        message: 'The inference provider rejected these credentials.',
+        reason: 'invalid_credentials',
+        retryable: false,
+      };
+    }
     return {
       message: 'The inference provider rejected the request.',
       reason: 'provider_error',

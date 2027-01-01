@@ -18,6 +18,7 @@ import {
   FastSessionTranscript,
   pendingResponseReducer,
 } from './FastSessionTranscript';
+import { replyToFastSessionInputSchema } from '@/trpc/commands/fast-sessions/input';
 import { isRequestUserInputResponseRepresentedByCanonicalReceipt } from '@/lib/setup-receipt-transcript';
 import { SessionRunningTaskCountContext } from './session-task-panel-context';
 import {
@@ -4210,6 +4211,148 @@ describe('FastSessionTranscript', () => {
         name: 'Open conversation image attachment 1',
       }),
     ).toHaveLength(1);
+  });
+
+  describe('failed setup turn', () => {
+    const sessionId = '6a1f8f1e-0000-4000-8000-000000000030';
+    const failedMessageId = '6a1f8f1e-0000-4000-8000-000000000031';
+    const failedSetupMessage = () => {
+      const message = textMessage({
+        id: failedMessageId,
+        role: 'assistant',
+        text: 'The inference provider rejected the request.',
+        ts: 2,
+      });
+      return {
+        ...message,
+        metadata: { ...message.metadata, setupTurnFailed: true },
+      };
+    };
+    const retryButton = () => screen.queryByRole('button', { name: 'Retry' });
+
+    it('retries once with the current model and a stable id', async () => {
+      replyMutate.mockResolvedValue({ success: true, admission: 'turn' });
+      render(
+        <FastSessionTranscript
+          sessionId={sessionId}
+          sessionModel="openrouter/z-ai/glm-5.2"
+          sessionReasoningEffort="high"
+          initialMessages={[failedSetupMessage()]}
+          canReply
+        />,
+      );
+
+      fireEvent.click(retryButton()!);
+
+      await waitFor(() => expect(replyMutate).toHaveBeenCalledOnce());
+      expect(replyMutate).toHaveBeenCalledWith({
+        sessionId,
+        clientMessageId: failedMessageId,
+        text: 'Try that setup step again.',
+        model: 'openrouter/z-ai/glm-5.2',
+        reasoningEffort: 'high',
+      });
+      // The mutation is mocked, so check the server would accept the input.
+      expect(
+        replyToFastSessionInputSchema.safeParse(replyMutate.mock.calls[0]![0])
+          .error,
+      ).toBeUndefined();
+      expect(
+        await screen.findByText('Try that setup step again.'),
+      ).toBeInTheDocument();
+      expect(retryButton()).toBeNull();
+    });
+
+    it('keeps the action available when the retry cannot be sent', async () => {
+      replyMutate.mockRejectedValue(new Error('offline'));
+      render(
+        <FastSessionTranscript
+          sessionId="session-1"
+          initialMessages={[failedSetupMessage()]}
+          canReply
+        />,
+      );
+
+      fireEvent.click(retryButton()!);
+
+      expect(await screen.findByText('Message not sent')).toBeInTheDocument();
+      expect(retryButton()).toBeInTheDocument();
+    });
+
+    it('ignores later receipts and hidden messages', () => {
+      render(
+        <FastSessionTranscript
+          sessionId="session-1"
+          initialMessages={[
+            failedSetupMessage(),
+            textMessage({
+              id: 'receipt',
+              role: 'user',
+              text: 'Connected GitHub.',
+              ts: 3,
+              inputKind: SETUP_RECEIPT_INPUT_KIND,
+            }),
+            textMessage({
+              id: 'hidden',
+              role: 'assistant',
+              text: 'Hidden notice',
+              ts: 4,
+              visible: false,
+            }),
+          ]}
+          canReply
+        />,
+      );
+
+      expect(retryButton()).toBeInTheDocument();
+    });
+
+    it('is hidden without reply access or once the conversation moves on', () => {
+      const laterReply = textMessage({
+        id: 'later-reply',
+        role: 'assistant',
+        text: 'Setup continues.',
+        ts: 4,
+      });
+      const { unmount } = render(
+        <FastSessionTranscript
+          sessionId="session-1"
+          initialMessages={[failedSetupMessage()]}
+        />,
+      );
+      expect(retryButton()).toBeNull();
+      unmount();
+
+      render(
+        <FastSessionTranscript
+          sessionId="session-1"
+          initialMessages={[failedSetupMessage(), laterReply]}
+          canReply
+        />,
+      );
+      expect(retryButton()).toBeNull();
+    });
+
+    it('is hidden after a later human message that has no reply yet', () => {
+      render(
+        <FastSessionTranscript
+          sessionId="session-1"
+          initialMessages={[
+            failedSetupMessage(),
+            textMessage({
+              id: 'later-human',
+              role: 'user',
+              text: 'I changed the key.',
+              ts: 3,
+            }),
+            // Tool activity ends the pending state without a new reply.
+            keyRequestMessage(4, '6a1f8f1e-0000-4000-8000-000000000020'),
+          ]}
+          canReply
+        />,
+      );
+      expect(retryButton()).toBeNull();
+    });
   });
 
   it('keeps the drafted reply when the send fails', async () => {
