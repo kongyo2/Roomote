@@ -26,6 +26,9 @@ x-roomote-env: &roomote-env
   # select the application defaults.
   ROOMOTE_REPO: ${ROOMOTE_REPO:-}
   R_PING_BASE_URL: ${R_PING_BASE_URL:-}
+  # Development and preview environments use the Ping endpoint only when this is
+  # true.
+  ROOMOTE_FORCE_TELEMETRY: ${ROOMOTE_FORCE_TELEMETRY:-}
   R_CURATED_INTEGRATIONS_DISABLED: ${R_CURATED_INTEGRATIONS_DISABLED:-false}
   # The Brain: optional provider keys for the shared memory agents consult.
   # They power the brain service's embeddings and synthesis; an enabled Brain

@@ -271,6 +271,20 @@ test('every Compose file passes the upstream service opt-ins to the app', () => 
       );
     }
   }
+
+  // Only these files can run a development or preview app environment, where
+  // the Ping endpoint also needs the force flag.
+  for (const path of [
+    'compose/docker-compose.prod.yml',
+    '../docker-compose.self-host.yml',
+  ]) {
+    assert.ok(
+      readDeployFile(path).includes(
+        '\n  ROOMOTE_FORCE_TELEMETRY: ${ROOMOTE_FORCE_TELEMETRY:-}\n',
+      ),
+      `${path} must pass ROOMOTE_FORCE_TELEMETRY through`,
+    );
+  }
 });
 
 test('the installer keeps a customized preview TLS snippet until the TLS mode changes', () => {

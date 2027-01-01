@@ -61,6 +61,9 @@ x-roomote-base-env: &roomote-base-env
   # select the application defaults.
   ROOMOTE_REPO: ${ROOMOTE_REPO:-}
   R_PING_BASE_URL: ${R_PING_BASE_URL:-}
+  # Development and preview environments use the Ping endpoint only when this is
+  # true.
+  ROOMOTE_FORCE_TELEMETRY: ${ROOMOTE_FORCE_TELEMETRY:-}
   R_GITHUB_ADDITIONAL_APP_SLUGS: ${R_GITHUB_ADDITIONAL_APP_SLUGS:-}
   TRPC_URL: ${TRPC_URL:-https://${ROOMOTE_APP_DOMAIN:?ROOMOTE_APP_DOMAIN is required}/_roomote-api}
   # Azure Container Apps sandbox provider. In the base anchor so controller,
