@@ -79,8 +79,16 @@ describe('completeOnboardingCommand', () => {
     vi.clearAllMocks();
   });
 
-  it('subscribes by default with the onboarding source', async () => {
+  it('does not subscribe without an explicit choice', async () => {
     await completeOnboardingCommand(buildAuth());
+
+    expect(mockSubscribe).not.toHaveBeenCalled();
+  });
+
+  it('subscribes after an explicit opt-in with the onboarding source', async () => {
+    await completeOnboardingCommand(buildAuth(), {
+      productUpdatesEnabled: true,
+    });
 
     expect(mockSubscribe).toHaveBeenCalledWith(
       'user@example.com',
@@ -99,9 +107,11 @@ describe('completeOnboardingCommand', () => {
   it('excludes Cloud admins but retains Cloud non-admin eligibility', async () => {
     await completeOnboardingCommand(
       buildAuth({ cloudEnabled: true, isAdmin: true }),
+      { productUpdatesEnabled: true },
     );
     await completeOnboardingCommand(
       buildAuth({ cloudEnabled: true, isAdmin: false }),
+      { productUpdatesEnabled: true },
     );
 
     expect(mockSubscribe).toHaveBeenCalledTimes(1);

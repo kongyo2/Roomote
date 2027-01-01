@@ -274,7 +274,7 @@ export async function completeOnboardingCommand(
     .where(eq(users.id, userId));
 
   if (
-    (input?.productUpdatesEnabled ?? true) &&
+    input?.productUpdatesEnabled === true &&
     !(auth.cloudEnabled && auth.isAdmin)
   ) {
     void subscribeToProductUpdates(auth.primaryEmail, 'onboarding');
