@@ -34,6 +34,16 @@ Without that endpoint, no telemetry is sent. It is designed so that
 Roomote-generated identifiers and the payload cannot identify your company,
 users, code, or repositories. Self-hosted deployments never send it.
 
+## Information you choose to send
+
+When `R_PING_BASE_URL` is configured, any deployment can also send the
+following to that endpoint. Neither is part of anonymous telemetry:
+
+- **Platform issue reports** — sent after an admin confirms **Send to Roomote**
+  for a report
+- **Product update subscriptions** — a user's account email, sent when they
+  finish onboarding with the product updates checkbox selected
+
 ## What gets sent
 
 A managed deployment with a configured Ping endpoint sends:

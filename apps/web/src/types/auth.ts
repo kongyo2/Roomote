@@ -21,9 +21,9 @@ export type AuthorizedUser = {
   primaryEmail: string | null;
   isAdmin: boolean;
   /**
-   * Whether anonymous analytics is active for this deployment (admin
-   * setting enabled AND the environment allows telemetry). Drives whether
-   * the client tracking module is loaded at all.
+   * Whether anonymous analytics is active for this deployment (Roomote
+   * Cloud only, AND the environment allows telemetry). Drives whether the
+   * client tracking module is loaded at all.
    */
   anonymousAnalyticsEnabled: boolean;
   /** Whether this deployment uses Roomote Cloud-only behavior. */

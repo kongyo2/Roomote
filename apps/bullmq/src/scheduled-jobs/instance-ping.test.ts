@@ -65,7 +65,7 @@ describe('instancePingJob', () => {
     expect(mocks.recordLatestKnownVersion).not.toHaveBeenCalled();
   });
 
-  it('skips the report after analytics opt-out', async () => {
+  it('skips the report when anonymous analytics is disabled', async () => {
     mocks.isAnonymousAnalyticsEnabled.mockResolvedValue(false);
 
     await instancePingJob();

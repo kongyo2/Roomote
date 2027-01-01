@@ -375,13 +375,13 @@ export const deploymentSettings = pgTable('deployment_settings', {
   // getInstanceAnalyticsId). Stable across versions, never derived from any
   // customer data, and never editable through any user-facing mutation.
   instanceAnalyticsId: text('instance_analytics_id'),
-  // Latest released app version reported by the Ping version-check endpoint.
-  // Read by the in-app "update available" notice for self-host admins.
+  // Latest released app version published on GitHub Releases. Read by
+  // the in-app "update available" notice for self-host admins.
   latestKnownVersion: text('latest_known_version'),
   latestVersionCheckedAt: timestamp('latest_version_checked_at'),
   // Last release positively recorded by the deployment workflow after its
   // readiness checks passed. This is intentionally separate from the latest
-  // release advertised by Ping above.
+  // published release above.
   installedReleaseVersion: text('installed_release_version'),
   installedReleaseRecordedAt: timestamp('installed_release_recorded_at'),
   setupCompletedAt: timestamp('setup_completed_at'),

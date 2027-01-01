@@ -5,8 +5,7 @@
  * - Telemetry must never throw into product code paths and never block them.
  * - Events are droppable: no persistence, no retries, short timeouts.
  * - Nothing leaves the process unless the environment gate allows it, and
- *   analytics events additionally require the admin-controlled opt-out
- *   setting to be enabled.
+ *   analytics events additionally require a Roomote Cloud deployment.
  */
 
 import { Env, isRoomoteCloudEnabled } from '@roomote/env';
