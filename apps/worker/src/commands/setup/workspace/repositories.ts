@@ -8,6 +8,7 @@ import {
   writeRepositoriesManifest,
 } from '../../../workspace/on-demand-repositories';
 import { discoverRepoLocalSkills } from '../../../workspace/repo-local-skills';
+import { REPO_PREPARATION_CONCURRENCY } from '../../../workspace/repository-preparation-concurrency';
 import {
   ignoreGuardedRepositories,
   resolveGuardedRepositoryNames,
@@ -25,9 +26,6 @@ import {
 } from './repository-preparation';
 import { applyEnvironmentEnvVars, createWorkspaceManager } from './shared';
 import { timedStep } from '../logging';
-
-// Limit concurrent repository preparations to avoid overwhelming system resources.
-const REPO_PREPARATION_CONCURRENCY = 5;
 
 function summarizeSkippedRepositories(
   skippedRepositories: RepositoryPreparationIssue[],

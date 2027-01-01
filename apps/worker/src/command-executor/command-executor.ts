@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'crypto';
-import { appendFileSync, readFileSync } from 'fs';
+import { appendFileSync, readdirSync, readFileSync } from 'fs';
 import { basename, join, relative } from 'path';
 
-import { execa, ExecaError } from 'execa';
+import { execa, ExecaError, type ResultPromise } from 'execa';
 
 import { COMMAND_RETRY_DELAY_MS, type Command } from '@roomote/types';
 
@@ -356,14 +356,48 @@ export class CommandExecutor {
       console.log(`${tag} ${cmdLine}`);
     }
 
-    return execa(cmdLine, {
-      shell: '/bin/bash',
-      cwd: workingDir,
-      extendEnv: false,
-      env,
-      stdin: 'ignore',
-      timeout: command.timeout * 1000,
-    });
+    const timeoutMs = command.timeout * 1000;
+    let outcome: CommandOutcome = 'running';
+    let subprocess: ResultPromise | undefined;
+    let cleanup: Promise<void> | undefined;
+
+    // Armed before execa starts, so that it fires just before execa's own timer
+    // and records the process tree while the shell still links it together.
+    // Like execa, treat a timeout of 0 as no timeout.
+    const timer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            if (subprocess) {
+              cleanup = terminateTimedOutProcessTree(subprocess, () => outcome);
+            }
+          }, timeoutMs)
+        : undefined;
+
+    try {
+      const running = execa(cmdLine, {
+        shell: '/bin/bash',
+        cwd: workingDir,
+        extendEnv: false,
+        env,
+        stdin: 'ignore',
+        timeout: timeoutMs,
+      });
+      subprocess = running;
+
+      const result = await running;
+      outcome = 'completed';
+      return result;
+    } catch (error) {
+      outcome =
+        error instanceof ExecaError && error.timedOut
+          ? 'timedOut'
+          : 'completed';
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      // Wait, so that a retry never runs next to survivors of this attempt.
+      await cleanup;
+    }
   }
 
   private async sleep(ms: number): Promise<void> {
@@ -393,6 +427,196 @@ export class CommandExecutor {
           }),
         );
     });
+  }
+}
+
+type CommandOutcome = 'running' | 'completed' | 'timedOut';
+
+interface ProcessInfo {
+  pid: number;
+  parentPid: number;
+  state: string;
+  /** Distinguishes this process from a later one that reuses its pid. */
+  startTime: string;
+}
+
+const TIMEOUT_TERMINATION_GRACE_MS = 5_000;
+const TIMEOUT_SIGNAL_WAIT_MS = 1_000;
+const TIMEOUT_KILL_WAIT_MS = 1_000;
+const TIMEOUT_SIGNAL_POLL_MS = 10;
+const TIMEOUT_EXIT_POLL_MS = 50;
+
+/**
+ * Finish the timeout of a shell command. execa signals only the shell, and it
+ * settles only once the output pipes close. A child such as git's HTTP helper
+ * outlives the shell and keeps those pipes open, so without this cleanup the
+ * command would hang for as long as the child does.
+ *
+ * Must be called while the shell is alive: afterwards its children can no longer
+ * be found through it. Never rejects.
+ */
+async function terminateTimedOutProcessTree(
+  subprocess: ResultPromise,
+  getOutcome: () => CommandOutcome,
+): Promise<void> {
+  // The pid of a shell that was already reaped may belong to another process.
+  const shell =
+    subprocess.pid !== undefined &&
+    subprocess.exitCode === null &&
+    subprocess.signalCode === null
+      ? readProcess(subprocess.pid)
+      : undefined;
+  const descendants = shell ? listDescendants([shell.pid]) : [];
+
+  // Signal the children only after execa has signalled the shell. Otherwise the
+  // shell continues with the next part of the line, and can exit successfully.
+  await waitUntil(
+    () => subprocess.killed || getOutcome() !== 'running',
+    TIMEOUT_SIGNAL_WAIT_MS,
+    TIMEOUT_SIGNAL_POLL_MS,
+  );
+
+  if (getOutcome() === 'completed') {
+    return;
+  }
+
+  const tree = shell ? [shell, ...descendants] : [];
+
+  // Also picks up processes started since the last look, such as the next
+  // command of a shell that ignores SIGTERM.
+  const hasExited = () => {
+    const alive = tree.filter(isProcessAlive);
+
+    for (const found of listDescendants(alive.map(({ pid }) => pid))) {
+      if (!tree.some((known) => isSameProcess(known, found))) {
+        tree.push(found);
+      }
+    }
+
+    return !tree.some(isProcessAlive);
+  };
+
+  if (!hasExited()) {
+    // execa has signalled the shell itself.
+    signalProcesses(
+      tree.filter((entry) => entry !== shell),
+      'SIGTERM',
+    );
+    await waitUntil(
+      hasExited,
+      TIMEOUT_TERMINATION_GRACE_MS,
+      TIMEOUT_EXIT_POLL_MS,
+    );
+  }
+
+  // Parents come first, so they cannot react to the death of a child.
+  await waitUntil(
+    () => {
+      const exited = hasExited();
+      signalProcesses(tree, 'SIGKILL');
+      return exited;
+    },
+    TIMEOUT_KILL_WAIT_MS,
+    TIMEOUT_EXIT_POLL_MS,
+  );
+
+  // Give execa a moment to read the remaining output, then close the pipes. A
+  // process that left the tree before the timeout may still hold them open.
+  await waitUntil(
+    () => getOutcome() !== 'running',
+    TIMEOUT_EXIT_POLL_MS,
+    TIMEOUT_SIGNAL_POLL_MS,
+  );
+  subprocess.stdout?.destroy();
+  subprocess.stderr?.destroy();
+}
+
+async function waitUntil(
+  isDone: () => boolean,
+  maxWaitMs: number,
+  pollMs: number,
+): Promise<void> {
+  const deadline = Date.now() + maxWaitMs;
+
+  while (!isDone() && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
+/** Read a process from /proc. Returns undefined when it is gone or unreadable. */
+function readProcess(pid: number): ProcessInfo | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
+    // The command name comes before these fields and may itself contain `)`.
+    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    const [state, parentPid] = fields;
+    const startTime = fields[19];
+
+    return state && parentPid && startTime
+      ? { pid, parentPid: Number(parentPid), state, startTime }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** List all descendants, parents before children. Empty without /proc. */
+function listDescendants(rootPids: number[]): ProcessInfo[] {
+  if (rootPids.length === 0) {
+    return [];
+  }
+
+  let entries: string[];
+
+  try {
+    entries = readdirSync('/proc');
+  } catch {
+    return [];
+  }
+
+  const processes = entries
+    .filter((entry) => /^\d+$/.test(entry))
+    .map((entry) => readProcess(Number(entry)))
+    .filter((entry): entry is ProcessInfo => entry !== undefined);
+  const descendants: ProcessInfo[] = [];
+  let parentPids = new Set(rootPids);
+
+  while (parentPids.size > 0) {
+    const children = processes.filter(
+      (entry) =>
+        parentPids.has(entry.parentPid) && !descendants.includes(entry),
+    );
+    descendants.push(...children);
+    parentPids = new Set(children.map(({ pid }) => pid));
+  }
+
+  return descendants;
+}
+
+function isSameProcess(a: ProcessInfo, b: ProcessInfo): boolean {
+  return a.pid === b.pid && a.startTime === b.startTime;
+}
+
+function isProcessAlive(process: ProcessInfo): boolean {
+  const current = readProcess(process.pid);
+
+  return (
+    current !== undefined &&
+    isSameProcess(current, process) &&
+    !['Z', 'X'].includes(current.state)
+  );
+}
+
+function signalProcesses(
+  processes: ProcessInfo[],
+  signal: 'SIGTERM' | 'SIGKILL',
+): void {
+  for (const { pid } of processes.filter(isProcessAlive)) {
+    try {
+      process.kill(pid, signal);
+    } catch {
+      // The process exited in the meantime or belongs to another user.
+    }
   }
 }
 
