@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import {
   chmodSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -207,6 +208,50 @@ test('deployment fallbacks select the images of this distribution', () => {
     ),
     'host/roomote must fall back to the repository of this distribution',
   );
+});
+
+test('the deployer requires an image tag before it changes anything', (t) => {
+  const workDir = mkdtempSync(resolve(tmpdir(), 'roomote-deploy-'));
+  t.after(() => rmSync(workDir, { recursive: true, force: true }));
+  const envFile = resolve(workDir, 'customer.env');
+  writeFileSync(envFile, '');
+
+  // Without a token the script can never reach Terraform, even if the version
+  // check regresses.
+  const env = { ...process.env, ROOMOTE_DEPLOY_STATE_DIR: workDir };
+  delete env.ROOMOTE_VERSION;
+  delete env.DIGITALOCEAN_TOKEN;
+  delete env.DIGITALOCEAN_ACCESS_TOKEN;
+  const deploy = (extraArgs, extraEnv = {}) =>
+    spawnSync(
+      'bash',
+      [
+        resolve(deployRoot, 'scripts/deploy.sh'),
+        '--customer',
+        'test-customer',
+        '--domain',
+        'roomote.example.com',
+        '--env',
+        envFile,
+        '--ssh-key-fingerprint',
+        'aa:bb',
+        ...extraArgs,
+      ],
+      { encoding: 'utf8', env: { ...env, ...extraEnv } },
+    );
+
+  const missing = deploy([]);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /--version is required/);
+  assert.equal(existsSync(resolve(workDir, 'test-customer')), false);
+
+  for (const result of [
+    deploy(['--version', 'develop-01234567']),
+    deploy([], { ROOMOTE_VERSION: 'develop-01234567' }),
+  ]) {
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /set DIGITALOCEAN_TOKEN/);
+  }
 });
 
 test('the installer keeps a customized preview TLS snippet until the TLS mode changes', () => {

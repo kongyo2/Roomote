@@ -46,8 +46,8 @@ customers on the same VM or database.
 - Terraform 1.6+
 - `ssh` and `scp`
 - A DigitalOcean API token exported as `DIGITALOCEAN_TOKEN`
-- A GHCR image tag that has already been published, for example `v0.1.0` for
-  production or `develop-<short-sha>` for a preview soak
+- A GHCR image tag that has already been published, for example your own `v*`
+  tag for production or `develop-<short-sha>` for a preview soak
 - DNS control for the app and preview domains
 - An operator env file with production secrets
 
@@ -287,7 +287,7 @@ deploy/scripts/roomote-deploy create \
   --domain matt-test.roomote.dev \
   --provider digitalocean \
   --region nyc3 \
-  --version v0.1.0 \
+  --version <published-tag> \
   --env ./customer.env
 ```
 
@@ -299,7 +299,7 @@ deploy/scripts/roomote-deploy create \
   --domain matt-test.roomote.dev \
   --provider digitalocean \
   --region nyc3 \
-  --version v0.1.0 \
+  --version <published-tag> \
   --env ./customer.env \
   --manage-dns \
   --dns-zone roomote.dev
@@ -323,7 +323,7 @@ images first, then run:
 ```bash
 deploy/scripts/roomote-deploy upgrade \
   --customer matt-test \
-  --version v0.1.1
+  --version <published-tag>
 ```
 
 Rollback is the same command with the previous image tag:
@@ -331,7 +331,7 @@ Rollback is the same command with the previous image tag:
 ```bash
 deploy/scripts/roomote-deploy upgrade \
   --customer matt-test \
-  --version v0.1.0
+  --version <previous-tag>
 ```
 
 The upgrade command SSHes to the VM, refreshes the Compose and Caddy files under

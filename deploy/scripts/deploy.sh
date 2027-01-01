@@ -11,12 +11,13 @@ Required:
   --customer <slug>              Stable deployment slug
   --domain <host>                Public Roomote app hostname
   --env <file>                   Operator dotenv file copied to /opt/roomote/.env
+  --version <tag>                Published immutable Roomote image tag, for example
+                                 develop-<sha8> (or set ROOMOTE_VERSION)
 
 Options:
   --provider digitalocean        Only supported provider for V1
   --region <slug>                DigitalOcean region (default: nyc3)
   --droplet-size <slug>          DigitalOcean size (default: s-2vcpu-4gb)
-  --version <tag>                Immutable Roomote image tag (default: ROOMOTE_VERSION or v0.1.0)
   --preview-domain <host>        Dedicated preview hostname (default: flat
                                  <task>-<port>-preview.<domain> hostnames)
   --image-registry <host>        Registry (default: ghcr.io)
@@ -40,7 +41,7 @@ domain=''
 preview_domain=''
 preview_subdomain_suffix=''
 env_file=''
-roomote_version="${ROOMOTE_VERSION:-v0.1.0}"
+roomote_version="${ROOMOTE_VERSION:-}"
 image_registry='ghcr.io'
 image_namespace='kongyo2'
 database_mode='local'
@@ -142,6 +143,7 @@ done
 [ -n "$domain" ] || die "--domain is required"
 [ -n "$env_file" ] || die "--env is required"
 [ -f "$env_file" ] || die "env file not found: $env_file"
+[ -n "$roomote_version" ] || die "--version is required (or set ROOMOTE_VERSION): pass a published image tag such as develop-<sha8>"
 validate_slug "$customer"
 validate_domain "$domain"
 validate_tag "$roomote_version"
