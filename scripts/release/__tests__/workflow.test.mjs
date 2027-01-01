@@ -293,6 +293,50 @@ test('GHCR app and embedded worker use the checked-out build commit', () => {
   );
 });
 
+test('app runtime image bakes the worker image repository it was published with', () => {
+  const dockerfile = readFileSync(
+    join(repoRoot, '.docker/app/Dockerfile'),
+    'utf8',
+  );
+  const stage = dockerfile.split(' AS runtime-base\n')[1].split(/^FROM /m)[0];
+  assert.match(
+    stage,
+    /^ARG ROOMOTE_WORKER_IMAGE_REPO$[\s\S]*^ENV ROOMOTE_WORKER_IMAGE_REPO=\$\{ROOMOTE_WORKER_IMAGE_REPO\}$/m,
+  );
+});
+
+test('published app and worker images carry LICENSE and NOTICE', () => {
+  const appDockerfile = readFileSync(
+    join(repoRoot, '.docker/app/Dockerfile'),
+    'utf8',
+  );
+  const appStage = appDockerfile
+    .split(' AS runtime-app\n')[1]
+    .split(/^FROM /m)[0];
+  assert.match(appStage, /^COPY (?:--chown=\S+ )?LICENSE NOTICE \.\/$/m);
+
+  const workerDockerfile = readFileSync(
+    join(repoRoot, 'apps/worker/Dockerfile'),
+    'utf8',
+  );
+  assert.match(
+    workerDockerfile,
+    /^COPY LICENSE NOTICE \/usr\/share\/doc\/roomote\/$/m,
+  );
+
+  // The worker image job only runs for paths listed in this CI allowlist.
+  const ci = YAML.parse(
+    readFileSync(join(repoRoot, '.github/workflows/CI.yml'), 'utf8'),
+  );
+  const changes = Object.values(ci.jobs)
+    .flatMap((job) => job.steps ?? [])
+    .find((step) => step.run?.includes('worker_image_affected=true'));
+  const allowlist = changes.run.match(/^\s*(apps\/worker\/\*\S*)\)$/m)[1];
+  for (const file of ['LICENSE', 'NOTICE']) {
+    assert.ok(allowlist.split('|').includes(file));
+  }
+});
+
 test('GHCR release workflow announces only newly created releases in Discord', () => {
   const workflow = YAML.parse(
     readFileSync(join(repoRoot, '.github/workflows/publish-ghcr.yml'), 'utf8'),

@@ -101,10 +101,11 @@ Both worker-image variables are optional on published app images:
 when `DOCKER_WORKER_IMAGE` (and, for Modal, `MODAL_BASE_IMAGE_REF`) are
 unset, the app derives `<worker repo>:${RELEASE_VERSION}` from the release
 version baked into the app image — the publish workflow tags the app and
-worker images in lockstep. The worker repository defaults to
-`ghcr.io/roocodeinc/roomote-worker` and can be overridden with
-`ROOMOTE_WORKER_IMAGE_REPO` (for forks or registry mirrors). Explicit values
-always win over the derived default.
+worker images in lockstep. The worker repository is
+`ROOMOTE_WORKER_IMAGE_REPO`: an app image built with the build argument of that
+name carries it as the default, a runtime value overrides it (for example for a
+registry mirror), and `ghcr.io/roocodeinc/roomote-worker` applies when it is
+empty. Explicit values always win over the derived default.
 
 The optional Memory service follows the same release convention. With the
 `brain` Compose profile enabled and `GBRAIN_IMAGE` unset, production Compose

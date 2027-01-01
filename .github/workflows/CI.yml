@@ -66,8 +66,8 @@ jobs:
           fi
 
           # worker_image_affected: the worker image (apps/worker/Dockerfile)
-          # builds FROM ubuntu and copies only its installer plus the feature
-          # demo render manifest from outside apps/worker. The app image, by
+          # builds FROM ubuntu and copies only its installer, the feature demo
+          # render manifest, LICENSE and NOTICE from outside apps/worker. The app image, by
           # contrast, copies apps/worker (and packages the worker release), so a
           # worker-only change still rebuilds the app image.
           #
@@ -81,7 +81,7 @@ jobs:
           worker_image_affected=false
           while IFS= read -r path; do
             case "$path" in
-              apps/worker/*|.docker/sandbox/*|packages/cloud-agents/src/server/workflows/skills/standard/feature-demo/render/package.json|.dockerignore|.github/workflows/CI.yml)
+              apps/worker/*|.docker/sandbox/*|packages/cloud-agents/src/server/workflows/skills/standard/feature-demo/render/package.json|LICENSE|NOTICE|.dockerignore|.github/workflows/CI.yml)
                 worker_image_affected=true
                 ;;
             esac
