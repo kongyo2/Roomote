@@ -16,6 +16,7 @@ import {
 import {
   ACP_ENVELOPE_EVENT_TYPES,
   MEMORY_SAVED_EVENT_TEXT,
+  formatErrorForLog,
   type FastAgentConversationOwner,
   type ReasoningEffort,
   type RunStatus,
@@ -307,10 +308,19 @@ export async function postFastAgentAbandonedSetupTurnNotice({
 
   // OpenCode's own transcript lacks this notice. Record it in the history the
   // model context is rebuilt from, and forget the native session so the next
-  // turn rebuilds from that history and can make sense of a retry.
-  await appendFastAgentVisibleMessages({
-    sessionId,
-    messages: [{ role: 'assistant', content: [{ type: 'text', text }] }],
-  });
+  // turn rebuilds from that history. Only the failure is recorded: like any
+  // platform turn's input, an answer the user submitted is not in that history,
+  // so after a retry the model may have to ask for it again.
+  try {
+    await appendFastAgentVisibleMessages({
+      sessionId,
+      messages: [{ role: 'assistant', content: [{ type: 'text', text }] }],
+    });
+  } catch (error) {
+    // The notice is already visible and a later call would not get this far.
+    console.error(
+      `[Fast Agent] Failed to mirror abandoned setup turn notice ${turnId}: ${formatErrorForLog(error)}`,
+    );
+  }
   await setFastAgentOpenCodeSession({ sessionId, openCodeSessionId: null });
 }
