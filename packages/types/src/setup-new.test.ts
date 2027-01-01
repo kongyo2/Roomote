@@ -173,3 +173,88 @@ describe('setup-session metadata', () => {
     ).toBeNull();
   });
 });
+
+import {
+  normalizeSetupModeChoice,
+  resolveSetupProgressMode,
+  SETUP_MODES,
+} from './setup-new';
+
+describe('normalizeSetupModeChoice', () => {
+  const chosenAt = '2026-09-09T12:00:00.000Z';
+
+  it.each(SETUP_MODES)('preserves a stored %s choice', (mode) => {
+    const choice = { mode, chosenAt, setupSessionId: 'session' };
+
+    expect(normalizeSetupModeChoice(choice)).toEqual(choice);
+  });
+
+  it('drops keys that are not part of the choice', () => {
+    expect(
+      normalizeSetupModeChoice({
+        mode: 'manual',
+        chosenAt,
+        setupSessionId: null,
+        extra: true,
+      }),
+    ).toEqual({ mode: 'manual', chosenAt, setupSessionId: null });
+  });
+
+  it.each([undefined, null, 42, {}, ''])(
+    'reads the session id %j as no linked session',
+    (setupSessionId) => {
+      expect(
+        normalizeSetupModeChoice({ mode: 'manual', chosenAt, setupSessionId }),
+      ).toEqual({ mode: 'manual', chosenAt, setupSessionId: null });
+    },
+  );
+
+  it.each([
+    ['nothing stored', undefined],
+    ['null', null],
+    ['a bare mode', 'manual'],
+    ['an array', [{ mode: 'manual', chosenAt }]],
+    ['a missing mode', { chosenAt }],
+    ['an unknown mode', { mode: 'automatic', chosenAt }],
+    ['a derived mode', { mode: 'completed', chosenAt }],
+    ['a missing time', { mode: 'manual' }],
+    ['an invalid time', { mode: 'manual', chosenAt: 'yesterday' }],
+    ['a non-string time', { mode: 'manual', chosenAt: 1 }],
+  ])('returns null for %s', (_label, value) => {
+    expect(normalizeSetupModeChoice(value)).toBeNull();
+  });
+});
+
+describe('resolveSetupProgressMode', () => {
+  it.each([
+    // choice, live session, expected
+    [null, false, 'choice'],
+    [null, true, 'guided'],
+    ['guided', false, 'choice'],
+    ['guided', true, 'guided'],
+    ['manual', false, 'manual'],
+    ['manual', true, 'manual'],
+    ['finished', false, 'choice'],
+    ['finished', true, 'guided'],
+  ] as const)(
+    'derives the mode for choice %s and live session %s as %s',
+    (mode, hasLiveSetupSession, expected) => {
+      const choice = mode ? { mode } : null;
+
+      expect(
+        resolveSetupProgressMode({
+          setupCompleted: false,
+          choice,
+          hasLiveSetupSession,
+        }),
+      ).toBe(expected);
+      expect(
+        resolveSetupProgressMode({
+          setupCompleted: true,
+          choice,
+          hasLiveSetupSession,
+        }),
+      ).toBe('completed');
+    },
+  );
+});
