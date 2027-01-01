@@ -48,6 +48,15 @@ export function buildSetupSessionSourceControlReturnTarget(input: {
   return `${url.pathname}${url.search}`;
 }
 
+/** Return target for source-control setup on `/setup`, outside a session. */
+export function buildManualSetupSourceControlReturnTarget(
+  input: { provider?: string | null } = {},
+): string {
+  const params = new URLSearchParams({ setup: 'source-control' });
+  if (input.provider) params.set('provider', input.provider);
+  return `/setup?${params.toString()}`;
+}
+
 export function resolveSourceControlOAuthReturnTarget({
   requestedTarget,
   setupOpen,

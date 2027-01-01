@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -22,7 +22,10 @@ import {
   GitBranch,
 } from '@/components/system';
 
-import { SetupSessionActionCard } from './SetupSessionActionCard';
+import {
+  SetupSessionActionCard,
+  type SetupCardPresentation,
+} from './SetupSessionActionCard';
 import { SourceControlConfiguration } from './SourceControlConfiguration';
 import { SourceControlConnection } from './SourceControlConnection';
 import { SourceControlProviderPicker } from './SourceControlProviderPicker';
@@ -31,26 +34,51 @@ import {
   type SourceControlCardStage,
 } from './source-control-card-stage';
 
+type SetupSourceControlCardReturn =
+  | {
+      sessionId: string;
+      buildReturnPath?: (provider: SourceControlProvider) => string;
+    }
+  | {
+      sessionId?: undefined;
+      buildReturnPath: (provider: SourceControlProvider) => string;
+    };
+
+function removeSourceControlSyncMarker() {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has('sync')) return;
+
+  url.searchParams.delete('sync');
+  window.history.replaceState(
+    null,
+    '',
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+}
+
 /**
- * Trusted source-control action for the conversational setup session.
+ * Trusted source-control action for first-run setup. Provider authorization
+ * returns to the setup session unless the caller supplies its own return path.
  *
  * Provider configuration remains trusted UI, but detailed provider-specific
  * instructions and credentials live in a dialog so they do not overwhelm the
- * conversation card.
+ * card.
  */
 export function SetupSessionSourceControlCardBody({
   sourceControlSetup,
   explicitlySelectedProvider,
   sessionId,
+  buildReturnPath,
   preferredProvider,
   onDismiss,
+  presentation = 'conversation',
 }: {
   sourceControlSetup: SetupSourceControlStatus;
   explicitlySelectedProvider: SourceControlProvider | null;
-  sessionId: string;
   preferredProvider?: SourceControlProvider;
   onDismiss?: () => void;
-}) {
+  presentation?: SetupCardPresentation;
+} & SetupSourceControlCardReturn) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -87,6 +115,11 @@ export function SetupSessionSourceControlCardBody({
       onError: (error) => toast.error(error.message),
     }),
   );
+  const refreshSetupStatus = useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: trpc.setupNew.status.queryKey(),
+    });
+  }, [queryClient, trpc]);
 
   const provider =
     activeProvider ??
@@ -98,10 +131,16 @@ export function SetupSessionSourceControlCardBody({
     sourceControlSetup.providers.find(
       (candidate) => candidate.provider === provider,
     )?.label ?? provider;
-  const returnPath = buildSetupSessionSourceControlReturnTarget({
-    sessionId,
-    provider,
-  });
+  const returnPath =
+    sessionId === undefined
+      ? buildReturnPath(provider)
+      : (buildReturnPath?.(provider) ??
+        buildSetupSessionSourceControlReturnTarget({ sessionId, provider }));
+  const dismiss =
+    onDismiss ??
+    (sessionId === undefined
+      ? null
+      : () => skipSourceControl.mutate({ sessionId }));
   const oauthError =
     searchParams.get(provider) === 'error'
       ? searchParams.get('reason') || `${provider} authorization was cancelled.`
@@ -113,18 +152,25 @@ export function SetupSessionSourceControlCardBody({
       : stage === 'config'
         ? `Set up ${providerLabel}`
         : `Authorize ${providerLabel}`;
-  const cardIntro =
+  const conversationIntro =
     stage === 'provider'
       ? 'Connect the service that hosts your repositories so I can work on your code.'
       : stage === 'config'
         ? `Add the ${providerLabel} app credentials. The detailed setup opens in a separate dialog.`
         : `Give me access to ${providerLabel} and sync the repositories I can work with.`;
+  const checklistIntro =
+    stage === 'provider'
+      ? 'Connect the service that hosts your repositories.'
+      : stage === 'config'
+        ? `Add the ${providerLabel} app credentials.`
+        : `Authorize ${providerLabel} and choose which repositories Roomote can use.`;
 
   return (
     <SetupSessionActionCard
       title={cardTitle}
       icon={<GitBranch />}
-      intro={cardIntro}
+      intro={presentation === 'checklist' ? checklistIntro : conversationIntro}
+      presentation={presentation}
     >
       {oauthError ? (
         <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
@@ -169,29 +215,26 @@ export function SetupSessionSourceControlCardBody({
       ) : (
         <SourceControlConnection
           sourceControlSetup={sourceControlSetup}
-          onContinue={() => {
-            void queryClient.invalidateQueries({
-              queryKey: trpc.setupNew.status.queryKey(),
-            });
-          }}
+          onContinue={refreshSetupStatus}
+          onRemoveSyncMarker={removeSourceControlSyncMarker}
           onBack={() => setStage('config')}
           returnPath={returnPath}
         />
       )}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={
-          saveSourceControlProviderChoice.isPending ||
-          skipSourceControl.isPending
-        }
-        onClick={() =>
-          onDismiss ? onDismiss() : skipSourceControl.mutate({ sessionId })
-        }
-      >
-        Not now
-      </Button>
+      {dismiss ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={
+            saveSourceControlProviderChoice.isPending ||
+            skipSourceControl.isPending
+          }
+          onClick={() => dismiss()}
+        >
+          Not now
+        </Button>
+      ) : null}
     </SetupSessionActionCard>
   );
 }

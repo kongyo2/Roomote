@@ -1,5 +1,6 @@
 import {
   addSourceControlOAuthResult,
+  buildManualSetupSourceControlReturnTarget,
   buildSetupSessionSourceControlReturnTarget,
   normalizeSourceControlOAuthReturnTarget,
   resolveSourceControlOAuthReturnTarget,
@@ -81,5 +82,45 @@ describe('source-control OAuth redirect handling', () => {
         'The user cancelled authorization.',
       ),
     ).toContain('reason=The+user+cancelled+authorization.');
+  });
+
+  it('builds a manual setup return target with and without a provider', () => {
+    expect(buildManualSetupSourceControlReturnTarget()).toBe(
+      '/setup?setup=source-control',
+    );
+    expect(
+      buildManualSetupSourceControlReturnTarget({ provider: 'bitbucket' }),
+    ).toBe('/setup?setup=source-control&provider=bitbucket');
+  });
+
+  it('marks a manual setup return for repository sync', () => {
+    expect(
+      addSourceControlOAuthResult(
+        buildManualSetupSourceControlReturnTarget({ provider: 'gitlab' }),
+        'gitlab',
+        'connected',
+      ),
+    ).toBe(
+      '/setup?setup=source-control&provider=gitlab&gitlab=connected&sync=1',
+    );
+  });
+
+  it('returns a manual setup flow to Settings only after setup completes', () => {
+    const requestedTarget = buildManualSetupSourceControlReturnTarget({
+      provider: 'gitea',
+    });
+
+    expect(
+      resolveSourceControlOAuthReturnTarget({
+        setupOpen: true,
+        requestedTarget,
+      }),
+    ).toBe(requestedTarget);
+    expect(
+      resolveSourceControlOAuthReturnTarget({
+        setupOpen: false,
+        requestedTarget,
+      }),
+    ).toBe(SOURCE_CONTROL_SETTINGS_PATH);
   });
 });

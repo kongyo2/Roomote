@@ -5,23 +5,40 @@ import type { ReactNode } from 'react';
 import { ArrowLeft, Button } from '@/components/system';
 
 /**
+ * Where a setup card is shown: as a message in the setup conversation, or
+ * inside a checklist row that already supplies the frame, icon, and title.
+ */
+export type SetupCardPresentation = 'conversation' | 'checklist';
+
+/**
  * Conversation-native action surface for trusted setup controls.
  *
  * Its proportions deliberately match the product-tip assistant message: setup
  * should feel like part of the conversation, not a full-page wizard embedded
- * inside one.
+ * inside one. In a checklist only the intro and the controls are rendered.
  */
 export function SetupSessionActionCard({
   title,
   icon,
   intro,
   children,
+  presentation = 'conversation',
 }: {
   title: string;
   icon: ReactNode;
   intro: ReactNode;
   children: ReactNode;
+  presentation?: SetupCardPresentation;
 }) {
+  if (presentation === 'checklist') {
+    return (
+      <div className="min-w-0 space-y-4 text-sm">
+        <div className="max-w-xl text-muted-foreground">{intro}</div>
+        {children}
+      </div>
+    );
+  }
+
   return (
     <section className="w-full max-w-2xl rounded-xl bg-card p-5 text-sm sm:p-6">
       <div className="flex items-start gap-3">
