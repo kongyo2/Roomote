@@ -41,7 +41,11 @@ import {
   eq,
   fastAgentConversations,
   fastAgentMessages,
+  fastAgentParentEvents,
   getSessionForFastConversation,
+  gt,
+  isNotNull,
+  like,
   retireCanonicalPrReviewActionsForDestinationKey,
   sessions,
   isPrivateSessionsExperimentEnabled,
@@ -225,6 +229,75 @@ async function hasCompletedWebFastAgentTurn(input: {
 }
 
 /**
+ * Tell the user about a setup turn the parent-event queue gave up on, which
+ * ends there with only a log line. Turns that were delivered, superseded, or
+ * stopped need no notice, and neither does a conversation that has moved on
+ * since. The caller holds the turn lock.
+ */
+async function reportAbandonedSetupTurn(input: {
+  conversationId: string;
+  turnId: string;
+}): Promise<void> {
+  const [abandoned] = await db
+    .select({ discardedAt: fastAgentParentEvents.discardedAt })
+    .from(fastAgentParentEvents)
+    .where(
+      and(
+        eq(fastAgentParentEvents.conversationId, input.conversationId),
+        sql`${fastAgentParentEvents.event} ->> 'currentMessageId' = ${input.turnId}`,
+        isNotNull(fastAgentParentEvents.discardedAt),
+        // Written by getAbandonReason in the parent-event queue.
+        like(fastAgentParentEvents.lastError, 'Gave up after %'),
+      ),
+    )
+    .limit(1);
+  if (!abandoned?.discardedAt) return;
+
+  const [laterReply] = await db
+    .select({ id: fastAgentMessages.id })
+    .from(fastAgentMessages)
+    .where(
+      and(
+        eq(fastAgentMessages.conversationId, input.conversationId),
+        eq(fastAgentMessages.role, 'assistant'),
+        gt(fastAgentMessages.ts, abandoned.discardedAt.getTime()),
+        sql`${fastAgentMessages.metadata} ->> 'visibleInTranscript' IS DISTINCT FROM 'false'`,
+      ),
+    )
+    .limit(1);
+  if (laterReply) return;
+
+  console.warn(
+    `[Fast Web] Reporting setup turn ${input.turnId}: the queue gave up on it without a reply.`,
+  );
+  await upsertFastAgentMessage({
+    sessionId: input.conversationId,
+    insertOnly: true,
+    message: {
+      eventId: `${input.turnId}:abandoned`,
+      turnId: input.turnId,
+      turnSeq: 2_000_000_000,
+      ts: Date.now(),
+      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      role: 'assistant',
+      contentBlocks: [
+        {
+          type: 'text',
+          text: 'I could not finish this setup step after several attempts. Retry, or reply here, to continue setup.',
+        },
+      ],
+      metadata: {
+        visibleInTranscript: true,
+        purpose: 'closeout',
+        setupTurnFailed: true,
+      },
+      payload: { purpose: 'closeout' },
+      source: 'web',
+    },
+  });
+}
+
+/**
  * Run one web-initiated Fast turn after the caller's response is ready. The
  * transcript view picks up canonical rows as the turn persists them. The Redis
  * turn lock serializes turns per conversation, so queued replies simply wait
@@ -372,6 +445,12 @@ async function runWebFastAgentTurn({
       console.log(
         `[Fast Web] Skipping settled turn for ${conversation.conversationId}: turn ${turnMessageId} must not run again.`,
       );
+      if (durableSessionId && setupSession && turnSource === 'platform_event') {
+        await reportAbandonedSetupTurn({
+          conversationId: durableSessionId,
+          turnId: turnMessageId,
+        });
+      }
       return;
     }
     const durableTurn = preAdmitted?.durable ?? admission?.turn ?? null;
