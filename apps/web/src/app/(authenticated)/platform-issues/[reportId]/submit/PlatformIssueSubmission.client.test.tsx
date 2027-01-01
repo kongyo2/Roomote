@@ -25,6 +25,7 @@ const REPORT = {
   sourceLabel: 'task' as const,
   taskUrl: 'https://app.example.com/task/task-1',
   submittedAt: null,
+  canSubmit: true,
 };
 
 function renderSubmission() {
@@ -70,6 +71,24 @@ it('shows exactly what will be shared without submitting on page load', () => {
     screen.getByText('Nothing has been sent yet.', { exact: false }),
   ).toBeInTheDocument();
   expect(submitMock).not.toHaveBeenCalled();
+});
+
+it('shows the report without a send action when it cannot be submitted', () => {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PlatformIssueSubmission report={{ ...REPORT, canSubmit: false }} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByText(REPORT.summary)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to task' })).toHaveAttribute(
+    'href',
+    REPORT.taskUrl,
+  );
+  expect(
+    screen.queryByRole('button', { name: 'Send to Roomote' }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/send this platform issue/i)).toBeNull();
 });
 
 it('submits only after explicit confirmation and shows success', async () => {

@@ -24,7 +24,10 @@ import {
 } from '@roomote/sdk/server';
 
 import type { UserAuthSuccess } from '@/types';
-import { subscribeToProductUpdates } from '@/lib/server/product-updates';
+import {
+  areProductUpdatesAvailable,
+  subscribeToProductUpdates,
+} from '@/lib/server/product-updates';
 import type { OnboardingLinkableProvider } from '@/app/(onboarding)/onboarding/types';
 import {
   getLinkedAdoAccountCommand,
@@ -255,6 +258,7 @@ export async function getOnboardingStatusCommand(auth: UserAuthSuccess) {
     enabledUserLevelMcpIds,
     linkableProviders,
     githubAppSlug,
+    productUpdatesAvailable: areProductUpdatesAvailable(),
   };
 }
 

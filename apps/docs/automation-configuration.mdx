@@ -167,8 +167,8 @@ run it immediately, or disable it. It never starts a task or session.
 **Platform Issue Alerts** are enabled by default. Their own destination wins,
 followed by the Manager Channel and then direct delivery to reachable active
 admins. A failed delivery remains pending for retry, and an admin must confirm
-the **Send to Roomote** action before a platform issue report leaves the
-deployment.
+the **Send to Roomote** action, available only when `R_PING_BASE_URL` is
+configured, before a platform issue report leaves the deployment.
 
 The automation-specific destination wins over the shared Manager Channel. If no
 usable Slack destination exists, Roomote checks the primary Microsoft Teams

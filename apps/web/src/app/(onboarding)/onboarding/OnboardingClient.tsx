@@ -81,6 +81,7 @@ export function OnboardingClient({ githubAppSlug }: { githubAppSlug: string }) {
                 (provider) => provider.id,
               )}
               includeAutomations={status?.isAdmin === true}
+              productUpdatesAvailable={status?.productUpdatesAvailable === true}
             />
           )}
         </motion.div>

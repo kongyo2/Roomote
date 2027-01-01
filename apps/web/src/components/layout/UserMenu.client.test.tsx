@@ -78,6 +78,8 @@ vi.mock('@/trpc/client', () => ({
   }),
 }));
 
+import { DISTRIBUTION_GITHUB_REPOSITORY } from '@roomote/types';
+
 import { UserMenu } from './UserMenu';
 
 describe('UserMenu', () => {
@@ -116,6 +118,22 @@ describe('UserMenu', () => {
     expect(
       await screen.findByLabelText(`Deployment host: ${window.location.host}`),
     ).toHaveTextContent(window.location.host);
+  });
+
+  it('identifies the distribution as an unofficial version in About', () => {
+    render(<UserMenu />);
+
+    fireEvent.click(screen.getByText('About Roomote'));
+
+    expect(
+      screen.getByText(/Not affiliated with or endorsed by Roo Code, Inc\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: DISTRIBUTION_GITHUB_REPOSITORY }),
+    ).toHaveAttribute(
+      'href',
+      `https://github.com/${DISTRIBUTION_GITHUB_REPOSITORY}`,
+    );
   });
 
   it('hides personal settings while setup is incomplete', () => {

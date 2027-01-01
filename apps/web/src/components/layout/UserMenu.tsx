@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import Image from 'next/image';
 
+import { DISTRIBUTION_GITHUB_REPOSITORY } from '@roomote/types';
+
 import {
   Avatar,
   BookMarked,
@@ -256,6 +258,18 @@ function SignedInUserMenu({
 
           <p className="max-w-54 min-h-14 md:max-w-none md:min-h-auto">
             Made with care by humans and robots.
+          </p>
+          <p className="pr-30 text-xs text-muted-foreground">
+            Unofficial modified version of Roomote, maintained at{' '}
+            <a
+              href={`https://github.com/${DISTRIBUTION_GITHUB_REPOSITORY}`}
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              {DISTRIBUTION_GITHUB_REPOSITORY}
+            </a>
+            . Not affiliated with or endorsed by Roo Code, Inc.
           </p>
           <div>
             <Button

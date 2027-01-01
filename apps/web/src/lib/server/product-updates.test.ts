@@ -7,7 +7,10 @@ const mockEnv = vi.hoisted(() => ({
 
 vi.mock('./env', () => ({ Env: mockEnv }));
 
-import { subscribeToProductUpdates } from './product-updates';
+import {
+  areProductUpdatesAvailable,
+  subscribeToProductUpdates,
+} from './product-updates';
 
 describe('subscribeToProductUpdates', () => {
   const fetchMock = vi.fn();
@@ -19,8 +22,13 @@ describe('subscribeToProductUpdates', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
+  it('reports availability when production has a Ping endpoint', () => {
+    expect(areProductUpdatesAvailable()).toBe(true);
+  });
+
   it('does not send subscriptions outside production', async () => {
     mockEnv.APP_ENV = 'development';
+    expect(areProductUpdatesAvailable()).toBe(false);
 
     await subscribeToProductUpdates('user@example.com', 'setup');
 
@@ -29,6 +37,7 @@ describe('subscribeToProductUpdates', () => {
 
   it('does not send subscriptions without a Ping endpoint', async () => {
     mockEnv.R_PING_BASE_URL = undefined;
+    expect(areProductUpdatesAvailable()).toBe(false);
 
     await subscribeToProductUpdates('user@example.com', 'setup');
 

@@ -43,6 +43,7 @@ vi.mock('../linked-accounts', () => ({
 }));
 
 vi.mock('@/lib/server/product-updates', () => ({
+  areProductUpdatesAvailable: () => false,
   subscribeToProductUpdates: (...args: unknown[]) => mockSubscribe(...args),
 }));
 

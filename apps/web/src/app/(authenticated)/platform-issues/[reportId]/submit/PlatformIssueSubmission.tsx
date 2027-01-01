@@ -26,6 +26,7 @@ type PlatformIssueSubmissionProps = {
     sourceLabel: 'task' | 'session';
     taskUrl: string;
     submittedAt: Date | null;
+    canSubmit: boolean;
   };
 };
 
@@ -80,10 +81,15 @@ export function PlatformIssueSubmission({
     <div className="mx-auto flex min-h-[calc(var(--effective-viewport-height)*0.75)] max-w-2xl items-center px-4 py-8 sm:px-6">
       <Card className="w-full">
         <CardHeader>
-          <CardTitle>Send this platform issue to Roomote?</CardTitle>
+          <CardTitle>
+            {report.canSubmit
+              ? 'Send this platform issue to Roomote?'
+              : 'Platform issue'}
+          </CardTitle>
           <CardDescription>
-            Nothing has been sent yet. Confirm to share the information shown
-            below with the Roomote team.
+            {report.canSubmit
+              ? 'Nothing has been sent yet. Confirm to share the information shown below with the Roomote team.'
+              : 'This deployment is not set up to send reports to Roomote.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -120,19 +126,21 @@ export function PlatformIssueSubmission({
           <Button variant="outline" asChild>
             <Link href={report.taskUrl}>
               <ArrowLeft />
-              Cancel
+              {report.canSubmit ? 'Cancel' : `Back to ${report.sourceLabel}`}
             </Link>
           </Button>
-          <Button
-            onClick={() => {
-              setError(null);
-              submit.mutate({ reportId: report.id });
-            }}
-            disabled={submit.isPending}
-          >
-            <SendHorizontal />
-            {submit.isPending ? 'Sending...' : 'Send to Roomote'}
-          </Button>
+          {report.canSubmit ? (
+            <Button
+              onClick={() => {
+                setError(null);
+                submit.mutate({ reportId: report.id });
+              }}
+              disabled={submit.isPending}
+            >
+              <SendHorizontal />
+              {submit.isPending ? 'Sending...' : 'Send to Roomote'}
+            </Button>
+          ) : null}
         </CardFooter>
       </Card>
     </div>

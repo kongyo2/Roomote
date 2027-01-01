@@ -60,6 +60,7 @@ import {
   users,
   userFactory,
 } from '@roomote/db/server';
+import { rehydrateEnv } from '@roomote/env';
 import {
   ACP_ENVELOPE_EVENT_TYPES,
   TaskPayloadKind,
@@ -162,9 +163,23 @@ async function seedSlackOwners() {
   return { a, b };
 }
 
+function setPingBaseUrl(value: string | undefined) {
+  if (value === undefined) {
+    delete process.env.R_PING_BASE_URL;
+  } else {
+    process.env.R_PING_BASE_URL = value;
+  }
+  rehydrateEnv();
+}
+
 describe('platform issue alert delivery', () => {
+  const originalPingBaseUrl = process.env.R_PING_BASE_URL;
+
+  afterAll(() => setPingBaseUrl(originalPingBaseUrl));
+
   beforeEach(async () => {
     process.env.R_APP_URL = 'https://app.example.com';
+    setPingBaseUrl('https://ping.example.com');
     mockCreateDiscordProvider.mockReset();
     mockDiscordPostMessage.mockReset();
     mockSlackPostMessage.mockReset();
@@ -313,6 +328,7 @@ describe('platform issue alert delivery', () => {
       `[View task](https://app.example.com/task/${taskId}`,
     );
     expect(post.text).toContain('utm_source=discord');
+    expect(post.text).toContain('Review and send it to Roomote');
 
     // No Slack post: the Discord destination owns the alert.
     expect(mockSlackPostMessage).not.toHaveBeenCalled();
@@ -321,6 +337,47 @@ describe('platform issue alert delivery', () => {
     expect(reportRow?.report).toEqual(REPORT);
     expect(reportRow?.slackPostedAt).not.toBeNull();
   });
+
+  it.each(['slack', 'discord'] as const)(
+    'delivers the %s alert without a send action when no Ping endpoint is configured',
+    async (provider) => {
+      setPingBaseUrl(undefined);
+      await seedSlackOwners();
+      const taskId = `task-platform-no-ping-${provider}`;
+      const runId = await seedTaskRun(taskId);
+      if (provider === 'discord') {
+        await upsertAutomation(db, {
+          key: 'platform_issue_alerts',
+          enabled: true,
+          targets: [
+            {
+              provider: 'discord',
+              targetKind: 'discord_channel',
+              externalRef: 'D111',
+            },
+          ],
+        });
+      }
+
+      await recordTaskMessageEnvelope({
+        runId,
+        taskId,
+        envelope: buildReportEnvelope(),
+      });
+
+      const postMessage =
+        provider === 'slack' ? mockSlackPostMessage : mockDiscordPostMessage;
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      const post = JSON.stringify(postMessage.mock.calls[0]?.[0]);
+      expect(post).toContain(REPORT.title);
+      expect(post).toContain(REPORT.summary);
+      expect(post).toContain(`/task/${taskId}`);
+      expect(post).not.toContain('/platform-issues/');
+      expect(post).not.toContain('platform_issue_review_and_send');
+      expect(post).not.toMatch(/send it to Roomote/i);
+      expect((await findReportRow(taskId))?.slackPostedAt).toBeInstanceOf(Date);
+    },
+  );
 
   it.each(['manager', 'automation'] as const)(
     'uses workspace B rather than first-installed A for the %s channel',

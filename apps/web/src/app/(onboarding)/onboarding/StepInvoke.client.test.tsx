@@ -200,6 +200,19 @@ describe('Onboarding StepInvoke', () => {
     });
   });
 
+  it('omits product updates when the deployment cannot deliver them', async () => {
+    render(<StepInvoke productUpdatesAvailable={false} />);
+
+    expect(
+      screen.queryByRole('checkbox', { name: 'Toggle product updates' }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /try it out/i }));
+
+    await waitFor(() => {
+      expect(mutateMock).toHaveBeenCalledWith({});
+    });
+  });
+
   it('hides product updates for Roomote Cloud admins', () => {
     userState.user = { cloudEnabled: true, isAdmin: true };
 
