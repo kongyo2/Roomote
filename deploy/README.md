@@ -54,9 +54,16 @@ customers on the same VM or database.
 - An operator env file with production secrets
 
 The GHCR packages of this fork may be private after the first publish. Make them
-public, or run `docker login ghcr.io` on the host with a token that has the
-`read:packages` scope. See the repository owner checklist in
+public before the first `create`; see the repository owner checklist in
 [Use published images](../SELF_HOSTING.md#use-published-images).
+
+To keep them private, expect the first `create` to stop at the image pull,
+because the same run provisions the droplet and pulls the images. Then run
+`docker login ghcr.io` as root on the new droplet with a token that has the
+`read:packages` scope, and run the same `create` command again. It reuses the
+droplet recorded in `deploy/state/<customer>/`. Keep `--version` unchanged: a
+different value makes Terraform replace the droplet, which discards the login.
+Later upgrades with `roomote-deploy upgrade` reuse that login.
 
 ## Images
 

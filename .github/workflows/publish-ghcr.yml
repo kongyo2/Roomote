@@ -17,9 +17,9 @@ on:
 env:
   REGISTRY: ghcr.io
 
-# Serialize runs per ref without cancellation: every push still publishes its
-# immutable develop-<sha> tag, and the newest run always moves the mutable
-# channel alias last, so the alias cannot end up on a stale image after a race.
+# Serialize runs per ref without canceling the active run, so the newest push
+# moves the mutable channel alias last. GitHub keeps only one waiting run per
+# group: a newer push replaces it, and the replaced commit gets no image.
 concurrency:
   group: publish-ghcr-${{ github.ref }}
   cancel-in-progress: false
