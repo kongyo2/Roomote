@@ -150,6 +150,37 @@ Previous release.
     });
   });
 
+  it.each([
+    { latestKnownVersion: '0.18.0', updateAvailable: true },
+    { latestKnownVersion: '0.17.0', updateAvailable: false },
+  ])(
+    'compares checkout builds by their bundled changelog (latest $latestKnownVersion)',
+    async ({ latestKnownVersion, updateAvailable }) => {
+      mockEnv.RELEASE_VERSION = 'self-host-production';
+      mockEnv.RELEASE_PRODUCT_VERSION = '';
+      mockFindFirst.mockResolvedValue({
+        latestKnownVersion,
+        latestVersionCheckedAt: null,
+      });
+
+      await expect(getReleaseStatusCommand(adminAuth)).resolves.toMatchObject({
+        runningVersion: '0.17.0',
+        latestKnownVersion,
+        updateAvailable,
+      });
+    },
+  );
+
+  it('reports no update for checkout builds without a changelog', async () => {
+    mockEnv.RELEASE_VERSION = 'self-host-production';
+    mockReadFile.mockRejectedValue(new Error('ENOENT'));
+
+    await expect(getReleaseStatusCommand(adminAuth)).resolves.toMatchObject({
+      runningVersion: 'self-host-production',
+      updateAvailable: false,
+    });
+  });
+
   it('uses the GitHub build commit when a branch build has no named version', async () => {
     mockEnv.RELEASE_VERSION = 'main';
     vi.stubEnv('GITHUB_SHA', '037146ca');
