@@ -27,7 +27,7 @@ concurrency:
 jobs:
   prepare:
     name: Resolve build metadata
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     permissions:
       contents: read
     outputs:
@@ -104,24 +104,24 @@ jobs:
   deployment-acceptance:
     name: Deployment acceptance (amd64)
     needs: prepare
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: read
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Free runner disk space
+        uses: ./.github/actions/free-disk-space
       - name: Setup environment
         uses: ./.github/actions/setup-environment
         with:
           frozen-lockfile: 'true'
           node-version: 24.22.1
           pnpm-version: 10.29.3
-      - name: Set up Docker builder
-        uses: useblacksmith/setup-docker-builder@47a5d0102cc44712a17a633c2599f755008cc40e # v1
       # The smoke test pulls the previous published release from GHCR as its
-      # upgrade baseline. The packages are public today, but authenticate
-      # anyway so a visibility change cannot silently break the release gate.
+      # upgrade baseline. Authenticate so the gate does not depend on the
+      # packages being public.
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
@@ -134,6 +134,7 @@ jobs:
         env:
           EXTRA_TAG: ${{ needs.prepare.outputs.extra_tag }}
           CANDIDATE_VERSION: ${{ needs.prepare.outputs.version }}
+          OWNER: ${{ needs.prepare.outputs.owner }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
@@ -180,11 +181,15 @@ jobs:
               baseline=''
               ;;
           esac
+          # The baseline must be an image this repository published. Before the
+          # first publish there is none, and only the fresh install is verified.
+          baseline="$(deploy/ci/resolve-published-baseline.sh "$REGISTRY/$OWNER" "$baseline" roomote-app roomote-worker)"
           echo "version=$baseline" >> "$GITHUB_OUTPUT"
       - name: Install model-settings smoke browser
         run: npm install --global agent-browser@0.37.0 && agent-browser install --with-deps
       - name: Exercise deployment lifecycle
         env:
+          BASELINE_IMAGE_NAMESPACE: ${{ needs.prepare.outputs.owner }}
           BASELINE_VERSION: ${{ steps.baseline.outputs.version }}
           CANDIDATE_VERSION: ${{ needs.prepare.outputs.version }}
         run: pnpm deployment:smoke
@@ -214,28 +219,28 @@ jobs:
             target: runtime-app
             image: roomote-app
             arch: amd64
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
           - app: app
             context: .
             dockerfile: .docker/app/Dockerfile
             target: runtime-app
             image: roomote-app
             arch: arm64
-            runner: blacksmith-8vcpu-ubuntu-2404-arm
+            runner: ${{ vars.CI_RUNNER_ARM64 || 'ubuntu-24.04-arm' }}
           - app: worker
             context: .
             dockerfile: apps/worker/Dockerfile
             target: runtime
             image: roomote-worker
             arch: amd64
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
           - app: worker
             context: .
             dockerfile: apps/worker/Dockerfile
             target: runtime
             image: roomote-worker
             arch: arm64
-            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            runner: ${{ vars.CI_RUNNER_ARM64 || 'ubuntu-24.04-arm' }}
           # The Brain (deployment-hosted gbrain). Published so template-based
           # deployments (Railway) can run it without a build step.
           - app: gbrain
@@ -243,13 +248,13 @@ jobs:
             dockerfile: .docker/gbrain/Dockerfile
             image: roomote-gbrain
             arch: amd64
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
           - app: gbrain
             context: .docker/gbrain
             dockerfile: .docker/gbrain/Dockerfile
             image: roomote-gbrain
             arch: arm64
-            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            runner: ${{ vars.CI_RUNNER_ARM64 || 'ubuntu-24.04-arm' }}
           # The optional CPU decision model (judgment sidecar), for the same
           # template-based deployments.
           - app: judgment
@@ -257,13 +262,13 @@ jobs:
             dockerfile: .docker/judgment/Dockerfile
             image: roomote-judgment
             arch: amd64
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
           - app: judgment
             context: .docker/judgment
             dockerfile: .docker/judgment/Dockerfile
             image: roomote-judgment
             arch: arm64
-            runner: blacksmith-4vcpu-ubuntu-2404-arm
+            runner: ${{ vars.CI_RUNNER_ARM64 || 'ubuntu-24.04-arm' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -275,12 +280,11 @@ jobs:
           sha="$(git rev-parse HEAD)"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
-      # Blacksmith's builder mounts a persistent NVMe layer cache into the
-      # runner (per repo/Dockerfile/arch). Unlike type=gha caching this has
-      # no 10GB repo cap or per-ref scoping, and skips the multi-minute
-      # cache export upload at the end of every build.
+      - name: Free runner disk space
+        uses: ./.github/actions/free-disk-space
+
       - name: Set up Docker builder
-        uses: useblacksmith/setup-docker-builder@47a5d0102cc44712a17a633c2599f755008cc40e # v1
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to GHCR
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
@@ -291,18 +295,20 @@ jobs:
 
       - name: Build and push ${{ matrix.app }} (${{ matrix.arch }}) by digest
         id: build
-        uses: useblacksmith/build-push-action@fb9e3e6a9299c78462bfadd0d93352c316adc9b8 # v2
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
           target: ${{ matrix.target }}
           platforms: linux/${{ matrix.arch }}
           outputs: type=image,name=${{ env.REGISTRY }}/${{ needs.prepare.outputs.owner }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           build-args: |
             R_APP_ENV=${{ needs.prepare.outputs.app_env }}
             RELEASE_VERSION=${{ needs.prepare.outputs.version }}
             RELEASE_PRODUCT_VERSION=${{ needs.prepare.outputs.product_version }}
             GITHUB_SHA=${{ steps.commit.outputs.sha }}
+            ROOMOTE_WORKER_IMAGE_REPO=${{ env.REGISTRY }}/${{ needs.prepare.outputs.owner }}/roomote-worker
 
       - name: Export digest
         shell: bash
@@ -323,7 +329,7 @@ jobs:
   publish:
     name: Publish ${{ matrix.app }} manifest
     needs: [prepare, build, deployment-acceptance]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: write
@@ -389,7 +395,7 @@ jobs:
   # (releases/latest) never points at a tag whose images are not ready yet.
   create-github-release:
     name: Create GitHub Release
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     needs: [prepare, publish]
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     permissions:

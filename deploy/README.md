@@ -492,6 +492,15 @@ migration hash). The same pair is recorded in every backup manifest as
   restores a backup onto fresh volumes
   ([`deploy/ci/deployment-smoke.sh`](ci/deployment-smoke.sh)).
 
+Both upgrade checks use the images published by the repository that runs the
+workflow. While it has none, they skip the upgrade with a warning annotation;
+deployment acceptance still verifies a fresh install.
+
+Workflows run on GitHub-hosted runners unless the `CI_RUNNER_AMD64` and
+`CI_RUNNER_ARM64` repository variables name other runner labels. Outside the
+upstream repository, the promotion and tagging workflows run only when the
+`ROOMOTE_RELEASE_AUTOMATION` repository variable is `true`.
+
 ## Back Up a Deployment
 
 Create a passphrase file in your secret manager or a temporary root-readable

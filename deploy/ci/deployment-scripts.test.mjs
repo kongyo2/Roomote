@@ -340,3 +340,85 @@ test('the installer keeps a customized preview TLS snippet until the TLS mode ch
     }
   }
 });
+
+test('an unpublished upgrade baseline is skipped with a visible warning', (t) => {
+  const fakeBin = mkdtempSync(resolve(tmpdir(), 'roomote-baseline-'));
+  t.after(() => rmSync(fakeBin, { recursive: true, force: true }));
+  const fakeDocker = resolve(fakeBin, 'docker');
+  writeFileSync(
+    fakeDocker,
+    `#!/bin/sh
+case "$*" in
+  "manifest inspect $MISSING_IMAGE") echo "$REGISTRY_ERROR" >&2; exit 1 ;;
+  'manifest inspect '*) echo '{}' ;;
+  *) exit 64 ;;
+esac
+`,
+  );
+  chmodSync(fakeDocker, 0o755);
+
+  const resolveBaseline = (baseline, missingImage = '', registryError = '') =>
+    spawnSync(
+      'bash',
+      [
+        resolve(import.meta.dirname, 'resolve-published-baseline.sh'),
+        'ghcr.io/example',
+        baseline,
+        'roomote-app',
+        'roomote-worker',
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:${process.env.PATH}`,
+          MISSING_IMAGE: missingImage,
+          REGISTRY_ERROR: registryError,
+        },
+      },
+    );
+
+  const published = resolveBaseline('develop');
+  assert.equal(published.status, 0, published.stderr);
+  assert.equal(published.stdout, 'develop\n');
+  assert.equal(published.stderr, '');
+
+  // No candidate baseline at all needs neither a lookup nor a warning.
+  const none = resolveBaseline('', 'ghcr.io/example/roomote-app:', 'denied');
+  assert.equal(none.status, 0, none.stderr);
+  assert.equal(none.stdout, '\n');
+  assert.equal(none.stderr, '');
+
+  const missingImage = 'ghcr.io/example/roomote-worker:develop';
+  const missing = resolveBaseline('develop', missingImage, 'manifest unknown');
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.equal(missing.stdout, '\n');
+  assert.match(
+    missing.stderr,
+    /^::warning::ghcr\.io\/example\/roomote-worker:develop is not published/m,
+  );
+
+  // GHCR answers "denied" both for a package that does not exist yet and for
+  // one this token may not read, so the warning must name both causes.
+  for (const error of [
+    'Get "https://ghcr.io/v2/example/roomote-worker/manifests/develop": denied',
+    'unauthorized: authentication required',
+  ]) {
+    const denied = resolveBaseline('develop', missingImage, error);
+    assert.equal(denied.status, 0, denied.stderr);
+    assert.equal(denied.stdout, '\n');
+    assert.match(
+      denied.stderr,
+      /^::warning::.*ghcr\.io\/example\/roomote-worker:develop.*package/m,
+    );
+  }
+
+  const outage = resolveBaseline(
+    'develop',
+    missingImage,
+    'received unexpected HTTP status: 503 Service Unavailable',
+  );
+  assert.notEqual(outage.status, 0);
+  assert.equal(outage.stdout, '');
+  assert.match(outage.stderr, /503 Service Unavailable/);
+});

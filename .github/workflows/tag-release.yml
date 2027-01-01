@@ -15,7 +15,8 @@ permissions:
 jobs:
   tag:
     name: Create v* tag
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    if: github.repository == 'RooCodeInc/Roomote' || vars.ROOMOTE_RELEASE_AUTOMATION == 'true'
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Require RELEASE_BOT_TOKEN
         env:

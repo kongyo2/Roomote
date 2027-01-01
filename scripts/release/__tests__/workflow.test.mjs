@@ -362,3 +362,45 @@ test('GHCR release workflow announces only newly created releases in Discord', (
   assert.match(announceRelease.run, /build-discord-release-payload\.mjs/);
   assert.match(announceRelease.run, /--retry-all-errors/);
 });
+
+test('workflows publish and validate the images of the repository they run in', () => {
+  const readWorkflow = (name) =>
+    YAML.parse(readFileSync(join(repoRoot, '.github/workflows', name), 'utf8'));
+  const ci = readWorkflow('CI.yml');
+  const publish = readWorkflow('publish-ghcr.yml');
+
+  const build = publish.jobs.build.steps.find((step) => step.id === 'build');
+  assert.match(
+    build.with['build-args'],
+    /^ROOMOTE_WORKER_IMAGE_REPO=\$\{\{ env\.REGISTRY \}\}\/\$\{\{ needs\.prepare\.outputs\.owner \}\}\/roomote-worker$/m,
+  );
+  assert.equal(
+    build.with.labels,
+    'org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}',
+  );
+
+  for (const [job, script, namespace] of [
+    [
+      publish.jobs['deployment-acceptance'],
+      'pnpm deployment:smoke',
+      '${{ needs.prepare.outputs.owner }}',
+    ],
+    [
+      ci.jobs['upgrade-compatibility'],
+      'bash deploy/ci/upgrade-compatibility.sh',
+      '${{ steps.baseline.outputs.namespace }}',
+    ],
+  ]) {
+    const loginIndex = job.steps.findIndex((step) =>
+      step.uses?.startsWith('docker/login-action@'),
+    );
+    const baselineIndex = job.steps.findIndex((step) => step.id === 'baseline');
+    const run = job.steps.find((step) => step.run === script);
+    assert.ok(loginIndex >= 0 && loginIndex < baselineIndex);
+    assert.match(
+      job.steps[baselineIndex].run,
+      /resolve-published-baseline\.sh/,
+    );
+    assert.equal(run.env.BASELINE_IMAGE_NAMESPACE, namespace);
+  }
+});

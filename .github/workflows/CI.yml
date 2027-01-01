@@ -18,7 +18,9 @@ jobs:
   changes:
     name: Detect worker image changes
     if: ${{ github.event_name != 'push' }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    # Set the CI_RUNNER_AMD64 / CI_RUNNER_ARM64 repository variables to use
+    # other runners (upstream uses Blacksmith labels).
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     outputs:
       worker_image_affected: ${{ steps.changed-paths.outputs.worker_image_affected }}
     steps:
@@ -91,7 +93,7 @@ jobs:
 
   lint:
     name: Lint
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -108,7 +110,7 @@ jobs:
 
   knip:
     name: Knip
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -123,7 +125,7 @@ jobs:
 
   check-types:
     name: Type Check
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -140,9 +142,7 @@ jobs:
 
   test:
     name: Test
-    # The web package runs its server and client suites concurrently; give
-    # both pools enough CPU instead of making this the workflow's critical path.
-    runs-on: blacksmith-8vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     services:
       postgres:
         image: postgres:17.5@sha256:aadf2c0696f5ef357aa7a68da995137f0cf17bad0bf6e1f17de06ae5c769b302
@@ -194,7 +194,7 @@ jobs:
 
   backup-restore:
     name: Fresh-host Backup Restore
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
@@ -207,16 +207,27 @@ jobs:
 
   upgrade-compatibility:
     name: Upgrade Compatibility
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      packages: read
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Free runner disk space
+        uses: ./.github/actions/free-disk-space
       - name: Setup environment
         uses: ./.github/actions/setup-environment
         with:
           frozen-lockfile: 'true'
           node-version: ${{ env.NODE_VERSION }}
           pnpm-version: ${{ env.PNPM_VERSION }}
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       # Boots the previous published release from GHCR, applies this branch's
       # migrations to it, and requires the previous release to stay healthy on
       # the candidate schema (the expand/contract policy in deploy/README.md).
@@ -225,7 +236,8 @@ jobs:
       # `develop` channel. main-based runs (promote PRs) validate against the
       # previous published *release* rather than the raw `main` channel alias:
       # before the first release ships there is no usable baseline at all, and
-      # the gate skips instead of booting a known-incompatible image.
+      # the gate skips instead of booting a known-incompatible image. It also
+      # skips, with a warning, while this repository has no published images.
       - name: Resolve upgrade baseline
         id: baseline
         shell: bash
@@ -253,10 +265,19 @@ jobs:
                 ;;
             esac
           fi
+          # Other refs have no published channel and validate against develop.
+          case "$baseline" in
+            '' | develop | v[0-9]*) ;;
+            *) baseline='develop' ;;
+          esac
+          namespace="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          baseline="$(deploy/ci/resolve-published-baseline.sh "ghcr.io/$namespace" "$baseline" roomote-app roomote-worker roomote-gbrain)"
           echo "channel=$baseline" >> "$GITHUB_OUTPUT"
+          echo "namespace=$namespace" >> "$GITHUB_OUTPUT"
       - name: Apply candidate migrations to the previous release
         env:
           BASELINE_CHANNEL: ${{ steps.baseline.outputs.channel }}
+          BASELINE_IMAGE_NAMESPACE: ${{ steps.baseline.outputs.namespace }}
         run: bash deploy/ci/upgrade-compatibility.sh
 
   docker-build-app:
@@ -274,17 +295,19 @@ jobs:
             dockerfile: .docker/app/Dockerfile
             target: runtime-app
             arch: amd64
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Free runner disk space
+        uses: ./.github/actions/free-disk-space
       - name: Validate production Compose security contract
         if: matrix.arch == 'amd64'
         run: deploy/scripts/validate-compose-security.sh
       - name: Set up Docker builder
-        uses: useblacksmith/setup-docker-builder@47a5d0102cc44712a17a633c2599f755008cc40e # v1
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build ${{ matrix.app }} Dockerfile (${{ matrix.arch }})
-        uses: useblacksmith/build-push-action@fb9e3e6a9299c78462bfadd0d93352c316adc9b8 # v2
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -312,14 +335,16 @@ jobs:
             dockerfile: apps/worker/Dockerfile
             target: runtime
             arch: amd64
-            runner: blacksmith-4vcpu-ubuntu-2404
+            runner: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - name: Free runner disk space
+        uses: ./.github/actions/free-disk-space
       - name: Set up Docker builder
-        uses: useblacksmith/setup-docker-builder@47a5d0102cc44712a17a633c2599f755008cc40e # v1
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build ${{ matrix.app }} Dockerfile (${{ matrix.arch }})
-        uses: useblacksmith/build-push-action@fb9e3e6a9299c78462bfadd0d93352c316adc9b8 # v2
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -330,7 +355,7 @@ jobs:
 
   deployment-config:
     name: Deployment artifacts
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
