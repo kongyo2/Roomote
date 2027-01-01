@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   RunStatus,
@@ -2573,6 +2573,172 @@ Done.`,
     expect(octokit.rest.issues.addAssignees).toHaveBeenCalledWith(
       expect.objectContaining({ assignees: ['participant'] }),
     );
+  });
+
+  describe('when GitHub rejects labels or assignees after saving the pull request', () => {
+    const created = {
+      number: 13,
+      node_id: 'node-13',
+      html_url: 'https://github.com/acme/web/pull/13',
+      title: '[Feature] X',
+      draft: true,
+      base: { ref: 'develop' },
+    };
+    const forbidden = Object.assign(
+      new Error('Resource not accessible by integration - https://docs'),
+      {
+        status: 403,
+        response: {
+          status: 403,
+          data: { message: 'Resource not accessible by integration' },
+        },
+      },
+    );
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.mocked(console.warn).mockRestore();
+    });
+
+    it('reports the created pull request when the live actor cannot be assigned', async () => {
+      const octokit = makeOctokit({ created });
+      octokit.rest.issues.addAssignees.mockRejectedValue(forbidden);
+      mockResolveRunCommitAuthor.mockResolvedValue({
+        displayName: 'Participant',
+        prAssigneeLogin: 'some-app[bot]',
+      });
+
+      const result = await createOrUpdateSourceControlPullRequestForTaskRun({
+        taskRun: makeTaskRun({ repo: 'acme/web' }),
+        input: { ...baseInput, targetBranch: 'develop' },
+      });
+
+      expect(result).toMatchObject({
+        success: true,
+        action: 'created',
+        number: 13,
+        url: 'https://github.com/acme/web/pull/13',
+      });
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).toContain('some-app[bot]');
+      expect(result.warnings[0]).toContain(
+        '403 Resource not accessible by integration',
+      );
+      expect(mockTaskPullRequestUpsert).toHaveBeenCalledWith(
+        expect.objectContaining({ prNumber: 13 }),
+      );
+      expect(
+        mockNotifyFastAgentParentOnPullRequestOpened,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('still assigns the live actor when removing the stale assignee fails', async () => {
+      const existing = {
+        ...created,
+        number: 11,
+        assignees: [{ login: 'launch-owner' }],
+      };
+      const octokit = makeOctokit({ list: [existing] });
+      octokit.rest.issues.removeAssignees.mockRejectedValue(forbidden);
+      mockResolveRunCommitAuthor.mockResolvedValue({
+        displayName: 'Participant',
+        prAssigneeLogin: 'participant',
+      });
+      mockResolveLaunchTaskCommitAuthor.mockResolvedValue({
+        displayName: 'Launch Owner',
+        prAssigneeLogin: 'launch-owner',
+      });
+
+      const result = await createOrUpdateSourceControlPullRequestForTaskRun({
+        taskRun: makeTaskRun({ repo: 'acme/web' }),
+        input: { ...baseInput },
+      });
+
+      expect(result).toMatchObject({ action: 'updated', number: 11 });
+      expect(octokit.rest.issues.addAssignees).toHaveBeenCalledWith(
+        expect.objectContaining({
+          issue_number: 11,
+          assignees: ['participant'],
+        }),
+      );
+      expect(result.warnings).toEqual([
+        expect.stringContaining('launch-owner'),
+      ]);
+    });
+
+    it('still assigns the live actor when labeling fails', async () => {
+      const octokit = makeOctokit({ created });
+      octokit.rest.issues.addLabels.mockRejectedValue(forbidden);
+      mockResolveRunCommitAuthor.mockResolvedValue({
+        displayName: 'Participant',
+        prAssigneeLogin: 'participant',
+      });
+
+      const result = await createOrUpdateSourceControlPullRequestForTaskRun({
+        taskRun: makeTaskRun({ repo: 'acme/web' }),
+        input: {
+          ...baseInput,
+          targetBranch: 'develop',
+          labels: ['auto-resolve'],
+        },
+      });
+
+      expect(octokit.rest.issues.addAssignees).toHaveBeenCalledWith(
+        expect.objectContaining({ assignees: ['participant'] }),
+      );
+      expect(result.warnings).toEqual([
+        expect.stringContaining('auto-resolve'),
+      ]);
+    });
+
+    it('keeps transport details out of the warning', async () => {
+      const octokit = makeOctokit({ created });
+      // Octokit reports transport failures as status 500 without a response.
+      octokit.rest.issues.addLabels.mockRejectedValue(
+        Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:3128'), {
+          status: 500,
+        }),
+      );
+
+      const result = await createOrUpdateSourceControlPullRequestForTaskRun({
+        taskRun: makeTaskRun({ repo: 'acme/web' }),
+        input: {
+          ...baseInput,
+          targetBranch: 'develop',
+          labels: ['auto-resolve'],
+        },
+      });
+
+      expect(result.warnings).toHaveLength(1);
+      expect(result.warnings[0]).not.toContain('10.0.0.5');
+    });
+
+    it('still rejects when creating the pull request itself fails', async () => {
+      const octokit = makeOctokit({});
+      octokit.rest.pulls.create.mockRejectedValue(forbidden);
+      mockResolveRunCommitAuthor.mockResolvedValue({
+        displayName: 'Participant',
+        prAssigneeLogin: 'participant',
+      });
+
+      await expect(
+        createOrUpdateSourceControlPullRequestForTaskRun({
+          taskRun: makeTaskRun({ repo: 'acme/web' }),
+          input: {
+            ...baseInput,
+            targetBranch: 'develop',
+            labels: ['auto-resolve'],
+          },
+        }),
+      ).rejects.toBe(forbidden);
+
+      expect(octokit.rest.issues.addLabels).not.toHaveBeenCalled();
+      expect(octokit.rest.issues.addAssignees).not.toHaveBeenCalled();
+      expect(mockTaskPullRequestUpsert).not.toHaveBeenCalled();
+    });
   });
 
   it('removes the launch-owner assignee when the live actor has no GitHub identity', async () => {
