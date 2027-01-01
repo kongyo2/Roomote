@@ -163,23 +163,34 @@ async function seedSlackOwners() {
   return { a, b };
 }
 
-function setPingBaseUrl(value: string | undefined) {
-  if (value === undefined) {
-    delete process.env.R_PING_BASE_URL;
-  } else {
-    process.env.R_PING_BASE_URL = value;
+function setPingEnv(values: {
+  R_PING_BASE_URL: string | undefined;
+  ROOMOTE_FORCE_TELEMETRY: string | undefined;
+}) {
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
   rehydrateEnv();
 }
 
 describe('platform issue alert delivery', () => {
-  const originalPingBaseUrl = process.env.R_PING_BASE_URL;
+  const originalPingEnv = {
+    R_PING_BASE_URL: process.env.R_PING_BASE_URL,
+    ROOMOTE_FORCE_TELEMETRY: process.env.ROOMOTE_FORCE_TELEMETRY,
+  };
 
-  afterAll(() => setPingBaseUrl(originalPingBaseUrl));
+  afterAll(() => setPingEnv(originalPingEnv));
 
   beforeEach(async () => {
     process.env.R_APP_URL = 'https://app.example.com';
-    setPingBaseUrl('https://ping.example.com');
+    setPingEnv({
+      R_PING_BASE_URL: 'https://ping.example.com',
+      ROOMOTE_FORCE_TELEMETRY: 'true',
+    });
     mockCreateDiscordProvider.mockReset();
     mockDiscordPostMessage.mockReset();
     mockSlackPostMessage.mockReset();
@@ -338,12 +349,23 @@ describe('platform issue alert delivery', () => {
     expect(reportRow?.slackPostedAt).not.toBeNull();
   });
 
-  it.each(['slack', 'discord'] as const)(
-    'delivers the %s alert without a send action when no Ping endpoint is configured',
-    async (provider) => {
-      setPingBaseUrl(undefined);
+  it.each([
+    { provider: 'slack', reason: 'no Ping endpoint is configured' },
+    { provider: 'discord', reason: 'no Ping endpoint is configured' },
+    { provider: 'slack', reason: 'the environment may not send to Ping' },
+    { provider: 'discord', reason: 'the environment may not send to Ping' },
+  ] as const)(
+    'delivers the $provider alert without a send action when $reason',
+    async ({ provider, reason }) => {
+      const endpointConfigured = reason !== 'no Ping endpoint is configured';
+      setPingEnv({
+        R_PING_BASE_URL: endpointConfigured
+          ? 'https://ping.example.com'
+          : undefined,
+        ROOMOTE_FORCE_TELEMETRY: endpointConfigured ? undefined : 'true',
+      });
       await seedSlackOwners();
-      const taskId = `task-platform-no-ping-${provider}`;
+      const taskId = `task-platform-no-send-${endpointConfigured}-${provider}`;
       const runId = await seedTaskRun(taskId);
       if (provider === 'discord') {
         await upsertAutomation(db, {

@@ -170,6 +170,14 @@ async function postToPing(path: string, body: unknown): Promise<Response> {
   });
 }
 
+/**
+ * Whether a confirmed platform issue report would be sent at all. Surfaces that
+ * offer the action must check this, because retrying cannot fix a refusal.
+ */
+export function canSubmitPlatformIssuesToPing(): boolean {
+  return getPingBaseUrl() !== null && isTelemetryEnvAllowed();
+}
+
 export async function submitPlatformIssueToPing(
   input: Omit<
     PingPlatformIssueSubmission,
@@ -177,7 +185,7 @@ export async function submitPlatformIssueToPing(
   >,
 ): Promise<boolean> {
   try {
-    if (getPingBaseUrl() === null || !isTelemetryEnvAllowed()) {
+    if (!canSubmitPlatformIssuesToPing()) {
       return false;
     }
 

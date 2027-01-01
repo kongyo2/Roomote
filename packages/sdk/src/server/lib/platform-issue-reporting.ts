@@ -14,6 +14,7 @@ import {
 import { Env } from '@roomote/env';
 import { buildAutomationResultLinkButtonRows } from '@roomote/communication';
 import { SlackNotifier } from '@roomote/slack';
+import { canSubmitPlatformIssuesToPing } from '@roomote/telemetry/server';
 import {
   platformIssueReportSchema,
   type CommunicationProvider,
@@ -84,9 +85,9 @@ function buildPlatformIssueSubmissionUrl(reportId: string): string {
   return new URL(`/platform-issues/${reportId}/submit`, getAppUrl()).toString();
 }
 
-/** Reports can leave the deployment only through a configured Ping endpoint. */
+/** Offer submission only where the Ping sender would accept the report. */
 export function canSubmitPlatformIssueReports(): boolean {
-  return Boolean(Env.R_PING_BASE_URL);
+  return canSubmitPlatformIssuesToPing();
 }
 
 function buildPlatformIssueSubmissionActions(reportId: string) {
