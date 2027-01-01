@@ -109,6 +109,10 @@ for 24 hours by default. Configure `DOCKER_STANDBY_MAX_COUNT` and
 Docker standby retention. The five-minute retention sweep removes the oldest
 or expired containers and their task networks.
 
+A task container that stops on its own, for example after a host reboot, is
+removed with its task network and workspace volume a few minutes after its run
+ends, unless it is retained for a follow-up.
+
 These retention limits are also editable under **Settings > Sandboxes > Local
 Docker > Advanced settings**. Process environment variables take precedence
 and appear as locked values in Settings.

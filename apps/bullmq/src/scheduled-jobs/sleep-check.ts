@@ -6,6 +6,7 @@ import {
   isStandbyResumeCapableComputeProvider,
   isTaskResumeCapableComputeProvider,
   isResumableTaskPayloadKind,
+  activeRunStatuses,
   ACTIVE_TASK_PHASES,
   SANDBOX_TIMEOUT_MS,
   SNAPSHOT_CHECK_THRESHOLD_MS,
@@ -833,7 +834,9 @@ async function failNeverStartedRunsWithoutInstance(now: Date): Promise<number> {
  * statuses. A run that fails or is canceled mid-flight (or finishes through a
  * path that never reached a due sleep) can therefore leave its sandbox
  * running, holding a slot against the provider's per-tenant cap until the
- * provider's own timeout reaps it hours later.
+ * provider's own timeout reaps it hours later. A stopped Docker container has
+ * no such timeout: it holds its task network, workspace volume and the task's
+ * environment until it is removed.
  */
 const FINISHED_RUN_STATUSES = [
   RunStatus.Failed,
@@ -885,6 +888,73 @@ export function findFinishedRunsWithSandbox(now: Date) {
 }
 
 /**
+ * Whether a finished run's Docker container belongs to another run. A resumed
+ * run works in the container of the run it resumed, so its `machineId` can name
+ * a container that standby retention keeps (and bounds) for the earlier run, or
+ * one that a newer run is using or about to resume.
+ */
+export async function isDockerContainerStillNeeded(
+  job: Pick<SleepCheckJob, 'id' | 'machineId'>,
+  instanceStatus: string,
+): Promise<boolean> {
+  const containerName = job.machineId!;
+  const [otherRun] = await db
+    .select({ id: taskRuns.id })
+    .from(taskRuns)
+    .where(
+      and(
+        eq(taskRuns.vendor, 'docker'),
+        ne(taskRuns.id, job.id),
+        or(
+          instanceStatus === 'stopped'
+            ? eq(taskRuns.snapshotId, containerName)
+            : undefined,
+          and(
+            inArray(taskRuns.status, [...activeRunStatuses]),
+            or(
+              eq(taskRuns.machineId, containerName),
+              eq(taskRuns.sourceSnapshotId, containerName),
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(taskRuns.id))
+    .limit(1);
+  return Boolean(otherRun);
+}
+
+/**
+ * Settling a run under a claim hides it from the finished-run sweep. Release
+ * the claim of a Docker run settled without its container being removed, so the
+ * sweep can remove it. The run is already settled, so a failure is only logged.
+ */
+async function releaseClaimForFinishedRunSweep(
+  job: SleepCheckJob,
+): Promise<void> {
+  if (job.vendor !== 'docker') {
+    return;
+  }
+
+  try {
+    await db
+      .update(taskRuns)
+      .set({ sleepRequestedAt: null })
+      .where(
+        and(
+          eq(taskRuns.id, job.id),
+          inArray(taskRuns.status, FINISHED_RUN_STATUSES),
+        ),
+      );
+  } catch (error) {
+    console.error(
+      `[sleepCheck] Failed to hand the container of finished task run #${job.id} to cleanup:`,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+/**
  * Each finished run is examined once: the claim stamps `sleepRequestedAt`,
  * which also takes it out of the selection above. The claim is released only
  * when the provider could not be asked, so a transient failure is retried.
@@ -916,7 +986,14 @@ async function destroySandboxesOfFinishedRuns(now: Date): Promise<number> {
         instanceId: job.machineId!,
       });
 
-      if (status !== 'running') {
+      // Other providers report `stopped` for sandboxes that are already gone
+      // or archived; only Docker keeps a stopped instance's resources.
+      const isDocker = job.vendor === 'docker';
+      if (status !== 'running' && !(isDocker && status === 'stopped')) {
+        continue;
+      }
+
+      if (isDocker && (await isDockerContainerStillNeeded(job, status))) {
         continue;
       }
 
@@ -933,15 +1010,16 @@ async function destroySandboxesOfFinishedRuns(now: Date): Promise<number> {
       await recordSleepCheckEvent(
         job,
         'completed',
-        `Destroyed sandbox ${job.machineId} that was still running after task run #${job.id} finished as ${job.status}.`,
+        `Destroyed sandbox ${job.machineId} that was still ${status} after task run #${job.id} finished as ${job.status}.`,
         {
           path: 'terminal_run',
           decision: 'finished_run_sandbox_destroyed',
+          instanceStatus: status,
           ...buildSleepCheckDetails(job),
         },
       );
       console.warn(
-        `[sleepCheck] Destroyed sandbox ${job.machineId} left running by finished task run #${job.id} (${job.status})`,
+        `[sleepCheck] Destroyed sandbox ${job.machineId} left ${status} by finished task run #${job.id} (${job.status})`,
       );
       destroyed += 1;
     } catch (error) {
@@ -1938,6 +2016,7 @@ async function handleHeartbeatRecoveryCandidate(params: {
       status: finalStatus,
       error: config.notRunning.failureError(job.machineId, status),
     });
+    await releaseClaimForFinishedRunSweep(job);
 
     if (finalStatus === RunStatus.Canceled) {
       await recordSleepCheckEvent(
@@ -2266,6 +2345,7 @@ async function completeIdleJobWithoutSnapshot(
     .where(
       and(
         eq(taskRuns.id, job.id),
+        eq(taskRuns.status, job.status),
         isNull(taskRuns.sleepRequestedAt),
         isNull(taskRuns.snapshotRequestedAt),
         isNull(taskRuns.snapshotId),
@@ -2313,6 +2393,7 @@ async function completeIdleJobWithoutSnapshot(
 
     throw error;
   }
+  await releaseClaimForFinishedRunSweep(job);
 
   await recordSleepCheckEvent(
     job,

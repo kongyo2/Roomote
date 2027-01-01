@@ -64,6 +64,24 @@ async function docker(
   }
 }
 
+/**
+ * Whether the command failed because there is no such container. A missing
+ * docker CLI counts too: this deployment has no containers it could manage. An
+ * unreachable daemon does not ("no such file or directory" for its socket).
+ */
+function isMissingContainerError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, message, stderr } = error as {
+    code?: unknown;
+    message?: unknown;
+    stderr?: unknown;
+  };
+  return (
+    code === 'ENOENT' ||
+    /no such (object|container)/i.test(`${stderr ?? ''}\n${message ?? ''}`)
+  );
+}
+
 function getSourceRunId(instanceId: string): number | null {
   if (!instanceId.startsWith(DOCKER_WORKER_CONTAINER_PREFIX)) return null;
   const runId = Number(instanceId.slice(DOCKER_WORKER_CONTAINER_PREFIX.length));
@@ -117,6 +135,10 @@ async function removeTaskNetwork(
   });
 }
 
+/**
+ * Idempotent. Rejects when the worker container itself could not be removed,
+ * so callers retry instead of recording it as gone.
+ */
 export async function destroyDockerInstance(
   input: DestroyInstanceInput,
   runDocker: DockerCommand = docker,
@@ -134,10 +156,11 @@ export async function destroyDockerInstance(
     ['rm', '-f', getCredentialEgressConnectorContainerName(input.instanceId)],
     { signal: input.signal, allowFailure: true },
   );
-  await runDocker(['rm', '-f', input.instanceId], {
-    signal: input.signal,
-    allowFailure: true,
-  });
+  try {
+    await runDocker(['rm', '-f', input.instanceId], { signal: input.signal });
+  } catch (error) {
+    if (!isMissingContainerError(error)) throw error;
+  }
   if (sourceRunId !== null) {
     await removeTaskNetwork(
       `roomote-task-${sourceRunId}`,
@@ -155,6 +178,42 @@ export async function destroyDockerInstance(
   return {};
 }
 
+/** Rejects when Docker could not be asked; a missing container is `unknown`. */
+export async function getDockerInstanceStatus(
+  input: GetInstanceStatusInput,
+  runDocker: DockerCommand = docker,
+): Promise<GetInstanceStatusResult> {
+  let state: string;
+  try {
+    // Not a bare `inspect`: for a missing container that also probes plugins,
+    // which the bundled Docker socket proxy answers with 403, not "no such".
+    state = await runDocker(
+      [
+        'container',
+        'inspect',
+        '--format',
+        '{{.State.Status}}',
+        input.instanceId,
+      ],
+      { signal: input.signal },
+    );
+  } catch (error) {
+    if (!isMissingContainerError(error)) throw error;
+    return { status: 'unknown' };
+  }
+
+  return {
+    status:
+      state === 'running'
+        ? 'running'
+        : state === 'created' || state === 'restarting'
+          ? 'pending'
+          : state === 'exited' || state === 'dead'
+            ? 'stopped'
+            : 'unknown',
+  };
+}
+
 export class DockerClient implements ComputeProviderClient {
   public readonly vendor: ComputeProvider = 'docker';
   public readonly capabilities = DOCKER_CAPABILITIES_VALUE;
@@ -166,19 +225,7 @@ export class DockerClient implements ComputeProviderClient {
   public getInstanceStatus(
     input: GetInstanceStatusInput,
   ): Promise<GetInstanceStatusResult> {
-    return docker(
-      ['inspect', '--format', '{{.State.Status}}', input.instanceId],
-      { signal: input.signal, allowFailure: true },
-    ).then((status) => ({
-      status:
-        status === 'running'
-          ? 'running'
-          : status === 'created' || status === 'restarting'
-            ? 'pending'
-            : status === 'exited' || status === 'dead'
-              ? 'stopped'
-              : 'unknown',
-    }));
+    return getDockerInstanceStatus(input);
   }
 
   public createInstance(_input: CreateInstanceInput): Promise<CreatedInstance> {

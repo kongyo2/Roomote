@@ -163,6 +163,7 @@ vi.mock('@roomote/db/server', () => ({
   },
   taskRuns: {
     machineId: 'machineId',
+    sourceSnapshotId: 'sourceSnapshotId',
     createdAt: 'createdAt',
     dequeuedAt: 'dequeuedAt',
     startedAt: 'startedAt',
@@ -586,6 +587,94 @@ describe('sleepCheckJob', () => {
     });
     expect(mockRecordTaskRunEvent).toHaveBeenCalled();
     expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  describe('runs whose Docker container stopped on its own', () => {
+    const stoppedJob = (overrides: Record<string, unknown> = {}) => ({
+      id: 6628,
+      machineId: 'roomote-worker-6628',
+      payloadKind: TaskPayloadKind.StandardTask,
+      status: RunStatus.Idle,
+      vendor: 'docker',
+      startedAt: null,
+      snapshotId: null,
+      sleepRequestedAt: null,
+      snapshotRequestedAt: null,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+      returningFn.mockResolvedValue([{ id: 6628 }]);
+    });
+
+    const expectClaimReleasedAfterFinish = () => {
+      // Removal waits for the finished-run sweep; finalizing only makes the
+      // run visible to it.
+      expect(mockDestroyInstance).not.toHaveBeenCalled();
+      const releaseIndex = setFn.mock.calls.findIndex(
+        ([values]) =>
+          Object.keys(values).length === 1 && values.sleepRequestedAt === null,
+      );
+      expect(releaseIndex).toBeGreaterThanOrEqual(0);
+      expect(setFn.mock.invocationCallOrder[releaseIndex]).toBeGreaterThan(
+        mockFinishRun.mock.invocationCallOrder[0]!,
+      );
+    };
+
+    it('completes an idle run and hands its container to the finished-run sweep', async () => {
+      mockJobQueries({ dueJobs: [stoppedJob()] });
+
+      await sleepCheckJob();
+
+      expect(mockFinishRun).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 6628, status: RunStatus.Completed }),
+      );
+      expectClaimReleasedAfterFinish();
+    });
+
+    it('fails a never-started run and hands its container to the finished-run sweep', async () => {
+      mockJobQueries({
+        bootingJobs: [stoppedJob({ status: RunStatus.Preparing })],
+      });
+
+      await sleepCheckJob();
+
+      expect(mockFinishRun).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 6628, status: RunStatus.Failed }),
+      );
+      expectClaimReleasedAfterFinish();
+    });
+
+    it('keeps the finished run settled when the handover fails', async () => {
+      mockJobQueries({ dueJobs: [stoppedJob()] });
+      updateWhereFn.mockImplementation(() => {
+        if (mockFinishRun.mock.calls.length > 0) {
+          return Promise.reject(new Error('database unavailable'));
+        }
+        return Object.assign(Promise.resolve([]), { returning: returningFn });
+      });
+
+      await sleepCheckJob();
+
+      expect(mockFinishRun).toHaveBeenCalledTimes(1);
+      expect(setFn).not.toHaveBeenCalledWith(
+        expect.objectContaining({ snapshotFailedAt: null }),
+      );
+      expect(mockRecordTaskRunEvent).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ runId: 6628, eventType: 'completed' }),
+      );
+    });
+
+    it('keeps the claim of other providers, whose stopped sandboxes hold nothing', async () => {
+      mockJobQueries({ dueJobs: [stoppedJob({ vendor: 'modal' })] });
+
+      await sleepCheckJob();
+
+      expect(mockFinishRun).toHaveBeenCalledTimes(1);
+      expect(setFn).not.toHaveBeenCalledWith({ sleepRequestedAt: null });
+    });
   });
 
   it('skips idle completion when another process already claimed the row', async () => {
@@ -2476,6 +2565,8 @@ describe('sleepCheckJob finished-run sandbox cleanup', () => {
     fromFn.mockReturnValue({ where: selectWhereFn });
     selectWhereFn.mockReturnValue({ orderBy: selectOrderByFn });
     selectOrderByFn.mockReturnValue({ limit: selectLimitFn });
+    // Drop queued rows that an earlier test did not consume.
+    selectLimitFn.mockReset();
     selectLimitFn.mockResolvedValue([]);
     updateFn.mockReturnValue({ set: setFn });
     setFn.mockReturnValue({ where: updateWhereFn });
@@ -2513,6 +2604,62 @@ describe('sleepCheckJob finished-run sandbox cleanup', () => {
 
     expect(mockDestroyInstance).not.toHaveBeenCalled();
     expect(setFn).not.toHaveBeenCalledWith({ sleepRequestedAt: null });
+  });
+
+  describe('with a Docker container', () => {
+    const finishedDockerRun = {
+      ...finishedRun,
+      machineId: 'roomote-worker-8027',
+      vendor: 'docker',
+    };
+
+    it('removes a stopped container', async () => {
+      mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+      mockJobQueries({ finishedRunsWithSandbox: [finishedDockerRun] });
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).toHaveBeenCalledExactlyOnceWith({
+        instanceId: 'roomote-worker-8027',
+      });
+      expect(mockFinishRun).not.toHaveBeenCalled();
+      expect(setFn).not.toHaveBeenCalledWith({ sleepRequestedAt: null });
+    });
+
+    it('leaves an already-removed container alone and keeps the run claimed', async () => {
+      mockGetInstanceStatus.mockResolvedValue({ status: 'unknown' });
+      mockJobQueries({ finishedRunsWithSandbox: [finishedDockerRun] });
+
+      await sleepCheckJob();
+
+      expect(mockDestroyInstance).not.toHaveBeenCalled();
+      expect(setFn).not.toHaveBeenCalledWith({ sleepRequestedAt: null });
+    });
+
+    it('releases the claim when removing a stopped container fails', async () => {
+      mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
+      mockDestroyInstance.mockRejectedValue(new Error('docker unavailable'));
+      mockJobQueries({ finishedRunsWithSandbox: [finishedDockerRun] });
+
+      await sleepCheckJob();
+
+      expect(setFn).toHaveBeenCalledWith({ sleepRequestedAt: null });
+    });
+
+    it.each(['stopped', 'running'])(
+      'keeps a %s container that another run still needs, and the claim',
+      async (status) => {
+        mockGetInstanceStatus.mockResolvedValue({ status });
+        mockJobQueries({ finishedRunsWithSandbox: [finishedDockerRun] });
+        // The query after the candidate scans looks for that other run.
+        selectLimitFn.mockResolvedValueOnce([{ id: 1 }]);
+
+        await sleepCheckJob();
+
+        expect(mockDestroyInstance).not.toHaveBeenCalled();
+        expect(setFn).not.toHaveBeenCalledWith({ sleepRequestedAt: null });
+      },
+    );
   });
 
   it('skips a run another sweep already claimed', async () => {
