@@ -42,10 +42,13 @@ details](https://github.com/features/copilot/plans) are authoritative.
 
 - **GitHub authorizes but Roomote reports no Copilot access.** Confirm the signed-in
   account has an active individual or organization-provided Copilot seat.
-- **Setup cannot use the account, or its conversation reports a provider
-  error.** Setup sends a test request through the subscription before it
-  continues. Open **Settings > Models**, reconnect the account or choose a model
-  your plan includes, then reply in the same setup conversation.
+- **Setup stops at the provider step.** Setup sends a test request through the
+  subscription and does not continue if the account is rejected. Try again in a
+  moment. If it still fails, open `/settings/models` on your Roomote URL, use
+  **Reconnect**, then return to setup and select **Continue**.
+- **The setup conversation reports a provider error.** Open **Settings >
+  Models**, use **Reconnect** or choose a model your plan includes, then reply in
+  the same conversation.
 - **A model is unavailable.** Model availability and premium multipliers vary by
   plan; select another supported model or check the organization's Copilot policy.
 - **The connection stops working.** Reconnect if GitHub revoked or expired the
