@@ -1,6 +1,7 @@
 import { isInferenceCreditsExhaustedError } from './inference-credits-exhaustion';
 import {
   TASK_MODEL_ROLES,
+  TASK_MODEL_ROLE_DESCRIPTORS,
   type ModelFallbackRuntime,
   type TaskModelRole,
 } from './model-provider-config';
@@ -12,14 +13,16 @@ import {
   resolveTaskModelIdAlias,
 } from './task-models';
 
-export type ModelFallbackRoleConfig = {
+export const MAX_MODEL_FALLBACKS_PER_ROLE = 5;
+
+export type ModelFallbackEntry = {
   modelId: string;
   reasoningEffort: ReasoningEffort | null;
 };
 
 export type ModelFallbackConfig = {
   enabled: boolean;
-  roles: Partial<Record<TaskModelRole, ModelFallbackRoleConfig>>;
+  roles: Partial<Record<TaskModelRole, ModelFallbackEntry>>;
 };
 
 export type ModelFallbackTrigger = 'immediate' | 'after_retries';
@@ -44,6 +47,40 @@ export const MODEL_FALLBACK_RUNTIME_COVERAGE = {
   'enforced' | 'not-observable'
 >;
 
+type ModelFallbackEnv = Record<string, string | undefined>;
+
+function resolveFallbackModelId(raw: unknown): string | null {
+  const modelId = asString(asRecord(raw)?.modelId)?.trim();
+  return modelId
+    ? resolveTaskModelIdAlias(normalizeTaskModelId(modelId))
+    : null;
+}
+
+/** Normalizes an ordered fallback list and drops entries that cannot be used. */
+export function normalizeModelFallbackEntries(
+  raw: unknown[],
+): ModelFallbackEntry[] {
+  const entries = new Map<string, ModelFallbackEntry>();
+
+  for (const rawEntry of raw) {
+    const modelId = resolveFallbackModelId(rawEntry);
+    if (!modelId || isTaskModelIdDisabled(modelId) || entries.has(modelId)) {
+      continue;
+    }
+
+    const reasoningEffort = asRecord(rawEntry)?.reasoningEffort;
+    entries.set(modelId, {
+      modelId,
+      reasoningEffort: isReasoningEffort(reasoningEffort)
+        ? reasoningEffort
+        : null,
+    });
+    if (entries.size === MAX_MODEL_FALLBACKS_PER_ROLE) break;
+  }
+
+  return [...entries.values()];
+}
+
 export function normalizeModelFallbackConfig(
   raw: unknown,
 ): ModelFallbackConfig {
@@ -52,34 +89,132 @@ export function normalizeModelFallbackConfig(
   const roles: ModelFallbackConfig['roles'] = {};
 
   for (const role of TASK_MODEL_ROLES) {
-    const roleRecord = asRecord(rawRoles?.[role]);
-    const rawModelId = asString(roleRecord?.modelId)?.trim();
-    if (!rawModelId) continue;
-
-    const modelId = resolveTaskModelIdAlias(normalizeTaskModelId(rawModelId));
-    if (!modelId || isTaskModelIdDisabled(modelId)) continue;
-
-    roles[role] = {
-      modelId,
-      reasoningEffort: isReasoningEffort(roleRecord?.reasoningEffort)
-        ? roleRecord.reasoningEffort
-        : null,
-    };
+    const [entry] = normalizeModelFallbackEntries([rawRoles?.[role]]);
+    if (entry) roles[role] = entry;
   }
 
   return { enabled: record?.enabled === true, roles };
 }
 
-export function resolveRoleFallback(
-  config: ModelFallbackConfig,
+/** Encodes a fallback list for a role's `fallbackChainEnvVar`. */
+export function serializeModelFallbackChain(
+  entries: readonly ModelFallbackEntry[],
+): string {
+  return JSON.stringify(
+    entries.map(({ modelId, reasoningEffort }) => ({
+      modelId,
+      reasoningEffort,
+    })),
+  );
+}
+
+function parseModelFallbackChain(value: string | undefined): unknown[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Reads a role's ordered fallbacks from its runtime environment. The fallback
+ * model and reasoning variables describe the whole list when the chain
+ * variable is missing or unusable.
+ */
+export function readModelFallbackChain(
+  env: ModelFallbackEnv,
   role: TaskModelRole,
+): ModelFallbackEntry[] {
+  const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
+  const chain = normalizeModelFallbackEntries(
+    parseModelFallbackChain(env[descriptor.fallbackChainEnvVar]),
+  );
+  if (chain.length > 0) return chain;
+
+  const modelId = env[descriptor.fallbackModelEnvVar]?.trim();
+  if (!modelId) return [];
+  const reasoningEffort = env[descriptor.fallbackReasoningEnvVar];
+  return [
+    {
+      modelId,
+      reasoningEffort: isReasoningEffort(reasoningEffort)
+        ? reasoningEffort
+        : null,
+    },
+  ];
+}
+
+/**
+ * Picks the fallback to try after `activeModelId`: the entries that follow it,
+ * then the ones before it. A model outside the list starts at the first entry.
+ */
+export function resolveNextModelFallback(
+  chain: readonly ModelFallbackEntry[],
   activeModelId: string,
-): ModelFallbackRoleConfig | null {
-  if (!config.enabled) return null;
-  const fallback = config.roles[role];
-  return fallback && fallback.modelId !== normalizeTaskModelId(activeModelId)
-    ? fallback
-    : null;
+  excluded: Iterable<string>,
+): ModelFallbackEntry | null {
+  const unavailable = new Set(excluded).add(activeModelId);
+  // `findIndex` returns -1 for a model outside the list, so this is the head.
+  const start = chain.findIndex((entry) => entry.modelId === activeModelId) + 1;
+  return (
+    [...chain.slice(start), ...chain.slice(0, start)].find(
+      (entry) => !unavailable.has(entry.modelId),
+    ) ?? null
+  );
+}
+
+/** Names the models a request used, or returns '' when it used only one. */
+export function formatTriedModelsText(modelIds: Iterable<string>): string {
+  const distinct = [...new Set(modelIds)];
+  return distinct.length > 1 ? `Models tried: ${distinct.join(', ')}.` : '';
+}
+
+/** Removes the sentence added by `formatTriedModelsText`. */
+export function stripTriedModelsText(text: string): string {
+  return text.replace(/\s*Models tried: [^\n]*\.(?=\n|$)/u, '');
+}
+
+/**
+ * Removes models of disabled providers from every role's environment variables
+ * in place. The next usable fallback takes the place of a removed one.
+ */
+export function scrubDisabledModelsFromRoleEnv(env: ModelFallbackEnv): void {
+  for (const role of TASK_MODEL_ROLES) {
+    const {
+      modelEnvVar,
+      fallbackModelEnvVar,
+      fallbackReasoningEnvVar,
+      fallbackChainEnvVar,
+    } = TASK_MODEL_ROLE_DESCRIPTORS[role];
+
+    if (isTaskModelIdDisabled(env[modelEnvVar] ?? '')) delete env[modelEnvVar];
+
+    const hasDisabledFallback =
+      isTaskModelIdDisabled(env[fallbackModelEnvVar] ?? '') ||
+      parseModelFallbackChain(env[fallbackChainEnvVar]).some((entry) =>
+        isTaskModelIdDisabled(resolveFallbackModelId(entry) ?? ''),
+      );
+    if (!hasDisabledFallback) continue;
+
+    const remaining = readModelFallbackChain(env, role).filter(
+      (entry) => !isTaskModelIdDisabled(entry.modelId),
+    );
+    delete env[fallbackModelEnvVar];
+    delete env[fallbackReasoningEnvVar];
+    delete env[fallbackChainEnvVar];
+
+    const [first] = remaining;
+    if (!first) continue;
+    env[fallbackModelEnvVar] = first.modelId;
+    if (first.reasoningEffort) {
+      env[fallbackReasoningEnvVar] = first.reasoningEffort;
+    }
+    if (remaining.length > 1) {
+      env[fallbackChainEnvVar] = serializeModelFallbackChain(remaining);
+    }
+  }
 }
 
 function collectErrorValues(error: unknown): unknown[] {

@@ -139,6 +139,8 @@ type TaskModelRoleDescriptor = {
   includeInSandbox: boolean;
   fallbackModelEnvVar: string;
   fallbackReasoningEnvVar: string;
+  /** JSON list of every fallback; the pair above describes its first entry. */
+  fallbackChainEnvVar: string;
   fallbackRuntime: readonly ModelFallbackRuntime[];
 };
 
@@ -171,6 +173,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: true,
     fallbackModelEnvVar: 'R_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['harness'],
   },
   orchestration: {
@@ -189,6 +192,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: false,
     fallbackModelEnvVar: 'R_ORCHESTRATION_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_ORCHESTRATION_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_ORCHESTRATION_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['fast', 'control-plane'],
   },
   helper: {
@@ -207,6 +211,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: true,
     fallbackModelEnvVar: 'R_SMALL_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_SMALL_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_SMALL_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['control-plane', 'opencode-internal'],
   },
   vision: {
@@ -225,6 +230,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: true,
     fallbackModelEnvVar: 'R_VISION_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_VISION_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_VISION_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['subagent'],
   },
   audioVideo: {
@@ -243,6 +249,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: true,
     fallbackModelEnvVar: 'R_AUDIO_VIDEO_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_AUDIO_VIDEO_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_AUDIO_VIDEO_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['control-plane'],
   },
   codeReview: {
@@ -261,6 +268,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: true,
     fallbackModelEnvVar: 'R_CODE_REVIEW_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_CODE_REVIEW_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_CODE_REVIEW_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['harness'],
   },
   explore: {
@@ -279,6 +287,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: true,
     fallbackModelEnvVar: 'R_EXPLORE_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_EXPLORE_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_EXPLORE_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['subagent'],
   },
   planning: {
@@ -297,6 +306,7 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
     includeInSandbox: true,
     fallbackModelEnvVar: 'R_PLANNING_MODEL_FALLBACK',
     fallbackReasoningEnvVar: 'R_PLANNING_MODEL_FALLBACK_REASONING_EFFORT',
+    fallbackChainEnvVar: 'R_PLANNING_MODEL_FALLBACK_CHAIN',
     fallbackRuntime: ['subagent'],
   },
 } as const satisfies Record<string, TaskModelRoleDescriptor>;
