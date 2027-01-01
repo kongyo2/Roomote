@@ -29,6 +29,7 @@ const {
   mockMarkTaskStartParallelCountEndedAt,
   mockSyncTaskStateFromRuns,
   transactionFn,
+  lockRunFn,
   andFn,
   eqFn,
   isNullFn,
@@ -68,6 +69,7 @@ const {
     mockMarkTaskStartParallelCountEndedAt: vi.fn() as AnyMock,
     mockSyncTaskStateFromRuns: vi.fn() as AnyMock,
     transactionFn: vi.fn() as AnyMock,
+    lockRunFn: vi.fn() as AnyMock,
     andFn,
     eqFn,
     isNullFn,
@@ -190,9 +192,13 @@ describe('snapshotJob', () => {
     );
     transactionFn.mockImplementation(async (callback) =>
       callback({
+        select: () => ({
+          from: () => ({ where: () => ({ for: lockRunFn }) }),
+        }),
         update: updateFn,
       }),
     );
+    lockRunFn.mockResolvedValue([{ taskPhase: baseTaskRun.taskPhase }]);
     updateFn.mockReturnValue({ set: setFn });
     setFn.mockReturnValue({ where: updateWhereFn });
     // The early snapshot-id persist chains `.returning()` off `.where()`,
@@ -517,6 +523,7 @@ describe('snapshotJob', () => {
 
     it('stays open when the run is preserved mid-turn', async () => {
       mockFindFirst.mockResolvedValue({ ...baseTaskRun, taskPhase: 'running' });
+      lockRunFn.mockResolvedValue([{ taskPhase: 'running' }]);
 
       await runSnapshotJob();
 

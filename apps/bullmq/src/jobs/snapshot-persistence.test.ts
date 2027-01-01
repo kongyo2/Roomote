@@ -60,6 +60,8 @@ vi.mock('../monitoring/sentry', () => ({
   captureBullMqMessage: vi.fn(),
 }));
 
+import { finalizeGithubPrReviewForExitedRun } from '@roomote/sdk/server';
+
 import { snapshotJob } from './snapshot';
 
 const SANDBOX_ID = 'sb-persistence-regression';
@@ -325,5 +327,50 @@ describe('snapshot id persistence (real database)', () => {
 
     expect(finalized.snapshotId).toBe('im-first-writer');
     expect(mockCreateSnapshot).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      name: 'stays open when a turn starts during the snapshot',
+      phases: ['waiting_for_prompt', 'running'],
+      settled: false,
+    },
+    {
+      name: 'stays open when the teardown stops a worker mid-turn',
+      phases: ['running', 'shutting_down'],
+      settled: false,
+    },
+    {
+      name: 'settles when the turn ends during the snapshot',
+      phases: ['running', 'waiting_for_prompt'],
+      settled: true,
+    },
+    {
+      name: 'settles when the teardown stops a waiting worker',
+      phases: ['waiting_for_prompt', 'shutting_down'],
+      settled: true,
+    },
+  ])('GitHub review $name', async ({ phases, settled }) => {
+    const [phaseAtJobStart, phaseAfterSnapshot] = phases;
+    const run = await createIdleRunAwaitingSnapshot();
+    const setPhase = (taskPhase: string | undefined) =>
+      db.update(taskRuns).set({ taskPhase }).where(eq(taskRuns.id, run.id));
+    await setPhase(phaseAtJobStart);
+
+    mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
+    mockCreateSnapshot.mockImplementation(async ({ onSnapshotCreated }) => {
+      await onSnapshotCreated?.('im-review');
+      await setPhase(phaseAfterSnapshot);
+      return { snapshotId: 'im-review' };
+    });
+
+    await snapshotJob(buildJob(run.id, 0));
+
+    const finalized = await readRun(run.id);
+    expect(finalized.status).toBe(RunStatus.Completed);
+    expect(finalized.taskPhase).toBeNull();
+    expect(vi.mocked(finalizeGithubPrReviewForExitedRun).mock.calls).toEqual(
+      settled ? [[run.id]] : [],
+    );
   });
 });

@@ -725,7 +725,27 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
   const snapshotExpiresAt = getSnapshotExpiresAt(snapshotCreatedAt, provider);
 
   const expectedSnapshotId = persistedSnapshotId ?? taskRun.snapshotId ?? null;
+  let phaseBeforeCompletion = taskRun.taskPhase;
   const completed = await db.transaction(async (tx) => {
+    // A turn can start or end while the provider snapshots the sandbox, and the
+    // update below clears the phase, so read it under the row lock first.
+    const [lockedRun] = await tx
+      .select({ taskPhase: taskRuns.taskPhase })
+      .from(taskRuns)
+      .where(eq(taskRuns.id, runId))
+      .for('update');
+
+    // The snapshot's own teardown can make the worker report that it is
+    // stopping. That hides whether a turn was under way, so the phase from the
+    // start of the job stands.
+    if (
+      lockedRun &&
+      lockedRun.taskPhase !== 'shutting_down' &&
+      lockedRun.taskPhase !== 'stopped'
+    ) {
+      phaseBeforeCompletion = lockedRun.taskPhase;
+    }
+
     const completedRuns = await tx
       .update(taskRuns)
       .set({
@@ -803,7 +823,11 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
   });
 
   // Before the message drains below, which can start a resume run.
-  await settleReviewOfPreservedRun(taskRun);
+  await settleReviewOfPreservedRun({
+    id: runId,
+    status: taskRun.status,
+    taskPhase: phaseBeforeCompletion,
+  });
 
   const environmentId = taskRun.payload.environmentId;
 
