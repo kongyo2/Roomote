@@ -342,8 +342,76 @@ describe('getFreshChatGptAccessToken', () => {
     expect(chain.insert).toHaveBeenCalled();
     const persisted = JSON.parse(
       chain.insert.mock.results[0]!.value.values.mock.calls[0]![0].value,
-    ) as { fastMode?: boolean };
+    ) as { fastMode?: boolean; status?: string };
     expect(persisted.fastMode).toBe(false);
+    expect(persisted.status).toBe('error');
+  });
+
+  it.each([
+    { name: 'a 400 rejection', response: { ok: false, status: 400 } },
+    {
+      name: 'a response without an access token',
+      response: { ok: true, status: 200, json: async () => ({}) },
+    },
+  ])('marks the record errored after $name', async ({ response }) => {
+    const { executor, chain } = makeExecutor(mockRecord);
+    const { getFreshChatGptAccessToken } =
+      await import('../chatgpt-subscription');
+
+    await expect(
+      getFreshChatGptAccessToken({
+        executor: executor as never,
+        fetchImpl: vi.fn().mockResolvedValue(response) as never,
+        now: mockRecord.expires - 1000,
+      }),
+    ).resolves.toBeNull();
+
+    const persisted = JSON.parse(
+      chain.insert.mock.results[0]!.value.values.mock.calls[0]![0].value,
+    ) as { status?: string; error?: string };
+    expect(persisted.status).toBe('error');
+    expect(persisted.error).toEqual(expect.any(String));
+  });
+
+  describe.each([
+    {
+      name: 'a network error',
+      fetchImpl: () => Promise.reject(new TypeError('fetch failed')),
+    },
+    ...[408, 429, 503].map((status) => ({
+      name: `a ${status} response`,
+      fetchImpl: () => Promise.resolve({ ok: false, status }),
+    })),
+    {
+      name: 'an unreadable response',
+      fetchImpl: () =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.reject(new SyntaxError('Unexpected token')),
+        }),
+    },
+  ])('when refreshing meets $name', ({ fetchImpl }) => {
+    it.each([
+      { remainingMs: 1000, access: 'at-old' },
+      { remainingMs: 0, access: undefined },
+    ])(
+      'stays connected with $remainingMs ms of access left',
+      async ({ remainingMs, access }) => {
+        const { executor, chain } = makeExecutor(mockRecord);
+        const { getFreshChatGptAccessToken } =
+          await import('../chatgpt-subscription');
+
+        const result = await getFreshChatGptAccessToken({
+          executor: executor as never,
+          fetchImpl: fetchImpl as never,
+          now: mockRecord.expires - remainingMs,
+        });
+
+        expect(result?.access).toBe(access);
+        expect(chain.insert).not.toHaveBeenCalled();
+      },
+    );
   });
 });
 

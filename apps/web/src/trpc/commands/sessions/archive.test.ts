@@ -13,13 +13,13 @@ import {
   userFactory,
 } from '@roomote/db/server';
 import { fastConversationMemorySlug } from '@roomote/types';
-import {
-  acquireFastAgentTurnLock,
-  fastAgentConversationRepository,
-} from '@roomote/cloud-agents/server';
+import * as cloudAgents from '@roomote/cloud-agents/server';
 import * as sessionQueries from '@/lib/server/sessions';
 import type { UserAuthSuccess } from '@/types';
 import { archiveSessionCommand } from './index';
+
+const { acquireFastAgentTurnLock, fastAgentConversationRepository } =
+  cloudAgents;
 
 const mocks = vi.hoisted(() => ({
   acquireRedisLock: vi.fn(),
@@ -96,6 +96,7 @@ describe('archiveSessionCommand turn serialization', () => {
 
   it('cannot commit archive while reply is in flight, then archives after the turn releases', async () => {
     const { auth, session, record } = await fixture();
+    const stop = vi.spyOn(cloudAgents, 'requestFastAgentTurnStop');
     await replaceSessionGoal({
       sessionId: session.id,
       userId: auth.userId,
@@ -126,6 +127,8 @@ describe('archiveSessionCommand turn serialization', () => {
       id: session.id,
       archivedAt: expect.any(Date),
     });
+    // A reply that lands within the grace period is not interrupted.
+    expect(stop).not.toHaveBeenCalled();
     expect(
       (await sessionQueries.findAccessibleSession(auth, session.id))
         ?.archivedAt,
@@ -136,8 +139,40 @@ describe('archiveSessionCommand turn serialization', () => {
     });
   });
 
-  it('fails retryably without archival when the turn stays busy', async () => {
+  it('stops a response that outlasts the grace period, then archives', async () => {
     const { auth, session, record } = await fixture();
+    const conversation = await fastAgentConversationRepository.findById({
+      id: record!.id,
+    });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    const turn = await acquireFastAgentTurnLock({
+      conversation: conversation!.conversation,
+    });
+    const stop = vi
+      .spyOn(cloudAgents, 'requestFastAgentTurnStop')
+      .mockImplementation(async () => {
+        await turn!();
+        return 'stopped';
+      });
+    const archive = archiveSessionCommand(auth, session.id);
+    archive.catch(() => {});
+    try {
+      await contention.promise;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await archive).toMatchObject({ archivedAt: expect.any(Date) });
+      expect(stop).toHaveBeenCalledExactlyOnceWith(conversation!.conversation);
+    } finally {
+      await turn!();
+    }
+  });
+
+  it('fails retryably without archival when the response cannot be stopped', async () => {
+    const { auth, session, record } = await fixture();
+    vi.spyOn(cloudAgents, 'requestFastAgentTurnStop').mockResolvedValue(
+      'timed_out',
+    );
     const conversation = await fastAgentConversationRepository.findById({
       id: record!.id,
     });

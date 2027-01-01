@@ -3,6 +3,7 @@ import { TRPCError } from '@trpc/server';
 import {
   acquireFastAgentTurnLock,
   fastAgentConversationRepository,
+  requestFastAgentTurnStop,
 } from '@roomote/cloud-agents/server';
 import {
   activeRunStatuses,
@@ -15,6 +16,7 @@ import {
   type SessionManualStatus,
 } from '@roomote/types';
 import {
+  agentmailInboundTurns,
   and,
   asc,
   advanceSessionReadCursor,
@@ -22,12 +24,14 @@ import {
   db,
   eq,
   fastAgentConversations,
+  fastAgentParentEvents,
   getSessionGoal,
   inArray,
   markSessionGoal,
   or,
   sessions,
   sessionTasks,
+  sql,
   taskArtifacts,
   taskRuns,
   tasks,
@@ -61,6 +65,9 @@ import { deleteArtifactsBatch } from '@/lib/server/s3-client';
 const ARTIFACT_SIGNATURE_CACHE_WINDOW_SECONDS = 60 * 60;
 const TASK_STOP_WAIT_MS = 15_000;
 const TASK_STOP_POLL_MS = 100;
+const RESPONSE_STOP_DEADLINE_MS = 20_000;
+const RESPONSE_STOP_MAX_ROUNDS = 20;
+const RESPONSE_STOP_RETRY_MS = 100;
 
 export const sessionIdInputSchema = z.object({ sessionId: z.guid() });
 export const sessionStatusInputSchema = sessionIdInputSchema.extend({
@@ -77,6 +84,42 @@ function canManageSession(
   return session.privacy === 'private'
     ? session.privateOwnerUserId === auth.userId
     : auth.isAdmin || session.ownerUserId === auth.userId;
+}
+
+/**
+ * Take the conversation's turn lock, stopping the response that holds it once
+ * `graceMs` has passed. A queued follow-up can win the lock when the stopped
+ * turn releases it, so later owners are stopped too, within a bound. Returns
+ * null if the conversation stays busy.
+ */
+async function stopResponseAndAcquireTurnLock({
+  conversation,
+  graceMs,
+}: {
+  conversation: Parameters<typeof acquireFastAgentTurnLock>[0]['conversation'];
+  graceMs: number;
+}) {
+  const deadline = Date.now() + RESPONSE_STOP_DEADLINE_MS;
+  let lock = await acquireFastAgentTurnLock({
+    conversation,
+    maxWaitMs: graceMs,
+  });
+  for (
+    let round = 0;
+    !lock && round < RESPONSE_STOP_MAX_ROUNDS && Date.now() < deadline;
+    round += 1
+  ) {
+    if ((await requestFastAgentTurnStop(conversation)) === 'timed_out') {
+      return null;
+    }
+    lock = await acquireFastAgentTurnLock({ conversation, maxWaitMs: 0 });
+    if (!lock) {
+      await new Promise((resolve) =>
+        setTimeout(resolve, RESPONSE_STOP_RETRY_MS),
+      );
+    }
+  }
+  return lock;
 }
 
 export async function stopSessionTasksCommand(
@@ -178,9 +221,9 @@ export async function deleteSessionCommand(
       id: readableSession.fastConversationId,
     });
     if (record) {
-      releaseTurnLock = await acquireFastAgentTurnLock({
+      releaseTurnLock = await stopResponseAndAcquireTurnLock({
         conversation: record.conversation,
-        maxWaitMs: 2_000,
+        graceMs: 0,
       });
       if (!releaseTurnLock) {
         return { deleted: false, reason: 'session_busy' as const };
@@ -530,6 +573,35 @@ export async function deleteSessionCommand(
         }
         await tx.delete(sessions).where(eq(sessions.id, session.id));
         if (session.fastConversationId) {
+          // An email whose response is parked for a retry, or was resumed by
+          // the event queue, is still pending in the email drain. The rows
+          // that mark it as started go away with the conversation, so settle
+          // it here or the drain would answer it again in a new session.
+          await tx
+            .update(agentmailInboundTurns)
+            .set({ state: 'consumed', consumedAt: now, retryAt: null })
+            .where(
+              and(
+                eq(agentmailInboundTurns.state, 'pending'),
+                inArray(
+                  agentmailInboundTurns.providerMessageId,
+                  tx
+                    .select({
+                      messageId: sql<string>`${fastAgentParentEvents.event} ->> 'currentMessageId'`,
+                    })
+                    .from(fastAgentParentEvents)
+                    .where(
+                      and(
+                        eq(
+                          fastAgentParentEvents.conversationId,
+                          session.fastConversationId,
+                        ),
+                        eq(fastAgentParentEvents.admission, 'inline'),
+                      ),
+                    ),
+                ),
+              ),
+            );
           await tx
             .delete(fastAgentConversations)
             .where(eq(fastAgentConversations.id, session.fastConversationId));
@@ -664,14 +736,16 @@ export async function archiveSessionCommand(
       });
     }
     // Serialize with reply delivery, without holding a DB transaction over I/O.
-    releaseTurnLock = await acquireFastAgentTurnLock({
+    // The grace period lets a reply that is about to finish still land.
+    releaseTurnLock = await stopResponseAndAcquireTurnLock({
       conversation: record.conversation,
-      maxWaitMs: 2_000,
+      graceMs: 2_000,
     });
     if (!releaseTurnLock) {
       throw new TRPCError({
         code: 'CONFLICT',
-        message: 'Session is busy. Please try archiving again shortly.',
+        message:
+          "The session's response could not be stopped. Please try archiving again shortly.",
       });
     }
   }

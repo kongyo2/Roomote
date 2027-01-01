@@ -7,12 +7,15 @@ import {
   db,
   deploymentMcpEnablements,
   deploymentSettings,
+  desc,
   ensureSessionForFastConversation,
   eq,
   fastAgentConversations,
   fastAgentMessages,
+  fastAgentParentEvents,
   gte,
   inArray,
+  isNull,
   or,
   sessions,
   sql,
@@ -839,6 +842,46 @@ async function buildSetupPlatformEventTurn(
   };
 }
 
+/**
+ * Whether the setup conversation is waiting on something other than a
+ * corrective turn: a turn that is parked or queued will still answer, and a
+ * failed turn already told the user how it ended and is theirs to retry.
+ */
+async function isSetupTurnPendingOrFailed(
+  fastConversationId: string,
+): Promise<boolean> {
+  const [pendingTurn] = await db
+    .select({ id: fastAgentParentEvents.id })
+    .from(fastAgentParentEvents)
+    .where(
+      and(
+        eq(fastAgentParentEvents.conversationId, fastConversationId),
+        isNull(fastAgentParentEvents.deliveredAt),
+        isNull(fastAgentParentEvents.discardedAt),
+      ),
+    )
+    .limit(1);
+  if (pendingTurn) return true;
+
+  const [latestReply] = await db
+    .select({
+      setupTurnFailed: sql<
+        string | null
+      >`${fastAgentMessages.metadata}->>'setupTurnFailed'`,
+    })
+    .from(fastAgentMessages)
+    .where(
+      and(
+        eq(fastAgentMessages.conversationId, fastConversationId),
+        eq(fastAgentMessages.role, 'assistant'),
+        sql`${fastAgentMessages.metadata}->>'visibleInTranscript' IS DISTINCT FROM 'false'`,
+      ),
+    )
+    .orderBy(desc(fastAgentMessages.ts), desc(fastAgentMessages.turnSeq))
+    .limit(1);
+  return latestReply?.setupTurnFailed === 'true';
+}
+
 async function reconcileMissedInitialCapabilityOffer(
   auth: UserAuthSuccess,
   conversation: SetupSessionConversation,
@@ -871,6 +914,7 @@ async function reconcileMissedInitialCapabilityOffer(
     )
     .limit(1);
   if (existing) return;
+  if (await isSetupTurnPendingOrFailed(conversation.fastConversationId)) return;
 
   void captureEvent('capability_offer_missed_initial_milestone', {
     userId: auth.userId,

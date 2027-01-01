@@ -60,6 +60,7 @@ import {
   users,
   userFactory,
 } from '@roomote/db/server';
+import { rehydrateEnv } from '@roomote/env';
 import {
   ACP_ENVELOPE_EVENT_TYPES,
   TaskPayloadKind,
@@ -162,9 +163,34 @@ async function seedSlackOwners() {
   return { a, b };
 }
 
+function setPingEnv(values: {
+  R_PING_BASE_URL: string | undefined;
+  ROOMOTE_FORCE_TELEMETRY: string | undefined;
+}) {
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  rehydrateEnv();
+}
+
 describe('platform issue alert delivery', () => {
+  const originalPingEnv = {
+    R_PING_BASE_URL: process.env.R_PING_BASE_URL,
+    ROOMOTE_FORCE_TELEMETRY: process.env.ROOMOTE_FORCE_TELEMETRY,
+  };
+
+  afterAll(() => setPingEnv(originalPingEnv));
+
   beforeEach(async () => {
     process.env.R_APP_URL = 'https://app.example.com';
+    setPingEnv({
+      R_PING_BASE_URL: 'https://ping.example.com',
+      ROOMOTE_FORCE_TELEMETRY: 'true',
+    });
     mockCreateDiscordProvider.mockReset();
     mockDiscordPostMessage.mockReset();
     mockSlackPostMessage.mockReset();
@@ -313,6 +339,7 @@ describe('platform issue alert delivery', () => {
       `[View task](https://app.example.com/task/${taskId}`,
     );
     expect(post.text).toContain('utm_source=discord');
+    expect(post.text).toContain('Review and send it to Roomote');
 
     // No Slack post: the Discord destination owns the alert.
     expect(mockSlackPostMessage).not.toHaveBeenCalled();
@@ -321,6 +348,58 @@ describe('platform issue alert delivery', () => {
     expect(reportRow?.report).toEqual(REPORT);
     expect(reportRow?.slackPostedAt).not.toBeNull();
   });
+
+  it.each([
+    { provider: 'slack', reason: 'no Ping endpoint is configured' },
+    { provider: 'discord', reason: 'no Ping endpoint is configured' },
+    { provider: 'slack', reason: 'the environment may not send to Ping' },
+    { provider: 'discord', reason: 'the environment may not send to Ping' },
+  ] as const)(
+    'delivers the $provider alert without a send action when $reason',
+    async ({ provider, reason }) => {
+      const endpointConfigured = reason !== 'no Ping endpoint is configured';
+      setPingEnv({
+        R_PING_BASE_URL: endpointConfigured
+          ? 'https://ping.example.com'
+          : undefined,
+        ROOMOTE_FORCE_TELEMETRY: endpointConfigured ? undefined : 'true',
+      });
+      await seedSlackOwners();
+      const taskId = `task-platform-no-send-${endpointConfigured}-${provider}`;
+      const runId = await seedTaskRun(taskId);
+      if (provider === 'discord') {
+        await upsertAutomation(db, {
+          key: 'platform_issue_alerts',
+          enabled: true,
+          targets: [
+            {
+              provider: 'discord',
+              targetKind: 'discord_channel',
+              externalRef: 'D111',
+            },
+          ],
+        });
+      }
+
+      await recordTaskMessageEnvelope({
+        runId,
+        taskId,
+        envelope: buildReportEnvelope(),
+      });
+
+      const postMessage =
+        provider === 'slack' ? mockSlackPostMessage : mockDiscordPostMessage;
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      const post = JSON.stringify(postMessage.mock.calls[0]?.[0]);
+      expect(post).toContain(REPORT.title);
+      expect(post).toContain(REPORT.summary);
+      expect(post).toContain(`/task/${taskId}`);
+      expect(post).not.toContain('/platform-issues/');
+      expect(post).not.toContain('platform_issue_review_and_send');
+      expect(post).not.toMatch(/send it to Roomote/i);
+      expect((await findReportRow(taskId))?.slackPostedAt).toBeInstanceOf(Date);
+    },
+  );
 
   it.each(['manager', 'automation'] as const)(
     'uses workspace B rather than first-installed A for the %s channel',

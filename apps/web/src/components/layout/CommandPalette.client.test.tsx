@@ -162,6 +162,8 @@ vi.mock('./CommandPaletteContext', () => ({
   }),
 }));
 
+import { DISTRIBUTION_GITHUB_REPOSITORY } from '@roomote/types';
+
 import { CommandPalette } from './CommandPalette';
 
 describe('CommandPalette', () => {
@@ -246,6 +248,21 @@ describe('CommandPalette', () => {
 
     expect(setOpen).toHaveBeenCalledWith(false);
     expect(push).toHaveBeenCalledWith('/sessions');
+  });
+
+  it('opens the distribution issue tracker for help', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(<CommandPalette />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+
+    expect(setOpen).toHaveBeenCalledWith(false);
+    expect(open).toHaveBeenCalledWith(
+      `https://github.com/${DISTRIBUTION_GITHUB_REPOSITORY}/issues`,
+      '_blank',
+      'noopener,noreferrer',
+    );
+    open.mockRestore();
   });
 
   it('lists navigation items in the expected order', () => {

@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { execa } from 'execa';
 import ora from 'ora';
 
-import { PRODUCT_NAME } from '@roomote/types';
+import { DISTRIBUTION_GITHUB_REPOSITORY, PRODUCT_NAME } from '@roomote/types';
 
 import type { ScriptOptions } from './types';
 
@@ -23,7 +23,9 @@ import {
 // mirroring the production routing in deploy/caddy/Caddyfile.
 const CADDY_DEV_PORT = 18080;
 
-const DEVELOPMENT_WORKER_IMAGE_REPOSITORY = 'ghcr.io/roocodeinc/roomote-worker';
+const DEVELOPMENT_WORKER_IMAGE_REPOSITORY =
+  process.env.ROOMOTE_WORKER_IMAGE_REPO?.trim() ||
+  `ghcr.io/${DISTRIBUTION_GITHUB_REPOSITORY.split('/')[0]!.toLowerCase()}/roomote-worker`;
 
 async function configureHostedDevelopmentWorkerImage(): Promise<void> {
   if (process.env.ROOMOTE_DEVELOPMENT_WORKER_IMAGE_REF) {

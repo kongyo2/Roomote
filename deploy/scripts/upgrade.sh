@@ -12,7 +12,7 @@ Options:
   --ssh-user <user>              SSH user (default: root)
   --ssh-private-key <path>       Private key for SSH
   --image-registry <host>        Registry (default: current .env value or ghcr.io)
-  --image-namespace <namespace>  Registry namespace (default: current .env value or roocodeinc)
+  --image-namespace <namespace>  Registry namespace (default: current .env value or kongyo2)
   --image-retention-releases <n> Keep this many Roomote release tags on the host after upgrade (default: 3)
 EOF
 }
@@ -119,7 +119,7 @@ read_env_value() {
 image_registry="${ROOMOTE_IMAGE_REGISTRY_ARG:-$(read_env_value IMAGE_REGISTRY)}"
 image_namespace="${ROOMOTE_IMAGE_NAMESPACE_ARG:-$(read_env_value IMAGE_NAMESPACE)}"
 image_registry="${image_registry:-ghcr.io}"
-image_namespace="${image_namespace:-roocodeinc}"
+image_namespace="${image_namespace:-kongyo2}"
 previous_worker_image="$(read_env_value DOCKER_WORKER_IMAGE)"
 worker_image="$image_registry/$image_namespace/roomote-worker:$ROOMOTE_VERSION"
 # worker-current.tar.gz always matches the running image (see install.sh).

@@ -24,7 +24,7 @@ import { WorkspaceBadge } from '@/components/sandbox/WorkspaceBadge';
 import { SessionSearchSnippet } from '@/components/sessions/SessionSearchSnippet';
 import { formatDistanceToNowCompact } from '@/lib/formatters';
 import { SETTINGS_PATHS } from '@/lib/settings';
-import { SUPPORT_MAILTO } from '@/lib/support';
+import { SUPPORT_URL } from '@/lib/support';
 import { useRecentTasks } from '@/hooks/useRecentTasks';
 import { useUser } from '@/hooks/useUser';
 import { useTRPC } from '@/trpc/client';
@@ -342,7 +342,7 @@ function AuthorizedCommandPalette() {
                 } else if (item.action === 'contact-support') {
                   setOpen(false);
                   setSearch('');
-                  window.location.href = SUPPORT_MAILTO;
+                  window.open(SUPPORT_URL, '_blank', 'noopener,noreferrer');
                 }
               }}
             >

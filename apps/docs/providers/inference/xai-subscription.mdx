@@ -41,6 +41,13 @@ and billing page is authoritative.
 
 - **Authorization succeeds but models fail.** Confirm the account has an
   eligible active plan with coding or API-compatible Grok access.
+- **Setup stops at the provider step.** Setup sends a test request through the
+  subscription and does not continue if the account is rejected. Try again in a
+  moment. If it still fails, open `/settings/models` on your Roomote URL, use
+  **Reconnect**, then return to setup and select **Continue**.
+- **The setup conversation reports a provider error.** Open **Settings >
+  Models**, use **Reconnect** or choose a model your plan includes, then reply in
+  the same conversation.
 - **Usage is not displayed.** The provider's unofficial usage endpoint may be
   unavailable; try a task before reconnecting.
 - **The allowance is exhausted.** Wait for the plan window to reset or disconnect

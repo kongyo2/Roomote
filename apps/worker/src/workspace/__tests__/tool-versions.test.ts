@@ -911,6 +911,40 @@ describe('WorkspaceManager tool versions', () => {
       });
     });
 
+    it('prepares at most five repositories at the same time', async () => {
+      const repositories = Array.from({ length: 12 }, (_, index) => ({
+        repository: `acme/repo-${index}`,
+      }));
+      let inFlight = 0;
+      let maxInFlight = 0;
+
+      vi.spyOn(manager, 'prepareRepository').mockImplementation(
+        async (repository) => {
+          inFlight += 1;
+          maxInFlight = Math.max(maxInFlight, inFlight);
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          inFlight -= 1;
+
+          return `/workspace/${repository}`;
+        },
+      );
+
+      const { repoPaths } = await manager.prepareEnvironmentRepositories({
+        name: 'Large Environment',
+        repositories,
+      });
+
+      expect(maxInFlight).toBe(5);
+      expect(repoPaths).toEqual(
+        Object.fromEntries(
+          repositories.map(({ repository }) => [
+            repository,
+            `/workspace/${repository}`,
+          ]),
+        ),
+      );
+    });
+
     it('preserves blank source branches when the environment repo does not pin a branch', async () => {
       const prepareRepositorySpy = vi
         .spyOn(manager, 'prepareRepository')

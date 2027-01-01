@@ -1611,7 +1611,10 @@ export function FastSessionTranscript({
   const sendReply = useCallback(
     async (
       message: SessionPromptSubmission,
-      options?: { voiceDelegationId?: string | null },
+      options?: {
+        voiceDelegationId?: string | null;
+        clientMessageId?: string;
+      },
     ): Promise<boolean> => {
       if (isSending) {
         return false;
@@ -1635,7 +1638,7 @@ export function FastSessionTranscript({
           return false;
         }
 
-        clientMessageId = crypto.randomUUID();
+        clientMessageId = options?.clientMessageId ?? crypto.randomUUID();
         if (options?.voiceDelegationId !== undefined) {
           voiceDelegationByTurnIdRef.current.set(
             clientMessageId,
@@ -2196,6 +2199,25 @@ export function FastSessionTranscript({
       pendingRef: integrationKeyRequestPendingRef(latest),
     };
   }, [messages]);
+  // The error a setup turn ended with, while it is still the latest thing the
+  // conversation said. Replying to it, including by retrying, resolves it.
+  const failedSetupMessage = useMemo(() => {
+    let latest: TranscriptMessage | null = null;
+    for (const message of messages) {
+      if (
+        message.metadata?.visibleInTranscript !== false &&
+        message.metadata?.inputKind !== SETUP_RECEIPT_INPUT_KIND &&
+        (message.role === 'assistant' || message.role === 'user') &&
+        (latest === null || compareTranscriptOrder(message, latest) > 0)
+      ) {
+        latest = message;
+      }
+    }
+    return latest?.role === 'assistant' &&
+      latest.metadata?.setupTurnFailed === true
+      ? latest
+      : null;
+  }, [messages]);
   const openIntegrationKeyRequestId =
     openIntegrationKeyRequest?.eventId ?? null;
   const seenIntegrationKeyRequestId = useRef<string | null | undefined>(
@@ -2358,6 +2380,35 @@ export function FastSessionTranscript({
                 count={runningTaskCount}
                 onOpenTasks={openTasksPanel}
               />
+            ) : null}
+            {failedSetupMessage &&
+            canReply &&
+            !agentWorking &&
+            !pendingInputRequest?.preset ? (
+              <div className="mt-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    void sendReply(
+                      {
+                        text: 'Try that setup step again.',
+                        files: [],
+                        model: modelSelectionRef.current.model,
+                        reasoningEffort:
+                          modelSelectionRef.current.reasoningEffort,
+                      },
+                      // The failed row's own id (a GUID, as the reply input
+                      // requires), so repeated attempts to send the same retry
+                      // are admitted once.
+                      { clientMessageId: failedSetupMessage.id },
+                    )
+                  }
+                >
+                  Retry
+                </Button>
+              </div>
             ) : null}
             {reviewOffers.map((offer) => (
               <PrReviewActionOffer

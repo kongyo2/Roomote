@@ -31,6 +31,13 @@ GPT-6 Astra is available as `opencode/gpt-6-astra`. Enable it in
 Existing defaults stay unchanged, and the Zen account must have access and
 sufficient balance for the model.
 
+### Free Zen models
+
+OpenCode limits its free Zen models, such as Big Pickle and model IDs ending in
+`-free`, to the OpenCode client and rejects requests for them from Roomote. Use
+a metered Zen model with a funded balance, or connect an
+[OpenCode Go](/providers/inference/opencode-go) subscription.
+
 ## Cost behavior
 
 OpenCode applies the pricing rules shown for Zen and the routed
@@ -51,5 +58,9 @@ remain authoritative.
   key for one of the upstream model vendors.
 - **A routed model is unavailable.** Check the model's availability and your
   Zen balance, then select another model from the connected catalog.
+- **"OpenCode's free tier can only be used from within OpenCode."** A role uses a
+  free Zen model. In **Settings > Models**, choose a metered model for every
+  role that uses one. Roomote does not change a saved `opencode/big-pickle`
+  selection automatically, because the replacement is billed.
 - **Costs differ by model.** OpenCode routes multiple vendors; check the exact
   `opencode/...` model rather than assuming one rate for the provider.

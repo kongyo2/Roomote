@@ -1,5 +1,11 @@
 // pnpm --filter @roomote/worker test src/command-executor/__tests__/command-executor.test.ts
 
+import { existsSync, readFileSync } from 'fs';
+import { mkdtemp, rm } from 'fs/promises';
+import { createServer, type Server, type Socket } from 'net';
+import { tmpdir } from 'os';
+import { join } from 'path';
+
 import type { Command } from '@roomote/types';
 
 import {
@@ -541,6 +547,249 @@ echo "Third line"`,
       expect(result.stdout).toContain('second');
       expect(result.stdout?.split('\n')).toHaveLength(2);
     });
+  });
+});
+
+describe('CommandExecutor timeouts', () => {
+  // Process death is observed through /proc, which only Linux provides.
+  const itOnLinux = process.platform === 'linux' ? it : it.skip;
+  const TEST_TIMEOUT_MS = 20_000;
+
+  let dir: string;
+  let executor: CommandExecutor;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'command-executor-timeout-'));
+    executor = new CommandExecutor(dir, { PATH: process.env.PATH, HOME: dir });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    // Every test process that outlives an assertion records its pid here.
+    for (const pid of readPids()) {
+      if (isProcessAlive(pid)) {
+        process.kill(pid, 'SIGKILL');
+      }
+    }
+
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  function buildCommand(run: string, overrides: Partial<Command> = {}) {
+    return {
+      name: 'Timeout Test',
+      run,
+      timeout: 1,
+      continue_on_error: false,
+      ...overrides,
+    } satisfies Command;
+  }
+
+  function readPids(): number[] {
+    const path = join(dir, 'pids');
+
+    return existsSync(path)
+      ? readFileSync(path, 'utf-8').trim().split('\n').map(Number)
+      : [];
+  }
+
+  function isProcessAlive(pid: number): boolean {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
+      return !/^[ZX]/.test(stat.slice(stat.lastIndexOf(')') + 2));
+    } catch {
+      return false;
+    }
+  }
+
+  async function expectTimeout(run: string): Promise<ExecutionError> {
+    const error = await executor.execute(buildCommand(run)).then(
+      (result) => {
+        throw new Error(`Expected a timeout, got ${JSON.stringify(result)}`);
+      },
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ExecutionError);
+    const executionError = error as ExecutionError;
+    expect(executionError.message).toContain('timed out');
+    expect(executionError.result.duration).toBeGreaterThanOrEqual(990);
+    expect(executionError.result.duration).toBeLessThan(10_000);
+
+    return executionError;
+  }
+
+  // Starts a process that records its own pid before it becomes `sleep`.
+  const recordedSleep = `bash -c 'echo $$ >> pids; exec sleep 30'`;
+
+  it(
+    'fails a command whose child stalls instead of waiting for the child or reporting success',
+    async () => {
+      const error = await expectTimeout('echo part; sleep 30; true');
+
+      expect(error.result.stdout).toBe('part');
+      expect(error.result.duration).toBeLessThan(4_000);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it.each([
+    ['a fallback', 'sleep 30 || true'],
+    ['later commands', 'sleep 30; echo resumed'],
+    ['a nested shell', '(sleep 30; echo resumed); echo resumed'],
+    ['a shell that handles TERM', 'trap : TERM; sleep 30; echo resumed; true'],
+  ])(
+    'never reports success after a timeout when the line has %s',
+    async (_label, run) => {
+      const error = await expectTimeout(run);
+
+      expect(error.result.success).toBe(false);
+      expect(error.result.duration).toBeLessThan(4_000);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  itOnLinux(
+    'ends the whole process tree before it reports the timeout',
+    async () => {
+      await expectTimeout(`(${recordedSleep} & ${recordedSleep}; true); true`);
+
+      const pids = readPids();
+      expect(pids).toHaveLength(2);
+      expect(pids.filter(isProcessAlive)).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  itOnLinux(
+    'kills children that ignore TERM after the grace period',
+    async () => {
+      const error = await expectTimeout(
+        `echo part; (trap "" TERM; ${recordedSleep}; ${recordedSleep}); true`,
+      );
+
+      expect(error.result.stdout).toBe('part');
+      expect(readPids()).toHaveLength(1);
+      expect(readPids().filter(isProcessAlive)).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  itOnLinux(
+    'kills a TERM-ignoring child that does not hold the output pipes',
+    async () => {
+      await expectTimeout(
+        `(trap "" TERM; ${recordedSleep} >/dev/null 2>&1); true`,
+      );
+
+      expect(readPids()).toHaveLength(1);
+      expect(readPids().filter(isProcessAlive)).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  itOnLinux(
+    'does not let a TERM-ignoring shell start more work after the timeout',
+    async () => {
+      await expectTimeout(
+        `trap "" TERM; ${recordedSleep}; ${recordedSleep}; true`,
+      );
+
+      expect(readPids()).toHaveLength(1);
+      expect(readPids().filter(isProcessAlive)).toEqual([]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'settles when a background child holds the output after its shell exited',
+    async () => {
+      const error = await expectTimeout(`echo part; ${recordedSleep} & true`);
+
+      expect(error.result.stdout).toBe('part');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'retries after an attempt that stalled in a child process',
+    async () => {
+      vi.spyOn(
+        executor as unknown as { sleep: (ms: number) => Promise<void> },
+        'sleep',
+      ).mockResolvedValue(undefined);
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const result = await executor.execute(
+        buildCommand(
+          'if [ -f marker ]; then echo Recovered; else touch marker; sleep 30; true; fi',
+          { retries: 1 },
+        ),
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.stdout).toBe('Recovered');
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
+    'bounds a git clone from a server that accepts the connection and never answers',
+    async () => {
+      const sockets: Socket[] = [];
+      const server = await new Promise<Server>((resolve) => {
+        const listening = createServer((socket) => {
+          socket.on('error', () => {});
+          sockets.push(socket);
+        }).listen(0, '127.0.0.1', () => resolve(listening));
+      });
+      const address = server.address();
+      const port = typeof address === 'object' ? address?.port : undefined;
+
+      try {
+        const error = await expectTimeout(
+          `rm -rf -- repo && git clone http://127.0.0.1:${port}/acme/api.git repo`,
+        );
+
+        expect(error.result.duration).toBeLessThan(4_000);
+        expect(sockets.length).toBeGreaterThan(0);
+      } finally {
+        sockets.forEach((socket) => socket.destroy());
+        await new Promise((resolve) => server.close(resolve));
+      }
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  itOnLinux(
+    'leaves background processes of a command that finished in time alone',
+    async () => {
+      const result = await executor.execute(
+        buildCommand(
+          `${recordedSleep} >/dev/null 2>&1 & while [ ! -s pids ]; do sleep 0.01; done; echo started`,
+        ),
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.stdout).toBe('started');
+
+      // Wait past the command timeout, so a leftover timer would be noticed.
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+
+      expect(readPids()).toHaveLength(1);
+      expect(readPids().filter(isProcessAlive)).toEqual(readPids());
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it('does not limit a command whose timeout is zero', async () => {
+    const result = await executor.execute(
+      buildCommand('sleep 1.5; echo finished', { timeout: 0 }),
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.stdout).toBe('finished');
   });
 });
 

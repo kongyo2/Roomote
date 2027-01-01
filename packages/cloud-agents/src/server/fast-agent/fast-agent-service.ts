@@ -2167,6 +2167,13 @@ export async function answerFastAgentQuestion({
     userId,
   });
   const platformEvent = turnSource === 'platform_event';
+  // A setup step the user is waiting on: a setup lifecycle event, or the
+  // answer they just submitted to a question in the setup session.
+  const requiredSetupEvent =
+    platformEvent &&
+    platformEventVisibility === 'required' &&
+    (platformEventKind === 'setup' ||
+      (setupSession && platformEventKind === 'input_response'));
   const automationReply =
     platformEvent && (platformEventKind === 'automation' || automationReport);
   const automationLaunchCriteriaExperimentEnabled =
@@ -2229,6 +2236,8 @@ export async function answerFastAgentQuestion({
   let codeModeOpenCodeServerUrl: string | null = null;
   let durableOpenCodeSessionId: string | null = null;
   let lastVisibleMessage = '';
+  /** Set when a setup session turn ends in an error the user can retry. */
+  let setupTurnFailed = false;
   /** The agent called `save_memory` itself, so the post-turn pass stands down. */
   let agentSavedMemoryThisTurn = false;
   /** Human messages steered into this turn after it started, in order. */
@@ -3174,6 +3183,9 @@ export async function answerFastAgentQuestion({
               }
             : {}),
           ...(interruptionReason ? { interruptionReason } : {}),
+          ...(setupTurnFailed && reply.purpose === 'closeout'
+            ? { setupTurnFailed: true }
+            : {}),
           ...(platformMessageId ? { platformMessageId } : {}),
         },
         payload: {
@@ -7368,20 +7380,22 @@ export async function answerFastAgentQuestion({
                 return true;
               },
               switchToFallback: async (error, _failure, retriesUsed) => {
-                if (
-                  orchestrationFallbackUsed ||
-                  !orchestrationFallbackModel ||
-                  orchestrationFallbackModel === model
-                ) {
+                if (orchestrationFallbackUsed || !orchestrationFallbackModel) {
+                  return false;
+                }
+                // "Same as coding model" leaves R_ORCHESTRATION_MODEL unset;
+                // the request then runs on the coding model.
+                const fromModel =
+                  model ??
+                  modelRuntimeEnv.R_ORCHESTRATION_MODEL ??
+                  modelRuntimeEnv.R_MODEL;
+                if (!fromModel || fromModel === orchestrationFallbackModel) {
                   return false;
                 }
                 const trigger = classifyModelFallbackTrigger(error, {
                   retriesUsed,
                 });
                 if (!trigger) return false;
-                const fromModel =
-                  model ?? modelRuntimeEnv.R_ORCHESTRATION_MODEL;
-                if (!fromModel) return false;
                 const nextReasoning = REASONING_EFFORT_VALUES.includes(
                   orchestrationFallbackReasoning as ReasoningEffort,
                 )
@@ -7848,12 +7862,20 @@ export async function answerFastAgentQuestion({
     // (rejected credentials, no credits, an unavailable model) would repeat
     // forever, so it is settled here like a human turn: the user is told
     // once, and the event is not re-delivered.
+    //
+    // A required setup event settles on any failure: a person is waiting on
+    // it, its in-turn and durable retries are already spent, and the user
+    // resumes it from the error. Without a loaded conversation there is
+    // nowhere to show that error, so the queue still owns the event.
     const terminalInferenceFailure =
       error instanceof FastAgentInferenceError &&
       isTerminalInferenceFailure(error.failure);
-    if (platformEvent && !terminalInferenceFailure) throw error;
+    const settlesSetupEvent = requiredSetupEvent && canonicalConversationId;
+    if (platformEvent && !terminalInferenceFailure && !settlesSetupEvent) {
+      throw error;
+    }
 
-    const message = storageFull
+    const failureMessage = storageFull
       ? formatFastAgentStorageFullMessage(storageDiagnostic?.kind ?? 'unknown')
       : error instanceof FastAgentInferenceError
         ? formatFastAgentInferenceFailure(
@@ -7872,13 +7894,24 @@ export async function answerFastAgentQuestion({
             },
           )
         : 'I hit an error while handling that request. Please try again in a moment.';
+    // Setup has just connected the provider, so its admin can act on an
+    // inference failure. A content filter block is about the request instead.
+    const message =
+      setupSession &&
+      !storageFull &&
+      error instanceof FastAgentInferenceError &&
+      error.failure.reason !== 'content_filter'
+        ? `${failureMessage}\n\nCheck the inference provider in Settings > Models, then reply here to continue setup.`
+        : failureMessage;
     // The error closeout is recorded like any other closeout: its intent
     // before the post and its reply row right after, so a run that resumes
     // this turn sees it and does not post a second one.
     // Every platform event on a misconfigured deployment fails the same
-    // way; the conversation only needs to hear it once.
+    // way; the conversation only needs to hear it once. A setup event is the
+    // exception: the user just acted, and silence would look like a stall.
     const repeatedPlatformFailure =
-      platformEvent && priorAssistantMessage === message;
+      platformEvent && !requiredSetupEvent && priorAssistantMessage === message;
+    setupTurnFailed = setupSession;
     if (!isInstructionClosed() && !repeatedPlatformFailure) {
       try {
         const reply = { purpose: 'closeout' as const, message };

@@ -6,7 +6,7 @@ name: roomote
 # Every control-plane service runs from the shared app image; the command and
 # ROOMOTE_SERVICE select which service a container becomes, and the env
 # contract for that service is enforced by packages/env.
-x-roomote-app-image: &roomote-app-image ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-roocodeinc}/roomote-app:${ROOMOTE_VERSION:?ROOMOTE_VERSION is required}
+x-roomote-app-image: &roomote-app-image ${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-kongyo2}/roomote-app:${ROOMOTE_VERSION:?ROOMOTE_VERSION is required}
 
 x-roomote-base-env: &roomote-base-env
   NODE_ENV: production
@@ -56,6 +56,14 @@ x-roomote-base-env: &roomote-base-env
   # The bundled Caddy edge overwrites X-Forwarded-For before proxying here.
   R_TRUSTED_PROXY_CLIENT_IP_HEADER: x-forwarded-for
   R_INSTANCE_ID: ${R_INSTANCE_ID:-}
+  # GitHub repository checked for the in-app update notice, and the Ping
+  # endpoint for product-update email and platform issue reports. Empty values
+  # select the application defaults.
+  ROOMOTE_REPO: ${ROOMOTE_REPO:-}
+  R_PING_BASE_URL: ${R_PING_BASE_URL:-}
+  # Development and preview environments use the Ping endpoint only when this is
+  # true.
+  ROOMOTE_FORCE_TELEMETRY: ${ROOMOTE_FORCE_TELEMETRY:-}
   R_GITHUB_ADDITIONAL_APP_SLUGS: ${R_GITHUB_ADDITIONAL_APP_SLUGS:-}
   TRPC_URL: ${TRPC_URL:-https://${ROOMOTE_APP_DOMAIN:?ROOMOTE_APP_DOMAIN is required}/_roomote-api}
   # Azure Container Apps sandbox provider. In the base anchor so controller,
@@ -160,7 +168,7 @@ x-roomote-web-env: &roomote-web-env
   # RELEASE_VERSION baked into the app image (same tag on both images), using
   # the repository below so registry mirrors stay consistent.
   DOCKER_WORKER_IMAGE: ${DOCKER_WORKER_IMAGE:-}
-  ROOMOTE_WORKER_IMAGE_REPO: ${ROOMOTE_WORKER_IMAGE_REPO:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-roocodeinc}/roomote-worker}
+  ROOMOTE_WORKER_IMAGE_REPO: ${ROOMOTE_WORKER_IMAGE_REPO:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-kongyo2}/roomote-worker}
   DOCKER_WORKER_PLATFORM: ${DOCKER_WORKER_PLATFORM:-linux/amd64}
   DOCKER_WORKER_NETWORK: ${DOCKER_WORKER_NETWORK:-roomote_worker}
   DOCKER_WORKER_RELEASE_PATH: ${DOCKER_WORKER_RELEASE_PATH:-/roomote/releases/worker-current.tar.gz}
@@ -244,7 +252,7 @@ x-roomote-controller-env: &roomote-controller-env
   DEFAULT_COMPUTE_PROVIDER: ${DEFAULT_COMPUTE_PROVIDER:-docker}
   DOCKER_HOST: tcp://docker-proxy:2375
   DOCKER_WORKER_IMAGE: ${DOCKER_WORKER_IMAGE:-}
-  ROOMOTE_WORKER_IMAGE_REPO: ${ROOMOTE_WORKER_IMAGE_REPO:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-roocodeinc}/roomote-worker}
+  ROOMOTE_WORKER_IMAGE_REPO: ${ROOMOTE_WORKER_IMAGE_REPO:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-kongyo2}/roomote-worker}
   DOCKER_WORKER_PLATFORM: ${DOCKER_WORKER_PLATFORM:-linux/amd64}
   DOCKER_WORKER_NETWORK: ${DOCKER_WORKER_NETWORK:-roomote_worker}
   DOCKER_WORKER_RELEASE_PATH: ${DOCKER_WORKER_RELEASE_PATH:-/roomote/releases/worker-current.tar.gz}
@@ -283,7 +291,7 @@ x-roomote-bullmq-env: &roomote-bullmq-env
   # Mirrors the controller's worker image/release resolution so the
   # "Validate environment" checks report what task boots will actually use.
   DOCKER_WORKER_IMAGE: ${DOCKER_WORKER_IMAGE:-}
-  ROOMOTE_WORKER_IMAGE_REPO: ${ROOMOTE_WORKER_IMAGE_REPO:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-roocodeinc}/roomote-worker}
+  ROOMOTE_WORKER_IMAGE_REPO: ${ROOMOTE_WORKER_IMAGE_REPO:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-kongyo2}/roomote-worker}
   DOCKER_WORKER_RELEASE_PATH: ${DOCKER_WORKER_RELEASE_PATH:-/roomote/releases/worker-current.tar.gz}
   R_TELEGRAM_BOT_TOKEN: ${R_TELEGRAM_BOT_TOKEN:-}
   R_DISCORD_BOT_TOKEN: ${R_DISCORD_BOT_TOKEN:-}
@@ -556,7 +564,7 @@ services:
   gbrain:
     profiles:
       - brain
-    image: ${GBRAIN_IMAGE:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-roocodeinc}/roomote-gbrain:${ROOMOTE_VERSION:?ROOMOTE_VERSION is required}}
+    image: ${GBRAIN_IMAGE:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-kongyo2}/roomote-gbrain:${ROOMOTE_VERSION:?ROOMOTE_VERSION is required}}
     restart: unless-stopped
     networks: [default]
     depends_on:
@@ -647,7 +655,7 @@ services:
   judgment:
     profiles:
       - judgment
-    image: ${JUDGMENT_IMAGE:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-roocodeinc}/roomote-judgment:${ROOMOTE_VERSION:?ROOMOTE_VERSION is required}}
+    image: ${JUDGMENT_IMAGE:-${IMAGE_REGISTRY:-ghcr.io}/${IMAGE_NAMESPACE:-kongyo2}/roomote-judgment:${ROOMOTE_VERSION:?ROOMOTE_VERSION is required}}
     restart: unless-stopped
     networks: [default]
     environment:

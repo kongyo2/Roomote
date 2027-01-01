@@ -39,6 +39,13 @@ on [ChatGPT pricing](https://chatgpt.com/pricing).
 
 - **Authorization expires or fails.** Use **Reconnect** and finish the device
   flow with the same eligible ChatGPT account.
+- **Setup stops at the provider step.** Setup sends a test request through the
+  subscription and does not continue if the account is rejected. Try again in a
+  moment. If it still fails, open `/settings/models` on your Roomote URL, use
+  **Reconnect**, then return to setup and select **Continue**.
+- **The setup conversation reports a provider error.** Open **Settings >
+  Models**, use **Reconnect** or choose a model your plan includes, then reply in
+  the same conversation.
 - **Usage is not displayed.** The unofficial usage endpoint may be unavailable;
   this does not necessarily mean model access is disconnected.
 - **A plan limit is reached.** Wait for the displayed window to reset or connect

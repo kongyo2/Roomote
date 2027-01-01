@@ -792,13 +792,21 @@ async function createOrUpdateGitHubPullRequest({
     throw new Error('GitHub pull request response was empty.');
   }
 
+  const warnings: string[] = [];
+  const pullRequestNumber = pullRequest.number;
+
   if (input.labels.length > 0) {
-    await octokit.rest.issues.addLabels({
-      owner,
-      repo,
-      issue_number: pullRequest.number,
-      labels: input.labels,
-    });
+    await applyGitHubPullRequestMetadata(
+      warnings,
+      `adding labels (${input.labels.join(', ')})`,
+      () =>
+        octokit.rest.issues.addLabels({
+          owner,
+          repo,
+          issue_number: pullRequestNumber,
+          labels: input.labels,
+        }),
+    );
   }
 
   if (
@@ -806,21 +814,31 @@ async function createOrUpdateGitHubPullRequest({
     staleLaunchAssignee &&
     existingAssignees.some((assignee) => assignee.login === staleLaunchAssignee)
   ) {
-    await octokit.rest.issues.removeAssignees({
-      owner,
-      repo,
-      issue_number: pullRequest.number,
-      assignees: [staleLaunchAssignee],
-    });
+    await applyGitHubPullRequestMetadata(
+      warnings,
+      `removing assignee (${staleLaunchAssignee})`,
+      () =>
+        octokit.rest.issues.removeAssignees({
+          owner,
+          repo,
+          issue_number: pullRequestNumber,
+          assignees: [staleLaunchAssignee],
+        }),
+    );
   }
 
   if (input.assignees.length > 0) {
-    await octokit.rest.issues.addAssignees({
-      owner,
-      repo,
-      issue_number: pullRequest.number,
-      assignees: input.assignees,
-    });
+    await applyGitHubPullRequestMetadata(
+      warnings,
+      `adding assignees (${input.assignees.join(', ')})`,
+      () =>
+        octokit.rest.issues.addAssignees({
+          owner,
+          repo,
+          issue_number: pullRequestNumber,
+          assignees: input.assignees,
+        }),
+    );
   }
 
   return {
@@ -833,8 +851,53 @@ async function createOrUpdateGitHubPullRequest({
     title: pullRequest.title,
     targetBranch,
     draft: Boolean(pullRequest.draft),
-    warnings: [],
+    warnings,
   };
+}
+
+/**
+ * Labels and assignees are separate GitHub requests made after the pull
+ * request is saved, so their failure must not discard the saved result.
+ */
+async function applyGitHubPullRequestMetadata(
+  warnings: string[],
+  description: string,
+  apply: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await apply();
+  } catch (error) {
+    const detail = describeGitHubRejection(error);
+    console.warn(
+      `[source-control-pull-requests] ${description} failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    warnings.push(
+      `The pull request was saved, but ${description} failed: ${detail}. Report this warning; do not recreate the pull request or repeat this call to fix it.`,
+    );
+  }
+}
+
+/**
+ * Only GitHub's own answer is safe to return. Errors without a response come
+ * from the transport and can name internal hosts.
+ */
+function describeGitHubRejection(error: unknown): string {
+  const response = (
+    error as {
+      response?: { status: number; data?: { message?: unknown } };
+    } | null
+  )?.response;
+
+  if (!response) {
+    return 'the request to GitHub did not complete';
+  }
+
+  const message = response.data?.message;
+  return typeof message === 'string'
+    ? `GitHub returned ${response.status} ${message}`
+    : `GitHub returned ${response.status}`;
 }
 
 function prependCanonicalPrAttribution(body: string, line: string): string {

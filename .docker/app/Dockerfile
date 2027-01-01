@@ -302,10 +302,14 @@ ARG R_APP_ENV
 ARG RELEASE_VERSION
 ARG RELEASE_PRODUCT_VERSION
 ARG GITHUB_SHA
+# Repository of the worker image published with this app image. Empty in local
+# builds, which keeps the application default; the runtime env overrides it.
+ARG ROOMOTE_WORKER_IMAGE_REPO
 ENV R_APP_ENV=${R_APP_ENV}
 ENV RELEASE_VERSION=${RELEASE_VERSION}
 ENV RELEASE_PRODUCT_VERSION=${RELEASE_PRODUCT_VERSION}
 ENV GITHUB_SHA=${GITHUB_SHA}
+ENV ROOMOTE_WORKER_IMAGE_REPO=${ROOMOTE_WORKER_IMAGE_REPO}
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOME=/tmp
@@ -414,6 +418,7 @@ COPY --chown=roomote-app:roomote-app --from=build-web /roomote/apps/web/.next/st
 COPY --chown=roomote-app:roomote-app --from=build-web /roomote/apps/web/.next/static ./apps/web/.next/static/
 COPY --chown=roomote-app:roomote-app --from=build-web /roomote/apps/web/public ./apps/web/public/
 COPY --chown=roomote-app:roomote-app CHANGELOG.md ./CHANGELOG.md
+COPY --chown=roomote-app:roomote-app LICENSE NOTICE ./
 # The web server (cwd /roomote/apps/web) reads setup-flow docs from
 # ../docs at request time, so the MDX sources must ship in the image.
 COPY --chown=roomote-app:roomote-app --from=build-web /roomote/apps/docs ./apps/docs/

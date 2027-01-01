@@ -14,6 +14,7 @@ import {
 import { Env } from '@roomote/env';
 import { buildAutomationResultLinkButtonRows } from '@roomote/communication';
 import { SlackNotifier } from '@roomote/slack';
+import { canSubmitPlatformIssuesToPing } from '@roomote/telemetry/server';
 import {
   platformIssueReportSchema,
   type CommunicationProvider,
@@ -84,6 +85,23 @@ function buildPlatformIssueSubmissionUrl(reportId: string): string {
   return new URL(`/platform-issues/${reportId}/submit`, getAppUrl()).toString();
 }
 
+/** Offer submission only where the Ping sender would accept the report. */
+export function canSubmitPlatformIssueReports(): boolean {
+  return canSubmitPlatformIssuesToPing();
+}
+
+function buildPlatformIssueSubmissionActions(reportId: string) {
+  return canSubmitPlatformIssueReports()
+    ? [
+        {
+          actionId: 'platform_issue_review_and_send',
+          text: 'Send to Roomote',
+          url: buildPlatformIssueSubmissionUrl(reportId),
+        },
+      ]
+    : [];
+}
+
 function buildPlatformIssueAlertText(params: {
   reportId: string;
   source: PlatformIssueSource;
@@ -94,13 +112,15 @@ function buildPlatformIssueAlertText(params: {
     params.source,
     params.utmSource,
   );
-  const submissionUrl = buildPlatformIssueSubmissionUrl(params.reportId);
+  const submissionText = canSubmitPlatformIssueReports()
+    ? `Roomote has not received this report. <${buildPlatformIssueSubmissionUrl(params.reportId)}|Review and send it to Roomote> if you'd like help.\n`
+    : '';
   const sourceLabel = params.source.taskId ? 'task' : 'session';
 
   return appendManagerSlackFooter(
     `Platform issue reported: *${params.report.title}*\n` +
       `> ${params.report.summary}\n` +
-      `Roomote has not received this report. <${submissionUrl}|Review and send it to Roomote> if you'd like help.\n` +
+      submissionText +
       `<${sourceUrl}|View ${sourceLabel}>`,
   );
 }
@@ -114,19 +134,15 @@ function buildPlatformIssueSlackAlertMessage(params: {
 
   return buildAutomationSettingsMessage(
     `Platform issue reported: *${params.report.title}*\n` +
-      `> ${params.report.summary}\n` +
-      `Roomote has not received this report. Review what will be shared, then send it to Roomote if you'd like help.`,
+      `> ${params.report.summary}` +
+      (canSubmitPlatformIssueReports()
+        ? `\nRoomote has not received this report. Review what will be shared, then send it to Roomote if you'd like help.`
+        : ''),
     PLATFORM_ISSUE_ALERTS_SETTINGS_HASH,
     {
       taskUrl: sourceUrl,
       slackIcon: 'triangle-alert',
-      additionalActions: [
-        {
-          actionId: 'platform_issue_review_and_send',
-          text: 'Send to Roomote',
-          url: buildPlatformIssueSubmissionUrl(params.reportId),
-        },
-      ],
+      additionalActions: buildPlatformIssueSubmissionActions(params.reportId),
     },
   );
 }
@@ -246,13 +262,9 @@ export async function notifyPlatformIssueReport(params: {
               PLATFORM_ISSUE_ALERTS_SETTINGS_HASH,
             ),
             taskUrl: buildPlatformIssueSourceUrl(params.source, 'agentmail'),
-            additionalActions: [
-              {
-                actionId: 'platform_issue_review_and_send',
-                text: 'Send to Roomote',
-                url: buildPlatformIssueSubmissionUrl(params.reportRowId),
-              },
-            ],
+            additionalActions: buildPlatformIssueSubmissionActions(
+              params.reportRowId,
+            ),
           }),
         },
       );

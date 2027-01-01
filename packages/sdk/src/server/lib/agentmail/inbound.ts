@@ -24,6 +24,7 @@ import {
 } from '@roomote/communication';
 import {
   acquireFastAgentTurnLock,
+  FastAgentSessionStoppedError,
   fastAgentConversationRepository,
   getOrCreateFastAgentSession,
   type FastAgentTurnLockHandle,
@@ -1018,8 +1019,14 @@ export async function drainAgentMailInboundTurns(
   }
 
   try {
-    let turn: DrainableTurn | null = first;
+    // Re-read under the lock: the previous owner may have settled `first`.
+    let turn = await getNextPendingTurn(conversationId);
     while (turn) {
+      // An aborted lock cannot carry another turn. Leave the rest pending for
+      // a fresh lock instead of counting a failure against them.
+      if (turnLock.signal.aborted) {
+        throw new AgentMailConversationBusyError();
+      }
       if (turn.retryAt && turn.retryAt.getTime() > Date.now()) {
         // Parked for a durable inference retry: hold the conversation, in
         // order, until it is due. Running the next email now would
@@ -1037,6 +1044,14 @@ export async function drainAgentMailInboundTurns(
           attentionResolution,
         );
       } catch (error) {
+        if (turnLock.signal.reason instanceof FastAgentSessionStoppedError) {
+          // A user stop is final for this email. Consume it while the lock is
+          // still held: deleting the session removes the durable row that
+          // would otherwise tell a retry that the turn already settled.
+          await markTurnConsumed(turn.turnId);
+          turn = await getNextPendingTurn(conversationId);
+          continue;
+        }
         if (error instanceof AgentMailDeliveryUnavailableError) {
           console.warn(`${LOG_PREFIX} ${error.message}`);
           return;

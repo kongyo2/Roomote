@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   dbWhere: vi.fn(),
   dbSelect: vi.fn(),
   dbInnerJoin: vi.fn(),
+  findConversation: vi.fn().mockResolvedValue({ id: 'conversation-1' }),
   dbSelectLimit: vi.fn(),
   reconcileSetupEvents: vi.fn(),
   refreshSessionPresence: vi.fn(),
@@ -61,7 +62,7 @@ vi.mock('@roomote/sdk/server', () => ({
   buildFastAgentArtifactCreator: vi.fn(() => mocks.createConversationArtifact),
   buildFastAgentSurfaceReplyDelivery: mocks.buildReplyDelivery,
   createFastAgentSessionArtifact: mocks.createSessionArtifact,
-  persistFastAgentInlineHumanTurn: vi.fn().mockResolvedValue(null),
+  admitFastAgentInlineHumanTurn: vi.fn().mockResolvedValue(null),
   resolveUserMcpServerConfigs: vi.fn(),
   wakeFastAgentParentEventAt: vi.fn(),
   wakeFastAgentParentEventNow: mocks.wakeParentEventNow,
@@ -70,7 +71,13 @@ vi.mock('@roomote/sdk/server', () => ({
 }));
 
 vi.mock('@roomote/db/server', () => ({
-  db: { update: mocks.dbUpdate, select: mocks.dbSelect },
+  db: {
+    update: mocks.dbUpdate,
+    select: mocks.dbSelect,
+    query: {
+      fastAgentConversations: { findFirst: mocks.findConversation },
+    },
+  },
   retireCanonicalPrReviewActionsForDestinationKey: mocks.retireReviewActions,
   and: vi.fn(),
   eq: vi.fn(),
@@ -373,9 +380,9 @@ describe('setup context on ordinary session input', () => {
       adapter: { resolveUserInputPreset: resolvePreset },
     });
     expect(mocks.resolveSetupContext).toHaveBeenCalledWith(auth, session.id);
-    const { persistFastAgentInlineHumanTurn } =
+    const { admitFastAgentInlineHumanTurn } =
       await import('@roomote/sdk/server');
-    expect(vi.mocked(persistFastAgentInlineHumanTurn)).toHaveBeenCalledWith({
+    expect(vi.mocked(admitFastAgentInlineHumanTurn)).toHaveBeenCalledWith({
       parent: expect.objectContaining({ sessionId: session.id }),
       event: expect.objectContaining({
         setupSession: true,
@@ -466,9 +473,9 @@ describe('setup context on ordinary session input', () => {
         }),
       }),
     );
-    const { persistFastAgentInlineHumanTurn } =
+    const { admitFastAgentInlineHumanTurn } =
       await import('@roomote/sdk/server');
-    expect(vi.mocked(persistFastAgentInlineHumanTurn)).toHaveBeenCalledWith({
+    expect(vi.mocked(admitFastAgentInlineHumanTurn)).toHaveBeenCalledWith({
       parent: expect.objectContaining({ sessionId: session.id }),
       event: expect.objectContaining({
         turnSource: 'platform_event',
@@ -836,6 +843,36 @@ describe('scheduleWebFastAgentTurn', () => {
     await scheduled?.();
 
     expect(mocks.answerQuestion).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+  });
+
+  it('drops a turn whose conversation was deleted while it waited', async () => {
+    const release = Object.assign(vi.fn().mockResolvedValue(undefined), {
+      signal: new AbortController().signal,
+    });
+    const onTurnSettled = vi.fn().mockResolvedValue(undefined);
+    mocks.after.mockReset();
+    mocks.acquireTurnLock.mockResolvedValue(release);
+    mocks.findConversation.mockResolvedValueOnce(undefined);
+
+    scheduleWebFastAgentTurn({
+      userId: 'user-1',
+      delivery: {
+        conversation: {
+          surface: 'web',
+          workspaceId: 'user-1',
+          conversationId: 'session-1',
+        },
+        adapter: { launchTask: vi.fn(), postReply: vi.fn() },
+      },
+      question: 'Continue',
+      durableSessionId: 'conversation-1',
+      adapterExtensions: { onTurnSettled },
+    });
+    await mocks.after.mock.calls[0]![0]();
+
+    expect(mocks.answerQuestion).not.toHaveBeenCalled();
+    expect(onTurnSettled).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalledOnce();
   });
 
@@ -1309,9 +1346,9 @@ describe('startSetupFastSessionCommand', () => {
     );
     // The kickoff is admitted durably with its platform framing, so a
     // restart resumes it as a setup event rather than dropping it.
-    const { persistFastAgentInlineHumanTurn } =
+    const { admitFastAgentInlineHumanTurn } =
       await import('@roomote/sdk/server');
-    expect(vi.mocked(persistFastAgentInlineHumanTurn)).toHaveBeenCalledWith({
+    expect(vi.mocked(admitFastAgentInlineHumanTurn)).toHaveBeenCalledWith({
       parent: expect.objectContaining({ sessionId: 'setup-conversation-1' }),
       event: expect.objectContaining({
         type: 'human_follow_up',
@@ -1339,12 +1376,11 @@ describe('startSetupFastSessionCommand', () => {
     });
     mocks.acquireTurnLock.mockResolvedValue(release);
     mocks.answerQuestion.mockResolvedValue('Welcome');
-    const { persistFastAgentInlineHumanTurn } =
+    const { admitFastAgentInlineHumanTurn } =
       await import('@roomote/sdk/server');
-    vi.mocked(persistFastAgentInlineHumanTurn).mockResolvedValueOnce({
-      id: 'row-1',
-      eventKey: 'key-1',
-      resumed: true,
+    vi.mocked(admitFastAgentInlineHumanTurn).mockResolvedValueOnce({
+      status: 'admitted',
+      turn: { id: 'row-1', eventKey: 'key-1', resumed: true },
     });
 
     await startSetupFastSessionCommand(auth, input);
@@ -1359,6 +1395,42 @@ describe('startSetupFastSessionCommand', () => {
         resumedAfterInterruption: true,
       }),
     );
+  });
+
+  it.each([
+    { name: 'skips a kickoff whose row is settled', settled: true },
+    { name: 'runs a kickoff whose row could not be saved', settled: false },
+  ])('$name without terminal output', async ({ settled }) => {
+    mocks.getOrCreateSession.mockResolvedValue({
+      id: 'setup-conversation-1',
+      created: false,
+    });
+    let scheduled: (() => Promise<void>) | undefined;
+    mocks.after.mockImplementation((callback) => {
+      scheduled = callback;
+    });
+    const release = Object.assign(vi.fn().mockResolvedValue(undefined), {
+      signal: new AbortController().signal,
+    });
+    mocks.acquireTurnLock.mockResolvedValue(release);
+    mocks.answerQuestion.mockResolvedValue('Welcome');
+    const { admitFastAgentInlineHumanTurn } =
+      await import('@roomote/sdk/server');
+    if (settled) {
+      vi.mocked(admitFastAgentInlineHumanTurn).mockResolvedValueOnce({
+        status: 'settled',
+      });
+    } else {
+      vi.mocked(admitFastAgentInlineHumanTurn).mockRejectedValueOnce(
+        new Error('database unavailable'),
+      );
+    }
+
+    await startSetupFastSessionCommand(auth, input);
+    await scheduled?.();
+
+    expect(mocks.answerQuestion).toHaveBeenCalledTimes(settled ? 0 : 1);
+    expect(release).toHaveBeenCalledOnce();
   });
 
   it('recovers a lost or failed kickoff when no terminal output exists', async () => {

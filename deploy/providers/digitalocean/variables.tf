@@ -70,7 +70,7 @@ variable "image_registry" {
 variable "image_namespace" {
   description = "Registry namespace containing roomote-* images."
   type        = string
-  default     = "roocodeinc"
+  default     = "kongyo2"
 }
 
 variable "manage_dns" {

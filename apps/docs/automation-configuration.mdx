@@ -38,10 +38,13 @@ These automations react to pull requests, issues, and repository state.
 | **Merge announcer** | Summarizes commits pushed to active repositories' default branches and names the pusher. | Keep the team aware of changes that land outside pull requests. |
 
 For **Review Code**, choose whether Roomote reviews new commits automatically and
-whether draft pull requests are included. You can also publish each GitHub
-review as a **Roomote code review** check on the reviewed commit. Roomote
-controls whether it publishes the check; GitHub branch protection or rulesets
-control whether the check is required before merging. The GitHub App
+whether draft pull requests are included. When automatic
+reviews are on and drafts are excluded, Roomote starts a review when a GitHub or
+Gitea pull request or a GitLab merge request is marked ready. On Gitea, this
+applies to the default `WIP:` and `[WIP]` title prefixes. You can also publish
+each GitHub review as a **Roomote code review** check on the reviewed commit.
+Roomote controls whether it publishes the check; GitHub branch protection or
+rulesets control whether the check is required before merging. The GitHub App
 installation needs **Checks: Read and write**.
 
 For **Triage Issues**, connect GitHub, GitLab, or Gitea and configure the
@@ -168,7 +171,8 @@ run it immediately, or disable it. It never starts a task or session.
 followed by the Manager Channel and then direct delivery to reachable active
 admins. A failed delivery remains pending for retry, and an admin must confirm
 the **Send to Roomote** action before a platform issue report leaves the
-deployment.
+deployment. The action is available only when `R_PING_BASE_URL` is configured;
+development and preview deployments also need `ROOMOTE_FORCE_TELEMETRY=true`.
 
 The automation-specific destination wins over the shared Manager Channel. If no
 usable Slack destination exists, Roomote checks the primary Microsoft Teams

@@ -5,13 +5,15 @@ shape (`/opt/roomote`, `compose/docker-compose.prod.yml`, Caddy,
 `roomote-compose.service`):
 
 - **Self-serve one-command install** — a user runs [`install.sh`](install.sh)
-  on their own server via `curl -fsSL https://get.roomote.dev | sudo bash` and
-  finishes setup in the browser. The [`host/roomote`](host/roomote) CLI is
-  installed alongside it for day-2 operations (`status`, `logs`, `upgrade`,
+  on their own server and finishes setup in the browser. Download it from
+  `https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh`
+  and pass `--version`, as described in
+  [Running this fork](../SELF_HOSTING.md#running-this-fork). The
+  [`host/roomote`](host/roomote) CLI is installed alongside it for day-2 operations (`status`, `logs`, `upgrade`,
   `backup`, `restore`). See the One-Command Install section in
-  [SELF_HOSTING.md](../SELF_HOSTING.md). `get.roomote.dev` is a small Vercel
-  proxy in [`get-roomote/`](get-roomote/README.md) that serves the installer
-  and mirrors its GitHub fetches while the source repo is private.
+  [SELF_HOSTING.md](../SELF_HOSTING.md). `get.roomote.dev` installs upstream
+  Roomote, not this fork. It is a small Vercel proxy in
+  [`get-roomote/`](get-roomote/README.md) that serves the installer and mirrors its GitHub fetches while the source repo is private.
 - **Operator-run deployer** — the rest of this README: provisions one
   DigitalOcean VM per customer with Terraform, installs Docker through
   cloud-init, pulls immutable GHCR image tags, runs the stack with Docker
@@ -46,20 +48,30 @@ customers on the same VM or database.
 - Terraform 1.6+
 - `ssh` and `scp`
 - A DigitalOcean API token exported as `DIGITALOCEAN_TOKEN`
-- A GHCR image tag that has already been published, for example `v0.1.0` for
-  production or `develop-<short-sha>` for a preview soak
+- A GHCR image tag that has already been published, for example your own `v*`
+  tag for production or `develop-<short-sha>` for a preview soak
 - DNS control for the app and preview domains
 - An operator env file with production secrets
 
-The published GHCR images are public and need no pull credentials.
+The GHCR packages of this fork may be private after the first publish. Make them
+public before the first `create`; see the repository owner checklist in
+[Use published images](../SELF_HOSTING.md#use-published-images).
+
+To keep them private, expect the first `create` to stop at the image pull,
+because the same run provisions the droplet and pulls the images. Then run
+`docker login ghcr.io` as root on the new droplet with a token that has the
+`read:packages` scope, and run the same `create` command again. It reuses the
+droplet recorded in `deploy/state/<customer>/`. Keep `--version` unchanged: a
+different value makes Terraform replace the droplet, which discards the login.
+Later upgrades with `roomote-deploy upgrade` reuse that login.
 
 ## Images
 
 Production deployments pull these images by immutable tag:
 
 ```text
-ghcr.io/roocodeinc/roomote-app:<version>
-ghcr.io/roocodeinc/roomote-worker:<version>
+ghcr.io/kongyo2/roomote-app:<version>
+ghcr.io/kongyo2/roomote-worker:<version>
 ```
 
 Every control-plane service (web, API, controller, BullMQ, preview proxy, and
@@ -101,16 +113,17 @@ Both worker-image variables are optional on published app images:
 when `DOCKER_WORKER_IMAGE` (and, for Modal, `MODAL_BASE_IMAGE_REF`) are
 unset, the app derives `<worker repo>:${RELEASE_VERSION}` from the release
 version baked into the app image — the publish workflow tags the app and
-worker images in lockstep. The worker repository defaults to
-`ghcr.io/roocodeinc/roomote-worker` and can be overridden with
-`ROOMOTE_WORKER_IMAGE_REPO` (for forks or registry mirrors). Explicit values
-always win over the derived default.
+worker images in lockstep. The worker repository is
+`ROOMOTE_WORKER_IMAGE_REPO`: an app image built with the build argument of that
+name carries it as the default, a runtime value overrides it (for example for a
+registry mirror), and `ghcr.io/roocodeinc/roomote-worker` applies when it is
+empty. Explicit values always win over the derived default.
 
 The optional Memory service follows the same release convention. With the
 `brain` Compose profile enabled and `GBRAIN_IMAGE` unset, production Compose
 pulls `${IMAGE_REGISTRY}/${IMAGE_NAMESPACE}/roomote-gbrain:${ROOMOTE_VERSION}`;
-official installs therefore use
-`ghcr.io/roocodeinc/roomote-gbrain:<matching-v*-release-tag>`. Set
+default installs of this fork therefore use
+`ghcr.io/kongyo2/roomote-gbrain:<version>`. Set
 `GBRAIN_IMAGE` only to pin a complete custom image reference. Installer reruns
 and upgrades preserve that explicit override.
 
@@ -241,6 +254,9 @@ escape hatches (`ROOMOTE_FORCE_TELEMETRY`,
 - `ROOMOTE_PREVIOUS_VERSION`, `ROOMOTE_BACKUP_PASSPHRASE`,
   `ROOMOTE_IMAGE_RETENTION_RELEASES` — host CLI upgrade/backup/prune state and
   knobs, owned by the same installer machinery.
+- `ROOMOTE_REPO` — the repository whose releases drive the in-app update notice
+  and `roomote upgrade`; the installer writes this key and the host CLI reads
+  it from the same `.env`, so the application cannot use another name.
 - `ROOMOTE_WORKER_IMAGE_REPO` — read at runtime by the previous release while
   both releases run during the upgrade expand window, so it cannot be renamed
   without breaking mirrored-registry worker resolution mid-upgrade.
@@ -286,7 +302,7 @@ deploy/scripts/roomote-deploy create \
   --domain matt-test.roomote.dev \
   --provider digitalocean \
   --region nyc3 \
-  --version v0.1.0 \
+  --version <published-tag> \
   --env ./customer.env
 ```
 
@@ -298,7 +314,7 @@ deploy/scripts/roomote-deploy create \
   --domain matt-test.roomote.dev \
   --provider digitalocean \
   --region nyc3 \
-  --version v0.1.0 \
+  --version <published-tag> \
   --env ./customer.env \
   --manage-dns \
   --dns-zone roomote.dev
@@ -322,7 +338,7 @@ images first, then run:
 ```bash
 deploy/scripts/roomote-deploy upgrade \
   --customer matt-test \
-  --version v0.1.1
+  --version <published-tag>
 ```
 
 Rollback is the same command with the previous image tag:
@@ -330,7 +346,7 @@ Rollback is the same command with the previous image tag:
 ```bash
 deploy/scripts/roomote-deploy upgrade \
   --customer matt-test \
-  --version v0.1.0
+  --version <previous-tag>
 ```
 
 The upgrade command SSHes to the VM, refreshes the Compose and Caddy files under
@@ -490,6 +506,17 @@ migration hash). The same pair is recorded in every backup manifest as
   candidate, rolls back, re-upgrades, launches a real Docker task, and
   restores a backup onto fresh volumes
   ([`deploy/ci/deployment-smoke.sh`](ci/deployment-smoke.sh)).
+
+Both upgrade checks use the images published by the repository that runs the
+workflow. While it has none, they skip the upgrade with a warning annotation;
+deployment acceptance still verifies a fresh install.
+
+Workflows run on GitHub-hosted runners unless the `CI_RUNNER_AMD64` and
+`CI_RUNNER_ARM64` repository variables name other runner labels. In a public
+repository, a pull request can run its own code on a persistent self-hosted
+runner; keep the GitHub-hosted default or use ephemeral, isolated self-hosted
+runners. Outside the upstream repository, the promotion and tagging workflows
+run only when the `ROOMOTE_RELEASE_AUTOMATION` repository variable is `true`.
 
 ## Back Up a Deployment
 

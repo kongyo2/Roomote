@@ -75,13 +75,13 @@ after an interruption.
 ## Deleting tasks and sessions
 
 Deleting a Roomote task removes the memory pages Roomote created directly for
-that task's runs. Deleting a session first stops its active tasks, then deletes
-its associated tasks and removes both those direct task memories and any Memory
-page saved directly from the session's conversation. If active work cannot be
-stopped safely, the session remains intact so deletion can be retried. Roomote
-records memory cleanup durably and retries it in the background if memory is
-temporarily unavailable. Pending ingestion and future task-history backfills
-exclude deleted tasks so those pages are not recreated.
+that task's runs. Deleting a session first stops its active response and tasks,
+then deletes its associated tasks and removes both those direct task memories
+and any Memory page saved directly from the session's conversation. If active
+work cannot be stopped safely, the session remains intact so deletion can be
+retried. Roomote records memory cleanup durably and retries it in the background
+if memory is temporarily unavailable. Pending ingestion and future task-history
+backfills exclude deleted tasks so those pages are not recreated.
 
 Archiving a session is reversible and does not remove its memories. Deletion is
 also deliberately narrower than complete forgetting: it does not remove pull

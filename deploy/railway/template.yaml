@@ -82,10 +82,13 @@
 #   generate it. The operator copies the value from the api service's
 #   Variables tab and pastes it into the wizard's token step (the URL form
 #   /setup?token=<value> also works).
-# - R_PING_BASE_URL points the anonymous-analytics and version-check
-#   pings at the Roomote ping service (the code default is
-#   https://ping.roomote.dev). Admins can opt out of analytics in the setup
-#   wizard or Settings -> Misc; version checks ignore that setting.
+# - R_PING_BASE_URL points platform issue reports (sent only after an admin
+#   confirms Send to Roomote) and product update email subscriptions (sent
+#   when a user finishes onboarding with the product updates checkbox
+#   selected; it is selected by default) at the upstream ping service,
+#   https://ping.roomote.dev (unset by default in the code). Self-hosted
+#   deployments send no analytics, and the daily update check reads GitHub
+#   Releases directly.
 # - Live previews ship disabled but ready: the preview-proxy service is in
 #   the template and boots healthy with the PREVIEW_* variables empty (it
 #   only hard-requires R_APP_URL, DATABASE_URL, and REDIS_URL, all in
@@ -257,7 +260,7 @@ services:
       R_JUDGMENT_UPSTREAM_URL: ''
       # Bearer for the judgment service, shared with it by reference.
       R_JUDGMENT_UPSTREAM_API_KEY: ${{secret(48)}}
-      R_PING_BASE_URL: https://ping.roomote.dev # anonymous-analytics / version-check pings
+      R_PING_BASE_URL: https://ping.roomote.dev # platform issue reports / product update emails
       R_INSTANCE_ID: '' # optional deterministic Ping instance identity
       DEFAULT_COMPUTE_PROVIDER: modal
       EXCLUDED_COMPUTE_PROVIDERS: docker

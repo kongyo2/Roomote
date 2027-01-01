@@ -1,5 +1,15 @@
 # Security Policy
 
+## This Fork
+
+This repository is an unofficial, modified fork of Roomote. Report a
+vulnerability in this fork privately through
+[GitHub security advisories](https://github.com/kongyo2/Roomote/security/advisories/new).
+If it also reproduces in unmodified upstream Roomote, report it to upstream as
+described below.
+
+## Upstream Roomote
+
 Please do not report security vulnerabilities through public GitHub issues.
 
 Email security reports to [security@roomote.dev](mailto:security@roomote.dev) with:

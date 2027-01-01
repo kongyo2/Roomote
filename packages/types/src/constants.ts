@@ -8,6 +8,13 @@ export const PRODUCT_NAME = 'Roomote';
 export const PRODUCT_NAME_ROUTER = `${PRODUCT_NAME} Router`;
 /** Stable repository/package identity, even if the product brand changes. */
 export const ROOMOTE_REPOSITORY_NAME = 'Roomote';
+/**
+ * GitHub repository this distribution is built, released, and supported from.
+ * Upstream is RooCodeInc/Roomote. A fork also has its own identity in the
+ * repository expressions in .github/workflows/ and in the default repository and
+ * image namespace in deploy/.
+ */
+export const DISTRIBUTION_GITHUB_REPOSITORY = 'kongyo2/Roomote';
 
 export const TASK_TIMEOUT_MS = 60 * 60 * 1_000;
 

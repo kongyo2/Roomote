@@ -14,6 +14,11 @@ vi.mock('../../fast-agent-surface-reply', () => ({
 }));
 
 import {
+  FastAgentProcessShutdownError,
+  requestFastAgentTurnStop,
+  type FastAgentTurnLockHandle,
+} from '@roomote/cloud-agents/server';
+import {
   agentmailConversationParticipants,
   agentmailConversations,
   agentmailInboundTurns,
@@ -24,6 +29,8 @@ import {
   authUsers,
   db,
   eq,
+  fastAgentConversations,
+  sessions,
   setAgentMailOutboundEnabled,
   userFactory,
   users,
@@ -31,6 +38,7 @@ import {
 import { getRedis } from '@roomote/redis';
 
 import {
+  AgentMailConversationBusyError,
   drainAgentMailInboundTurns,
   processAgentMailWebhookEvent,
   recordAgentMailWebhookEvent,
@@ -1278,6 +1286,110 @@ describe('agentmail inbound turn drain (real database)', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  describe('when the turn is interrupted', () => {
+    /** Run the next turn until its lock aborts, like a pending model call. */
+    function respondUntilAborted(
+      onStart: (lock: FastAgentTurnLockHandle) => void,
+    ) {
+      mocks.continueWithLock.mockImplementationOnce(
+        async (_params: unknown, lock: FastAgentTurnLockHandle) => {
+          onStart(lock);
+          await new Promise<void>((resolve) => {
+            if (lock.signal.aborted) resolve();
+            lock.signal.addEventListener('abort', () => resolve());
+          });
+          throw lock.signal.reason;
+        },
+      );
+    }
+
+    const loadFastConversations = (conversationId: string) =>
+      db.query.fastAgentConversations.findMany({
+        where: eq(fastAgentConversations.conversationId, conversationId),
+      });
+
+    function stop(conversation: { id: string; inboxId: string }) {
+      return requestFastAgentTurnStop({
+        surface: 'agentmail',
+        workspaceId: conversation.inboxId,
+        conversationId: conversation.id,
+        replyTarget: {
+          channelId: conversation.inboxId,
+          threadId: conversation.id,
+        },
+      });
+    }
+
+    it('does not recreate a session deleted after the user stopped its turn', async () => {
+      const { conversation } = await seedConversation(['first']);
+      let stopping: ReturnType<typeof stop> | undefined;
+      respondUntilAborted(() => {
+        stopping = stop(conversation);
+      });
+
+      await drainAgentMailInboundTurns(conversation.id);
+
+      await expect(stopping).resolves.toBe('stopped');
+      expect((await loadTurns(conversation.id))[0]).toMatchObject({
+        state: 'consumed',
+        attempts: 0,
+      });
+
+      const [record] = await loadFastConversations(conversation.id);
+      await db
+        .delete(sessions)
+        .where(eq(sessions.fastConversationId, record!.id));
+      await db
+        .delete(fastAgentConversations)
+        .where(eq(fastAgentConversations.id, record!.id));
+      await drainAgentMailInboundTurns(conversation.id);
+
+      expect(mocks.continueWithLock).toHaveBeenCalledOnce();
+      expect(await loadFastConversations(conversation.id)).toEqual([]);
+    });
+
+    it('leaves the email behind a stopped one for a fresh lock', async () => {
+      const { conversation, messageIds } = await seedConversation([
+        'first',
+        'second',
+      ]);
+      respondUntilAborted(() => void stop(conversation));
+
+      await expect(
+        drainAgentMailInboundTurns(conversation.id),
+      ).rejects.toBeInstanceOf(AgentMailConversationBusyError);
+
+      expect(mocks.continueWithLock).toHaveBeenCalledOnce();
+      expect(await loadTurns(conversation.id)).toMatchObject([
+        { state: 'consumed' },
+        { state: 'pending', attempts: 0 },
+      ]);
+
+      mocks.continueWithLock.mockResolvedValue({ outcome: 'delivered' });
+      await drainAgentMailInboundTurns(conversation.id);
+      expect(mocks.continueWithLock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currentMessageId: messageIds[1] }),
+        expect.anything(),
+      );
+      expect((await loadTurns(conversation.id))[1]?.state).toBe('consumed');
+    });
+
+    it('still retries a turn interrupted by process shutdown', async () => {
+      const { conversation } = await seedConversation(['first']);
+      const shutdown = new FastAgentProcessShutdownError('SIGTERM');
+      respondUntilAborted((lock) => void lock.abort(shutdown));
+
+      await expect(drainAgentMailInboundTurns(conversation.id)).rejects.toBe(
+        shutdown,
+      );
+
+      expect((await loadTurns(conversation.id))[0]).toMatchObject({
+        state: 'pending',
+        attempts: 1,
+      });
+    });
   });
 
   it('is a no-op while the email channel is disabled', async () => {

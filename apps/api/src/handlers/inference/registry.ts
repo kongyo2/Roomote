@@ -126,15 +126,20 @@ export async function resolveGatewayUpstream(
     };
   }
 
+  const authHeader =
+    provider.pathAuthHeaders?.find(({ pathPrefix }) =>
+      upstreamPath.startsWith(pathPrefix),
+    )?.authHeader ?? provider.authHeader;
+
   return {
     ok: true,
     resolved: {
       upstreamUrl: `${upstreamBaseUrl}${upstreamPath}${search}`,
       headers:
-        apiKey && provider.authHeader
+        apiKey && authHeader
           ? {
-              [provider.authHeader.name]: formatProviderAuthHeaderValue(
-                provider,
+              [authHeader.name]: formatProviderAuthHeaderValue(
+                authHeader,
                 apiKey,
               ),
             }
@@ -177,7 +182,7 @@ async function resolveXaiUpstream(
       headers: provider.authHeader
         ? {
             [provider.authHeader.name]: formatProviderAuthHeaderValue(
-              provider,
+              provider.authHeader,
               bearer,
             ),
           }
@@ -231,7 +236,7 @@ async function resolveChatGptUpstream(
   const upstreamUrl = `${provider.upstreamBaseUrl!}${provider.collapseToPath ?? ''}`;
   const headers: Record<string, string> = {
     [provider.authHeader!.name]: formatProviderAuthHeaderValue(
-      provider,
+      provider.authHeader!,
       token.access,
     ),
   };
@@ -246,8 +251,8 @@ async function resolveChatGptUpstream(
 /**
  * A path is allowed when it exactly matches an inference endpoint. Providers
  * whose route shape requires it (Google model routes, Vercel's AI Gateway
- * protocol) additionally allow nested paths; their upstreams serve no
- * account surface below the allowed prefixes.
+ * protocol, OpenCode Zen's Gemini routes) additionally allow nested paths;
+ * their upstreams serve no account surface below the allowed prefixes.
  *
  * Paths containing dot segments or percent-encoded slashes are always rejected
  * first: the match runs on the WHATWG-parsed pathname (which preserves `%2F`
@@ -263,15 +268,15 @@ export function isInferencePathAllowed(
     return false;
   }
 
-  return provider.allowedPaths.some((path) => {
-    if (upstreamPath === path) {
-      return true;
-    }
+  if (provider.allowedPaths.includes(upstreamPath)) {
+    return true;
+  }
 
-    return (
-      provider.allowNestedPaths === true && upstreamPath.startsWith(`${path}/`)
-    );
-  });
+  const nestedAllowedPaths = provider.allowNestedPaths
+    ? provider.allowedPaths
+    : (provider.nestedAllowedPaths ?? []);
+
+  return nestedAllowedPaths.some((path) => upstreamPath.startsWith(`${path}/`));
 }
 
 function hasTraversalOrEncodedSlash(upstreamPath: string): boolean {
@@ -416,8 +421,8 @@ function stripDynamicEndpointVersionSuffix(pathname: string): string {
 }
 
 function formatProviderAuthHeaderValue(
-  provider: InferenceGatewayProvider,
+  authHeader: NonNullable<InferenceGatewayProvider['authHeader']>,
   apiKey: string,
 ): string {
-  return provider.authHeader?.scheme === 'bearer' ? `Bearer ${apiKey}` : apiKey;
+  return authHeader.scheme === 'bearer' ? `Bearer ${apiKey}` : apiKey;
 }

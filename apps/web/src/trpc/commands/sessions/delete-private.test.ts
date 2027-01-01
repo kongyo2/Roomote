@@ -1,10 +1,14 @@
 import {
+  agentmailConversations,
+  agentmailInboundTurns,
+  agentmailWebhookEvents,
   brainMemoryEvents,
   brainPageRetirements,
   db,
   eq,
   fastAgentConversations,
   fastAgentMemoryEvents,
+  fastAgentParentEvents,
   runFactory,
   saveBrainAgentSummary,
   sessionFactory,
@@ -26,11 +30,16 @@ import * as sdk from '@roomote/sdk/server';
 import type { UserAuthSuccess } from '@/types';
 
 const mockDeleteArtifactsBatch = vi.hoisted(() => vi.fn());
+const mockAfter = vi.hoisted(() => vi.fn());
 
+vi.mock('next/server', () => ({ after: mockAfter }));
+// The turn stop handshake runs through Redis, so undo the package-wide stub.
+vi.mock('@roomote/redis', (importOriginal) => importOriginal());
 vi.mock('@/lib/server/s3-client', () => ({
   deleteArtifactsBatch: mockDeleteArtifactsBatch,
 }));
 
+import { scheduleWebFastAgentTurn } from '../fast-sessions';
 import { deleteSessionCommand } from './index';
 
 describe('deleteSessionCommand', () => {
@@ -485,40 +494,235 @@ describe('deleteSessionCommand', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('does not delete a private Session while its Fast turn is active', async () => {
-    const owner = await userFactory.create();
-    const [conversation] = await db
-      .insert(fastAgentConversations)
-      .values({
-        userId: owner.id,
+  describe('with an active response', () => {
+    async function fixture() {
+      const owner = await userFactory.create();
+      const [record] = await db
+        .insert(fastAgentConversations)
+        .values({
+          userId: owner.id,
+          privacy: 'private',
+          privateOwnerUserId: owner.id,
+          surface: 'web',
+          workspaceId: owner.id,
+          conversationId: crypto.randomUUID(),
+        })
+        .returning();
+      const session = await sessionFactory.create({
+        ownerKind: 'user',
+        ownerUserId: owner.id,
         privacy: 'private',
         privateOwnerUserId: owner.id,
-        surface: 'web',
-        workspaceId: owner.id,
-        conversationId: crypto.randomUUID(),
+        fastConversationId: record!.id,
+      });
+      const found = await cloudAgents.fastAgentConversationRepository.findById({
+        id: record!.id,
+      });
+      return {
+        auth: { userId: owner.id, isAdmin: false } as UserAuthSuccess,
+        session,
+        conversation: found!.conversation,
+      };
+    }
+
+    it('stops the response and deletes the session', async () => {
+      const { auth, session, conversation } = await fixture();
+      const turn = await cloudAgents.acquireFastAgentTurnLock({ conversation });
+      turn!.signal.addEventListener('abort', () => void turn!());
+
+      try {
+        await expect(deleteSessionCommand(auth, session.id)).resolves.toEqual({
+          deleted: true,
+        });
+      } finally {
+        await turn!();
+      }
+
+      expect(turn!.signal.reason).toBeInstanceOf(
+        cloudAgents.FastAgentSessionStoppedError,
+      );
+      await expect(
+        db.query.sessions.findFirst({ where: eq(sessions.id, session.id) }),
+      ).resolves.toBeUndefined();
+      await expect(
+        db.query.fastAgentConversations.findFirst({
+          where: eq(fastAgentConversations.id, session.fastConversationId!),
+        }),
+      ).resolves.toBeUndefined();
+    });
+
+    it('does not bring the session back for a turn that waited behind it', async () => {
+      const { auth, session, conversation } = await fixture();
+      const answer = vi
+        .spyOn(cloudAgents, 'answerFastAgentQuestion')
+        .mockResolvedValue('');
+      const turn = await cloudAgents.acquireFastAgentTurnLock({ conversation });
+      turn!.signal.addEventListener('abort', () => void turn!());
+      // Deletion wins the released lock; the waiting turn gets it afterwards.
+      const acquire = cloudAgents.acquireFastAgentTurnLock;
+      let finishDeletion!: () => void;
+      const deletionFinished = new Promise<void>((resolve) => {
+        finishDeletion = resolve;
+      });
+      vi.spyOn(cloudAgents, 'acquireFastAgentTurnLock').mockImplementationOnce(
+        async (input) => {
+          await deletionFinished;
+          return acquire(input);
+        },
+      );
+      mockAfter.mockReset();
+      scheduleWebFastAgentTurn({
+        userId: auth.userId,
+        delivery: {
+          conversation,
+          adapter: { launchTask: vi.fn(), postReply: vi.fn() },
+        },
+        question: 'The answer',
+        turnSource: 'platform_event',
+        platformEventKind: 'input_response',
+        platformEventVisibility: 'required',
+        currentMessageId: `input-response:${crypto.randomUUID()}`,
+        durableSessionId: session.fastConversationId!,
+      });
+      const waiting = mockAfter.mock.calls[0]![0]() as Promise<void>;
+
+      try {
+        await expect(deleteSessionCommand(auth, session.id)).resolves.toEqual({
+          deleted: true,
+        });
+      } finally {
+        finishDeletion();
+        await waiting;
+        await turn!();
+      }
+
+      await expect(
+        db.query.fastAgentConversations.findFirst({
+          where: eq(
+            fastAgentConversations.conversationId,
+            conversation.conversationId,
+          ),
+        }),
+      ).resolves.toBeUndefined();
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it('also stops a queued follow-up that takes over the released turn', async () => {
+      const { auth, session } = await fixture();
+      // The first owner holds the lock, then a follow-up wins the handover.
+      vi.spyOn(cloudAgents, 'acquireFastAgentTurnLock')
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      const stop = vi
+        .spyOn(cloudAgents, 'requestFastAgentTurnStop')
+        .mockResolvedValue('stopped');
+
+      await expect(deleteSessionCommand(auth, session.id)).resolves.toEqual({
+        deleted: true,
+      });
+      expect(stop).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the session when the response cannot be stopped', async () => {
+      const { auth, session } = await fixture();
+      vi.spyOn(cloudAgents, 'acquireFastAgentTurnLock').mockResolvedValue(null);
+      vi.spyOn(cloudAgents, 'requestFastAgentTurnStop').mockResolvedValue(
+        'timed_out',
+      );
+
+      await expect(deleteSessionCommand(auth, session.id)).resolves.toEqual({
+        deleted: false,
+        reason: 'session_busy',
+      });
+      await expect(
+        db.query.sessions.findFirst({ where: eq(sessions.id, session.id) }),
+      ).resolves.toBeDefined();
+      expect(mockDeleteArtifactsBatch).not.toHaveBeenCalled();
+    });
+
+    it('does not stop the response for a user who cannot delete the session', async () => {
+      const { session } = await fixture();
+      const other = await userFactory.create();
+      const stop = vi.spyOn(cloudAgents, 'requestFastAgentTurnStop');
+
+      await expect(
+        deleteSessionCommand(
+          { userId: other.id, isAdmin: true } as UserAuthSuccess,
+          session.id,
+        ),
+      ).resolves.toEqual({ deleted: false });
+      expect(stop).not.toHaveBeenCalled();
+    });
+  });
+
+  it('settles the started emails of a deleted session but keeps later ones', async () => {
+    const owner = await userFactory.create();
+    const inboxId = 'roomote-test@example.com';
+    const [email] = await db
+      .insert(agentmailConversations)
+      .values({
+        inboxId,
+        providerThreadId: crypto.randomUUID(),
+        ownerUserId: owner.id,
       })
       .returning();
-    const session = await sessionFactory.create({
-      ownerKind: 'user',
-      ownerUserId: owner.id,
-      privacy: 'private',
-      privateOwnerUserId: owner.id,
-      fastConversationId: conversation!.id,
+    const conversation = {
+      surface: 'agentmail' as const,
+      workspaceId: inboxId,
+      conversationId: email!.id,
+      replyTarget: { channelId: inboxId, threadId: email!.id },
+    };
+    const record = await cloudAgents.getOrCreateFastAgentSession({
+      userId: owner.id,
+      conversation,
+      userInitiated: { surface: 'agentmail', trigger: 'message' },
     });
-    vi.spyOn(cloudAgents, 'acquireFastAgentTurnLock').mockResolvedValueOnce(
-      null,
-    );
+    const session = await db.query.sessions.findFirst({
+      where: eq(sessions.fastConversationId, record.id),
+    });
+    const [started, later] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const messageId of [started, later]) {
+      const [webhookEvent] = await db
+        .insert(agentmailWebhookEvents)
+        .values({
+          deliveryId: crypto.randomUUID(),
+          eventType: 'message.received',
+          payload: {},
+        })
+        .returning();
+      await db.insert(agentmailInboundTurns).values({
+        conversationId: email!.id,
+        webhookEventId: webhookEvent!.id,
+        providerMessageId: messageId,
+        providerTimestamp: new Date(),
+        senderEmail: 'sender@example.com',
+        senderUserId: owner.id,
+        retryAt: messageId === started ? new Date() : null,
+      });
+    }
+    // The response to the first email parked itself for a durable retry.
+    await db.insert(fastAgentParentEvents).values({
+      conversationId: record.id,
+      eventKey: crypto.randomUUID(),
+      parent: { sessionId: record.id, conversation },
+      event: { type: 'human_follow_up', currentMessageId: started },
+      admission: 'inline',
+      retryAt: new Date(),
+    });
 
     await expect(
       deleteSessionCommand(
         { userId: owner.id, isAdmin: false } as UserAuthSuccess,
-        session.id,
+        session!.id,
       ),
-    ).resolves.toEqual({ deleted: false, reason: 'session_busy' });
-    await expect(
-      db.query.sessions.findFirst({ where: eq(sessions.id, session.id) }),
-    ).resolves.toBeDefined();
-    expect(mockDeleteArtifactsBatch).not.toHaveBeenCalled();
+    ).resolves.toEqual({ deleted: true });
+
+    const turns = await db.query.agentmailInboundTurns.findMany({
+      where: eq(agentmailInboundTurns.conversationId, email!.id),
+    });
+    expect(
+      Object.fromEntries(turns.map((t) => [t.providerMessageId, t.state])),
+    ).toEqual({ [started]: 'consumed', [later]: 'pending' });
   });
 
   it('lets an owner delete a shared session and retires only its direct memories', async () => {

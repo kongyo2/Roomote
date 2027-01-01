@@ -37,6 +37,42 @@ function getMergeRequestHeadSha(payload: GitLabMergeRequestWebhook): string {
   return payload.object_attributes.last_commit?.id ?? '';
 }
 
+/**
+ * GitLab reports draft changes as an `update` with `changes.draft`. Closed and
+ * merged merge requests can also be retitled, so only open ones count.
+ */
+function getDraftTransition(
+  payload: GitLabMergeRequestWebhook,
+): 'ready' | 'draft' | null {
+  const { action, state } = payload.object_attributes;
+
+  if (action !== 'update' || (state && state !== 'opened')) {
+    return null;
+  }
+
+  const draftChange = payload.changes?.draft as
+    | { previous?: unknown; current?: unknown }
+    | null
+    | undefined;
+
+  if (draftChange?.previous === true && draftChange.current === false) {
+    return 'ready';
+  }
+
+  if (draftChange?.previous === false && draftChange.current === true) {
+    return 'draft';
+  }
+
+  return null;
+}
+
+// A draft -> ready update without new commits (pushes carry `oldrev`).
+function isDraftToReady(payload: GitLabMergeRequestWebhook): boolean {
+  return (
+    !payload.object_attributes.oldrev && getDraftTransition(payload) === 'ready'
+  );
+}
+
 function getReviewTaskType(
   payload: GitLabMergeRequestWebhook,
 ):
@@ -46,6 +82,12 @@ function getReviewTaskType(
   const action = payload.object_attributes.action;
 
   if (action === 'open' || action === 'reopen') {
+    return TaskPayloadKind.GithubPrReview;
+  }
+
+  // Full review on draft -> ready, like GitHub `ready_for_review`: there may be
+  // no earlier review for a sync to build on.
+  if (isDraftToReady(payload)) {
     return TaskPayloadKind.GithubPrReview;
   }
 
@@ -177,6 +219,18 @@ export async function handleGitLabMergeRequest(
     );
   }
 
+  const draftTransition = getDraftTransition(payload);
+
+  if (draftTransition) {
+    await updateTaskPrStatus(
+      'gitlab',
+      repoFullName,
+      mergeRequest.iid,
+      draftTransition === 'draft' ? 'draft' : 'open',
+      { host: toHostFromUrl(mergeRequest.url) },
+    );
+  }
+
   const taskType = getReviewTaskType(payload);
 
   if (!taskType) {
@@ -206,6 +260,12 @@ export async function handleGitLabMergeRequest(
 
     if (!reviewOnCommit) {
       return false;
+    }
+
+    // As on GitHub, drafts that were already reviewed are not reviewed again
+    // on draft -> ready.
+    if (isDraftToReady(payload)) {
+      return !reviewDraftPrs;
     }
 
     return !mergeRequest.draft || reviewDraftPrs;

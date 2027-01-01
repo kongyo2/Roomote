@@ -7,7 +7,10 @@ import {
   taskPlatformIssueReports,
 } from '@roomote/db/server';
 import { submitPlatformIssueToPing } from '@roomote/telemetry/server';
-import { buildPlatformIssueSourceUrl } from '@roomote/sdk/server/platform-issue-reporting';
+import {
+  buildPlatformIssueSourceUrl,
+  canSubmitPlatformIssueReports,
+} from '@roomote/sdk/server/platform-issue-reporting';
 
 import type { UserAuthSuccess } from '@/types';
 
@@ -56,6 +59,7 @@ export async function getPlatformIssueReportCommand(
       'platform_issue_submission',
     ),
     submittedAt: report.pingSubmittedAt,
+    canSubmit: canSubmitPlatformIssueReports(),
   };
 }
 

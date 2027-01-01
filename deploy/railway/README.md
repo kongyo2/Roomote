@@ -249,11 +249,14 @@ Notes:
   are prompted for the token, which the operator copies from the api
   service's Variables tab in the deployed project. The URL form
   `/setup?token=<value>` also works.
-- `R_PING_BASE_URL` is the endpoint for Roomote's anonymous analytics
-  and version checks (the image default is `https://ping.roomote.dev`; the
-  template points at the Roomote ping service). Admins can opt out of
-  anonymous analytics in the setup wizard or **Settings → Misc**; version
-  checks ignore that setting.
+- `R_PING_BASE_URL` is the endpoint for platform issue reports, sent
+  only after an admin confirms **Send to Roomote**, and for product update
+  email subscriptions, sent when a user finishes onboarding with the product
+  updates checkbox selected (it is selected by default). It is unset by
+  default in the image; the template points at the upstream service,
+  `https://ping.roomote.dev`. Leave it empty to send neither. Self-hosted
+  deployments send no analytics, and the daily update check reads GitHub
+  Releases directly.
 - The three `PREVIEW_*` variables ship **empty** (mark them optional in the
   Template Composer so the deploy screen does not prompt for them). Roomote
   and the preview-proxy service boot fine with them empty; previews report

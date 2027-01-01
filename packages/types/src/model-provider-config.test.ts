@@ -933,7 +933,7 @@ describe('SETUP_MODEL_PROVIDER_CATALOG', () => {
       'default',
       'azure-cognitive-services/gpt-5.6-terra',
     ],
-    ['opencode', 'default', 'opencode/big-pickle'],
+    ['opencode', 'default', 'opencode/gpt-5.6-terra'],
     ['opencode-go', 'default', 'opencode-go/glm-5.3'],
     [
       'amazon-bedrock',
@@ -951,6 +951,23 @@ describe('SETUP_MODEL_PROVIDER_CATALOG', () => {
       ).toBe(codingModelId);
     },
   );
+
+  it('recommends only metered OpenCode Zen models', () => {
+    const modelIds = getRecommendedModelPresets(
+      getSetupModelProvider('opencode'),
+    ).flatMap((preset) =>
+      Object.values(preset.roles).flatMap((role) => role?.modelId ?? []),
+    );
+
+    expect(modelIds).not.toHaveLength(0);
+    // OpenCode rejects its free-tier models outside the OpenCode client.
+    expect(
+      modelIds.filter(
+        (modelId) =>
+          modelId === 'opencode/big-pickle' || modelId.endsWith('-free'),
+      ),
+    ).toEqual([]);
+  });
 
   it('preserves Gemini and DeepSeek catalog routes across providers', () => {
     for (const [displayName, expected] of [

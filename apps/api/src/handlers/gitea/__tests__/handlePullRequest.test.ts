@@ -77,7 +77,10 @@ vi.mock('../getGiteaAutomationTargets', async () => {
 import { TaskPayloadKind } from '@roomote/types';
 
 import { handleGiteaPullRequest } from '../handlePullRequest';
-import type { GiteaPullRequestWebhook } from '../types';
+import {
+  giteaPullRequestWebhookSchema,
+  type GiteaPullRequestWebhook,
+} from '../types';
 
 function makePayload(
   action: string,
@@ -332,6 +335,158 @@ describe('handleGiteaPullRequest', () => {
       }),
       expect.any(Object),
     );
+  });
+
+  describe('title edits', () => {
+    function makeTitleEdit(
+      from: string,
+      pullRequest: Partial<GiteaPullRequestWebhook['pull_request']>,
+    ): GiteaPullRequestWebhook {
+      return {
+        ...makePayload('edited', { state: 'open', ...pullRequest }),
+        changes: { title: { from } },
+      };
+    }
+
+    function mockReviewSettings(settings: {
+      reviewOnCommit: boolean;
+      reviewDraftPrs: boolean;
+    }) {
+      mockGetGiteaAutomationTargets.mockResolvedValue({
+        status: 'ok',
+        targets: [
+          {
+            id: 'gitea:pr_review:repo-1',
+            settings,
+            repo: { id: 'repo-1', host: null },
+            repositoryIds: ['repo-1'],
+            userId: 'user-1',
+          },
+        ],
+      });
+    }
+
+    function expectOnlyStatus(status: 'open' | 'draft') {
+      expect(mockUpdateTaskPrStatus.mock.calls).toEqual([
+        ['gitea', 'acme/backend', 42, status, { host: 'git.example.com' }],
+      ]);
+    }
+
+    beforeEach(() => {
+      mockReviewSettings({ reviewOnCommit: true, reviewDraftPrs: false });
+    });
+
+    it.each(['WIP: Update backend', '[wip] Update backend'])(
+      'enqueues a full review when the draft prefix is removed from "%s"',
+      async (from) => {
+        const result = await handleGiteaPullRequest(
+          makeTitleEdit(from, { draft: false }),
+        );
+
+        expect(result).toEqual({ status: 'ok', metadata: { ids: [1234] } });
+        expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
+        expect(mockEnqueueTask).toHaveBeenCalledWith(
+          expect.objectContaining({
+            task: expect.objectContaining({
+              type: TaskPayloadKind.GithubPrReview,
+              payload: expect.objectContaining({ prNumber: 42, sha: 'abc123' }),
+            }),
+          }),
+          expect.any(Object),
+        );
+        expectOnlyStatus('open');
+      },
+    );
+
+    it.each([
+      [
+        'drafts are already reviewed',
+        { reviewOnCommit: true, reviewDraftPrs: true },
+      ],
+      [
+        'automatic reviews are off',
+        { reviewOnCommit: false, reviewDraftPrs: false },
+      ],
+    ])(
+      'only updates the tracked status on draft -> ready when %s',
+      async (_label, settings) => {
+        mockReviewSettings(settings);
+
+        await handleGiteaPullRequest(
+          makeTitleEdit('WIP: Update backend', { draft: false }),
+        );
+
+        expect(mockEnqueueTask).not.toHaveBeenCalled();
+        expectOnlyStatus('open');
+      },
+    );
+
+    it('only updates the tracked status on ready -> draft', async () => {
+      const result = await handleGiteaPullRequest(
+        makeTitleEdit('Update backend', {
+          title: 'WIP: Update backend',
+          draft: true,
+        }),
+      );
+
+      expect(result).toEqual({
+        status: 'ok',
+        message: 'unsupported_pull_request_action:edited',
+      });
+      expect(mockEnqueueTask).not.toHaveBeenCalled();
+      expectOnlyStatus('draft');
+    });
+
+    it('does not review again when a prefix Gitea does not treat as a draft is removed', async () => {
+      await handleGiteaPullRequest(
+        makeTitleEdit('Draft: Update backend', { draft: false }),
+      );
+
+      expect(mockEnqueueTask).not.toHaveBeenCalled();
+    });
+
+    it.each<[string, GiteaPullRequestWebhook]>([
+      [
+        'a payload without a draft state',
+        makeTitleEdit('WIP: Update backend', {}),
+      ],
+      [
+        'a closed pull request',
+        makeTitleEdit('WIP: Update backend', { draft: false, state: 'closed' }),
+      ],
+      [
+        'a body-only edit',
+        {
+          ...makePayload('edited', { draft: false, state: 'open' }),
+          changes: { body: { from: 'Old description' } },
+        },
+      ],
+    ])('ignores %s', async (_label, payload) => {
+      const result = await handleGiteaPullRequest(payload);
+
+      expect(result).toEqual({
+        status: 'ok',
+        message: 'unsupported_pull_request_action:edited',
+      });
+      expect(mockEnqueueTask).not.toHaveBeenCalled();
+      expect(mockUpdateTaskPrStatus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [{ title: { from: 'WIP: Update backend' } }],
+      [{ body: { from: 'Old description' } }],
+      [{ title: null }],
+      [null],
+      [undefined],
+    ])('accepts webhook changes %j', (changes) => {
+      const parsed = giteaPullRequestWebhookSchema.safeParse({
+        ...makePayload('edited'),
+        changes,
+      });
+
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.changes).toEqual(changes);
+    });
   });
 
   it('skips enqueuing a sync review when an active review already exists for the head SHA', async () => {

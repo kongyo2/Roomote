@@ -753,6 +753,7 @@ for (const script of [
   'deploy/scripts/roomote-deploy',
   'deploy/scripts/upgrade.sh',
   'deploy/ci/deployment-smoke.sh',
+  'deploy/ci/resolve-published-baseline.sh',
   'deploy/ci/upgrade-compatibility.sh',
   'deploy/host/tests/backup-brain-probe.sh',
   'deploy/host/tests/backup-restore.integration.sh',

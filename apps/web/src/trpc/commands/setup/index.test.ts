@@ -285,8 +285,14 @@ describe('completeSetupCommand', () => {
     expect(mockCaptureEvent).not.toHaveBeenCalled();
   });
 
-  it('subscribes by default with the setup source', async () => {
+  it('does not subscribe without an explicit choice', async () => {
     await completeSetupCommand(buildAuth());
+
+    expect(mockSubscribe).not.toHaveBeenCalled();
+  });
+
+  it('subscribes after an explicit opt-in with the setup source', async () => {
+    await completeSetupCommand(buildAuth(), { productUpdatesEnabled: true });
 
     expect(mockSubscribe).toHaveBeenCalledWith('admin@example.com', 'setup');
   });
@@ -300,6 +306,7 @@ describe('completeSetupCommand', () => {
   it('excludes Cloud admins', async () => {
     await completeSetupCommand(
       buildAuth({ cloudEnabled: true, isAdmin: true }),
+      { productUpdatesEnabled: true },
     );
 
     expect(mockSubscribe).not.toHaveBeenCalled();

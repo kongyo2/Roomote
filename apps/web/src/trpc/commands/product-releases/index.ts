@@ -24,6 +24,10 @@ const PRODUCT_CHANGELOG_PATH = resolve(
   'CHANGELOG.md',
 );
 
+// docker-compose.production.yml defaults RELEASE_VERSION to
+// self-host-production when building from a checkout.
+const SELF_HOST_BUILD_PREFIX = 'self-host-';
+
 const PRODUCT_VERSION_PATTERN = /^v?\d+\.\d+\.\d+(?:-[\w.]+)?$/i;
 
 type ReleaseStatus = {
@@ -44,14 +48,23 @@ type ReleaseNotes = {
   htmlUrl: string;
 };
 
-function getRunningVersion(): string | null {
+async function getRunningVersion(): Promise<string | null> {
   // Channel builds bake RELEASE_VERSION as develop-<sha>/main-<sha>, which the
   // product-version comparator cannot order. Prefer the product (changelog)
   // version baked alongside it so release notices work on those deployments.
-  return (
-    normalizeProductVersion(Env.RELEASE_PRODUCT_VERSION) ??
-    normalizeProductVersion(Env.RELEASE_VERSION)
-  );
+  const productVersion = normalizeProductVersion(Env.RELEASE_PRODUCT_VERSION);
+  if (productVersion) {
+    return productVersion;
+  }
+
+  const releaseVersion = normalizeProductVersion(Env.RELEASE_VERSION);
+  if (releaseVersion?.startsWith(SELF_HOST_BUILD_PREFIX)) {
+    // Images built from a checkout carry only a placeholder release version.
+    // The changelog they ship with names the release they were built from.
+    return (await readLatestChangelogVersion()) ?? releaseVersion;
+  }
+
+  return releaseVersion;
 }
 
 function getDisplayVersion(): string | null {
@@ -108,7 +121,7 @@ function canSeeUpdateStatus(auth: UserAuthSuccess): boolean {
 export async function getReleaseStatusCommand(
   auth: UserAuthSuccess,
 ): Promise<ReleaseStatus> {
-  const runningVersion = getRunningVersion();
+  const runningVersion = await getRunningVersion();
   const displayVersion = getDisplayVersion();
 
   if (!canSeeUpdateStatus(auth)) {
@@ -191,7 +204,7 @@ function unavailableReleaseNotes(version: string): ReleaseNotes {
     summary: null,
     highlights: [],
     detailsMarkdown: '',
-    htmlUrl: `${GITHUB_RELEASES_BASE_URL}/tag/${tagName}`,
+    htmlUrl: `https://github.com/${Env.ROOMOTE_REPO}/releases/tag/${tagName}`,
   };
 }
 
@@ -202,6 +215,13 @@ async function readChangelogReleaseNotes(): Promise<ReleaseNotes[]> {
   } catch {
     return [];
   }
+}
+
+async function readLatestChangelogVersion(): Promise<string | null> {
+  const [latest] = (await readChangelogReleaseNotes())
+    .map((release) => release.version)
+    .sort((left, right) => compareProductVersions(right, left));
+  return latest ?? null;
 }
 
 export async function getReleaseNotesCommand(

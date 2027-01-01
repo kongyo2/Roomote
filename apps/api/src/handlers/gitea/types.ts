@@ -53,6 +53,15 @@ export const giteaPullRequestWebhookSchema = z
     repository: giteaRepositorySchema,
     sender: giteaUserSchema.optional(),
     commit_id: z.string().optional(),
+    changes: z
+      .object({
+        title: z
+          .object({ from: z.string().optional() })
+          .passthrough()
+          .nullish(),
+      })
+      .passthrough()
+      .nullish(),
   })
   .passthrough();
 

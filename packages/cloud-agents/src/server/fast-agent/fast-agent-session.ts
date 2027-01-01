@@ -16,6 +16,7 @@ import {
 import {
   ACP_ENVELOPE_EVENT_TYPES,
   MEMORY_SAVED_EVENT_TEXT,
+  formatErrorForLog,
   type FastAgentConversationOwner,
   type ReasoningEffort,
   type RunStatus,
@@ -267,4 +268,59 @@ export async function setFastAgentOpenCodeSession({
     conversationId: sessionId,
     openCodeSessionId,
   });
+}
+
+/**
+ * Tell the user, once, about a setup turn that ended without a reply because
+ * its delivery was given up on. The event id derives from the turn, so the
+ * queue and the web runner cannot both post it. The caller holds the turn lock.
+ */
+export async function postFastAgentAbandonedSetupTurnNotice({
+  sessionId,
+  turnId,
+}: {
+  sessionId: string;
+  turnId: string;
+}): Promise<void> {
+  const text =
+    'I could not finish this part of setup after several attempts. You can try again, or reply here to continue.';
+  const { inserted } = await upsertFastAgentMessage({
+    sessionId,
+    insertOnly: true,
+    message: {
+      eventId: `${turnId}:abandoned`,
+      turnId,
+      turnSeq: 2_000_000_000,
+      ts: Date.now(),
+      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      role: 'assistant',
+      contentBlocks: [{ type: 'text', text }],
+      metadata: {
+        visibleInTranscript: true,
+        purpose: 'closeout',
+        setupTurnFailed: true,
+      },
+      payload: { purpose: 'closeout' },
+      source: 'web',
+    },
+  });
+  if (!inserted) return;
+
+  // OpenCode's own transcript lacks this notice. Record it in the history the
+  // model context is rebuilt from, and forget the native session so the next
+  // turn rebuilds from that history. Only the failure is recorded: like any
+  // platform turn's input, an answer the user submitted is not in that history,
+  // so after a retry the model may have to ask for it again.
+  try {
+    await appendFastAgentVisibleMessages({
+      sessionId,
+      messages: [{ role: 'assistant', content: [{ type: 'text', text }] }],
+    });
+  } catch (error) {
+    // The notice is already visible and a later call would not get this far.
+    console.error(
+      `[Fast Agent] Failed to mirror abandoned setup turn notice ${turnId}: ${formatErrorForLog(error)}`,
+    );
+  }
+  await setFastAgentOpenCodeSession({ sessionId, openCodeSessionId: null });
 }

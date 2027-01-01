@@ -7,6 +7,8 @@ model_settings_session_token="$(openssl rand -hex 32)"
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 candidate_version="${CANDIDATE_VERSION:-deployment-ci}"
 baseline_version="${BASELINE_VERSION:-}"
+baseline_registry="${BASELINE_IMAGE_REGISTRY:-ghcr.io}"
+baseline_namespace="${BASELINE_IMAGE_NAMESPACE:-roocodeinc}"
 project_name="${COMPOSE_PROJECT_NAME:-roomote-deployment-ci}"
 postgres_port="${DEPLOYMENT_CI_POSTGRES_PORT:-55432}"
 redis_port="${DEPLOYMENT_CI_REDIS_PORT:-56379}"
@@ -179,13 +181,13 @@ prepare_baseline_images() {
   fi
 
   printf 'Pulling previous release %s for upgrade validation\n' "$baseline_version"
-  docker pull --platform "$platform" "ghcr.io/roocodeinc/roomote-app:$baseline_version"
-  docker pull --platform "$platform" "ghcr.io/roocodeinc/roomote-worker:$baseline_version"
+  docker pull --platform "$platform" "$baseline_registry/$baseline_namespace/roomote-app:$baseline_version"
+  docker pull --platform "$platform" "$baseline_registry/$baseline_namespace/roomote-worker:$baseline_version"
   docker tag \
-    "ghcr.io/roocodeinc/roomote-app:$baseline_version" \
+    "$baseline_registry/$baseline_namespace/roomote-app:$baseline_version" \
     'localhost/roomote/roomote-app:baseline'
   docker tag \
-    "ghcr.io/roocodeinc/roomote-worker:$baseline_version" \
+    "$baseline_registry/$baseline_namespace/roomote-worker:$baseline_version" \
     'localhost/roomote/roomote-worker:baseline'
 }
 

@@ -2,6 +2,8 @@ import { existsSync } from 'fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises';
 import { dirname, isAbsolute, join, relative } from 'path';
 
+import pLimit from 'p-limit';
+
 import {
   type EnvironmentConfig,
   type EnvironmentRepositoryConfig,
@@ -29,6 +31,7 @@ import {
   writeGitHubTokenFile,
 } from '../lib/github-token';
 
+import { REPO_PREPARATION_CONCURRENCY } from './repository-preparation-concurrency';
 import { preserveToolConfigGuard } from './tool-config-policy';
 
 interface PrepareRepositoryOptions {
@@ -871,42 +874,45 @@ export class WorkspaceManager {
     );
     const repoPaths: Record<string, string> = {};
 
+    const limit = pLimit(REPO_PREPARATION_CONCURRENCY);
     const preparationResults = await Promise.allSettled(
-      environmentConfig.repositories.map(async (repoConfig) => {
-        const isSourceRepo = sourcePin?.sourceRepo === repoConfig.repository;
+      environmentConfig.repositories.map((repoConfig) =>
+        limit(async () => {
+          const isSourceRepo = sourcePin?.sourceRepo === repoConfig.repository;
 
-        const pinnedBranch = isSourceRepo
-          ? sourcePin?.sourceBranch === ''
-            ? (repoConfig.branch ?? '')
-            : (sourcePin?.sourceBranch ?? repoConfig.branch)
-          : repoConfig.branch;
+          const pinnedBranch = isSourceRepo
+            ? sourcePin?.sourceBranch === ''
+              ? (repoConfig.branch ?? '')
+              : (sourcePin?.sourceBranch ?? repoConfig.branch)
+            : repoConfig.branch;
 
-        const pinnedSha = isSourceRepo ? sourcePin?.sourceSha : undefined;
+          const pinnedSha = isSourceRepo ? sourcePin?.sourceSha : undefined;
 
-        const repoPath = await this.prepareRepository(
-          repoConfig.repository,
-          pinnedBranch,
-          pinnedSha,
-          preserveGitState,
-          cleanupLegacyPaths,
-          {
-            sourceControlProvider:
-              options.repositoryProviders?.[repoConfig.repository] ??
-              options.sourceControlProvider,
-            allowMissingBranchFallback:
-              sourcePin?.allowMissingBranchFallback === true && isSourceRepo,
-            toolVersionsConfig: repoConfig.tool_versions,
-            skipRepositoryToolInstallation:
-              options.skipRepositoryToolInstallation ||
-              options.guardedRepositoryNames?.includes(repoConfig.repository),
-            setDefaultRemote: false,
-          },
-        );
+          const repoPath = await this.prepareRepository(
+            repoConfig.repository,
+            pinnedBranch,
+            pinnedSha,
+            preserveGitState,
+            cleanupLegacyPaths,
+            {
+              sourceControlProvider:
+                options.repositoryProviders?.[repoConfig.repository] ??
+                options.sourceControlProvider,
+              allowMissingBranchFallback:
+                sourcePin?.allowMissingBranchFallback === true && isSourceRepo,
+              toolVersionsConfig: repoConfig.tool_versions,
+              skipRepositoryToolInstallation:
+                options.skipRepositoryToolInstallation ||
+                options.guardedRepositoryNames?.includes(repoConfig.repository),
+              setDefaultRemote: false,
+            },
+          );
 
-        const repoName = repoConfig.repository;
+          const repoName = repoConfig.repository;
 
-        repoPaths[repoName] = repoPath;
-      }),
+          repoPaths[repoName] = repoPath;
+        }),
+      ),
     );
 
     const failedPreparations = preparationResults

@@ -1,10 +1,22 @@
-const { submitPlatformIssueToPingMock } = vi.hoisted(() => ({
-  submitPlatformIssueToPingMock: vi.fn(),
-}));
+const { canSubmitPlatformIssueReportsMock, submitPlatformIssueToPingMock } =
+  vi.hoisted(() => ({
+    canSubmitPlatformIssueReportsMock: vi.fn(),
+    submitPlatformIssueToPingMock: vi.fn(),
+  }));
 
 vi.mock('@roomote/telemetry/server', () => ({
   submitPlatformIssueToPing: submitPlatformIssueToPingMock,
 }));
+
+vi.mock(
+  '@roomote/sdk/server/platform-issue-reporting',
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import('@roomote/sdk/server/platform-issue-reporting')
+    >()),
+    canSubmitPlatformIssueReports: canSubmitPlatformIssueReportsMock,
+  }),
+);
 
 import {
   db,
@@ -32,6 +44,7 @@ describe('platform issue report commands', () => {
 
   beforeEach(async () => {
     process.env.R_APP_URL = 'https://app.example.com';
+    canSubmitPlatformIssueReportsMock.mockReset().mockReturnValue(true);
     submitPlatformIssueToPingMock.mockReset().mockResolvedValue(true);
     const admin = await userFactory.create({ role: 'admin' });
     adminId = admin.id;
@@ -74,6 +87,15 @@ describe('platform issue report commands', () => {
       taskUrl: expect.stringContaining(`/task/${TASK_ID}`),
       submittedAt: null,
     });
+  });
+
+  it('reports whether the deployment can submit reports', async () => {
+    for (const canSubmit of [false, true]) {
+      canSubmitPlatformIssueReportsMock.mockReturnValue(canSubmit);
+      await expect(
+        getPlatformIssueReportCommand({ isAdmin: true }, REPORT_ID),
+      ).resolves.toMatchObject({ canSubmit });
+    }
   });
 
   it('submits once and persists the confirming admin', async () => {

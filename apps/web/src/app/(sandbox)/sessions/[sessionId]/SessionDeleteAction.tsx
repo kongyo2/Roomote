@@ -39,7 +39,23 @@ import {
 } from '@/components/system';
 
 export const SESSION_DELETION_DESCRIPTION =
-  'This first stops active tasks, then permanently deletes the session, its associated tasks and artifacts, and Brain memories saved directly from them. It does not remove independently collected Slack or pull request content, broader summaries, or every reference elsewhere. This action cannot be undone.';
+  'This first stops the active response and tasks, then permanently deletes the session, its associated tasks and artifacts, and Brain memories saved directly from them. It does not remove independently collected Slack or pull request content, broader summaries, or every reference elsewhere. This action cannot be undone.';
+
+/** Why a session was left in place, or undefined when the cause is unknown. */
+export function getSessionDeletionFailureCause(
+  reason: string | undefined,
+): string | undefined {
+  switch (reason) {
+    case 'session_busy':
+      return "The session's response could not be stopped.";
+    case 'stop_failed':
+      return 'An active task could not be stopped.';
+    case 'artifact_uploads_pending':
+      return 'Artifact uploads are still finishing.';
+    default:
+      return undefined;
+  }
+}
 
 export function SessionActions({
   sessionId,
@@ -99,18 +115,10 @@ export function SessionActions({
           return;
         }
 
-        if (
-          result.reason === 'stop_failed' ||
-          result.reason === 'session_busy'
-        ) {
-          toast.error('Active work could not be stopped. Try again shortly.');
-        } else if (result.reason === 'artifact_uploads_pending') {
-          toast.error(
-            'Artifact uploads are still finishing. Try again shortly.',
-          );
-        } else {
-          toast.error('Failed to delete session.');
-        }
+        const cause = getSessionDeletionFailureCause(result.reason);
+        toast.error(
+          cause ? `${cause} Try again shortly.` : 'Failed to delete session.',
+        );
       },
       onError: () => toast.error('Failed to delete session.'),
     }),

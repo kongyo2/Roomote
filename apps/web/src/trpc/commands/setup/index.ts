@@ -539,7 +539,7 @@ export async function completeSetupCommand(
   void requestBrainBackfill('setup-completed');
 
   if (
-    (input?.productUpdatesEnabled ?? true) &&
+    input?.productUpdatesEnabled === true &&
     !(auth.cloudEnabled && auth.isAdmin)
   ) {
     void subscribeToProductUpdates(auth.primaryEmail, 'setup');

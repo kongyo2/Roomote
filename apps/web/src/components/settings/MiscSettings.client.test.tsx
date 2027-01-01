@@ -46,6 +46,8 @@ vi.mock('./DeploymentTimeZoneSetting', () => ({
   DeploymentTimeZoneSetting: () => <div>Time zone</div>,
 }));
 
+import { DISTRIBUTION_GITHUB_REPOSITORY } from '@roomote/types';
+
 import { MiscSettings } from './MiscSettings';
 
 describe('MiscSettings', () => {
@@ -74,6 +76,19 @@ describe('MiscSettings', () => {
     expect(
       screen.getByPlaceholderText('https://example.com/webhooks/roomote'),
     ).toBeVisible();
+  });
+
+  it('links feedback to the distribution issue tracker', () => {
+    render(<MiscSettings />);
+
+    const issuesUrl = `https://github.com/${DISTRIBUTION_GITHUB_REPOSITORY}/issues/new`;
+    expect(screen.getByRole('link', { name: 'File a bug' })).toHaveAttribute(
+      'href',
+      `${issuesUrl}?template=bug.yml&diagnostics=`,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Request a feature' }),
+    ).toHaveAttribute('href', `${issuesUrl}?template=feature.yml`);
   });
 
   it('generates a strong signing secret', () => {

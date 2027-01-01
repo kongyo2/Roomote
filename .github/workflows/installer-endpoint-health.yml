@@ -11,6 +11,7 @@ permissions:
 jobs:
   smoke-test:
     name: Smoke test get.roomote.dev
+    if: github.repository == 'RooCodeInc/Roomote'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - name: Verify installer endpoints

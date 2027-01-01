@@ -23,6 +23,7 @@ const {
   mockGetLinkedDiscordAccount,
   mockGetTeamsIntegrationStatus,
   mockInvalidateTelegramRuntimeCredentialsCache,
+  mockValidateConnectedSubscriptionProvider,
   mockValidateSetupModelProviderCredentials,
   mockEnqueueAutomationRecommendations,
   mockEnqueueAutomationRecommendationInitialRun,
@@ -58,6 +59,7 @@ const {
   mockGetLinkedDiscordAccount: vi.fn(),
   mockGetTeamsIntegrationStatus: vi.fn(),
   mockInvalidateTelegramRuntimeCredentialsCache: vi.fn(),
+  mockValidateConnectedSubscriptionProvider: vi.fn(),
   mockValidateSetupModelProviderCredentials: vi
     .fn()
     .mockResolvedValue(undefined),
@@ -111,6 +113,8 @@ vi.mock('../task-models/models-dev', async (importOriginal) => {
 });
 
 vi.mock('../task-models/provider-validation', () => ({
+  validateConnectedSubscriptionProvider:
+    mockValidateConnectedSubscriptionProvider,
   validateSetupModelProviderCredentials:
     mockValidateSetupModelProviderCredentials,
 }));
@@ -322,7 +326,12 @@ import {
   WORKER_RUNTIME_SCHEMA_VERSION,
   type SetupNewState,
 } from '@roomote/types';
-import { invalidateTeamsBotRuntimeCredentialsCache } from '@roomote/db/server';
+import {
+  invalidateTeamsBotRuntimeCredentialsCache,
+  isChatGptSubscriptionConnected,
+  isGitHubCopilotSubscriptionConnected,
+  isXaiSubscriptionConnected,
+} from '@roomote/db/server';
 import { TeamsBotCredentialValidationError } from '@roomote/communication/teams-credential-validation';
 import { getRepositories } from '@/lib/server';
 import { normalizeRepositorySelection } from '@/lib/setup-new';
@@ -489,6 +498,92 @@ describe('setup-new named endpoint protocol save', () => {
     },
   );
 });
+
+describe.each([
+  {
+    provider: 'chatgpt' as const,
+    label: 'ChatGPT (subscription)',
+    isConnected: isChatGptSubscriptionConnected,
+    model: /^openai\//,
+  },
+  {
+    provider: 'github-copilot' as const,
+    label: 'GitHub Copilot',
+    isConnected: isGitHubCopilotSubscriptionConnected,
+    model: /^github-copilot\//,
+  },
+  {
+    provider: 'xai-subscription' as const,
+    label: 'xAI (Grok subscription)',
+    isConnected: isXaiSubscriptionConnected,
+    model: /^xai\//,
+  },
+])(
+  'setup-new $provider subscription save',
+  ({ provider, label, isConnected, model }) => {
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockTxSelect.mockReset();
+      mockGetPersistedEnvironmentVariableNames.mockResolvedValue([]);
+      mockValidateConnectedSubscriptionProvider.mockResolvedValue(null);
+      vi.mocked(isConnected).mockResolvedValueOnce(true);
+      mockDbTransaction.mockImplementation(async (callback) => {
+        mockTxSelect.mockImplementation(() =>
+          createSelectChain([{ setupNewState: {}, taskModelSettings: null }]),
+        );
+        return callback({
+          select: mockTxSelect,
+          insert: vi.fn(() => ({
+            values: vi.fn(() => ({
+              onConflictDoUpdate: vi.fn(async () => undefined),
+            })),
+          })),
+        });
+      });
+    });
+
+    it('tests the account before saving it', async () => {
+      const result = await saveSetupNewModelConfigCommand(buildMockAuth(), {
+        provider,
+      });
+
+      expect(result.validationWarning).toBeNull();
+      expect(result.setupNewState.modelProvider).toBe(provider);
+      expect(
+        mockValidateConnectedSubscriptionProvider,
+      ).toHaveBeenCalledExactlyOnceWith({
+        providerLabel: label,
+        modelId: expect.stringMatching(model),
+      });
+      expect(mockValidateSetupModelProviderCredentials).not.toHaveBeenCalled();
+    });
+
+    it('does not continue with an account that is rejected', async () => {
+      mockValidateConnectedSubscriptionProvider.mockRejectedValue(
+        new Error('rejected'),
+      );
+
+      await expect(
+        saveSetupNewModelConfigCommand(buildMockAuth(), { provider }),
+      ).rejects.toThrow('rejected');
+      expect(mockDbTransaction).not.toHaveBeenCalled();
+    });
+
+    it('returns a warning with the saved choice', async () => {
+      mockValidateConnectedSubscriptionProvider.mockResolvedValue({
+        code: 'provider_error',
+        message: 'The test request failed.',
+      });
+
+      await expect(
+        saveSetupNewModelConfigCommand(buildMockAuth(), { provider }),
+      ).resolves.toMatchObject({
+        setupNewState: { modelProvider: provider },
+        validationWarning: 'The test request failed.',
+      });
+    });
+  },
+);
 
 describe('setup-new auth config commands', () => {
   beforeEach(() => {

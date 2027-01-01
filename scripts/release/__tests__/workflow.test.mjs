@@ -249,6 +249,25 @@ test('release workflow keeps promotion as the only automated PR gate', () => {
   );
 });
 
+test('upstream release automation and endpoint checks stay off in forks', () => {
+  const upstreamOnly = "github.repository == 'RooCodeInc/Roomote'";
+  const upstreamOrOptIn = `${upstreamOnly} || vars.ROOMOTE_RELEASE_AUTOMATION == 'true'`;
+
+  for (const [file, condition] of [
+    ['release.yml', upstreamOrOptIn],
+    ['tag-release.yml', upstreamOrOptIn],
+    ['installer-endpoint-health.yml', upstreamOnly],
+  ]) {
+    const { jobs } = YAML.parse(
+      readFileSync(join(repoRoot, '.github/workflows', file), 'utf8'),
+    );
+    assert.ok(Object.keys(jobs).length > 0, `${file} must define jobs`);
+    for (const [name, job] of Object.entries(jobs)) {
+      assert.equal(job.if, condition, `${file}: ${name}`);
+    }
+  }
+});
+
 test('GHCR app and embedded worker use the checked-out build commit', () => {
   const workflow = YAML.parse(
     readFileSync(join(repoRoot, '.github/workflows/publish-ghcr.yml'), 'utf8'),
@@ -293,6 +312,50 @@ test('GHCR app and embedded worker use the checked-out build commit', () => {
   );
 });
 
+test('app runtime image bakes the worker image repository it was published with', () => {
+  const dockerfile = readFileSync(
+    join(repoRoot, '.docker/app/Dockerfile'),
+    'utf8',
+  );
+  const stage = dockerfile.split(' AS runtime-base\n')[1].split(/^FROM /m)[0];
+  assert.match(
+    stage,
+    /^ARG ROOMOTE_WORKER_IMAGE_REPO$[\s\S]*^ENV ROOMOTE_WORKER_IMAGE_REPO=\$\{ROOMOTE_WORKER_IMAGE_REPO\}$/m,
+  );
+});
+
+test('published app and worker images carry LICENSE and NOTICE', () => {
+  const appDockerfile = readFileSync(
+    join(repoRoot, '.docker/app/Dockerfile'),
+    'utf8',
+  );
+  const appStage = appDockerfile
+    .split(' AS runtime-app\n')[1]
+    .split(/^FROM /m)[0];
+  assert.match(appStage, /^COPY (?:--chown=\S+ )?LICENSE NOTICE \.\/$/m);
+
+  const workerDockerfile = readFileSync(
+    join(repoRoot, 'apps/worker/Dockerfile'),
+    'utf8',
+  );
+  assert.match(
+    workerDockerfile,
+    /^COPY LICENSE NOTICE \/usr\/share\/doc\/roomote\/$/m,
+  );
+
+  // The worker image job only runs for paths listed in this CI allowlist.
+  const ci = YAML.parse(
+    readFileSync(join(repoRoot, '.github/workflows/CI.yml'), 'utf8'),
+  );
+  const changes = Object.values(ci.jobs)
+    .flatMap((job) => job.steps ?? [])
+    .find((step) => step.run?.includes('worker_image_affected=true'));
+  const allowlist = changes.run.match(/^\s*(apps\/worker\/\*\S*)\)$/m)[1];
+  for (const file of ['LICENSE', 'NOTICE']) {
+    assert.ok(allowlist.split('|').includes(file));
+  }
+});
+
 test('GHCR release workflow announces only newly created releases in Discord', () => {
   const workflow = YAML.parse(
     readFileSync(join(repoRoot, '.github/workflows/publish-ghcr.yml'), 'utf8'),
@@ -317,4 +380,46 @@ test('GHCR release workflow announces only newly created releases in Discord', (
   );
   assert.match(announceRelease.run, /build-discord-release-payload\.mjs/);
   assert.match(announceRelease.run, /--retry-all-errors/);
+});
+
+test('workflows publish and validate the images of the repository they run in', () => {
+  const readWorkflow = (name) =>
+    YAML.parse(readFileSync(join(repoRoot, '.github/workflows', name), 'utf8'));
+  const ci = readWorkflow('CI.yml');
+  const publish = readWorkflow('publish-ghcr.yml');
+
+  const build = publish.jobs.build.steps.find((step) => step.id === 'build');
+  assert.match(
+    build.with['build-args'],
+    /^ROOMOTE_WORKER_IMAGE_REPO=\$\{\{ env\.REGISTRY \}\}\/\$\{\{ needs\.prepare\.outputs\.owner \}\}\/roomote-worker$/m,
+  );
+  assert.equal(
+    build.with.labels,
+    'org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}',
+  );
+
+  for (const [job, script, namespace] of [
+    [
+      publish.jobs['deployment-acceptance'],
+      'pnpm deployment:smoke',
+      '${{ needs.prepare.outputs.owner }}',
+    ],
+    [
+      ci.jobs['upgrade-compatibility'],
+      'bash deploy/ci/upgrade-compatibility.sh',
+      '${{ steps.baseline.outputs.namespace }}',
+    ],
+  ]) {
+    const loginIndex = job.steps.findIndex((step) =>
+      step.uses?.startsWith('docker/login-action@'),
+    );
+    const baselineIndex = job.steps.findIndex((step) => step.id === 'baseline');
+    const run = job.steps.find((step) => step.run === script);
+    assert.ok(loginIndex >= 0 && loginIndex < baselineIndex);
+    assert.match(
+      job.steps[baselineIndex].run,
+      /resolve-published-baseline\.sh/,
+    );
+    assert.equal(run.env.BASELINE_IMAGE_NAMESPACE, namespace);
+  }
 });

@@ -11,6 +11,7 @@ import {
   createFastAgentWebTaskLauncher,
   FastAgentDurableRetryScheduledError,
   getOrCreateFastAgentSession,
+  postFastAgentAbandonedSetupTurnNotice,
   requestFastAgentTurnStop,
   resolveApiBaseUrl,
   type FastAgentPlatformEventKind,
@@ -23,8 +24,8 @@ import {
   buildFastAgentSurfaceReplyDelivery,
   createFastAgentSessionArtifact,
   admitFastAgentHumanFollowUp,
+  admitFastAgentInlineHumanTurn,
   notifyFastWebSessionAttention,
-  persistFastAgentInlineHumanTurn,
   resolveUserMcpServerConfigs,
   startFastSessionGoal,
   wakeFastAgentParentEventAt,
@@ -41,7 +42,11 @@ import {
   eq,
   fastAgentConversations,
   fastAgentMessages,
+  fastAgentParentEvents,
   getSessionForFastConversation,
+  gt,
+  isNotNull,
+  like,
   retireCanonicalPrReviewActionsForDestinationKey,
   sessions,
   isPrivateSessionsExperimentEnabled,
@@ -185,7 +190,9 @@ type WebFastAgentTurnInput = {
   };
   /** Skip an idempotent platform turn only after it has a durable terminal
    * response. The synthetic prompt is deliberately not a completion marker:
-   * it is persisted before inference and must remain retryable after failure. */
+   * it is persisted before inference and must remain retryable after failure.
+   * An error closeout is a completion: the user resumes from it, so status
+   * polling does not rerun the same failing inference. */
   skipIfTurnCompleted?: { conversationId: string; turnId: string };
   setupSnapshot?: string;
   setupSession?: boolean;
@@ -220,6 +227,55 @@ async function hasCompletedWebFastAgentTurn(input: {
     )
     .limit(1);
   return Boolean(completion);
+}
+
+/**
+ * Tell the user about a setup turn the parent-event queue gave up on without
+ * saying so: a row discarded before the queue posted this notice itself, or
+ * one whose notice failed to post. Turns that were delivered, superseded, or
+ * stopped need no notice, and neither does a conversation that has moved on
+ * since. The caller holds the turn lock.
+ */
+async function reportAbandonedSetupTurn(input: {
+  conversationId: string;
+  turnId: string;
+}): Promise<void> {
+  const [abandoned] = await db
+    .select({ discardedAt: fastAgentParentEvents.discardedAt })
+    .from(fastAgentParentEvents)
+    .where(
+      and(
+        eq(fastAgentParentEvents.conversationId, input.conversationId),
+        sql`${fastAgentParentEvents.event} ->> 'currentMessageId' = ${input.turnId}`,
+        isNotNull(fastAgentParentEvents.discardedAt),
+        // Written by getAbandonReason in the parent-event queue.
+        like(fastAgentParentEvents.lastError, 'Gave up after %'),
+      ),
+    )
+    .limit(1);
+  if (!abandoned?.discardedAt) return;
+
+  const [laterReply] = await db
+    .select({ id: fastAgentMessages.id })
+    .from(fastAgentMessages)
+    .where(
+      and(
+        eq(fastAgentMessages.conversationId, input.conversationId),
+        eq(fastAgentMessages.role, 'assistant'),
+        gt(fastAgentMessages.ts, abandoned.discardedAt.getTime()),
+        sql`${fastAgentMessages.metadata} ->> 'visibleInTranscript' IS DISTINCT FROM 'false'`,
+      ),
+    )
+    .limit(1);
+  if (laterReply) return;
+
+  console.warn(
+    `[Fast Web] Reporting setup turn ${input.turnId}: the queue gave up on it without a reply.`,
+  );
+  await postFastAgentAbandonedSetupTurnNotice({
+    sessionId: input.conversationId,
+    turnId: input.turnId,
+  });
 }
 
 /**
@@ -269,8 +325,26 @@ async function runWebFastAgentTurn({
   }
 
   const apiBaseUrl = resolveApiBaseUrl() ?? undefined;
+  let conversationDeleted = false;
   try {
     if (preAdmitted?.settled) {
+      return;
+    }
+
+    // Deletion holds this same lock, so a turn that waited behind it sees the
+    // outcome here. Running anyway would create a new conversation under the
+    // same identity, without the deleted one's privacy.
+    if (
+      durableSessionId &&
+      !(await db.query.fastAgentConversations.findFirst({
+        where: eq(fastAgentConversations.id, durableSessionId),
+        columns: { id: true },
+      }))
+    ) {
+      conversationDeleted = true;
+      console.log(
+        `[Fast Web] Skipping turn for ${conversation.conversationId}: its conversation was deleted.`,
+      );
       return;
     }
 
@@ -310,10 +384,11 @@ async function runWebFastAgentTurn({
     // before it runs, so an interruption hands it to the queue. Platform
     // events ride the same row with their framing recorded. Setup context is
     // serializable, so its trusted adapter can be rebuilt by queue recovery.
-    const durableTurn = preAdmitted?.durable
-      ? preAdmitted.durable
-      : durableSessionId && (!adapterExtensions || setupContext)
-        ? await persistFastAgentInlineHumanTurn({
+    const admission =
+      !preAdmitted?.durable &&
+      durableSessionId &&
+      (!adapterExtensions || setupContext)
+        ? await admitFastAgentInlineHumanTurn({
             parent: { sessionId: durableSessionId, conversation },
             event: {
               type: 'human_follow_up',
@@ -345,6 +420,21 @@ async function runWebFastAgentTurn({
             return null;
           })
         : null;
+    if (admission?.status === 'settled') {
+      // Delivered, superseded, or given up on by the queue: status polling
+      // must not run the same turn again.
+      console.log(
+        `[Fast Web] Skipping settled turn for ${conversation.conversationId}: turn ${turnMessageId} must not run again.`,
+      );
+      if (durableSessionId && setupSession && turnSource === 'platform_event') {
+        await reportAbandonedSetupTurn({
+          conversationId: durableSessionId,
+          turnId: turnMessageId,
+        });
+      }
+      return;
+    }
+    const durableTurn = preAdmitted?.durable ?? admission?.turn ?? null;
     if (durableTurn && durableSessionId) {
       release.durableRowId = durableTurn.id;
       release.durableResume = () =>
@@ -445,11 +535,13 @@ async function runWebFastAgentTurn({
     );
   } finally {
     await release().catch(() => {});
-    await adapterExtensions?.onTurnSettled?.().catch((error) => {
-      console.error(
-        `[Fast Web] Post-turn reconciliation failed for ${conversation.conversationId}: ${formatErrorForLog(error)}`,
-      );
-    });
+    if (!conversationDeleted) {
+      await adapterExtensions?.onTurnSettled?.().catch((error) => {
+        console.error(
+          `[Fast Web] Post-turn reconciliation failed for ${conversation.conversationId}: ${formatErrorForLog(error)}`,
+        );
+      });
+    }
   }
 }
 

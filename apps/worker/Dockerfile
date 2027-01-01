@@ -330,4 +330,6 @@ RUN sudo apt-get update \
 ARG ROOMOTE_WORKER_RUNTIME_SCHEMA_VERSION=5
 LABEL dev.roomote.worker-image.schema-version="${ROOMOTE_WORKER_RUNTIME_SCHEMA_VERSION}"
 
+COPY LICENSE NOTICE /usr/share/doc/roomote/
+
 WORKDIR /sandbox

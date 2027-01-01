@@ -21,17 +21,20 @@ export function StepInvoke({
   communicationProviders = [],
   sourceControlProviders = [],
   includeAutomations = true,
+  productUpdatesAvailable = true,
 }: {
   communicationProviders?: readonly OnboardingCommunicationProvider[];
   sourceControlProviders?: readonly SourceControlProvider[];
   includeAutomations?: boolean;
+  productUpdatesAvailable?: boolean;
 }) {
   const router = useRouter();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { user } = useUser();
   const [productUpdatesEnabled, setProductUpdatesEnabled] = useState(true);
-  const isCloudAdmin = user?.cloudEnabled && user.isAdmin;
+  const offersProductUpdates =
+    productUpdatesAvailable && !(user?.cloudEnabled && user.isAdmin);
   const commsStatus = useQuery(trpc.comms.status.queryOptions());
   const methods = buildInvokeMethods({
     communicationProviders,
@@ -81,7 +84,7 @@ export function StepInvoke({
         ))}
       </div>
 
-      {!isCloudAdmin && (
+      {offersProductUpdates && (
         <div className="space-y-2 text-sm mt-8 pl-0.5 text-foreground/80">
           <label className="flex gap-2 item-start cursor-pointer">
             <Checkbox
@@ -103,7 +106,7 @@ export function StepInvoke({
         <Button
           onClick={() =>
             completeOnboarding.mutate(
-              isCloudAdmin ? {} : { productUpdatesEnabled },
+              offersProductUpdates ? { productUpdatesEnabled } : {},
             )
           }
           disabled={completeOnboarding.isPending}

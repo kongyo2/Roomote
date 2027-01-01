@@ -207,7 +207,48 @@ describe('handlePrSynchronize', () => {
     });
     expect(mockEnqueueTask).not.toHaveBeenCalled();
     expect(mockEnqueueActivePrReviewFollowUp).not.toHaveBeenCalled();
+    expect(mockPublishGithubPrReviewCheck).not.toHaveBeenCalled();
     expect(mockReleaseLock).toHaveBeenCalledOnce();
+  });
+
+  it('publishes a replacement check when a pending review moves to the newest head', async () => {
+    mockGetGitHubAutomationTargets.mockResolvedValueOnce({
+      status: 'ok',
+      targets: [
+        {
+          id: 'github:pr_review:repo-id',
+          settings: { reviewOnCommit: true, publishGithubCheck: true },
+          repo: { id: 'repo-id', host: 'github.com' },
+          properties: {},
+        },
+      ],
+    });
+    mockSelect.mockReturnValueOnce(
+      selectResult([
+        {
+          id: 100,
+          taskId: 'task-100',
+          status: 'pending',
+          startedAt: null,
+          sandboxServerUrl: null,
+          prSha: 'old-head',
+          payload: { repo: 'owner/repo', headSha: 'old-head' },
+        },
+      ]),
+    );
+
+    await handlePrSynchronize(payload);
+
+    expect(mockPublishGithubPrReviewCheck).toHaveBeenCalledExactlyOnceWith({
+      installationId: 1,
+      repository: 'owner/repo',
+      prNumber: 42,
+      headSha: 'new-head',
+      taskId: 'task-100',
+      runId: 100,
+      signal: mockReleaseLock.signal,
+    });
+    expect(mockEnqueueTask).not.toHaveBeenCalled();
   });
 
   it('debounces new commits onto the active OpenCode review', async () => {

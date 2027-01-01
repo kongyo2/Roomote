@@ -244,6 +244,18 @@ once because their credential fingerprints change.
 - **Callbacks fail.** For providers that use callbacks or webhooks, confirm the
   deployment has a public HTTPS URL and that the provider is using that exact
   URL. Discord uses its Gateway service instead of a public callback.
+- **Setup returns to a conversation that reports a provider error.** Setup
+  resumes in the same conversation each time you sign in. Sign in with the
+  existing administrator account instead of signing up again, correct the
+  provider in **Settings > Models**, then reply in that conversation. The
+  provider's own error is in the service logs on the line that starts with
+  `[Fast Agent] Inference attempt failed.`
+- **After an upgrade, setup does not continue.** A release up to v1.25.3 could
+  give up on a setup turn without showing an error. Roomote now normally reports
+  it when you return to setup: "I could not finish this setup step after several
+  attempts. Retry, or reply here, to continue setup." Correct the provider in
+  **Settings > Models** if it was failing, then select **Retry** or reply. If no
+  error appears, send a reply in the setup conversation to continue setup.
 - **The first task cannot clone a repository.** Workers authenticate git with a
   short-lived GitHub App installation token created when the run starts — they
   do not read a `GH_TOKEN`/`GITHUB_TOKEN` from the container environment. If a

@@ -1457,6 +1457,93 @@ describe('inference gateway', () => {
     expect(headers.get('user-agent')).toBe('roomote opencode/1.18.10');
   });
 
+  it.each([
+    {
+      path: 'opencode/v1/responses',
+      url: 'https://opencode.ai/zen/v1/responses',
+      credential: ['authorization', 'Bearer provider-secret-key'],
+    },
+    {
+      path: 'opencode/v1/messages',
+      url: 'https://opencode.ai/zen/v1/messages',
+      credential: ['x-api-key', 'provider-secret-key'],
+    },
+    {
+      path: 'opencode/v1/models/gemini-3.8-flash:streamGenerateContent?alt=sse',
+      url: 'https://opencode.ai/zen/v1/models/gemini-3.8-flash:streamGenerateContent?alt=sse',
+      credential: ['x-goog-api-key', 'provider-secret-key'],
+    },
+    {
+      path: 'opencode-go/v1/chat/completions',
+      url: 'https://opencode.ai/zen/go/v1/chat/completions',
+      credential: ['authorization', 'Bearer provider-secret-key'],
+    },
+    {
+      path: 'opencode-go/v1/messages',
+      url: 'https://opencode.ai/zen/go/v1/messages',
+      credential: ['x-api-key', 'provider-secret-key'],
+    },
+  ])(
+    'sends only the credential header OpenCode reads for $path',
+    async ({ path, url: expectedUrl, credential }) => {
+      const fetchMock = stubUpstreamFetch();
+      const response = await postMessages(
+        createApp(createRunToken()),
+        `/api/inference/${path}`,
+        {
+          'x-api-key': 'run-token-value',
+          'x-goog-api-key': 'run-token-value',
+        },
+      );
+
+      expect(response.status).toBe(200);
+
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(expectedUrl);
+
+      const headers = new Headers(init.headers);
+      expect(
+        ['authorization', 'x-api-key', 'x-goog-api-key'].flatMap((name) =>
+          headers.has(name) ? [[name, headers.get(name)]] : [],
+        ),
+      ).toEqual([credential]);
+    },
+  );
+
+  it('lists OpenCode Zen models with bearer auth', async () => {
+    const fetchMock = stubUpstreamFetch();
+    const response = await createApp(createRunToken()).request(
+      '/api/inference/opencode/v1/models',
+      { headers: { authorization: 'Bearer run-token-value' } },
+    );
+
+    expect(response.status).toBe(200);
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://opencode.ai/zen/v1/models');
+
+    const headers = new Headers(init.headers);
+    expect(headers.get('authorization')).toBe('Bearer provider-secret-key');
+    expect(headers.get('x-goog-api-key')).toBeNull();
+  });
+
+  it.each([
+    'opencode/v1/responses/abc',
+    'opencode/v1/messages/batches',
+    'opencode/v1/models/..%2Fadmin',
+    'opencode/v1/models-admin',
+    'opencode-go/v1/models/gemini-3.8-flash:generateContent',
+  ])('rejects the non-inference OpenCode path %s', async (path) => {
+    const fetchMock = stubUpstreamFetch();
+    const response = await postMessages(
+      createApp(createRunToken()),
+      `/api/inference/${path}`,
+    );
+
+    expect(response.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('preserves the query string on upstream requests', async () => {
     const fetchMock = stubUpstreamFetch();
     const app = createApp(createRunToken());

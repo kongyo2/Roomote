@@ -48,6 +48,33 @@ function getPullRequestUrl(payload: GiteaPullRequestWebhook): string {
   );
 }
 
+// Gitea's default work-in-progress title prefixes. Instances can configure
+// others, but the webhook does not report the previous draft state.
+const DEFAULT_WIP_TITLE_PREFIX = /^(?:wip:|\[wip\])/i;
+
+function isOpenTitleEdit(payload: GiteaPullRequestWebhook): boolean {
+  const { state } = payload.pull_request;
+
+  return (
+    payload.action === 'edited' &&
+    payload.changes?.title?.from !== undefined &&
+    (!state || state === 'open')
+  );
+}
+
+/**
+ * Gitea has no ready-for-review event: removing the draft prefix arrives as an
+ * `edited` event with the old title in `changes.title.from`.
+ */
+function isDraftToReady(payload: GiteaPullRequestWebhook): boolean {
+  return (
+    isOpenTitleEdit(payload) &&
+    payload.pull_request.draft === false &&
+    DEFAULT_WIP_TITLE_PREFIX.test(payload.changes?.title?.from ?? '') &&
+    !DEFAULT_WIP_TITLE_PREFIX.test(payload.pull_request.title)
+  );
+}
+
 function getReviewTaskType(
   payload: GiteaPullRequestWebhook,
 ):
@@ -57,6 +84,12 @@ function getReviewTaskType(
   const action = payload.action;
 
   if (action === 'opened' || action === 'reopened') {
+    return TaskPayloadKind.GithubPrReview;
+  }
+
+  // Full review on draft -> ready, like GitHub `ready_for_review`: there may be
+  // no earlier review for a sync to build on.
+  if (isDraftToReady(payload)) {
     return TaskPayloadKind.GithubPrReview;
   }
 
@@ -173,6 +206,18 @@ export async function handleGiteaPullRequest(
     );
   }
 
+  // Title edits can change the draft state; the payload's own flag also covers
+  // custom draft prefixes.
+  if (isOpenTitleEdit(payload) && typeof pullRequest.draft === 'boolean') {
+    await updateTaskPrStatus(
+      'gitea',
+      repoFullName,
+      payload.number,
+      pullRequest.draft ? 'draft' : 'open',
+      { host: toHostFromUrl(getPullRequestUrl(payload)) },
+    );
+  }
+
   const taskType = getReviewTaskType(payload);
 
   if (!taskType) {
@@ -202,6 +247,12 @@ export async function handleGiteaPullRequest(
 
     if (!reviewOnCommit) {
       return false;
+    }
+
+    // As on GitHub, drafts that were already reviewed are not reviewed again
+    // on draft -> ready.
+    if (isDraftToReady(payload)) {
+      return !reviewDraftPrs;
     }
 
     return !pullRequest.draft || reviewDraftPrs;

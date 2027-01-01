@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/RooCodeInc/Roomote/security/policy
+    url: https://github.com/kongyo2/Roomote/security/policy
     about: Please report security issues privately. Do not post secrets, tokens, private keys, customer data, or vulnerability details in a public issue.
-  - name: Questions and discussions
+  - name: Upstream Roomote discussions
     url: https://github.com/RooCodeInc/Roomote/discussions
     about: Use discussions for open-ended questions, design ideas, and support threads that are not actionable bug reports.
-  - name: Want to contribute?
+  - name: Contributing to upstream Roomote
     url: https://github.com/RooCodeInc/Roomote/blob/develop/CONTRIBUTING.md
     about: Roomote does not generally accept unsolicited community pull requests. The most helpful contribution is a well-written issue; see CONTRIBUTING.md before writing code.

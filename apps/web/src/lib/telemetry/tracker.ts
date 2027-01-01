@@ -2,10 +2,10 @@
  * Browser-side anonymous analytics tracker.
  *
  * This module is only ever loaded through a dynamic import guarded by the
- * deployment's anonymous-analytics setting (see TelemetryProvider and
+ * deployment's anonymous-analytics gate (see TelemetryProvider and
  * useTelemetry): when analytics is disabled, none of this code reaches the
  * browser. Events are relayed to the app backend (`/api/telemetry`), which
- * enforces the setting again server-side before forwarding to Ping.
+ * enforces the gate again server-side before forwarding to Ping.
  */
 
 import {
@@ -103,7 +103,7 @@ function installLifecycleListeners(): void {
 
 /**
  * Queues an arbitrary anonymous analytics event. Only callable from code
- * paths already gated by the analytics setting (see useTelemetry).
+ * paths already guarded by the analytics gate (see useTelemetry).
  *
  * @public
  */

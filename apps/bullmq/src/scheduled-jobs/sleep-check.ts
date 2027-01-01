@@ -6,7 +6,9 @@ import {
   isStandbyResumeCapableComputeProvider,
   isTaskResumeCapableComputeProvider,
   isResumableTaskPayloadKind,
+  activeRunStatuses,
   ACTIVE_TASK_PHASES,
+  SANDBOX_TIMEOUT_MS,
   SNAPSHOT_CHECK_THRESHOLD_MS,
   ORPHANED_AFTER_DEQUEUE_THRESHOLD_MS,
   WAITING_FOR_SANDBOX_PROVIDER_TASK_PHASE,
@@ -43,6 +45,7 @@ import {
 } from '@roomote/compute-providers';
 import {
   createSnapshot,
+  finalizeGithubPrReviewForExitedRun,
   finishRun,
   maybeEnqueueBrainMemoryForCompletedRun,
   refreshTaskTitleOnCompletion,
@@ -52,6 +55,7 @@ import { releaseTaskRun } from '@roomote/cloud-agents/server';
 
 import { tryRecordComputeProviderUsage } from '../compute-provider-usage';
 import { captureBullMqMessage } from '../monitoring/sentry';
+import { settleReviewOfPreservedRun } from '../settle-preserved-review';
 
 const ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS = 90 * 1_000;
 const SLEEP_CHECK_BATCH_LIMIT = 500;
@@ -127,6 +131,7 @@ type SleepCheckJob = Pick<
   | 'sandboxCmdId'
   | 'sleepAt'
   | 'sleepRequestedAt'
+  | 'dequeuedAt'
   | 'startedAt'
   | 'workerHeartbeatAt'
 >;
@@ -164,6 +169,7 @@ const SLEEP_CHECK_JOB_COLUMNS = {
   sandboxCmdId: taskRuns.sandboxCmdId,
   sleepAt: taskRuns.sleepAt,
   sleepRequestedAt: taskRuns.sleepRequestedAt,
+  dequeuedAt: taskRuns.dequeuedAt,
   startedAt: taskRuns.startedAt,
   workerHeartbeatAt: taskRuns.workerHeartbeatAt,
 } satisfies Record<keyof SleepCheckJob, unknown>;
@@ -567,6 +573,7 @@ export const sleepCheckJob = async () => {
           path: 'due_sleep',
           status,
           timeoutRemainingMs,
+          sweptAt: now,
           client,
         });
         snapshotted += result.snapshotted;
@@ -586,6 +593,7 @@ export const sleepCheckJob = async () => {
           path: 'hard_limit',
           status,
           timeoutRemainingMs,
+          sweptAt: now,
           client,
         });
         snapshotted += result.snapshotted;
@@ -828,7 +836,9 @@ async function failNeverStartedRunsWithoutInstance(now: Date): Promise<number> {
  * statuses. A run that fails or is canceled mid-flight (or finishes through a
  * path that never reached a due sleep) can therefore leave its sandbox
  * running, holding a slot against the provider's per-tenant cap until the
- * provider's own timeout reaps it hours later.
+ * provider's own timeout reaps it hours later. A stopped Docker container has
+ * no such timeout: it holds its task network, workspace volume and the task's
+ * environment until it is removed.
  */
 const FINISHED_RUN_STATUSES = [
   RunStatus.Failed,
@@ -880,6 +890,73 @@ export function findFinishedRunsWithSandbox(now: Date) {
 }
 
 /**
+ * Whether a finished run's Docker container belongs to another run. A resumed
+ * run works in the container of the run it resumed, so its `machineId` can name
+ * a container that standby retention keeps (and bounds) for the earlier run, or
+ * one that a newer run is using or about to resume.
+ */
+export async function isDockerContainerStillNeeded(
+  job: Pick<SleepCheckJob, 'id' | 'machineId'>,
+  instanceStatus: string,
+): Promise<boolean> {
+  const containerName = job.machineId!;
+  const [otherRun] = await db
+    .select({ id: taskRuns.id })
+    .from(taskRuns)
+    .where(
+      and(
+        eq(taskRuns.vendor, 'docker'),
+        ne(taskRuns.id, job.id),
+        or(
+          instanceStatus === 'stopped'
+            ? eq(taskRuns.snapshotId, containerName)
+            : undefined,
+          and(
+            inArray(taskRuns.status, [...activeRunStatuses]),
+            or(
+              eq(taskRuns.machineId, containerName),
+              eq(taskRuns.sourceSnapshotId, containerName),
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(taskRuns.id))
+    .limit(1);
+  return Boolean(otherRun);
+}
+
+/**
+ * Settling a run under a claim hides it from the finished-run sweep. Release
+ * the claim of a Docker run settled without its container being removed, so the
+ * sweep can remove it. The run is already settled, so a failure is only logged.
+ */
+async function releaseClaimForFinishedRunSweep(
+  job: SleepCheckJob,
+): Promise<void> {
+  if (job.vendor !== 'docker') {
+    return;
+  }
+
+  try {
+    await db
+      .update(taskRuns)
+      .set({ sleepRequestedAt: null })
+      .where(
+        and(
+          eq(taskRuns.id, job.id),
+          inArray(taskRuns.status, FINISHED_RUN_STATUSES),
+        ),
+      );
+  } catch (error) {
+    console.error(
+      `[sleepCheck] Failed to hand the container of finished task run #${job.id} to cleanup:`,
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+}
+
+/**
  * Each finished run is examined once: the claim stamps `sleepRequestedAt`,
  * which also takes it out of the selection above. The claim is released only
  * when the provider could not be asked, so a transient failure is retried.
@@ -911,7 +988,14 @@ async function destroySandboxesOfFinishedRuns(now: Date): Promise<number> {
         instanceId: job.machineId!,
       });
 
-      if (status !== 'running') {
+      // Other providers report `stopped` for sandboxes that are already gone
+      // or archived; only Docker keeps a stopped instance's resources.
+      const isDocker = job.vendor === 'docker';
+      if (status !== 'running' && !(isDocker && status === 'stopped')) {
+        continue;
+      }
+
+      if (isDocker && (await isDockerContainerStillNeeded(job, status))) {
         continue;
       }
 
@@ -928,15 +1012,16 @@ async function destroySandboxesOfFinishedRuns(now: Date): Promise<number> {
       await recordSleepCheckEvent(
         job,
         'completed',
-        `Destroyed sandbox ${job.machineId} that was still running after task run #${job.id} finished as ${job.status}.`,
+        `Destroyed sandbox ${job.machineId} that was still ${status} after task run #${job.id} finished as ${job.status}.`,
         {
           path: 'terminal_run',
           decision: 'finished_run_sandbox_destroyed',
+          instanceStatus: status,
           ...buildSleepCheckDetails(job),
         },
       );
       console.warn(
-        `[sleepCheck] Destroyed sandbox ${job.machineId} left running by finished task run #${job.id} (${job.status})`,
+        `[sleepCheck] Destroyed sandbox ${job.machineId} left ${status} by finished task run #${job.id} (${job.status})`,
       );
       destroyed += 1;
     } catch (error) {
@@ -1134,7 +1219,7 @@ async function claimAndEnterStandby(
         taskActivityClaimGuard(job, expectedTaskActivityAt),
       ),
     )
-    .returning({ id: taskRuns.id });
+    .returning({ id: taskRuns.id, taskPhase: taskRuns.taskPhase });
 
   if (!claimed) return 'skipped';
 
@@ -1207,6 +1292,13 @@ async function claimAndEnterStandby(
       await terminateCredentialEgressWorkloadsForRun(job.id, 'stopped', tx);
     });
     await releaseCompletedRunLock(job.id);
+    // The claim returned the current phase; the swept row may predate a turn
+    // that a follow-up message started.
+    await settleReviewOfPreservedRun({
+      id: job.id,
+      status: job.status,
+      taskPhase: claimed.taskPhase,
+    });
 
     await recordSleepCheckEvent(
       job,
@@ -1279,6 +1371,7 @@ export async function sleepTaskRunNow(
       sandboxCmdId: true,
       sleepAt: true,
       sleepRequestedAt: true,
+      dequeuedAt: true,
       startedAt: true,
       workerHeartbeatAt: true,
       snapshotId: true,
@@ -1459,14 +1552,40 @@ async function finalizeRunForMissingInstance(
   });
 }
 
+/**
+ * Remaining sandbox lifetime for a live run whose provider reports none
+ * (Docker, Modal, and others), or null when the worker heartbeat is missing or
+ * stale. Lifetime counts from the dequeue, which precedes sandbox creation, so
+ * it is never overestimated and the shutdown ahead of the sandbox deadline
+ * still happens. Freshness is judged as of when the sweep read the rows, so a
+ * slow sweep cannot age out a live worker.
+ */
+function estimateLiveRunRemainingMs(
+  job: SleepCheckJob,
+  sweptAt: Date,
+): number | null {
+  if (
+    !job.dequeuedAt ||
+    !job.workerHeartbeatAt ||
+    sweptAt.getTime() - job.workerHeartbeatAt.getTime() >=
+      WORKER_HEARTBEAT_STALE_MS
+  ) {
+    return null;
+  }
+
+  return job.dequeuedAt.getTime() + SANDBOX_TIMEOUT_MS - Date.now();
+}
+
 async function handleTimedSleepCandidate(params: {
   job: SleepCheckJob;
   path: 'due_sleep' | 'hard_limit';
   status: string;
   timeoutRemainingMs: number | null | undefined;
+  /** When this sweep read its candidate rows. */
+  sweptAt: Date;
   client: ReturnType<typeof createComputeProviderClient>;
 }): Promise<{ snapshotted: number; shutDown: number; failed: number }> {
-  const { job, path, status, timeoutRemainingMs, client } = params;
+  const { job, path, status, timeoutRemainingMs, sweptAt, client } = params;
   const isResumable = isResumableSleepCandidate(job);
   const sleepRequestedAt = new Date();
 
@@ -1522,15 +1641,20 @@ async function handleTimedSleepCandidate(params: {
     return { snapshotted: 0, shutDown: 0, failed: 1 };
   }
 
+  // A due deadline in an active phase means either that the worker missed a
+  // renewal, for example during an API outage, or that it is asking for the
+  // shutdown ahead of the sandbox deadline. Only the first has lifetime left.
+  const remainingMs =
+    timeoutRemainingMs ?? estimateLiveRunRemainingMs(job, sweptAt);
+
   if (
     path === 'due_sleep' &&
     ACTIVE_TASK_PHASES.has((job.taskPhase ?? '') as TaskPhase) &&
-    typeof timeoutRemainingMs === 'number' &&
-    timeoutRemainingMs > SNAPSHOT_CHECK_THRESHOLD_MS
+    remainingMs !== null &&
+    remainingMs > SNAPSHOT_CHECK_THRESHOLD_MS
   ) {
     const nextSleepAt = new Date(
-      Date.now() +
-        Math.min(ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS, timeoutRemainingMs),
+      Date.now() + Math.min(ACTIVE_SLEEP_BACKSTOP_EXTENSION_MS, remainingMs),
     );
 
     const [extended] = await db
@@ -1562,7 +1686,8 @@ async function handleTimedSleepCandidate(params: {
         path: 'due_sleep',
         decision: 'extend_active_deadline',
         nextSleepAt: nextSleepAt.toISOString(),
-        timeoutRemainingMs,
+        timeoutRemainingMs: timeoutRemainingMs ?? null,
+        remainingMs,
         ...buildSleepCheckDetails(job),
       },
     );
@@ -1572,47 +1697,47 @@ async function handleTimedSleepCandidate(params: {
     return { snapshotted: 0, shutDown: 0, failed: 0 };
   }
 
+  // Terminal cancels stamp cancelRequestedAt. They must destroy/finalize
+  // rather than snapshot, enter standby or complete, on every provider.
+  const stopRequestedStatus = await resolveSweptJobFinalStatus(job.id);
+  if (stopRequestedStatus === RunStatus.Canceled) {
+    await destroyInstanceWithAudit(
+      job,
+      client,
+      {
+        path,
+        phase: 'destroy_and_cancel_after_stop_request',
+        reason:
+          path === 'hard_limit'
+            ? 'provider_timeout_backstop'
+            : 'due_sleep_shutdown',
+      },
+      'sleepCheck',
+    );
+
+    await finishRun({
+      id: job.id,
+      status: RunStatus.Canceled,
+      error: `${describeSleepCheckPath(path)} destroyed instance ${job.machineId} after a terminal stop request`,
+    });
+
+    await recordSleepCheckEvent(
+      job,
+      'decision',
+      `Destroyed instance ${job.machineId} and canceled task run #${job.id} after its stop request.`,
+      {
+        path,
+        decision: 'destroy_and_cancel_after_stop_request',
+        ...buildSleepCheckDetails(job),
+      },
+    );
+    console.warn(
+      `[sleepCheck] Destroyed instance and canceled task run #${job.id} after stop request`,
+    );
+    return { snapshotted: 0, shutDown: 1, failed: 0 };
+  }
+
   if (isResumable) {
-    // Terminal cancels stamp cancelRequestedAt. They must destroy/finalize
-    // rather than snapshot or enter standby, even on resume-capable providers.
-    const stopRequestedStatus = await resolveSweptJobFinalStatus(job.id);
-    if (stopRequestedStatus === RunStatus.Canceled) {
-      await destroyInstanceWithAudit(
-        job,
-        client,
-        {
-          path,
-          phase: 'destroy_and_cancel_after_stop_request',
-          reason:
-            path === 'hard_limit'
-              ? 'provider_timeout_backstop'
-              : 'due_sleep_shutdown',
-        },
-        'sleepCheck',
-      );
-
-      await finishRun({
-        id: job.id,
-        status: RunStatus.Canceled,
-        error: `${describeSleepCheckPath(path)} destroyed instance ${job.machineId} after a terminal stop request`,
-      });
-
-      await recordSleepCheckEvent(
-        job,
-        'decision',
-        `Destroyed instance ${job.machineId} and canceled task run #${job.id} after its stop request.`,
-        {
-          path,
-          decision: 'destroy_and_cancel_after_stop_request',
-          ...buildSleepCheckDetails(job),
-        },
-      );
-      console.warn(
-        `[sleepCheck] Destroyed instance and canceled task run #${job.id} after stop request`,
-      );
-      return { snapshotted: 0, shutDown: 1, failed: 0 };
-    }
-
     const preserved = await claimResumableSleep(job, client, path);
 
     if (preserved) {
@@ -1696,6 +1821,7 @@ async function handleTimedSleepCandidate(params: {
     });
   });
   await releaseCompletedRunLock(job.id);
+  await finalizeGithubPrReviewForExitedRun(job.id);
 
   if (job.taskId) {
     try {
@@ -1900,6 +2026,7 @@ async function handleHeartbeatRecoveryCandidate(params: {
       status: finalStatus,
       error: config.notRunning.failureError(job.machineId, status),
     });
+    await releaseClaimForFinishedRunSweep(job);
 
     if (finalStatus === RunStatus.Canceled) {
       await recordSleepCheckEvent(
@@ -2228,6 +2355,7 @@ async function completeIdleJobWithoutSnapshot(
     .where(
       and(
         eq(taskRuns.id, job.id),
+        eq(taskRuns.status, job.status),
         isNull(taskRuns.sleepRequestedAt),
         isNull(taskRuns.snapshotRequestedAt),
         isNull(taskRuns.snapshotId),
@@ -2275,6 +2403,7 @@ async function completeIdleJobWithoutSnapshot(
 
     throw error;
   }
+  await releaseClaimForFinishedRunSweep(job);
 
   await recordSleepCheckEvent(
     job,

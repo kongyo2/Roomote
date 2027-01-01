@@ -29,13 +29,14 @@ integration providers you connect.
 ## Anonymous telemetry
 
 Managed deployments on Roomote Cloud share **anonymous telemetry** with the
-Roomote team to help improve the product. It is designed so that
+Roomote team to help improve the product when `R_PING_BASE_URL` is configured.
+Without that endpoint, no telemetry is sent. It is designed so that
 Roomote-generated identifiers and the payload cannot identify your company,
 users, code, or repositories. Self-hosted deployments never send it.
 
 ## What gets sent
 
-A managed deployment sends:
+A managed deployment with a configured Ping endpoint sends:
 
 - **Usage events** — page views (as route patterns like `/task/[taskId]`,
   never actual URLs or IDs) and product events such as tasks being created
@@ -59,8 +60,8 @@ A managed deployment sends:
   and cost totals for the past day; pull-request statistics for the past week;
   configured provider types; and enabled built-in integrations.
 
-What is **never** sent: names, emails, repository names, task contents,
-prompts, code, access tokens, or credentials.
+What is **never** sent in anonymous telemetry: names, emails, repository names,
+task contents, prompts, code, access tokens, or credentials.
 
 ## How it is identified
 
@@ -78,9 +79,20 @@ non-identifying value. Roomote sends the configured value with telemetry.
 
 ## Managed deployment controls
 
-Managed deployments always send anonymous telemetry, as described in our
-privacy policy. Cookie consent controls only optional support and
-product-experience services such as Intercom and PostHog.
+Managed deployments always send anonymous telemetry when `R_PING_BASE_URL` is
+configured, as described in our privacy policy. Cookie consent controls only
+optional support and product-experience services such as Intercom and PostHog.
+
+## Information you choose to send
+
+When `R_PING_BASE_URL` is configured, any deployment can also send the
+following to that endpoint. Neither is part of anonymous telemetry:
+
+- **Platform issue reports** — sent after an admin confirms **Send to Roomote**
+  for a report
+- **Product update subscriptions** — a user's account email, sent when they
+  finish onboarding with the product updates checkbox selected (it is selected
+  by default)
 
 ## Version checks
 

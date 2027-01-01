@@ -112,7 +112,7 @@ export const DEPLOYMENT_METADATA_BOOLEAN_CONFIG: Record<
     kind: 'deployment-control',
     group: null,
     description:
-      'Share anonymous usage analytics (instance and user activity identified only by random IDs) with the Roomote team. Enabled by default; absent means enabled.',
+      'Not read at runtime; retained to describe existing metadata rows. Anonymous usage analytics follows the deployment environment instead.',
   },
   [DEPLOYMENT_EXPERIMENT_CONFIG.privateSessions.metadataKey]: {
     kind: 'deployment-control',

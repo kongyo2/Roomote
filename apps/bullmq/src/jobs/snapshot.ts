@@ -46,6 +46,7 @@ import { z } from 'zod';
 
 import { tryRecordComputeProviderUsage } from '../compute-provider-usage';
 import { captureBullMqMessage } from '../monitoring/sentry';
+import { settleReviewOfPreservedRun } from '../settle-preserved-review';
 
 export interface SnapshotJobData {
   runId: number;
@@ -724,7 +725,24 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
   const snapshotExpiresAt = getSnapshotExpiresAt(snapshotCreatedAt, provider);
 
   const expectedSnapshotId = persistedSnapshotId ?? taskRun.snapshotId ?? null;
+  let phaseBeforeCompletion = taskRun.taskPhase;
   const completed = await db.transaction(async (tx) => {
+    // A turn can start or end while the provider snapshots the sandbox, and the
+    // update below clears the phase, so read it under the row lock first.
+    const [lockedRun] = await tx
+      .select({ taskPhase: taskRuns.taskPhase })
+      .from(taskRuns)
+      .where(eq(taskRuns.id, runId))
+      .for('update');
+
+    // The snapshot's own teardown can make the worker report that it is
+    // shutting down. That hides whether a turn was under way, so the phase from
+    // the start of the job stands. `stopped` is different: only an explicit
+    // cancel sets it, and a canceled turn has ended.
+    if (lockedRun && lockedRun.taskPhase !== 'shutting_down') {
+      phaseBeforeCompletion = lockedRun.taskPhase;
+    }
+
     const completedRuns = await tx
       .update(taskRuns)
       .set({
@@ -799,6 +817,13 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
       source: 'snapshot_queue',
     },
     logPrefix: 'SnapshotQueue',
+  });
+
+  // Before the message drains below, which can start a resume run.
+  await settleReviewOfPreservedRun({
+    id: runId,
+    status: taskRun.status,
+    taskPhase: phaseBeforeCompletion,
   });
 
   const environmentId = taskRun.payload.environmentId;

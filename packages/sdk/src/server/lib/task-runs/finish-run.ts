@@ -778,6 +778,39 @@ async function cleanupTerminalRunResources(
 }
 
 /**
+ * Sleep, standby and snapshot completion write the terminal status directly
+ * instead of calling finishRun, so they settle the review's GitHub artifacts
+ * here. Never throws: the run is already completed when this is called.
+ */
+export async function finalizeGithubPrReviewForExitedRun(
+  runId: number,
+): Promise<void> {
+  try {
+    const run = await db.query.taskRuns.findFirst({
+      where: eq(taskRuns.id, runId),
+      with: { task: true },
+    });
+
+    if (
+      run?.task?.workflow !== 'pr_review' ||
+      (run.status !== RunStatus.Completed &&
+        run.status !== RunStatus.Failed &&
+        run.status !== RunStatus.Canceled)
+    ) {
+      return;
+    }
+
+    await cleanupGithubPrReviewArtifacts(run, run.status);
+  } catch (error) {
+    console.error(
+      `[finishRun] Failed to finalize PR review artifacts for run ${runId}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  }
+}
+
+/**
  * Keep every direct completion writer on the same Brain activation guard.
  * The caller supplies its transaction so completion and enqueue stay atomic.
  */
@@ -889,6 +922,8 @@ async function cleanupGithubPrReviewArtifacts(
       releaseLifecycleLock.signal.throwIfAborted();
       let token: string | undefined;
       let checkRunId = prRow.githubCheckRunId;
+      let checkAlreadyCompleted = false;
+      let checkHeadSha: string | undefined;
       try {
         const currentLinkage = await db.query.taskPullRequests.findFirst({
           where: eq(taskPullRequests.id, prRow.id),
@@ -932,6 +967,9 @@ async function cleanupGithubPrReviewArtifacts(
           );
           continue;
         }
+
+        checkAlreadyCompleted = checkRun.status === 'completed';
+        checkHeadSha = checkRun.head_sha;
       } catch (error) {
         console.error(
           `[finishRun] Failed to verify PR review check ownership for run ${run.id}: ${
@@ -1062,7 +1100,8 @@ async function cleanupGithubPrReviewArtifacts(
           );
         }
 
-        if (checkRunId) {
+        // A published verdict must not be overwritten by teardown.
+        if (checkRunId && !checkAlreadyCompleted) {
           try {
             releaseLifecycleLock.signal.throwIfAborted();
             token ??= await createTaskRunGitHubToken(run);
@@ -1091,7 +1130,7 @@ async function cleanupGithubPrReviewArtifacts(
                       : 'headSha' in run.payload &&
                           typeof run.payload.headSha === 'string'
                         ? run.payload.headSha
-                        : undefined,
+                        : checkHeadSha,
                 });
             if (summaryUnreadable) {
               console.error(
