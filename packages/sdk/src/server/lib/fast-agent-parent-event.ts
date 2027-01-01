@@ -1062,21 +1062,12 @@ async function createSlackFastAgentParentTurn(
   const slack = new SlackNotifier(installation.botAccessToken);
   const threadId = conversation.replyTarget.threadId;
   const pendingAutomationRoot = !threadId;
-  const customAutomationId =
-    params.event.type === 'automation_triggered'
-      ? params.event.automationId
-      : params.event.type === 'task_settled'
-        ? params.event.customAutomationId
-        : pendingAutomationRoot
-          ? conversation.conversationId.split(':', 1)[0]
-          : undefined;
-  const customAutomation = customAutomationId
-    ? await getCustomAutomationById(customAutomationId)
-    : null;
-  const automationName =
-    params.event.type === 'automation_triggered'
-      ? params.event.automationName
-      : (customAutomation?.name ?? 'Custom automation');
+  const automation = await resolveFastAutomationLaunchContext({
+    event: params.event,
+    conversation,
+  });
+  const customAutomationId = automation?.automationId;
+  const automationName = automation?.automationName ?? 'Custom automation';
 
   if (
     conversation.replyTarget.threadId &&
@@ -1131,8 +1122,9 @@ async function createSlackFastAgentParentTurn(
             threadTs: threadId!,
             visibleInTranscript: false,
             // A bound automation thread keeps delegating as the automation,
-            // so later launches settle as its reports too.
-            ...(customAutomationId
+            // so later launches settle as its reports too. A person's own
+            // request stays theirs, as it does when the turn runs inline.
+            ...(customAutomationId && params.event.type !== 'human_follow_up'
               ? {
                   customAutomationId,
                   initiator: {
@@ -1327,11 +1319,7 @@ async function createSlackFastAgentParentTurn(
           return { messageId: messageTs };
         }
 
-        if (
-          !kickoff &&
-          (params.event.type === 'automation_triggered' ||
-            (params.event.type === 'task_settled' && customAutomationId))
-        ) {
+        if (!kickoff && isFastAutomationReportEvent(params.event)) {
           const rootMessageId =
             params.event.type === 'automation_triggered'
               ? (params.event.rootMessageId ?? threadId!)
