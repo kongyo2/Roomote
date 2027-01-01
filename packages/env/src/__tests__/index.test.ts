@@ -1,3 +1,5 @@
+import { DISTRIBUTION_GITHUB_REPOSITORY } from '@roomote/types';
+
 import {
   Env,
   areCuratedIntegrationsDisabled,
@@ -385,6 +387,35 @@ describe('Env', () => {
     expect(() =>
       createRoomoteEnv({ ...runtimeEnv, BOX_MACHINE_TYPE: 'xlarge' }),
     ).toThrow();
+  });
+
+  it('configures no Ping endpoint unless one is set', () => {
+    for (const value of [undefined, '']) {
+      expect(
+        createRoomoteEnv({ ...process.env, R_PING_BASE_URL: value })
+          .R_PING_BASE_URL,
+      ).toBeUndefined();
+    }
+
+    expect(
+      createRoomoteEnv({
+        ...process.env,
+        R_PING_BASE_URL: 'https://ping.example.com',
+      }).R_PING_BASE_URL,
+    ).toBe('https://ping.example.com');
+  });
+
+  it('checks the distribution repository for releases unless overridden', () => {
+    for (const value of [undefined, '']) {
+      expect(
+        createRoomoteEnv({ ...process.env, ROOMOTE_REPO: value }).ROOMOTE_REPO,
+      ).toBe(DISTRIBUTION_GITHUB_REPOSITORY);
+    }
+
+    expect(
+      createRoomoteEnv({ ...process.env, ROOMOTE_REPO: 'example/fork' })
+        .ROOMOTE_REPO,
+    ).toBe('example/fork');
   });
 
   it('derives DOCKER_WORKER_IMAGE from the baked release version', () => {

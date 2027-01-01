@@ -83,8 +83,8 @@
 #   Variables tab and pastes it into the wizard's token step (the URL form
 #   /setup?token=<value> also works).
 # - R_PING_BASE_URL points the anonymous-analytics and version-check
-#   pings at the Roomote ping service (the code default is
-#   https://ping.roomote.dev). Admins can opt out of analytics in the setup
+#   pings at the upstream ping service, https://ping.roomote.dev (unset by
+#   default in the code). Admins can opt out of analytics in the setup
 #   wizard or Settings -> Misc; version checks ignore that setting.
 # - Live previews ship disabled but ready: the preview-proxy service is in
 #   the template and boots healthy with the PREVIEW_* variables empty (it

@@ -14,7 +14,8 @@ const LOG_PREFIX = '[instancePing]';
 /**
  * Daily job:
  * 1. Version check against GitHub Releases. The result is stored for the
- *    in-app "update available" notice.
+ *    in-app "update available" notice. A repository without releases clears
+ *    the stored version; a failed check keeps it.
  * 2. Anonymous instance stats report, sent only by Roomote Cloud deployments.
  *
  * Does nothing in environments where telemetry is not allowed (non-production
@@ -29,16 +30,16 @@ export async function instancePingJob(): Promise<void> {
   }
 
   const versionCheck = await checkLatestVersion();
-  if (versionCheck?.latestVersion) {
+  if (versionCheck) {
     await recordLatestKnownVersion(versionCheck.latestVersion);
     console.log(
-      `${LOG_PREFIX} latest known version: ${versionCheck.latestVersion}`,
+      `${LOG_PREFIX} latest known version: ${versionCheck.latestVersion ?? 'none'}`,
     );
   }
 
   if (!(await isAnonymousAnalyticsEnabled())) {
     console.log(
-      `${LOG_PREFIX} instance report skipped: not a Roomote Cloud deployment`,
+      `${LOG_PREFIX} instance report skipped: anonymous analytics is not enabled`,
     );
     return;
   }

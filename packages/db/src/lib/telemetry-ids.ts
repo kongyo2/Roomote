@@ -116,11 +116,12 @@ export async function getUserAnalyticsId(
 }
 
 /**
- * Persists the latest released version reported by the Ping version-check
- * endpoint. Read by the in-app "update available" notice for self-host admins.
+ * Persists the latest version published on GitHub Releases, or clears it when
+ * the repository has no release. Read by the in-app "update available" notice
+ * for self-host admins.
  */
 export async function recordLatestKnownVersion(
-  latestVersion: string,
+  latestVersion: string | null,
   checkedAt: Date = new Date(),
 ): Promise<void> {
   await db

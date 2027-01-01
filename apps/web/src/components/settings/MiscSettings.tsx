@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { DISTRIBUTION_GITHUB_REPOSITORY } from '@roomote/types';
 
 import { useTRPC } from '@/trpc/client';
 
@@ -23,8 +24,10 @@ import { Section } from '@/components/settings';
 import { DeploymentTimeZoneSetting } from './DeploymentTimeZoneSetting';
 import type { MiscSettings as MiscSettingsData } from '@/trpc/commands/misc-settings';
 
+const NEW_ISSUE_URL = `https://github.com/${DISTRIBUTION_GITHUB_REPOSITORY}/issues/new`;
+
 function getBugReportUrl(diagnostics: string): string {
-  const url = new URL('https://github.com/RooCodeInc/Roomote/issues/new');
+  const url = new URL(NEW_ISSUE_URL);
   url.searchParams.set('template', 'bug.yml');
   url.searchParams.set('diagnostics', diagnostics);
   return url.toString();
@@ -93,7 +96,7 @@ export function MiscSettings() {
           </Button>
           <Button asChild variant="outline" size="sm">
             <a
-              href="https://github.com/RooCodeInc/Roomote/issues/new?template=feature.yml"
+              href={`${NEW_ISSUE_URL}?template=feature.yml`}
               rel="noreferrer"
               target="_blank"
             >

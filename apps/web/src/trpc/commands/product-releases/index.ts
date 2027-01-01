@@ -191,7 +191,7 @@ function unavailableReleaseNotes(version: string): ReleaseNotes {
     summary: null,
     highlights: [],
     detailsMarkdown: '',
-    htmlUrl: `${GITHUB_RELEASES_BASE_URL}/tag/${tagName}`,
+    htmlUrl: `https://github.com/${Env.ROOMOTE_REPO}/releases/tag/${tagName}`,
   };
 }
 

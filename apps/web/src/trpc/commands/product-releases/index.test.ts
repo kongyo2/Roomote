@@ -25,7 +25,11 @@ vi.mock('@roomote/db/server', () => ({
 }));
 
 vi.mock('@/lib/server/env', () => ({
-  Env: { RELEASE_VERSION: 'v0.14.0', R_CLOUD_ENABLED: false },
+  Env: {
+    RELEASE_VERSION: 'v0.14.0',
+    R_CLOUD_ENABLED: false,
+    ROOMOTE_REPO: 'example/fork',
+  },
   isRoomoteCloudEnabled: () => mockIsRoomoteCloudEnabled(),
 }));
 
@@ -207,7 +211,7 @@ Installed release.
         summary: null,
         highlights: [],
         detailsMarkdown: '',
-        htmlUrl: 'https://github.com/RooCodeInc/Roomote/releases/tag/v0.15.0',
+        htmlUrl: 'https://github.com/example/fork/releases/tag/v0.15.0',
       },
       expect.objectContaining({
         version: '0.14.0',

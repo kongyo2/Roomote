@@ -250,8 +250,8 @@ Notes:
   service's Variables tab in the deployed project. The URL form
   `/setup?token=<value>` also works.
 - `R_PING_BASE_URL` is the endpoint for Roomote's anonymous analytics
-  and version checks (the image default is `https://ping.roomote.dev`; the
-  template points at the Roomote ping service). Admins can opt out of
+  and version checks (unset by default in the image; the template points at
+  the upstream service, `https://ping.roomote.dev`). Admins can opt out of
   anonymous analytics in the setup wizard or **Settings → Misc**; version
   checks ignore that setting.
 - The three `PREVIEW_*` variables ship **empty** (mark them optional in the

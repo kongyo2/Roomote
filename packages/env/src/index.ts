@@ -1,6 +1,7 @@
 import { createEnv } from '@t3-oss/env-nextjs';
 import {
   DEFAULT_LOCAL_DOCKER_WORKER_IMAGE,
+  DISTRIBUTION_GITHUB_REPOSITORY,
   resolveEffectiveDockerWorkerImage,
   ROOMOTE_CLOUD_BACKENDS,
   TASK_SANDBOX_DOCKER_MEMORY_MIB,
@@ -141,8 +142,10 @@ const serverSchema = {
   R_TRUSTED_PROXY_CLIENT_IP_HEADER: z
     .enum(TRUSTED_PROXY_CLIENT_IP_HEADERS)
     .optional(),
-  // Anonymous telemetry + version checks (Ping service).
-  R_PING_BASE_URL: z.string().url().default('https://ping.roomote.dev'),
+  // Opt-in Ping service endpoint for product-update email, platform issue
+  // reports, and managed telemetry. Unset means nothing is sent. Upstream uses
+  // https://ping.roomote.dev.
+  R_PING_BASE_URL: z.string().url().optional(),
   R_INSTANCE_ID: z
     .string()
     .min(6)
@@ -231,6 +234,9 @@ const serverSchema = {
   // RELEASE_VERSION, so channel builds (develop-<sha>/main-<sha>) still know
   // which product release they contain. Read by the in-app release notices.
   RELEASE_PRODUCT_VERSION: z.string().min(1).optional(),
+  // GitHub repository whose releases drive the update notice. The installer
+  // saves the same key, and `roomote upgrade` reads it.
+  ROOMOTE_REPO: z.string().min(1).default(DISTRIBUTION_GITHUB_REPOSITORY),
   // Kill switch for the low-noise recurring-automation offer in Fast mode.
   R_FAST_AUTOMATION_OFFERS_DISABLED: optInBoolean(),
   TRPC_URL: z.string().min(1),
@@ -686,6 +692,7 @@ const OPTIONAL_NON_EMPTY_KEYS = new Set([
   'WORKER_RELEASE_VERSION',
   'RELEASE_VERSION',
   'RELEASE_PRODUCT_VERSION',
+  'ROOMOTE_REPO',
   'R_PING_BASE_URL',
   'R_INSTANCE_ID',
   'R_STATUSPAGE_INCIDENTS_URL',

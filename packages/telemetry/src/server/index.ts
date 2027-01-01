@@ -110,9 +110,7 @@ function readTelemetryEnv(): TelemetryEnvInput {
     appEnv: Env.APP_ENV,
     releaseVersion: Env.RELEASE_VERSION,
     forceTelemetry: Env.ROOMOTE_FORCE_TELEMETRY,
-    // Env supplies a production Ping default, but forced non-production
-    // telemetry must opt in to an endpoint rather than using that default.
-    pingBaseUrl: process.env.R_PING_BASE_URL,
+    pingBaseUrl: Env.R_PING_BASE_URL,
   };
 }
 
@@ -143,23 +141,29 @@ function getAppVersion(): string {
   );
 }
 
-function getPingBaseUrl(): string {
-  return Env.R_PING_BASE_URL.replace(/\/+$/, '');
+/** Null when no Ping endpoint is configured, which means nothing is sent. */
+function getPingBaseUrl(): string | null {
+  return Env.R_PING_BASE_URL?.replace(/\/+$/, '') ?? null;
 }
 
 /**
  * Whether anonymous analytics is active. Only Roomote Cloud deployments send
- * analytics; self-hosted deployments never do. The environment gate still
- * applies.
+ * analytics; self-hosted deployments never do. A Ping endpoint must be
+ * configured and the environment gate still applies.
  */
 export async function isAnonymousAnalyticsEnabled(
   cloudEnabled = isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED),
 ): Promise<boolean> {
-  return cloudEnabled && isTelemetryEnvAllowed();
+  return cloudEnabled && getPingBaseUrl() !== null && isTelemetryEnvAllowed();
 }
 
 async function postToPing(path: string, body: unknown): Promise<Response> {
-  return fetch(`${getPingBaseUrl()}${path}`, {
+  const baseUrl = getPingBaseUrl();
+  if (baseUrl === null) {
+    throw new Error('R_PING_BASE_URL is not configured');
+  }
+
+  return fetch(`${baseUrl}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -174,7 +178,7 @@ export async function submitPlatformIssueToPing(
   >,
 ): Promise<boolean> {
   try {
-    if (!isTelemetryEnvAllowed()) {
+    if (getPingBaseUrl() === null || !isTelemetryEnvAllowed()) {
       return false;
     }
 
@@ -443,13 +447,11 @@ export async function captureTaskSettled(
   }
 }
 
-const LATEST_RELEASE_URL =
-  'https://api.github.com/repos/RooCodeInc/Roomote/releases/latest';
-
 /**
  * Reads the latest published Roomote release from GitHub for the in-app
  * "update available" notice. Sends nothing to Roomote. Still env-gated so
- * development builds stay quiet. Returns null on any failure.
+ * development builds stay quiet. Returns `{ latestVersion: null }` when the
+ * repository has no published release and null when the check fails.
  */
 export async function checkLatestVersion(): Promise<{
   latestVersion: string | null;
@@ -459,13 +461,19 @@ export async function checkLatestVersion(): Promise<{
   }
 
   try {
-    const response = await fetch(LATEST_RELEASE_URL, {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
+    const response = await fetch(
+      `https://api.github.com/repos/${Env.ROOMOTE_REPO}/releases/latest`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    );
+    if (response.status === 404) {
+      return { latestVersion: null };
+    }
     if (!response.ok) {
       console.warn(
         `${LOG_PREFIX} version check failed: GitHub responded ${response.status}`,

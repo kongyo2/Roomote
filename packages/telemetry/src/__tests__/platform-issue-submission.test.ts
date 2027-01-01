@@ -1,5 +1,6 @@
 const mocks = vi.hoisted(() => ({
   getInstanceAnalyticsId: vi.fn(),
+  pingBaseUrl: undefined as string | undefined,
 }));
 
 vi.mock('@roomote/env', () => ({
@@ -7,7 +8,9 @@ vi.mock('@roomote/env', () => ({
     APP_ENV: 'production',
     RELEASE_VERSION: 'v1.2.3',
     ROOMOTE_FORCE_TELEMETRY: undefined,
-    R_PING_BASE_URL: 'https://ping.roomote.dev',
+    get R_PING_BASE_URL() {
+      return mocks.pingBaseUrl;
+    },
   },
   isRoomoteCloudEnabled: () => false,
 }));
@@ -26,6 +29,7 @@ import { submitPlatformIssueToPing } from '../server';
 describe('submitPlatformIssueToPing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.pingBaseUrl = 'https://ping.roomote.dev';
     mocks.getInstanceAnalyticsId.mockResolvedValue('instance-123');
   });
 
@@ -60,6 +64,24 @@ describe('submitPlatformIssueToPing', () => {
         taskUrl: 'https://app.example.com/task/task-1',
       },
     });
+  });
+
+  it('returns false and sends nothing without a Ping endpoint', async () => {
+    mocks.pingBaseUrl = undefined;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      submitPlatformIssueToPing({
+        reportId: '5f55b5ee-7099-4ff2-b995-f39feb9c8eb0',
+        report: {
+          title: 'Worker cannot start',
+          summary: 'Details',
+          taskUrl: 'https://app.example.com/task/task-1',
+        },
+      }),
+    ).resolves.toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([

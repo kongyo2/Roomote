@@ -2,6 +2,7 @@ const mocks = vi.hoisted(() => ({
   getInstanceAnalyticsId: vi.fn(),
   releaseVersion: undefined as string | undefined,
   cloudEnabled: true,
+  pingBaseUrl: undefined as string | undefined,
 }));
 
 vi.mock('@roomote/env', () => ({
@@ -11,7 +12,10 @@ vi.mock('@roomote/env', () => ({
       return mocks.releaseVersion;
     },
     ROOMOTE_FORCE_TELEMETRY: 'true',
-    R_PING_BASE_URL: 'https://ping.roomote.dev',
+    get R_PING_BASE_URL() {
+      return mocks.pingBaseUrl;
+    },
+    ROOMOTE_REPO: 'example/fork',
     R_CLOUD_ENABLED: 'true',
   },
   isRoomoteCloudEnabled: () => mocks.cloudEnabled,
@@ -36,6 +40,7 @@ describe('Ping payloads', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.cloudEnabled = true;
+    mocks.pingBaseUrl = 'https://ping.example.com/';
     delete process.env.VERCEL_GIT_COMMIT_SHA;
     delete process.env.GITHUB_SHA;
     mocks.getInstanceAnalyticsId.mockResolvedValue('instance-123');
@@ -111,8 +116,40 @@ describe('Ping payloads', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('sends no analytics without a Ping endpoint', async () => {
+    mocks.pingBaseUrl = undefined;
+    mocks.releaseVersion = 'v1.2.3';
+
+    await captureInstanceEvent('test_event');
+    await flushTelemetry();
+    await expect(sendInstanceReport({ users: { total: 1 } })).resolves.toBe(
+      false,
+    );
+
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes a repository without releases from a failed check', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
+    await expect(checkLatestVersion()).resolves.toEqual({
+      latestVersion: null,
+    });
+
+    for (const status of [403, 429, 500]) {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status }));
+      await expect(checkLatestVersion()).resolves.toBeNull();
+    }
+
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('offline'));
+    await expect(checkLatestVersion()).resolves.toBeNull();
+    warn.mockRestore();
+  });
+
   it('reads the latest version from GitHub Releases, not Ping', async () => {
     mocks.cloudEnabled = false;
+    mocks.pingBaseUrl = undefined;
     mocks.releaseVersion = 'v1.2.3';
 
     await expect(checkLatestVersion()).resolves.toEqual({
@@ -122,7 +159,7 @@ describe('Ping payloads', () => {
     expect(fetch).toHaveBeenCalledOnce();
     const [url, init] = vi.mocked(fetch).mock.calls[0] ?? [];
     expect(String(url)).toBe(
-      'https://api.github.com/repos/RooCodeInc/Roomote/releases/latest',
+      'https://api.github.com/repos/example/fork/releases/latest',
     );
     expect(init?.body).toBeUndefined();
   });

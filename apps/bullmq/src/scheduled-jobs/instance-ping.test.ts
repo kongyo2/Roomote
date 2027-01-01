@@ -41,6 +41,30 @@ describe('instancePingJob', () => {
     expect(mocks.sendInstanceReport).toHaveBeenCalledWith(report);
   });
 
+  it('stores the latest release', async () => {
+    mocks.checkLatestVersion.mockResolvedValue({ latestVersion: 'v9.9.9' });
+
+    await instancePingJob();
+
+    expect(mocks.recordLatestKnownVersion).toHaveBeenCalledWith('v9.9.9');
+  });
+
+  it('clears the stored version when the repository has no release', async () => {
+    mocks.checkLatestVersion.mockResolvedValue({ latestVersion: null });
+
+    await instancePingJob();
+
+    expect(mocks.recordLatestKnownVersion).toHaveBeenCalledWith(null);
+  });
+
+  it('keeps the stored version when the version check fails', async () => {
+    mocks.checkLatestVersion.mockResolvedValue(null);
+
+    await instancePingJob();
+
+    expect(mocks.recordLatestKnownVersion).not.toHaveBeenCalled();
+  });
+
   it('skips the report after analytics opt-out', async () => {
     mocks.isAnonymousAnalyticsEnabled.mockResolvedValue(false);
 
