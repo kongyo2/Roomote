@@ -323,15 +323,57 @@ export async function disconnectChatGptSubscription(
     );
 }
 
+/** The issuer definitively refused the refresh; the operator must reconnect. */
+class ChatGptRefreshRejectedError extends Error {}
+
+/**
+ * Exchange the refresh token. Throws {@link ChatGptRefreshRejectedError} when
+ * the issuer refuses it: a 4xx, or a success without an access token. 408, 429,
+ * 5xx, network, and unreadable-body failures throw other errors because a
+ * later attempt can succeed.
+ */
+async function requestRefreshedTokens(
+  fetchImpl: typeof fetch,
+  refreshToken: string,
+): Promise<TokenResponse> {
+  const response = await fetchImpl(CHATGPT_OAUTH_TOKEN_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+      client_id: CHATGPT_OAUTH_CLIENT_ID,
+    }).toString(),
+  });
+
+  if (!response.ok) {
+    const { status } = response;
+    const message = `ChatGPT token refresh failed: ${status}`;
+    throw status >= 400 && status < 500 && status !== 408 && status !== 429
+      ? new ChatGptRefreshRejectedError(message)
+      : new Error(message);
+  }
+
+  const tokens = (await response.json()) as TokenResponse;
+  if (!tokens.access_token) {
+    throw new ChatGptRefreshRejectedError(
+      'ChatGPT token refresh returned no access token.',
+    );
+  }
+  return tokens;
+}
+
 /**
  * Refresh the access token when it is expiring within
  * `CHATGPT_REFRESH_SAFETY_MARGIN_MS`. Serialized with a Postgres advisory lock
  * so the API, BullMQ, and web processes agree on a single refreshed record.
- * On failure, marks the record `status: 'error'` with the failure reason
- * instead of deleting it, so the UI can prompt reconnect.
+ * When the issuer rejects the refresh, marks the record `status: 'error'` with
+ * the failure reason instead of deleting it, so the UI can prompt reconnect.
+ * Any other failure leaves the record connected for a later attempt.
  *
- * Returns the fresh access token (and full record) or `null` when no
- * connected subscription exists or refresh failed.
+ * Returns the fresh access token (and full record), the current one while it
+ * is still valid after a transient refresh failure, or `null` when there is no
+ * connected subscription or no usable access token.
  */
 export async function getFreshChatGptAccessToken(
   options: {
@@ -385,50 +427,40 @@ export async function getFreshChatGptAccessToken(
       return;
     }
 
+    let tokens: TokenResponse;
     try {
-      const response = await fetchImpl(CHATGPT_OAUTH_TOKEN_ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'refresh_token',
-          refresh_token: locked.refresh,
-          client_id: CHATGPT_OAUTH_CLIENT_ID,
-        }).toString(),
-      });
-
-      if (!response.ok) {
-        throw new Error(`ChatGPT token refresh failed: ${response.status}`);
-      }
-
-      const tokens = (await response.json()) as TokenResponse;
-      const accountId = extractAccountIdFromTokens(tokens) ?? locked.accountId;
-      const email = extractEmailFromTokens(tokens) ?? locked.email;
-      const next: ChatGptSubscriptionRecord = {
-        refresh: tokens.refresh_token,
-        access: tokens.access_token,
-        expires: resolveAccessTokenExpires(tokens, Date.now()),
-        ...(accountId && { accountId }),
-        ...(email && { email }),
-        status: 'connected',
-        fastMode: locked.fastMode === true,
-        connectedAt: locked.connectedAt,
-        updatedAt: new Date().toISOString(),
-      };
-
-      await persistRecord(tx, next);
-      result.record = next;
+      tokens = await requestRefreshedTokens(fetchImpl, locked.refresh);
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Unknown refresh error';
-      const errored: ChatGptSubscriptionRecord = {
-        ...locked,
-        status: 'error',
-        fastMode: locked.fastMode === true,
-        error: message,
-        updatedAt: new Date().toISOString(),
-      };
-      await persistRecord(tx, errored);
+      if (error instanceof ChatGptRefreshRejectedError) {
+        await persistRecord(tx, {
+          ...locked,
+          status: 'error',
+          fastMode: locked.fastMode === true,
+          error: error.message,
+          updatedAt: new Date().toISOString(),
+        });
+      } else if (locked.expires > now) {
+        result.record = locked;
+      }
+      return;
     }
+
+    const accountId = extractAccountIdFromTokens(tokens) ?? locked.accountId;
+    const email = extractEmailFromTokens(tokens) ?? locked.email;
+    const next: ChatGptSubscriptionRecord = {
+      refresh: tokens.refresh_token,
+      access: tokens.access_token,
+      expires: resolveAccessTokenExpires(tokens, Date.now()),
+      ...(accountId && { accountId }),
+      ...(email && { email }),
+      status: 'connected',
+      fastMode: locked.fastMode === true,
+      connectedAt: locked.connectedAt,
+      updatedAt: new Date().toISOString(),
+    };
+
+    await persistRecord(tx, next);
+    result.record = next;
   });
 
   const refreshed = result.record;
