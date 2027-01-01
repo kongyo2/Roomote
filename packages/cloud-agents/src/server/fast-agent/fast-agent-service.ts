@@ -7875,7 +7875,7 @@ export async function answerFastAgentQuestion({
       throw error;
     }
 
-    const message = storageFull
+    const failureMessage = storageFull
       ? formatFastAgentStorageFullMessage(storageDiagnostic?.kind ?? 'unknown')
       : error instanceof FastAgentInferenceError
         ? formatFastAgentInferenceFailure(
@@ -7894,6 +7894,15 @@ export async function answerFastAgentQuestion({
             },
           )
         : 'I hit an error while handling that request. Please try again in a moment.';
+    // Setup has just connected the provider, so its admin can act on an
+    // inference failure. A content filter block is about the request instead.
+    const message =
+      setupSession &&
+      !storageFull &&
+      error instanceof FastAgentInferenceError &&
+      error.failure.reason !== 'content_filter'
+        ? `${failureMessage}\n\nCheck the inference provider in Settings > Models, then reply here to continue setup.`
+        : failureMessage;
     // The error closeout is recorded like any other closeout: its intent
     // before the post and its reply row right after, so a run that resumes
     // this turn sees it and does not post a second one.

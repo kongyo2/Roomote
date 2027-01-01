@@ -184,7 +184,10 @@ import {
   buildAutoAddedTaskModelSettings,
   collectConnectedTaskModelProviderIds,
 } from '../task-models/auto-add-models';
-import { validateSetupModelProviderCredentials } from '../task-models/provider-validation';
+import {
+  validateConnectedSubscriptionProvider,
+  validateSetupModelProviderCredentials,
+} from '../task-models/provider-validation';
 import { triggerTaskSuggestionsCommand } from '../task-suggestions';
 import { triggerAutomationCommand } from '../automations/trigger-agent';
 import { triggerCustomAutomationCommand } from '../automations/custom-automations';
@@ -1650,10 +1653,15 @@ export async function saveSetupNewModelConfigCommand(
       }
     : buildRecommendedDeploymentModelConfig(provider);
 
-  // An account out of credits does not block setup; the wizard shows the
-  // returned warning so the operator can top it up in parallel.
+  // Setup continues in a conversation that needs working inference, so the
+  // provider is exercised first. Rejected credentials stop here; an account
+  // out of credits or a model the plan lacks does not block setup, and the
+  // wizard shows the returned warning instead.
   const validationWarning = isOauthProvider
-    ? null
+    ? await validateConnectedSubscriptionProvider({
+        providerLabel: provider.label,
+        modelId: runtimeModelConfig.roomoteModel!,
+      })
     : await validateSetupModelProviderCredentials({
         provider,
         apiKey,

@@ -22,7 +22,7 @@ vi.mock('@/lib/server/setup-funnel-telemetry', () => ({
 vi.mock('@roomote/sdk/server', () => ({
   buildFastAgentArtifactCreator: vi.fn(),
   LINEAR_ORG_CONNECTION_ROLE: 'organization',
-  persistFastAgentInlineHumanTurn: vi.fn().mockResolvedValue(null),
+  admitFastAgentInlineHumanTurn: vi.fn().mockResolvedValue(null),
   resolveUserMcpServerConfigs: vi.fn().mockResolvedValue([]),
   wakeFastAgentParentEventsOnTurnRelease: vi.fn(),
 }));

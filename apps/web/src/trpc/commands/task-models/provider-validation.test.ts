@@ -1,11 +1,16 @@
-const { mockResolveEffectiveDeploymentEnvVars, mockValidateNonTaskInference } =
-  vi.hoisted(() => ({
-    mockResolveEffectiveDeploymentEnvVars: vi.fn(),
-    mockValidateNonTaskInference: vi.fn(),
-  }));
+const {
+  mockResolveEffectiveDeploymentEnvVars,
+  mockResolveEffectiveModelRuntimeEnv,
+  mockValidateNonTaskInference,
+} = vi.hoisted(() => ({
+  mockResolveEffectiveDeploymentEnvVars: vi.fn(),
+  mockResolveEffectiveModelRuntimeEnv: vi.fn(),
+  mockValidateNonTaskInference: vi.fn(),
+}));
 
 vi.mock('@roomote/db/server', () => ({
   resolveEffectiveDeploymentEnvVars: mockResolveEffectiveDeploymentEnvVars,
+  resolveEffectiveModelRuntimeEnv: mockResolveEffectiveModelRuntimeEnv,
 }));
 
 vi.mock('@roomote/cloud-agents/server', () => ({
@@ -17,6 +22,7 @@ import { getSetupModelProvider } from '@roomote/types';
 import {
   assertInferenceProviderConnection,
   InferenceProviderValidationError,
+  validateConnectedSubscriptionProvider,
   validateSetupModelProviderCredentials,
 } from './provider-validation';
 
@@ -239,5 +245,128 @@ describe('validateSetupModelProviderCredentials', () => {
         modelId: 'anthropic/claude-sonnet-5',
       }),
     ).resolves.toMatchObject({ code: 'insufficient_credits' });
+  });
+});
+
+describe('validateConnectedSubscriptionProvider', () => {
+  const openai = {
+    type: 'oauth',
+    access: 'gpt-access',
+    refresh: 'gpt-refresh',
+  };
+  const copilot = { type: 'oauth', access: 'gh-access', refresh: 'gh-refresh' };
+  const subscriptions = [
+    {
+      providerLabel: 'ChatGPT (subscription)',
+      modelId: 'openai/gpt-5.6-luna',
+      runtimeEnv: {
+        OPENCODE_AUTH_CONTENT: JSON.stringify({ openai }),
+        R_CHATGPT_FAST_MODE: '1',
+      },
+    },
+    {
+      providerLabel: 'GitHub Copilot',
+      modelId: 'github-copilot/gpt-5.6-luna',
+      runtimeEnv: {
+        OPENCODE_AUTH_CONTENT: JSON.stringify({ 'github-copilot': copilot }),
+      },
+    },
+    {
+      providerLabel: 'xAI (Grok subscription)',
+      modelId: 'xai/grok-4.7',
+      runtimeEnv: { XAI_API_KEY: 'xai-access' },
+    },
+  ];
+  const failWith = (reason: string, retryable: boolean) =>
+    mockValidateNonTaskInference.mockResolvedValue({
+      success: false,
+      checkedAt: '2026-08-13T12:00:00.000Z',
+      latencyMs: 25,
+      message: 'The inference provider rejected the request.',
+      model: 'model',
+      reason,
+      retryable,
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+      R_MODEL: 'openai/gpt-5.6-luna',
+      ANTHROPIC_API_KEY: 'other-key',
+      OPENAI_API_KEY: 'byok-key',
+      XAI_API_KEY: 'xai-access',
+      R_CHATGPT_FAST_MODE: '1',
+      OPENCODE_AUTH_CONTENT: JSON.stringify({
+        openai,
+        'github-copilot': copilot,
+      }),
+    });
+    mockValidateNonTaskInference.mockResolvedValue({ success: true });
+  });
+
+  describe.each(subscriptions)('$providerLabel', (subscription) => {
+    const { providerLabel, modelId, runtimeEnv } = subscription;
+    const validate = () =>
+      validateConnectedSubscriptionProvider({ providerLabel, modelId });
+
+    it("tests the model with only this provider's authorization", async () => {
+      await expect(validate()).resolves.toBeNull();
+
+      expect(mockResolveEffectiveModelRuntimeEnv).toHaveBeenCalledWith({
+        runtimeEnv: expect.objectContaining({ R_MODEL: modelId }),
+      });
+      expect(mockValidateNonTaskInference).toHaveBeenCalledExactlyOnceWith({
+        model: modelId,
+        runtimeEnv,
+      });
+    });
+
+    it('rejects an account the provider does not accept', async () => {
+      failWith('invalid_credentials', false);
+
+      await expect(validate()).rejects.toMatchObject({
+        name: 'InferenceProviderValidationError',
+        code: 'invalid_credentials',
+        message: `${providerLabel}: The inference provider rejected the request.`,
+      });
+    });
+
+    it.each(['provider_error', 'model_unavailable'])(
+      'warns about a permanent %s failure',
+      async (reason) => {
+        failWith(reason, false);
+
+        await expect(validate()).resolves.toEqual({
+          code: reason,
+          message: `${providerLabel} is connected, but a test request with ${modelId} failed: The inference provider rejected the request. You can choose another model in Settings > Models.`,
+        });
+      },
+    );
+
+    it('warns about exhausted credits', async () => {
+      failWith('insufficient_credits', false);
+
+      await expect(validate()).resolves.toEqual({
+        code: 'insufficient_credits',
+        message: `The ${providerLabel} account seems to be out of credits or quota. Add credits before using it.`,
+      });
+    });
+
+    it('ignores a failure another attempt could recover', async () => {
+      failWith('timeout', true);
+
+      await expect(validate()).resolves.toBeNull();
+    });
+
+    it('asks to reconnect when no authorization is available', async () => {
+      mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+        OPENAI_API_KEY: 'byok-key',
+      });
+
+      await expect(validate()).rejects.toThrow(
+        `Could not use your ${providerLabel} account. Reconnect it, or try again in a moment.`,
+      );
+      expect(mockValidateNonTaskInference).not.toHaveBeenCalled();
+    });
   });
 });

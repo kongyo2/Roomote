@@ -1,7 +1,14 @@
 import type { NonTaskInferenceValidationFailureReason } from '@roomote/cloud-agents/server';
 import { validateNonTaskInference } from '@roomote/cloud-agents/server';
-import { resolveEffectiveDeploymentEnvVars } from '@roomote/db/server';
 import {
+  resolveEffectiveDeploymentEnvVars,
+  resolveEffectiveModelRuntimeEnv,
+} from '@roomote/db/server';
+import {
+  CHATGPT_FAST_MODE_ENV_VAR_NAME,
+  CHATGPT_OPENCODE_PROVIDER_ID,
+  OPENCODE_AUTH_CONTENT_ENV_VAR_NAME,
+  XAI_OPENCODE_PROVIDER_ID,
   collectSetupModelProviderCredentialValues,
   getSetupModelProviderEnvVarNames,
   isConfiguredEnvValue,
@@ -31,10 +38,7 @@ const BLOCKING_FAILURE_REASONS =
 
 /** A validation result that does not block the save but is worth showing. */
 type InferenceProviderValidationWarning = {
-  code: Extract<
-    NonTaskInferenceValidationFailureReason,
-    'insufficient_credits'
-  >;
+  code: NonTaskInferenceValidationFailureReason;
   message: string;
 };
 
@@ -137,13 +141,96 @@ export async function assertInferenceProviderConnection(params: {
   }
 
   if (!result.success && result.reason === 'insufficient_credits') {
-    return {
-      code: result.reason,
-      message: `The ${params.providerLabel} account seems to be out of credits or quota. Add credits before using it.`,
-    };
+    return buildInsufficientCreditsWarning(params.providerLabel);
   }
 
   return null;
+}
+
+function buildInsufficientCreditsWarning(
+  providerLabel: string,
+): InferenceProviderValidationWarning {
+  return {
+    code: 'insufficient_credits',
+    message: `The ${providerLabel} account seems to be out of credits or quota. Add credits before using it.`,
+  };
+}
+
+/**
+ * The runtime env that authenticates one subscription model, and nothing
+ * else: other providers' credentials never reach the validation helper.
+ * Returns null when the provider has no usable authorization.
+ */
+async function resolveSubscriptionRuntimeEnv(
+  modelId: string,
+): Promise<Record<string, string> | null> {
+  const env = await resolveEffectiveModelRuntimeEnv({
+    runtimeEnv: { ...process.env, R_MODEL: modelId },
+  });
+  const openCodeProviderId = modelId.split('/')[0]!;
+
+  // OpenCode's xAI provider takes the subscription's access token as a key.
+  if (openCodeProviderId === XAI_OPENCODE_PROVIDER_ID) {
+    return env.XAI_API_KEY ? { XAI_API_KEY: env.XAI_API_KEY } : null;
+  }
+
+  const authContent = JSON.parse(
+    env[OPENCODE_AUTH_CONTENT_ENV_VAR_NAME] ?? '{}',
+  ) as Record<string, unknown>;
+  const auth = authContent[openCodeProviderId];
+  if (!auth) return null;
+
+  const fastMode = env[CHATGPT_FAST_MODE_ENV_VAR_NAME];
+  return {
+    [OPENCODE_AUTH_CONTENT_ENV_VAR_NAME]: JSON.stringify({
+      [openCodeProviderId]: auth,
+    }),
+    ...(openCodeProviderId === CHATGPT_OPENCODE_PROVIDER_ID && fastMode
+      ? { [CHATGPT_FAST_MODE_ENV_VAR_NAME]: fastMode }
+      : {}),
+  };
+}
+
+/**
+ * Sends a test request through an account connected by OAuth (ChatGPT, GitHub
+ * Copilot, or Grok): completing the sign-in does not prove the account can
+ * serve the model.
+ *
+ * Throws when the account is rejected or has no usable authorization. Returns
+ * a warning for any other failure that would repeat, such as a model the plan
+ * lacks. A failure that may pass, including one of the helper itself, is not
+ * held against the account.
+ */
+export async function validateConnectedSubscriptionProvider(params: {
+  modelId: string;
+  providerLabel: string;
+}): Promise<InferenceProviderValidationWarning | null> {
+  const { modelId, providerLabel } = params;
+  const runtimeEnv = await resolveSubscriptionRuntimeEnv(modelId);
+  if (!runtimeEnv) {
+    throw new Error(
+      `Could not use your ${providerLabel} account. Reconnect it, or try again in a moment.`,
+    );
+  }
+
+  const result = await validateNonTaskInference({ model: modelId, runtimeEnv });
+  if (result.success) return null;
+
+  if (BLOCKING_FAILURE_REASONS.has(result.reason)) {
+    throw new InferenceProviderValidationError(
+      result.reason,
+      `${providerLabel}: ${result.message}`,
+      result.retryable,
+    );
+  }
+  if (result.retryable) return null;
+  if (result.reason === 'insufficient_credits') {
+    return buildInsufficientCreditsWarning(providerLabel);
+  }
+  return {
+    code: result.reason,
+    message: `${providerLabel} is connected, but a test request with ${modelId} failed: ${result.message} You can choose another model in Settings > Models.`,
+  };
 }
 
 /**

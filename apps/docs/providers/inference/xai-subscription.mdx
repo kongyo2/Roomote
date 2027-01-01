@@ -41,6 +41,10 @@ and billing page is authoritative.
 
 - **Authorization succeeds but models fail.** Confirm the account has an
   eligible active plan with coding or API-compatible Grok access.
+- **Setup cannot use the account, or its conversation reports a provider
+  error.** Setup sends a test request through the subscription before it
+  continues. Open **Settings > Models**, reconnect the account or choose a model
+  your plan includes, then reply in the same setup conversation.
 - **Usage is not displayed.** The provider's unofficial usage endpoint may be
   unavailable; try a task before reconnecting.
 - **The allowance is exhausted.** Wait for the plan window to reset or disconnect

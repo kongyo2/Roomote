@@ -23,8 +23,8 @@ import {
   buildFastAgentSurfaceReplyDelivery,
   createFastAgentSessionArtifact,
   admitFastAgentHumanFollowUp,
+  admitFastAgentInlineHumanTurn,
   notifyFastWebSessionAttention,
-  persistFastAgentInlineHumanTurn,
   resolveUserMcpServerConfigs,
   startFastSessionGoal,
   wakeFastAgentParentEventAt,
@@ -312,10 +312,11 @@ async function runWebFastAgentTurn({
     // before it runs, so an interruption hands it to the queue. Platform
     // events ride the same row with their framing recorded. Setup context is
     // serializable, so its trusted adapter can be rebuilt by queue recovery.
-    const durableTurn = preAdmitted?.durable
-      ? preAdmitted.durable
-      : durableSessionId && (!adapterExtensions || setupContext)
-        ? await persistFastAgentInlineHumanTurn({
+    const admission =
+      !preAdmitted?.durable &&
+      durableSessionId &&
+      (!adapterExtensions || setupContext)
+        ? await admitFastAgentInlineHumanTurn({
             parent: { sessionId: durableSessionId, conversation },
             event: {
               type: 'human_follow_up',
@@ -347,6 +348,15 @@ async function runWebFastAgentTurn({
             return null;
           })
         : null;
+    if (admission?.status === 'settled') {
+      // Delivered, superseded, or given up on by the queue: status polling
+      // must not run the same turn again.
+      console.log(
+        `[Fast Web] Skipping settled turn for ${conversation.conversationId}: turn ${turnMessageId} must not run again.`,
+      );
+      return;
+    }
+    const durableTurn = preAdmitted?.durable ?? admission?.turn ?? null;
     if (durableTurn && durableSessionId) {
       release.durableRowId = durableTurn.id;
       release.durableResume = () =>

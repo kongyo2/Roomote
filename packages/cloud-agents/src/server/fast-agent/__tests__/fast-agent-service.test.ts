@@ -15665,6 +15665,9 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
   describe('failed setup turns', () => {
     const closeout =
       'Could not authenticate with the configured inference provider. An administrator needs to reconnect or replace its credentials.';
+    const recovery =
+      'Check the inference provider in Settings > Models, then reply here to continue setup.';
+    const setupCloseout = `${closeout}\n\n${recovery}`;
     const setupEvent = {
       ...baseParams,
       conversation: {
@@ -15721,6 +15724,11 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         await settled;
 
         expectOneRetryableError(adapter);
+        expect(adapter.postReply).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining(recovery),
+          }),
+        );
       } finally {
         vi.useRealTimers();
       }
@@ -15746,7 +15754,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           durableAdmission: { eventId: 'durable-row-1', inferenceRetries: 1 },
           resumedAfterInferenceRetry: true,
         }),
-      ).resolves.toEqual(expect.any(String));
+      ).resolves.toContain(recovery);
 
       expectOneRetryableError(adapter);
       expect(mocks.scheduleDurableRetry).not.toHaveBeenCalled();
@@ -15786,14 +15794,30 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       rejectCredentials();
       mocks.getSession.mockResolvedValueOnce({
         id: 'conversation-1',
-        compatibilityMessages: [{ role: 'assistant', content: closeout }],
+        compatibilityMessages: [{ role: 'assistant', content: setupCloseout }],
         openCodeSessionId: null,
       });
       const adapter = callbacks();
 
       await expect(
         answerFastAgentQuestion({ ...setupEvent, adapter }),
-      ).resolves.toBe(closeout);
+      ).resolves.toBe(setupCloseout);
+
+      expectOneRetryableError(adapter);
+    });
+
+    it('does not blame the provider setup for a content filter block', async () => {
+      mocks.classifyInferenceError.mockReturnValue({
+        message: 'The response was blocked.',
+        reason: 'content_filter',
+        retryable: false,
+      });
+      mocks.generateText.mockRejectedValue(new Error('CONTENT_FILTER'));
+      const adapter = callbacks();
+
+      await expect(
+        answerFastAgentQuestion({ ...setupEvent, adapter }),
+      ).resolves.not.toContain(recovery);
 
       expectOneRetryableError(adapter);
     });
@@ -15844,16 +15868,17 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         'repeats the last error only in the setup session (setupSession=%s)',
         async (setupSession) => {
           rejectCredentials();
+          const message = setupSession ? setupCloseout : closeout;
           mocks.getSession.mockResolvedValueOnce({
             id: 'conversation-1',
-            compatibilityMessages: [{ role: 'assistant', content: closeout }],
+            compatibilityMessages: [{ role: 'assistant', content: message }],
             openCodeSessionId: null,
           });
           const adapter = callbacks();
 
           await expect(
             answerFastAgentQuestion({ ...answerEvent, setupSession, adapter }),
-          ).resolves.toBe(closeout);
+          ).resolves.toBe(message);
 
           expect(adapter.postReply).toHaveBeenCalledTimes(setupSession ? 1 : 0);
         },
@@ -15894,11 +15919,13 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       async (setupSession) => {
         rejectCredentials();
 
-        await answerFastAgentQuestion({
-          ...baseParams,
-          setupSession,
-          adapter: callbacks(),
-        });
+        await expect(
+          answerFastAgentQuestion({
+            ...baseParams,
+            setupSession,
+            adapter: callbacks(),
+          }),
+        ).resolves.toBe(setupSession ? setupCloseout : closeout);
 
         expect(visibleCloseouts()).toHaveLength(1);
         expect(visibleCloseouts()[0]?.metadata?.setupTurnFailed).toBe(

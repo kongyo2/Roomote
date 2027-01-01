@@ -5201,6 +5201,52 @@ describe('resolveOpenCodeSmallModel', () => {
     },
   );
 
+  it('redacts OAuth tokens nested in the auth content from the validation log', async () => {
+    process.env = { ...originalEnv };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sessionPromptMock.mockResolvedValue({
+      data: undefined,
+      error: {
+        name: 'APIError',
+        data: {
+          message: 'Rejected access-tok3n-1 and refresh-tok3n-1',
+          statusCode: 401,
+          isRetryable: false,
+        },
+      },
+    });
+
+    try {
+      const { validateNonTaskInference } =
+        await import('../non-task-provider-usage.js');
+      const result = await validateNonTaskInference({
+        model: 'openai/gpt-5.6-luna',
+        runtimeEnv: {
+          // A short flag value must not break up a token before it matches.
+          R_CHATGPT_FAST_MODE: '1',
+          OPENCODE_AUTH_CONTENT: JSON.stringify({
+            openai: {
+              type: 'oauth',
+              access: 'access-tok3n-1',
+              refresh: 'refresh-tok3n-1',
+              expires: 1,
+            },
+          }),
+        },
+      });
+
+      expect(result).toMatchObject({
+        success: false,
+        reason: 'invalid_credentials',
+      });
+      const log = warnSpy.mock.calls.flat().join(' ');
+      expect(log).toContain('Rejected [redacted] and [redacted]');
+      expect(log).not.toContain('tok3n');
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   // Real provider rejections arrive as structured `{name, data: {message,
   // statusCode, responseBody}}` assistant errors whose wording varies too
   // much for keyword matching — Anthropic says "API key is invalid.",

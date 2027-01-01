@@ -21,6 +21,8 @@ import {
   stopTaskForAgentSafety,
 } from '@roomote/db/server';
 import {
+  CHATGPT_FAST_MODE_ENV_VAR_NAME,
+  OPENCODE_AUTH_CONTENT_ENV_VAR_NAME,
   formatErrorForLog,
   AGENT_SAFETY,
   AGENT_SAFETY_STOP_TEXT,
@@ -3256,6 +3258,38 @@ export function classifyNonTaskInferenceError(
 }
 
 /**
+ * Values to remove from a validation failure before it is logged: every env
+ * value, plus the OAuth tokens inside the auth content, which a provider can
+ * echo on their own. Longest first, so a short value cannot break up a token
+ * before that token is matched.
+ */
+function collectValidationRedactions(
+  runtimeEnv: Partial<Record<string, string>>,
+): string[] {
+  const values = Object.entries(runtimeEnv).flatMap(([name, value]) =>
+    // A non-secret on/off flag; redacting it would only blank out digits.
+    name === CHATGPT_FAST_MODE_ENV_VAR_NAME ? [] : [value],
+  );
+
+  try {
+    const auth: unknown = JSON.parse(
+      runtimeEnv[OPENCODE_AUTH_CONTENT_ENV_VAR_NAME] ?? '{}',
+    );
+    for (const entry of Object.values(auth ?? {})) {
+      values.push(entry?.access, entry?.refresh);
+    }
+  } catch {
+    // Malformed auth content has no tokens to single out.
+  }
+
+  return values
+    .filter(
+      (value): value is string => typeof value === 'string' && value !== '',
+    )
+    .sort((a, b) => b.length - a.length);
+}
+
+/**
  * Qualifies candidate inference credentials through the same restricted
  * OpenCode provider wiring used for control-plane model calls. This is
  * deliberately not a Roomote task: it creates no work item or sandbox, runs
@@ -3367,15 +3401,13 @@ export async function validateNonTaskInference(params: {
     // The sanitized result hides the provider detail from the UI on purpose;
     // keep the detail in the server log so misclassifications stay
     // diagnosable. Provider rejections can echo the submitted credential
-    // ("invalid API key sk-..."), so every candidate env value is redacted
+    // ("invalid API key sk-..."), so every candidate credential is redacted
     // from the detail before it reaches the log.
     // Every non-empty value is redacted, even implausibly short ones — a
     // noisier log line is preferable to leaking any real token.
     let detail = formatOpenCodeSdkError(error);
-    for (const value of Object.values(params.runtimeEnv)) {
-      if (value) {
-        detail = detail.split(value).join('[redacted]');
-      }
+    for (const value of collectValidationRedactions(params.runtimeEnv)) {
+      detail = detail.split(value).join('[redacted]');
     }
     console.warn(
       `[validateNonTaskInference] ${model} failed (${classified.reason}): ${detail}`,
