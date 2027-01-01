@@ -10,7 +10,9 @@ export const PRODUCT_NAME_ROUTER = `${PRODUCT_NAME} Router`;
 export const ROOMOTE_REPOSITORY_NAME = 'Roomote';
 /**
  * GitHub repository this distribution is built, released, and supported from.
- * Upstream is RooCodeInc/Roomote; a fork changes only this value.
+ * Upstream is RooCodeInc/Roomote. A fork also has its own identity in the
+ * repository expressions in .github/workflows/ and in the default repository and
+ * image namespace in deploy/.
  */
 export const DISTRIBUTION_GITHUB_REPOSITORY = 'kongyo2/Roomote';
 
