@@ -249,6 +249,25 @@ test('release workflow keeps promotion as the only automated PR gate', () => {
   );
 });
 
+test('upstream release automation and endpoint checks stay off in forks', () => {
+  const upstreamOnly = "github.repository == 'RooCodeInc/Roomote'";
+  const upstreamOrOptIn = `${upstreamOnly} || vars.ROOMOTE_RELEASE_AUTOMATION == 'true'`;
+
+  for (const [file, condition] of [
+    ['release.yml', upstreamOrOptIn],
+    ['tag-release.yml', upstreamOrOptIn],
+    ['installer-endpoint-health.yml', upstreamOnly],
+  ]) {
+    const { jobs } = YAML.parse(
+      readFileSync(join(repoRoot, '.github/workflows', file), 'utf8'),
+    );
+    assert.ok(Object.keys(jobs).length > 0, `${file} must define jobs`);
+    for (const [name, job] of Object.entries(jobs)) {
+      assert.equal(job.if, condition, `${file}: ${name}`);
+    }
+  }
+});
+
 test('GHCR app and embedded worker use the checked-out build commit', () => {
   const workflow = YAML.parse(
     readFileSync(join(repoRoot, '.github/workflows/publish-ghcr.yml'), 'utf8'),

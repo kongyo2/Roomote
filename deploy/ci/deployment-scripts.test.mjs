@@ -254,6 +254,25 @@ test('the deployer requires an image tag before it changes anything', (t) => {
   }
 });
 
+test('every Compose file passes the upstream service opt-ins to the app', () => {
+  // These files use no env_file, so a variable without a line here never
+  // reaches the containers.
+  for (const path of [
+    'compose/docker-compose.prod.yml',
+    'coolify/docker-compose.yaml',
+    '../docker-compose.production.yml',
+    '../docker-compose.self-host.yml',
+  ]) {
+    const source = readDeployFile(path);
+    for (const name of ['ROOMOTE_REPO', 'R_PING_BASE_URL']) {
+      assert.ok(
+        source.includes(`\n  ${name}: \${${name}:-}\n`),
+        `${path} must pass ${name} through`,
+      );
+    }
+  }
+});
+
 test('the installer keeps a customized preview TLS snippet until the TLS mode changes', () => {
   const installer = readDeployFile('install.sh');
   const readSavedEnvValue = installer.match(
