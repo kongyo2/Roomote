@@ -271,8 +271,26 @@ async function runWebFastAgentTurn({
   }
 
   const apiBaseUrl = resolveApiBaseUrl() ?? undefined;
+  let conversationDeleted = false;
   try {
     if (preAdmitted?.settled) {
+      return;
+    }
+
+    // Deletion holds this same lock, so a turn that waited behind it sees the
+    // outcome here. Running anyway would create a new conversation under the
+    // same identity, without the deleted one's privacy.
+    if (
+      durableSessionId &&
+      !(await db.query.fastAgentConversations.findFirst({
+        where: eq(fastAgentConversations.id, durableSessionId),
+        columns: { id: true },
+      }))
+    ) {
+      conversationDeleted = true;
+      console.log(
+        `[Fast Web] Skipping turn for ${conversation.conversationId}: its conversation was deleted.`,
+      );
       return;
     }
 
@@ -457,11 +475,13 @@ async function runWebFastAgentTurn({
     );
   } finally {
     await release().catch(() => {});
-    await adapterExtensions?.onTurnSettled?.().catch((error) => {
-      console.error(
-        `[Fast Web] Post-turn reconciliation failed for ${conversation.conversationId}: ${formatErrorForLog(error)}`,
-      );
-    });
+    if (!conversationDeleted) {
+      await adapterExtensions?.onTurnSettled?.().catch((error) => {
+        console.error(
+          `[Fast Web] Post-turn reconciliation failed for ${conversation.conversationId}: ${formatErrorForLog(error)}`,
+        );
+      });
+    }
   }
 }
 

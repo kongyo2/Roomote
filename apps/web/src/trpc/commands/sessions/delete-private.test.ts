@@ -30,13 +30,16 @@ import * as sdk from '@roomote/sdk/server';
 import type { UserAuthSuccess } from '@/types';
 
 const mockDeleteArtifactsBatch = vi.hoisted(() => vi.fn());
+const mockAfter = vi.hoisted(() => vi.fn());
 
+vi.mock('next/server', () => ({ after: mockAfter }));
 // The turn stop handshake runs through Redis, so undo the package-wide stub.
 vi.mock('@roomote/redis', (importOriginal) => importOriginal());
 vi.mock('@/lib/server/s3-client', () => ({
   deleteArtifactsBatch: mockDeleteArtifactsBatch,
 }));
 
+import { scheduleWebFastAgentTurn } from '../fast-sessions';
 import { deleteSessionCommand } from './index';
 
 describe('deleteSessionCommand', () => {
@@ -546,6 +549,62 @@ describe('deleteSessionCommand', () => {
           where: eq(fastAgentConversations.id, session.fastConversationId!),
         }),
       ).resolves.toBeUndefined();
+    });
+
+    it('does not bring the session back for a turn that waited behind it', async () => {
+      const { auth, session, conversation } = await fixture();
+      const answer = vi
+        .spyOn(cloudAgents, 'answerFastAgentQuestion')
+        .mockResolvedValue('');
+      const turn = await cloudAgents.acquireFastAgentTurnLock({ conversation });
+      turn!.signal.addEventListener('abort', () => void turn!());
+      // Deletion wins the released lock; the waiting turn gets it afterwards.
+      const acquire = cloudAgents.acquireFastAgentTurnLock;
+      let finishDeletion!: () => void;
+      const deletionFinished = new Promise<void>((resolve) => {
+        finishDeletion = resolve;
+      });
+      vi.spyOn(cloudAgents, 'acquireFastAgentTurnLock').mockImplementationOnce(
+        async (input) => {
+          await deletionFinished;
+          return acquire(input);
+        },
+      );
+      mockAfter.mockReset();
+      scheduleWebFastAgentTurn({
+        userId: auth.userId,
+        delivery: {
+          conversation,
+          adapter: { launchTask: vi.fn(), postReply: vi.fn() },
+        },
+        question: 'The answer',
+        turnSource: 'platform_event',
+        platformEventKind: 'input_response',
+        platformEventVisibility: 'required',
+        currentMessageId: `input-response:${crypto.randomUUID()}`,
+        durableSessionId: session.fastConversationId!,
+      });
+      const waiting = mockAfter.mock.calls[0]![0]() as Promise<void>;
+
+      try {
+        await expect(deleteSessionCommand(auth, session.id)).resolves.toEqual({
+          deleted: true,
+        });
+      } finally {
+        finishDeletion();
+        await waiting;
+        await turn!();
+      }
+
+      await expect(
+        db.query.fastAgentConversations.findFirst({
+          where: eq(
+            fastAgentConversations.conversationId,
+            conversation.conversationId,
+          ),
+        }),
+      ).resolves.toBeUndefined();
+      expect(answer).not.toHaveBeenCalled();
     });
 
     it('also stops a queued follow-up that takes over the released turn', async () => {
