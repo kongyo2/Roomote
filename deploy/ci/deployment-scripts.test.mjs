@@ -208,3 +208,135 @@ test('deployment fallbacks select the images of this distribution', () => {
     'host/roomote must fall back to the repository of this distribution',
   );
 });
+
+test('the installer keeps a customized preview TLS snippet until the TLS mode changes', () => {
+  const installer = readDeployFile('install.sh');
+  const readSavedEnvValue = installer.match(
+    /^read_saved_env_value\(\) \{[\s\S]*?^\}$/m,
+  )?.[0];
+  const envAssembly = installer.match(
+    /^# --- Env assembly[\s\S]*?(?=^chown root:root "\$env_file"$)/m,
+  )?.[0];
+  assert.ok(readSavedEnvValue, 'install.sh must define read_saved_env_value');
+  assert.ok(envAssembly, 'install.sh must assemble the env file');
+
+  const script = `set -euo pipefail\nlog() { :; }\n${readSavedEnvValue}\n${envAssembly}`;
+  const onDemand = 'import roomote_on_demand_wildcard_tls';
+
+  for (const { name, savedEnv, tlsMode, snippet } of [
+    { name: 'fresh acme install', tlsMode: 'acme', snippet: onDemand },
+    { name: 'fresh internal install', tlsMode: 'internal', snippet: '' },
+    {
+      name: 'env file without Caddy settings',
+      savedEnv: { ROOMOTE_TLS_MODE: 'acme' },
+      tlsMode: 'acme',
+      snippet: onDemand,
+    },
+    {
+      name: 'acme rerun with an emptied snippet',
+      savedEnv: {
+        ROOMOTE_TLS_MODE: 'acme',
+        ROOMOTE_CADDY_LOCAL_CERTS: '',
+        ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET: '',
+      },
+      tlsMode: 'acme',
+      snippet: '',
+    },
+    {
+      name: 'acme rerun with a custom snippet',
+      savedEnv: {
+        ROOMOTE_TLS_MODE: 'acme',
+        ROOMOTE_CADDY_LOCAL_CERTS: '',
+        ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET: 'tls internal',
+      },
+      tlsMode: 'acme',
+      snippet: 'tls internal',
+    },
+    {
+      name: 'internal rerun with a custom snippet',
+      savedEnv: {
+        ROOMOTE_TLS_MODE: 'internal',
+        ROOMOTE_CADDY_LOCAL_CERTS: 'local_certs',
+        ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET: onDemand,
+      },
+      tlsMode: 'internal',
+      snippet: onDemand,
+    },
+    {
+      name: 'switch from internal to acme',
+      savedEnv: {
+        ROOMOTE_TLS_MODE: 'internal',
+        ROOMOTE_CADDY_LOCAL_CERTS: 'local_certs',
+        ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET: '',
+      },
+      tlsMode: 'acme',
+      snippet: onDemand,
+    },
+    {
+      name: 'switch from internal to acme by editing ROOMOTE_TLS_MODE',
+      savedEnv: {
+        ROOMOTE_TLS_MODE: 'acme',
+        ROOMOTE_CADDY_LOCAL_CERTS: 'local_certs',
+        ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET: '',
+      },
+      tlsMode: 'acme',
+      snippet: onDemand,
+    },
+    {
+      name: 'switch from acme to internal',
+      savedEnv: {
+        ROOMOTE_TLS_MODE: 'acme',
+        ROOMOTE_CADDY_LOCAL_CERTS: '',
+        ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET: onDemand,
+      },
+      tlsMode: 'internal',
+      snippet: '',
+    },
+  ]) {
+    const installRoot = mkdtempSync(resolve(tmpdir(), 'roomote-install-env-'));
+    try {
+      const envFile = resolve(installRoot, '.env');
+      if (savedEnv) {
+        writeFileSync(
+          envFile,
+          Object.entries(savedEnv)
+            .map(([key, value]) => `${key}=${value}\n`)
+            .join(''),
+        );
+      }
+
+      const result = spawnSync('bash', ['-c', script], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH,
+          install_root: installRoot,
+          tls_mode: tlsMode,
+          domain: 'roomote.example.com',
+          preview_domain: 'roomote.example.com',
+          preview_subdomain_suffix: 'preview',
+          roomote_version: 'v0.0.0',
+          repo: distributionRepository,
+          image_registry: 'ghcr.io',
+          image_namespace: distributionNamespace,
+          worker_platform: 'linux/amd64',
+        },
+      });
+      assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+
+      const caddySettings = readFileSync(envFile, 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('ROOMOTE_CADDY_'))
+        .sort();
+      assert.deepEqual(
+        caddySettings,
+        [
+          `ROOMOTE_CADDY_LOCAL_CERTS=${tlsMode === 'internal' ? 'local_certs' : ''}`,
+          `ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET=${snippet}`,
+        ],
+        name,
+      );
+    } finally {
+      rmSync(installRoot, { recursive: true, force: true });
+    }
+  }
+});

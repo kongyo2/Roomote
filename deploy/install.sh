@@ -508,6 +508,11 @@ env_has_value() {
   grep -Eq "^[[:space:]]*(export[[:space:]]+)?${key}=." "$env_file"
 }
 
+env_has_key() {
+  local key="$1"
+  grep -Eq "^[[:space:]]*(export[[:space:]]+)?${key}=" "$env_file"
+}
+
 read_env_value() {
   read_saved_env_value "$env_file" "$1"
 }
@@ -589,13 +594,23 @@ set_env_value ROOMOTE_APP_DOMAIN "$domain"
 set_env_value ROOMOTE_PREVIEW_DOMAIN "$preview_domain"
 set_env_value PREVIEW_PROXY_SUBDOMAIN_SUFFIX "$preview_subdomain_suffix"
 set_env_value ROOMOTE_TLS_MODE "$tls_mode"
+
+# ROOMOTE_CADDY_LOCAL_CERTS is installer-managed and records the TLS mode that
+# was last applied. The wildcard snippet can be an operator override, including
+# an intentionally empty one, so reset it only when it is missing or when that
+# mode changes.
+caddy_local_certs=''
+caddy_wildcard_tls_snippet='import roomote_on_demand_wildcard_tls'
 if [ "$tls_mode" = 'internal' ]; then
-  set_env_value ROOMOTE_CADDY_LOCAL_CERTS 'local_certs'
-  set_env_value ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET ''
-else
-  set_env_value ROOMOTE_CADDY_LOCAL_CERTS ''
-  set_env_value ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET 'import roomote_on_demand_wildcard_tls'
+  caddy_local_certs='local_certs'
+  caddy_wildcard_tls_snippet=''
 fi
+if ! env_has_key ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET ||
+  [ "$(read_env_value ROOMOTE_CADDY_LOCAL_CERTS)" != "$caddy_local_certs" ]; then
+  set_env_value ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET "$caddy_wildcard_tls_snippet"
+fi
+set_env_value ROOMOTE_CADDY_LOCAL_CERTS "$caddy_local_certs"
+
 set_env_value TRPC_URL "https://$domain/_roomote-api"
 set_env_value IMAGE_REGISTRY "$image_registry"
 set_env_value IMAGE_NAMESPACE "$image_namespace"

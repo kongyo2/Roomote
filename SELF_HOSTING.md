@@ -146,7 +146,10 @@ clients must trust Caddy's local CA, while clients behind a tunnel use the
 tunnel's public certificate. Use `--skip-dns-check` with the default `acme`
 mode only when you know public DNS is not ready yet. The selected mode is
 retained in `/opt/roomote/.env`, so installer reruns and `roomote upgrade`
-preserve it.
+preserve it. They also preserve a customized
+`ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET`, the Caddy TLS directive for preview
+hostnames, even when it is empty. Switching `--tls-mode` resets that value to
+the default for the new mode.
 
 ### Cloudflare Tunnel
 
