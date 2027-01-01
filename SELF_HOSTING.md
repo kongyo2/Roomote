@@ -5,6 +5,132 @@ day-to-day development, use `pnpm dev` from [README.md](README.md). For a
 containerized install, use the one-command installer or the Compose paths
 below.
 
+## Running this fork
+
+This repository, [kongyo2/Roomote](https://github.com/kongyo2/Roomote), is an
+unofficial, modified personal fork of
+[RooCodeInc/Roomote](https://github.com/RooCodeInc/Roomote). It is not
+affiliated with or endorsed by Roo Code, Inc.
+
+Most of this guide is shared with upstream. For this fork, read it with these
+differences:
+
+- **Every `get.roomote.dev` command in this file installs upstream Roomote**, not
+  this fork. Use one of the two routes below instead. The installer options are
+  the same.
+- The Railway, Render, Fly.io, and Coolify templates also deploy upstream images.
+- Where this file or `.env.production.example` shows
+  `ghcr.io/roocodeinc/roomote-app`, `-worker`, `-gbrain`, or `-judgment`, images
+  built from this fork are published under `ghcr.io/kongyo2` instead. The pinned
+  `ghcr.io/roocodeinc/roomote-minio` image is the exception: this fork
+  intentionally keeps using upstream's republished MinIO.
+
+### Build from a checkout (recommended)
+
+This route needs no published application images. Clone this fork on the host,
+prepare `.env.production` as described in
+[Production Compose With Caddy](#production-compose-with-caddy), then build and
+start the stack:
+
+```sh
+git clone https://github.com/kongyo2/Roomote.git
+cd Roomote
+# Create and edit .env.production here.
+docker compose --env-file .env.production \
+  -f docker-compose.yml \
+  -f docker-compose.self-host.yml \
+  -f docker-compose.compute-docker.yml \
+  -f docker-compose.production.yml \
+  up -d --build
+```
+
+To upgrade, back up the data listed under [Operations](#operations), merge
+upstream into this fork if wanted, then run `git pull --ff-only` and the same
+Compose command on the host. The `roomote` host CLI manages only the published
+image route.
+
+### Use published images
+
+Every push to `develop` runs the **Publish GHCR Images** workflow, which
+publishes an immutable `develop-<sha8>` tag, where `<sha8>` is the first eight
+characters of the commit, and moves the `develop` tag. After it has succeeded
+once, download and inspect this fork's installer, then run it with that tag:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh -o install.sh
+less install.sh
+sudo bash install.sh --version develop-<sha8> --domain roomote.example.com
+```
+
+Pass `--version` on every run, including reruns, until this fork has published
+its own GitHub Release. Without it, the installer looks for a release or `v*`
+tag and cannot find a `develop` build. Upgrade with an explicit tag for the same
+reason:
+
+```sh
+sudo roomote upgrade develop-<sha8>
+```
+
+Use the immutable tag rather than `develop`: `roomote rollback` needs a distinct
+previous version. For any `develop-<sha8>` tag, the Compose file and Caddyfile
+come from the current `develop` branch, so install or upgrade to its newest
+published build.
+
+Repository owner checklist:
+
+1. Before the first publish, enable GitHub Actions. Also enable GitHub Issues and
+   private vulnerability reporting, which links in this repository use.
+2. After the first publish, check the visibility of the `roomote-app`, `roomote-worker`,
+   `roomote-gbrain`, and `roomote-judgment` packages. If they are private, make
+   them public, or run `sudo docker login ghcr.io` on the host with a token that
+   has the `read:packages` scope.
+3. After the second publish, check its **Deployment acceptance** job for an upgrade
+   baseline warning annotation ("skipping upgrade validation"). It is expected
+   on the first publish, when there is no earlier image to upgrade from. If it
+   appears again, the upgrade check is still being skipped: give this repository
+   read access to the image that the warning names, in that package's settings.
+
+### Releases and upstream tags
+
+Do not push upstream's `v*` tags to this fork, for example with
+`git push --tags`. Each pushed tag starts a publish that moves the `latest`
+image tag and creates a GitHub Release in this fork. Fetch upstream with
+`git fetch --no-tags`.
+
+To publish a release of this fork, push a tag of your own. A suffixed tag such
+as `v1.25.3-kongyo2.1` sorts below `v1.25.3`, so a deployment that already runs
+version 1.25.3 shows no update notice for it.
+
+### Switch from upstream
+
+Running this fork's installer on a host that runs upstream's published images
+switches it to this fork and keeps its secrets, domain, and data. Before you
+switch:
+
+- Run `sudo roomote backup` and keep the bundle and its passphrase off the host.
+  `roomote rollback` does not undo the switch; `roomote restore` with this bundle
+  returns the host to its state at backup time.
+- Choose a build of this fork that already contains the upstream release you
+  run. An older build may not work with the newer database schema.
+
+To switch back to upstream's files and images together, run the installer with
+`--repo RooCodeInc/Roomote`. The same schema rule applies.
+
+### Connections to upstream services
+
+By default, this fork sends nothing to upstream's Ping service and checks its own
+repository for updates. Two optional settings change that. Set them in
+`/opt/roomote/.env` and run `sudo roomote up`, or set them in `.env.production`
+and run the Compose command again:
+
+- `R_PING_BASE_URL=https://ping.roomote.dev` sends product-update email
+  subscriptions, and platform issue reports that an admin confirms, to upstream.
+- `ROOMOTE_REPO=RooCodeInc/Roomote` shows update notices for upstream releases.
+  With published images, it also makes `roomote upgrade` take versions, the
+  Compose file, and the Caddyfile from upstream while images still come from
+  `IMAGE_NAMESPACE`, and the next installer run resets it. Use the installer's
+  `--repo` option instead when you want to run upstream.
+
 ## Deployment Modes
 
 | Mode                       | Command                            | Use case                                                                                                     |

@@ -1,5 +1,13 @@
 # Roomote
 
+> **Unofficial, modified personal fork** of
+> [RooCodeInc/Roomote](https://github.com/RooCodeInc/Roomote), not affiliated
+> with or endorsed by Roo Code, Inc. The deploy buttons, deployment templates,
+> `get.roomote.dev`, and docs.roomote.dev below are for upstream builds and do
+> not install this fork. To run it, see
+> [Running this fork](SELF_HOSTING.md#running-this-fork). Report problems with it
+> in [this fork's issues](https://github.com/kongyo2/Roomote/issues).
+
 **A cloud coding agent you deploy in minutes and actually own.**
 
 You give it a task in Slack (or Teams, or Telegram, or Discord). It clones your
