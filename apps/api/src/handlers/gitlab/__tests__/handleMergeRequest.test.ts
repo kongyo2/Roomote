@@ -357,6 +357,144 @@ describe('handleGitLabMergeRequest', () => {
     );
   });
 
+  describe('draft transitions', () => {
+    const toReady = { draft: { previous: true, current: false } };
+    const toDraft = { draft: { previous: false, current: true } };
+
+    function mockReviewSettings(settings: {
+      reviewOnCommit: boolean;
+      reviewDraftPrs: boolean;
+    }) {
+      mockGetGitLabAutomationTargets.mockResolvedValue({
+        status: 'ok',
+        targets: [
+          {
+            id: 'gitlab:pr_review:repo-1',
+            settings,
+            repo: { id: 'repo-1', host: null },
+            repositoryIds: ['repo-1'],
+            userId: 'user-1',
+          },
+        ],
+      });
+    }
+
+    function expectOnlyStatus(status: 'open' | 'draft') {
+      expect(mockUpdateTaskPrStatus.mock.calls).toEqual([
+        ['gitlab', 'acme/backend', 42, status, { host: 'gitlab.com' }],
+      ]);
+    }
+
+    it('enqueues a full review when a merge request moves from draft to ready', async () => {
+      mockReviewSettings({ reviewOnCommit: true, reviewDraftPrs: false });
+
+      const result = await handleGitLabMergeRequest({
+        ...makePayload('update', { draft: false, state: 'opened' }),
+        changes: toReady,
+      });
+
+      expect(result).toMatchObject({ status: 'ok', metadata: { ids: [1234] } });
+      expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
+      expect(mockEnqueueTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          task: expect.objectContaining({
+            type: TaskPayloadKind.GithubPrReview,
+            payload: expect.objectContaining({ prNumber: 42, sha: 'abc123' }),
+          }),
+        }),
+        expect.any(Object),
+      );
+      expect(mockFindActiveGitHubPrReviewTask).not.toHaveBeenCalled();
+      expectOnlyStatus('open');
+    });
+
+    it.each([
+      [
+        'drafts are already reviewed',
+        { reviewOnCommit: true, reviewDraftPrs: true },
+      ],
+      [
+        'automatic reviews are off',
+        { reviewOnCommit: false, reviewDraftPrs: false },
+      ],
+    ])(
+      'only updates the tracked status on draft -> ready when %s',
+      async (_label, settings) => {
+        mockReviewSettings(settings);
+
+        await handleGitLabMergeRequest({
+          ...makePayload('update', { draft: false, state: 'opened' }),
+          changes: toReady,
+        });
+
+        expect(mockEnqueueTask).not.toHaveBeenCalled();
+        expectOnlyStatus('open');
+      },
+    );
+
+    it('only updates the tracked status on ready -> draft', async () => {
+      const result = await handleGitLabMergeRequest({
+        ...makePayload('update', { draft: true, state: 'opened' }),
+        changes: toDraft,
+      });
+
+      expect(result).toMatchObject({
+        status: 'ok',
+        message: 'unsupported_merge_request_action:update',
+      });
+      expect(mockEnqueueTask).not.toHaveBeenCalled();
+      expectOnlyStatus('draft');
+    });
+
+    it.each([
+      [
+        'a title-only update',
+        'opened',
+        { title: { previous: 'a', current: 'b' } },
+      ],
+      ['draft -> ready on a closed merge request', 'closed', toReady],
+      ['ready -> draft on a merged merge request', 'merged', toDraft],
+    ])('ignores %s', async (_label, state, changes) => {
+      mockReviewSettings({ reviewOnCommit: true, reviewDraftPrs: false });
+
+      const result = await handleGitLabMergeRequest({
+        ...makePayload('update', { state }),
+        changes,
+      });
+
+      expect(result).toMatchObject({
+        status: 'ok',
+        message: 'unsupported_merge_request_action:update',
+      });
+      expect(mockEnqueueTask).not.toHaveBeenCalled();
+      expect(mockUpdateTaskPrStatus).not.toHaveBeenCalled();
+    });
+
+    it('enqueues one sync review when a push also marks the merge request ready', async () => {
+      mockReviewSettings({ reviewOnCommit: true, reviewDraftPrs: true });
+
+      await handleGitLabMergeRequest({
+        ...makePayload('update', {
+          draft: false,
+          state: 'opened',
+          oldrev: 'oldsha',
+        }),
+        changes: toReady,
+      });
+
+      expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
+      expect(mockEnqueueTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          task: expect.objectContaining({
+            type: TaskPayloadKind.GithubPrReviewSync,
+          }),
+        }),
+        expect.any(Object),
+      );
+      expectOnlyStatus('open');
+    });
+  });
+
   it('skips enqueuing a sync review when an active review already exists for the head SHA', async () => {
     mockFindActiveGitHubPrReviewTask.mockResolvedValue({
       runId: 99,
