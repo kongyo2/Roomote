@@ -38,6 +38,7 @@ import { ACP_ENVELOPE_EVENT_TYPES, RunStatus } from '@roomote/types';
 import type { AuthTokenContext, RunTokenContext } from '@roomote/types';
 
 const {
+  mockApplyTaskModelSelectionToRun,
   mockEnqueueTask,
   mockFindTaskRun,
   mockFindTaskRunForAccess,
@@ -60,6 +61,7 @@ const {
   mockReleaseMissingChatCloseoutFallbackDelivery,
   mockUpdateTaskRun,
 } = vi.hoisted(() => ({
+  mockApplyTaskModelSelectionToRun: vi.fn(),
   mockEnqueueTask: vi.fn(),
   mockFindTaskRun: vi.fn(),
   mockFindTaskRunForAccess: vi.fn(),
@@ -85,6 +87,7 @@ const {
 
 vi.mock('@roomote/cloud-agents/server', () => ({
   enqueueTask: mockEnqueueTask,
+  applyTaskModelSelectionToRun: mockApplyTaskModelSelectionToRun,
 }));
 
 vi.mock('@roomote/redis', () => ({
@@ -848,6 +851,40 @@ describe('taskRunsRouter queue message guards', () => {
       },
     });
   });
+
+  it.each([
+    ['vercel/xai/grok-4.6', 'applied'],
+    ['openai/other', 'already_applied'],
+  ])(
+    'answers a model fallback for a run that stores %s with %s',
+    async (storedModel, status) => {
+      mockApplyTaskModelSelectionToRun.mockReset();
+      mockApplyTaskModelSelectionToRun.mockResolvedValue({
+        applied: true,
+        stampedTaskModel: 'anthropic/b',
+      });
+      mockFindTaskRun.mockResolvedValueOnce({
+        id: 42,
+        payload: { harnessModelOverrides: { 'opencode-server': storedModel } },
+      });
+
+      await expect(
+        createRunCaller().applyModelFallback({
+          runId: 42,
+          taskId: 'task-42',
+          role: 'coding',
+          fromModelId: 'vercel/spacexai/grok-4.6',
+          toModelId: 'anthropic/b',
+          toReasoningEffort: null,
+          errorSummary: 'Invalid API key',
+          trigger: 'immediate',
+        }),
+      ).resolves.toEqual({ status });
+      expect(mockApplyTaskModelSelectionToRun).toHaveBeenCalledTimes(
+        status === 'applied' ? 1 : 0,
+      );
+    },
+  );
 
   it('claims and releases show_widget fallback delivery for the matching run token', async () => {
     await expect(

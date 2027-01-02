@@ -32,8 +32,8 @@ import {
   TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY,
   TaskEventName,
   classifyModelFallbackTrigger,
+  type ModelFallbackEntry,
   type ModelFallbackTrigger,
-  type ReasoningEffort,
   type TaskModelRole,
 } from '@roomote/types';
 import { redactSecrets } from '@roomote/communication/redact-secrets';
@@ -147,8 +147,6 @@ interface OpenCodeServerHarnessOptions {
   model?: string;
   preserveSavedSessionModel?: boolean;
   activeModelId?: string;
-  fallbackModel?: string;
-  fallbackReasoningEffort?: ReasoningEffort;
   fallbackRole?: TaskModelRole;
   agentFallbacks?: Partial<
     Record<
@@ -156,11 +154,17 @@ interface OpenCodeServerHarnessOptions {
       {
         role: TaskModelRole;
         activeModelId: string;
-        fallbackModel: string;
-        fallbackReasoningEffort?: ReasoningEffort;
       }
     >
   >;
+  /**
+   * Picks the model a role continues on after its active model failed, or null
+   * when none is left for the current request.
+   */
+  resolveNextFallback?: (
+    role: TaskModelRole,
+    activeModelId: string,
+  ) => ModelFallbackEntry | null;
   eventStreamReadyTimeoutMs?: number;
   executeToolProgressInitialDelayMs?: number;
   executeToolProgressIntervalMs?: number;
@@ -299,6 +303,11 @@ interface ActiveOpenCodeExecuteToolProgress {
   payload: Record<string, unknown>;
   startedAtMs: number;
   timer: ReturnType<typeof setTimeout>;
+}
+
+interface ModelFallbackSelection {
+  trigger: ModelFallbackTrigger;
+  next: ModelFallbackEntry;
 }
 
 // Tracks a live subagent spawn. AgentSafetyPass independently bounds live work;
@@ -1663,14 +1672,15 @@ export class OpenCodeServerHarness
   private readonly model: OpenCodeModelSelection | undefined;
   private readonly preserveSavedSessionModel: boolean;
   private readonly activeModelId: string | undefined;
-  private readonly fallbackModel: string | undefined;
-  private readonly fallbackReasoningEffort: ReasoningEffort | undefined;
   private readonly fallbackRole: TaskModelRole | undefined;
   private fallbackRequested = false;
   private readonly agentFallbacks: NonNullable<
     OpenCodeServerHarnessOptions['agentFallbacks']
   >;
   private readonly agentFallbackRolesRequested = new Set<TaskModelRole>();
+  private readonly resolveNextFallback: NonNullable<
+    OpenCodeServerHarnessOptions['resolveNextFallback']
+  >;
   private readonly beforeQueuedPrompt:
     | OpenCodeServerHarnessOptions['beforeQueuedPrompt']
     | undefined;
@@ -1849,10 +1859,9 @@ export class OpenCodeServerHarness
       : undefined;
     this.preserveSavedSessionModel = options.preserveSavedSessionModel === true;
     this.activeModelId = options.activeModelId;
-    this.fallbackModel = options.fallbackModel;
-    this.fallbackReasoningEffort = options.fallbackReasoningEffort;
     this.fallbackRole = options.fallbackRole;
     this.agentFallbacks = options.agentFallbacks ?? {};
+    this.resolveNextFallback = options.resolveNextFallback ?? (() => null);
     this.onSafetyStop = options.onSafetyStop;
     this.safetyTimer = setInterval(() => {
       for (const watchdog of this.activeSubagentWatchdogs.values()) {
@@ -4436,7 +4445,7 @@ export class OpenCodeServerHarness
         return;
       }
 
-      const fallbackTrigger = this.resolveFallbackTrigger(
+      const fallback = this.resolveModelFallback(
         status,
         Math.max(
           this.providerRateLimitRetryCount,
@@ -4444,8 +4453,8 @@ export class OpenCodeServerHarness
         ),
       );
 
-      if (sessionId && fallbackTrigger) {
-        await this.requestModelFallback(sessionId, status, fallbackTrigger);
+      if (sessionId && fallback) {
+        await this.requestModelFallback(sessionId, status, fallback);
         return;
       }
 
@@ -4532,34 +4541,27 @@ export class OpenCodeServerHarness
     }
   }
 
-  private resolveFallbackTrigger(
+  private resolveModelFallback(
     error: unknown,
     retriesUsed: number,
-  ): ModelFallbackTrigger | null {
-    if (
-      this.fallbackRequested ||
-      !this.fallbackModel ||
-      !this.fallbackRole ||
-      !this.activeModelId ||
-      this.fallbackModel === this.activeModelId
-    ) {
+  ): ModelFallbackSelection | null {
+    if (this.fallbackRequested || !this.fallbackRole || !this.activeModelId) {
       return null;
     }
 
-    return classifyModelFallbackTrigger(error, { retriesUsed });
+    const trigger = classifyModelFallbackTrigger(error, { retriesUsed });
+    const next =
+      trigger &&
+      this.resolveNextFallback(this.fallbackRole, this.activeModelId);
+    return next ? { trigger, next } : null;
   }
 
   private async requestModelFallback(
     sessionId: string,
     error: unknown,
-    trigger: ModelFallbackTrigger,
+    { trigger, next }: ModelFallbackSelection,
   ): Promise<void> {
-    if (
-      this.fallbackRequested ||
-      !this.fallbackModel ||
-      !this.fallbackRole ||
-      !this.activeModelId
-    ) {
+    if (this.fallbackRequested || !this.fallbackRole || !this.activeModelId) {
       return;
     }
     this.fallbackRequested = true;
@@ -4582,8 +4584,8 @@ export class OpenCodeServerHarness
     this.emit('modelFallbackRequested', {
       role: this.fallbackRole,
       fromModelId: this.activeModelId,
-      toModelId: this.fallbackModel,
-      toReasoningEffort: this.fallbackReasoningEffort ?? null,
+      toModelId: next.modelId,
+      toReasoningEffort: next.reasoningEffort,
       errorSummary: summarizeOpenCodeProviderError(error),
       trigger,
       sessionId,
@@ -4667,7 +4669,10 @@ export class OpenCodeServerHarness
       return false;
     }
     const trigger = classifyModelFallbackTrigger(error, { retriesUsed });
-    if (!trigger) return false;
+    const next =
+      trigger &&
+      this.resolveNextFallback(fallback.role, fallback.activeModelId);
+    if (!next) return false;
 
     this.agentFallbackRolesRequested.add(fallback.role);
     this.suppressAssistantOutputUntilNextPrompt = true;
@@ -4691,8 +4696,8 @@ export class OpenCodeServerHarness
     this.emit('modelFallbackRequested', {
       role: fallback.role,
       fromModelId: fallback.activeModelId,
-      toModelId: fallback.fallbackModel,
-      toReasoningEffort: fallback.fallbackReasoningEffort ?? null,
+      toModelId: next.modelId,
+      toReasoningEffort: next.reasoningEffort,
       errorSummary: summarizeOpenCodeProviderError(error),
       trigger,
       sessionId: this.sessionId,
@@ -4837,9 +4842,9 @@ export class OpenCodeServerHarness
       this.providerRateLimitRetryCount,
       this.providerErrorRecoveryCounts.provider_error,
     );
-    const fallbackTrigger = this.resolveFallbackTrigger(error, retriesUsed);
-    if (sessionId && fallbackTrigger) {
-      await this.requestModelFallback(sessionId, error, fallbackTrigger);
+    const fallback = this.resolveModelFallback(error, retriesUsed);
+    if (sessionId && fallback) {
+      await this.requestModelFallback(sessionId, error, fallback);
       return;
     }
 

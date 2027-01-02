@@ -142,7 +142,9 @@ export async function applyTaskModelSelectionToRun(options: {
     if (
       options.expectedModel &&
       persistedActiveModel &&
-      persistedActiveModel !== options.expectedModel
+      // Runs launched through the API can store an older id of the same model.
+      resolveTaskModelIdAlias(persistedActiveModel.trim()) !==
+        resolveTaskModelIdAlias(options.expectedModel.trim())
     ) {
       return { stampedTaskModel: null, applied: false };
     }

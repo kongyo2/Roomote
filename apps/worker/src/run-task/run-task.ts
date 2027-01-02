@@ -67,6 +67,7 @@ import {
   DEFAULT_KEEPALIVE_MS,
 } from './constants';
 import { buildOpenCodeHarnessEnv, sanitizeEnv } from './env';
+import { persistModelFallback } from './persist-model-fallback';
 import { startPolling, stopPolling } from './polling';
 import { getLinearSessionIdFromResumePayload } from './linear-resume-payload';
 import { awaitSubprocess } from './subprocess';
@@ -1434,6 +1435,7 @@ export const runTask = async ({
       getSubprocess,
       unsubscribe: unsubscribeHarness,
       flushPendingCompletionEvents,
+      markFallbackTargetUnavailable,
     } = await createHarness({
       harnessType,
       workspacePath,
@@ -1462,53 +1464,61 @@ export const runTask = async ({
       prepareQueuedPromptActorScope,
     });
     pollingState.isConnected = harness.isConnected;
+    // Stored fallbacks whose run could not be reread, so the task continued on
+    // its previous model. A second time means the fallback cannot be reached.
+    const unconfirmedFallbacks = new Set<string>();
     harness.on('modelFallbackRequested', async (request) => {
-      try {
-        if (request.role === 'orchestration') return;
-        await sdk.taskRuns.applyModelFallback({
-          runId: taskRun.id,
-          taskId: taskRun.taskId,
-          role: request.role,
-          fromModelId: request.fromModelId,
-          toModelId: request.toModelId,
-          toReasoningEffort: request.toReasoningEffort,
-          errorSummary: request.errorSummary,
-          trigger: request.trigger,
-          ...(request.sessionId ? { sessionId: request.sessionId } : {}),
-        });
-        const freshRun = await sdk.taskRuns.findFirstById(taskRun.id);
-        if (freshRun?.payload && typeof freshRun.payload === 'object') {
-          taskRun.payload = freshRun.payload;
+      const { role } = request;
+      if (role === 'orchestration') return;
+
+      const { saved, payload } = await persistModelFallback({
+        request: { ...request, role },
+        runId: taskRun.id,
+        taskId: taskRun.taskId,
+        taskRuns: sdk.taskRuns,
+        logger,
+      });
+      const fallbackKey = `${role}:${request.toModelId}`;
+      if (payload) {
+        taskRun.payload = payload;
+      } else if (!saved || unconfirmedFallbacks.has(fallbackKey)) {
+        markFallbackTargetUnavailable(role, request.toModelId);
+      } else {
+        // The run already selects this fallback. If the previous model fails
+        // again, the same request finds it applied and rereads the run.
+        unconfirmedFallbacks.add(fallbackKey);
+      }
+
+      const reconnectReason = payload
+        ? 'Switching to fallback model'
+        : 'Recovering after model fallback failed to persist';
+      for (let attempt = 1; attempt <= 2; attempt += 1) {
+        try {
+          await harness.requestReconnect?.({ reason: reconnectReason });
+          break;
+        } catch (error) {
+          logger.error(
+            `[runTask] Failed to reconnect after a model fallback (attempt ${attempt}/2): ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
-        await harness.requestReconnect?.({
-          reason: 'Switching to fallback model',
-        });
-        harness.sendCommand({
-          commandName: TaskCommandName.SendMessage,
-          data: {
-            text: request.agentType
+      }
+
+      // A stop during the switch ends the request. The reconnect above still
+      // lets the next message run on the stored model.
+      const phase = harnessManager?.getStatus().phase;
+      if (phase === 'stopped' || phase === 'shutting_down') return;
+
+      harness.sendCommand({
+        commandName: TaskCommandName.SendMessage,
+        data: {
+          text:
+            payload && request.agentType
               ? `The ${request.agentType} delegation failed because its provider was unavailable. Its model fallback is active now. Re-run that delegation and continue without repeating completed work.`
               : buildInferenceProviderRecoveryPrompt(),
-            visibleInTranscript: false,
-            source: 'model-fallback-recovery',
-          },
-        });
-      } catch (error) {
-        logger.error(
-          `[runTask] Failed to apply model fallback: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        await harness.requestReconnect?.({
-          reason: 'Recovering after model fallback failed to persist',
-        });
-        harness.sendCommand({
-          commandName: TaskCommandName.SendMessage,
-          data: {
-            text: buildInferenceProviderRecoveryPrompt(),
-            visibleInTranscript: false,
-            source: 'model-fallback-recovery',
-          },
-        });
-      }
+          visibleInTranscript: false,
+          source: 'model-fallback-recovery',
+        },
+      });
     });
 
     const sandboxTimeoutMs =

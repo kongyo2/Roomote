@@ -144,6 +144,13 @@ function createHarness(
     model?: string;
     initialSessionId?: string;
     preserveSavedSessionModel?: boolean;
+    fallback?: Pick<
+      ConstructorParameters<typeof OpenCodeServerHarness>[0],
+      | 'fallbackRole'
+      | 'activeModelId'
+      | 'agentFallbacks'
+      | 'resolveNextFallback'
+    >;
   } = {},
 ) {
   const harness = new OpenCodeServerHarness({
@@ -168,6 +175,7 @@ function createHarness(
     mcpServerNames: options.mcpServerNames,
     toolApprovalTools: options.toolApprovalTools,
     beforeQueuedPrompt: options.beforeQueuedPrompt,
+    ...options.fallback,
   });
 
   return { client, harness };
@@ -7713,5 +7721,269 @@ describe('OpenCodeServerHarness cancel marker', () => {
     } finally {
       harness.dispose();
     }
+  });
+});
+
+describe('OpenCodeServerHarness model fallback', () => {
+  const MODEL_A = 'test-provider/main-model';
+  const MODEL_B = 'provider-b/model-b';
+  const REJECTED_KEY_ERROR = {
+    name: 'APIError',
+    data: { message: 'Invalid API key', statusCode: 401, isRetryable: false },
+  };
+
+  it('requests the configured fallback when the main model is rejected', async () => {
+    const { client, harness } = createHarness(undefined, {
+      fallback: {
+        fallbackRole: 'coding',
+        activeModelId: MODEL_A,
+        resolveNextFallback: () => ({
+          modelId: MODEL_B,
+          reasoningEffort: 'high',
+        }),
+      },
+    });
+    const requests: unknown[] = [];
+    const taskEvents: TaskEvent[] = [];
+    harness.on('modelFallbackRequested', (request) => requests.push(request));
+    harness.subscribe((event) => taskEvents.push(event));
+
+    try {
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+
+      const failure = {
+        type: 'session.error',
+        properties: { sessionID: 'ses_1', error: REJECTED_KEY_ERROR },
+      };
+      await client.emit(failure);
+      await client.emit({
+        type: 'session.idle',
+        properties: { sessionID: 'ses_1' },
+      });
+
+      expect(client.abort).toHaveBeenCalledTimes(1);
+      expect(requests).toEqual([
+        {
+          role: 'coding',
+          fromModelId: MODEL_A,
+          toModelId: MODEL_B,
+          toReasoningEffort: 'high',
+          errorSummary: 'Invalid API key',
+          trigger: 'immediate',
+          sessionId: 'ses_1',
+        },
+      ]);
+      expect(
+        taskEvents.some(
+          (event) =>
+            event.eventName === TaskEventName.TaskAborted ||
+            event.eventName === TaskEventName.TaskCompleted,
+        ),
+      ).toBe(false);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  it('reports the provider error when no fallback is left', async () => {
+    const resolveNextFallback = vi.fn(() => null);
+    const { client, harness } = createHarness(undefined, {
+      fallback: {
+        fallbackRole: 'coding',
+        activeModelId: MODEL_A,
+        resolveNextFallback,
+      },
+    });
+    const requests: unknown[] = [];
+    const taskEvents: TaskEvent[] = [];
+    harness.on('modelFallbackRequested', (request) => requests.push(request));
+    harness.subscribe((event) => taskEvents.push(event));
+
+    try {
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      await client.emit({
+        type: 'session.error',
+        properties: { sessionID: 'ses_1', error: REJECTED_KEY_ERROR },
+      });
+
+      expect(resolveNextFallback).toHaveBeenCalledWith('coding', MODEL_A);
+      expect(requests).toEqual([]);
+      expect(client.abort).not.toHaveBeenCalled();
+      expect(
+        taskEvents.some(
+          (event) => event.eventName === TaskEventName.TaskAborted,
+        ),
+      ).toBe(true);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  it('does not ask for a fallback when the error does not trigger one', async () => {
+    const resolveNextFallback = vi.fn(() => ({
+      modelId: MODEL_B,
+      reasoningEffort: null,
+    }));
+    const { client, harness } = createHarness(undefined, {
+      fallback: {
+        fallbackRole: 'coding',
+        activeModelId: MODEL_A,
+        resolveNextFallback,
+      },
+    });
+
+    try {
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      await client.emit({
+        type: 'session.error',
+        properties: {
+          sessionID: 'ses_1',
+          error: { name: 'ContentFilterError', data: { message: 'Blocked' } },
+        },
+      });
+
+      expect(resolveNextFallback).not.toHaveBeenCalled();
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  describe('subagents', () => {
+    async function startExploreSubagent(
+      resolveNextFallback: NonNullable<
+        ConstructorParameters<
+          typeof OpenCodeServerHarness
+        >[0]['resolveNextFallback']
+      >,
+    ) {
+      const { client, harness } = createHarness(undefined, {
+        fallback: {
+          agentFallbacks: {
+            explore: { role: 'explore', activeModelId: MODEL_A },
+          },
+          resolveNextFallback,
+        },
+      });
+      const requests: unknown[] = [];
+      const taskEvents: TaskEvent[] = [];
+      harness.on('modelFallbackRequested', (request) => requests.push(request));
+      harness.subscribe((event) => taskEvents.push(event));
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Delegate.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      await client.emit({
+        type: 'message.part.updated',
+        properties: {
+          part: {
+            id: 'prt_task_1',
+            sessionID: 'ses_1',
+            messageID: 'msg_1',
+            type: 'tool',
+            tool: 'task',
+            callID: 'call_task_1',
+            state: {
+              status: 'running',
+              input: {
+                description: 'Explore the code',
+                prompt: 'Inspect the implementation.',
+                subagent_type: 'explore',
+              },
+              metadata: { sessionId: 'ses_child_1' },
+            },
+          },
+        },
+      });
+
+      return { client, harness, requests, taskEvents };
+    }
+
+    const childFailure = {
+      type: 'session.error',
+      properties: { sessionID: 'ses_child_1', error: REJECTED_KEY_ERROR },
+    };
+
+    it('requests the next fallback for the role once', async () => {
+      const { client, harness, requests } = await startExploreSubagent(() => ({
+        modelId: MODEL_B,
+        reasoningEffort: null,
+      }));
+
+      try {
+        await client.emit(childFailure);
+        await client.emit(childFailure);
+
+        expect(requests).toEqual([
+          {
+            role: 'explore',
+            fromModelId: MODEL_A,
+            toModelId: MODEL_B,
+            toReasoningEffort: null,
+            errorSummary: 'Invalid API key',
+            trigger: 'immediate',
+            sessionId: 'ses_1',
+            agentType: 'explore',
+          },
+        ]);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it('leaves the parent turn running when no fallback is left', async () => {
+      const { client, harness, requests, taskEvents } =
+        await startExploreSubagent(() => null);
+
+      try {
+        await client.emit(childFailure);
+
+        expect(requests).toEqual([]);
+        expect(client.abort).not.toHaveBeenCalled();
+        expect(
+          taskEvents.some(
+            (event) => event.eventName === TaskEventName.TaskAborted,
+          ),
+        ).toBe(false);
+
+        client.message.mockResolvedValue(createFinalAssistantMessage());
+        client.messages.mockResolvedValue([createFinalAssistantMessage()]);
+        await client.emit({
+          type: 'session.idle',
+          properties: { sessionID: 'ses_1' },
+        });
+        expect(
+          taskEvents.some(
+            (event) => event.eventName === TaskEventName.TaskCompleted,
+          ),
+        ).toBe(true);
+      } finally {
+        harness.dispose();
+      }
+    });
   });
 });
