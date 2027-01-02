@@ -78,7 +78,7 @@ export const CopyIconButton = ({
         />
         <CheckIcon
           className={cn(
-            'col-start-1 row-start-1 transition-all text-green-600',
+            'col-start-1 row-start-1 transition-all text-success',
             isCopied ? 'opacity-100 scale-110' : 'opacity-50 scale-0',
             iconCn,
           )}

@@ -21,24 +21,36 @@ describe('DropdownMenuItem', () => {
     state.isMobile = false;
   });
 
-  it('uses the destructive focus treatment classes', () => {
-    render(
-      <DropdownMenu open>
-        <DropdownMenuTrigger asChild>
-          <button type="button">Open</button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem variant="destructive">Delete</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>,
-    );
+  it.each([false, true])(
+    'keeps a focused destructive item readable (mobile: %s)',
+    (isMobile) => {
+      state.isMobile = isMobile;
+      render(
+        <DropdownMenu open>
+          <DropdownMenuTrigger asChild>
+            <button type="button">Open</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem variant="destructive">Delete</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+      );
 
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveClass(
-      'data-[variant=destructive]:text-destructive',
-      'data-[variant=destructive]:focus:bg-destructive',
-      'data-[variant=destructive]:focus:text-white',
-    );
-  });
+      const item = screen
+        .getByText('Delete')
+        .closest('[data-slot="dropdown-menu-item"]');
+
+      expect(item).toHaveClass(
+        'data-[variant=destructive]:text-destructive',
+        'data-[variant=destructive]:focus:bg-destructive',
+        'data-[variant=destructive]:focus:text-destructive-foreground',
+        'data-[variant=destructive]:focus:*:[svg]:text-destructive-foreground!',
+        'data-[variant=destructive]:focus:[--focus-ring:currentColor]',
+      );
+      // A dark: text colour would win over the focused one on the crimson fill.
+      expect(item?.className).not.toMatch(/(^|\s)dark:/);
+    },
+  );
 
   it('lets mobile dropdown drawers override desktop max-width classes', () => {
     state.isMobile = true;

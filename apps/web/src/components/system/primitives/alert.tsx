@@ -4,19 +4,20 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const alertVariants = cva(
-  'relative w-full rounded-lg px-4 py-3 text-sm flex gap-2 items-start [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:mt-0.75 border border-transparent',
+  'relative w-full rounded-lg px-4 py-3 text-sm flex gap-2 items-start [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:mt-0.75 border',
   {
     variants: {
       variant: {
-        default:
-          'bg-card text-card-foreground dark:bg-foreground/10 border-accent-bright-foreground dark:border-accent-foreground/70',
+        default: 'bg-card text-card-foreground border-border',
         light: 'bg-transparent text-card-foreground border-foreground/10',
-        notice: 'bg-accent-foreground text-black',
+        // `**:`, because Alert wraps the title in its own element.
+        notice:
+          'bg-info-soft border-info/25 text-foreground [&>svg]:text-info **:data-[slot=alert-title]:text-info',
+        // The look of the callout utilities, which would win over `border-0`.
         warning:
-          'bg-warning dark:bg-warning/90 text-warning-foreground [&>svg]:text-current *:data-[slot=alert-description]:text-warning/80',
-
+          'bg-warning-soft border-warning/28 text-foreground [&>svg]:text-warning **:data-[slot=alert-title]:text-warning',
         destructive:
-          'bg-destructive dark:bg-destructive/90 text-destructive-foreground [&>svg]:text-current *:data-[slot=alert-description]:text-destructive/80',
+          'bg-destructive-soft border-destructive/28 text-foreground [&>svg]:text-destructive **:data-[slot=alert-title]:text-destructive',
       },
     },
     defaultVariants: {

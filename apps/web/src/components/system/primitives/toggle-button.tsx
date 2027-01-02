@@ -39,8 +39,8 @@ const ToggleButton = React.forwardRef<HTMLButtonElement, ToggleButtonProps>(
         buttonVariants({ variant, size }),
         variant === 'ghost'
           ? 'border border-transparent'
-          : 'data-[state=on]:border-accent-foreground',
-        'data-[state=on]:bg-accent-foreground data-[state=on]:text-black',
+          : 'data-[state=on]:border-primary',
+        'data-[state=on]:selected-tab data-[state=on]:disabled:opacity-50',
         className,
       )}
       {...props}

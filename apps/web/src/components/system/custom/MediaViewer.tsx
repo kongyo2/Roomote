@@ -25,6 +25,12 @@ const IMAGE_ZOOM_MAX = 5;
 const IMAGE_ZOOM_STEP = 0.25;
 const IMAGE_PAN_DRAG_THRESHOLD = 5;
 const IMAGE_ZOOM_INDICATOR_HIDE_DELAY_MS = 1200;
+/* The dialog's close button lies on the viewer's canvas, which is dark in both
+   themes. Its own fill keeps it readable when a picture reaches below it. */
+const CLOSE_BUTTON_ON_DARK_CANVAS = cn(
+  '[&>[data-slot=dialog-close]]:bg-zinc-800 [&>[data-slot=dialog-close]]:text-zinc-400 [&>[data-slot=dialog-close]]:[--focus-ring:#b4c6ea]',
+  '[&>[data-slot=dialog-close]:hover]:bg-zinc-700 [&>[data-slot=dialog-close]:hover]:text-zinc-200',
+);
 const loadedImageUrlCache = new Map<string, string>();
 
 function clampImageZoom(value: number): number {
@@ -69,7 +75,11 @@ export function MediaViewerDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         size="max"
-        className={cn('overflow-hidden p-0 md:max-w-4xl', contentClassName)}
+        className={cn(
+          'overflow-hidden p-0 md:max-w-4xl',
+          CLOSE_BUTTON_ON_DARK_CANVAS,
+          contentClassName,
+        )}
       >
         <DialogHeader className="sr-only">
           <DialogTitle>{title}</DialogTitle>
@@ -495,7 +505,7 @@ export function MediaViewerImage({
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center">
-            <LoaderCircle className="size-6 animate-spin text-muted-foreground" />
+            <LoaderCircle className="size-6 animate-spin text-zinc-400" />
           </div>
         )}
       </div>

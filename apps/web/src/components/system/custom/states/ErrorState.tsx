@@ -1,5 +1,5 @@
 import React from 'react';
-import { CircleX } from 'lucide-react';
+import { CircleX } from '../../primitives/icons';
 
 import { type StateContainerProps, StateContainer } from './StateContainer';
 

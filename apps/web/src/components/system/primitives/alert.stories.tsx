@@ -12,7 +12,7 @@ const meta = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['default', 'light', 'destructive', 'warning'],
+      options: ['default', 'light', 'notice', 'warning', 'destructive'],
       description: 'The visual style variant of the alert',
     },
     children: {
@@ -167,6 +167,13 @@ export const Variants: Story = {
         <AlertTitle>Light Alert</AlertTitle>
         <AlertDescription>
           This is a light alert with a transparent background.
+        </AlertDescription>
+      </Alert>
+      <Alert variant="notice">
+        <Terminal className="h-4 w-4" />
+        <AlertTitle>Notice Alert</AlertTitle>
+        <AlertDescription>
+          This is a notice with information about the current state.
         </AlertDescription>
       </Alert>
       <Alert variant="warning">

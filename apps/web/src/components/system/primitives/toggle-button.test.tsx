@@ -16,6 +16,7 @@ describe('ToggleButton', () => {
     expect(button).toHaveAttribute('data-state', 'on');
     expect(button).toHaveClass('h-8');
     expect(button).toHaveClass('text-sm');
+    expect(button).toHaveClass('data-[state=on]:selected-tab');
   });
 
   it('supports controlled pressed changes with only ghost and outline styling', () => {
@@ -30,7 +31,7 @@ describe('ToggleButton', () => {
     );
 
     const button = screen.getByRole('button', { name: 'Always allow' });
-    expect(button).toHaveClass('border-foreground/40');
+    expect(button).toHaveClass('border-input');
 
     fireEvent.click(button);
     expect(onPressedChange).toHaveBeenCalledWith(true);

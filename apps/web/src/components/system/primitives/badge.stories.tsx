@@ -12,7 +12,16 @@ const meta = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['default', 'secondary', 'destructive', 'outline'],
+      options: [
+        'default',
+        'accent',
+        'secondary',
+        'destructive',
+        'outline',
+        'success',
+        'warning',
+        'info',
+      ],
       description: 'The visual style variant of the badge',
     },
     asChild: {
@@ -42,9 +51,13 @@ export const Variants: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
       <Badge>Default</Badge>
+      <Badge variant="accent">Accent</Badge>
       <Badge variant="secondary">Secondary</Badge>
       <Badge variant="destructive">Destructive</Badge>
       <Badge variant="outline">Outline</Badge>
+      <Badge variant="success">Success</Badge>
+      <Badge variant="warning">Warning</Badge>
+      <Badge variant="info">Info</Badge>
     </div>
   ),
 };
