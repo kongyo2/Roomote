@@ -273,6 +273,7 @@ describe('SessionBoard drag interaction', () => {
           activatorEvent: new MouseEvent('mousedown'),
         }),
       );
+      fireEvent.mouseUp(link);
       act(() => testState.dndProps?.onDragEnd?.({ ...event, over: null }));
       const click = new MouseEvent('click', {
         bubbles: true,
@@ -289,6 +290,57 @@ describe('SessionBoard drag interaction', () => {
       window.addEventListener('click', probe, { capture: true, once: true });
       fireEvent.click(link);
       expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not open a session when the button is released after a cancelled drag', () => {
+    vi.useFakeTimers();
+    try {
+      renderInteractionBoard();
+      const event = activeDragEvent();
+      const link = screen.getByRole('link', { name: 'Build the board' });
+      const startAndCancel = () => {
+        act(() =>
+          testState.dndProps?.onDragStart?.({
+            ...event,
+            activatorEvent: new MouseEvent('mousedown'),
+          }),
+        );
+        act(() => testState.dndProps?.onDragCancel?.(event));
+      };
+      const clickIsPrevented = () => {
+        let prevented = false;
+        window.addEventListener(
+          'click',
+          (clickEvent) => {
+            prevented = clickEvent.defaultPrevented;
+            clickEvent.preventDefault();
+          },
+          { capture: true, once: true },
+        );
+        fireEvent.click(link);
+        return prevented;
+      };
+
+      startAndCancel();
+      vi.advanceTimersByTime(300);
+      fireEvent.mouseUp(link);
+      expect(clickIsPrevented()).toBe(true);
+      expect(clickIsPrevented()).toBe(false);
+
+      // Released outside the card: no click follows, and the next one works.
+      startAndCancel();
+      fireEvent.mouseUp(document.body);
+      vi.advanceTimersByTime(50);
+      expect(clickIsPrevented()).toBe(false);
+
+      // The release was never seen: the next press ends the guard.
+      startAndCancel();
+      fireEvent.pointerDown(link);
+      fireEvent.mouseUp(link);
+      expect(clickIsPrevented()).toBe(false);
     } finally {
       vi.useRealTimers();
     }

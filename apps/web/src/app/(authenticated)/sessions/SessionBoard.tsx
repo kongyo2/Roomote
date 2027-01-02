@@ -290,18 +290,45 @@ export function SessionBoard({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => registerSessionBoard(), []);
 
-  // Dropping a card where it was picked up ends in a click on its link. Without
-  // this the browser would open the session.
+  // Releasing a card where it was picked up ends in a click on its link. Without
+  // this the browser would open the session. Escape ends the drag while the
+  // button is still held, so the guard waits for the release.
   const isPointerDrag = activeDrag !== null && !activeDrag.byKeyboard;
   useEffect(() => {
     if (!isPointerDrag) return;
-    const preventClick = (event: MouseEvent) => event.preventDefault();
-    window.addEventListener('click', preventClick, true);
+    const listeners = new AbortController();
+    const options = { capture: true, signal: listeners.signal };
+    let dragEnded = false;
+    let released = false;
+    const stopAfterClick = () => setTimeout(() => listeners.abort(), 50);
+    const handleRelease = () => {
+      released = true;
+      if (dragEnded) stopAfterClick();
+    };
+
+    window.addEventListener(
+      'click',
+      (event) => {
+        event.preventDefault();
+        if (dragEnded) listeners.abort();
+      },
+      options,
+    );
+    window.addEventListener('mouseup', handleRelease, options);
+    window.addEventListener('touchend', handleRelease, options);
+    window.addEventListener('touchcancel', handleRelease, options);
+    // A new press means that the release happened out of sight.
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        if (dragEnded) listeners.abort();
+      },
+      options,
+    );
+
     return () => {
-      setTimeout(
-        () => window.removeEventListener('click', preventClick, true),
-        50,
-      );
+      dragEnded = true;
+      if (released) stopAfterClick();
     };
   }, [isPointerDrag]);
 
