@@ -403,7 +403,7 @@ export const SessionBoardColumn = forwardRef<
           >
             {label}
           </h2>
-          <span className="text-xs text-current/70">{count}</span>
+          <span className="text-xs">{count}</span>
         </div>
         <BasicTooltip content={filterLabel}>
           <Button
