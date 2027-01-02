@@ -37,6 +37,7 @@ import { createTelegramCommunicationProviderFromRuntimeCredentials } from '../te
 import {
   appendTriedModels,
   escapeSlackMrkdwnText,
+  formatChannelModelFallbackNotice,
   formatChannelProviderError,
 } from './channel-provider-error-text';
 import { resolveSlackTaskRunRouting } from './slack-task-run-routing';
@@ -429,10 +430,10 @@ export async function maybeNotifySourceThreadOfModelFallback(input: {
     errorSummary: redactSecrets(notice.errorSummary).trim(),
   };
   // Provider prose stays in the task transcript and the redacted owning-session
-  // event. Direct customer channels receive only Roomote-controlled text so a
-  // provider cannot inject Markdown, mentions, or links into the conversation.
-  const text =
-    'Switching to a fallback model after the active provider failed. Continuing the task.';
+  // event. Direct customer channels receive only Roomote-controlled text and the
+  // configured model ID so a provider cannot inject Markdown, mentions, or links
+  // into the conversation.
+  const text = formatChannelModelFallbackNotice(notice);
   try {
     const run = await db.query.taskRuns.findFirst({
       where: eq(taskRuns.id, input.runId),

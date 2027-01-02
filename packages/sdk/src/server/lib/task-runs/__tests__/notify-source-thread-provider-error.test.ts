@@ -2,6 +2,7 @@ import {
   TaskPayloadKind,
   RunStatus,
   AGENT_SAFETY_STOP_TEXT,
+  formatInferenceCreditsExhaustedMessage,
 } from '@roomote/types';
 import type { Task, TaskRun } from '@roomote/db/server';
 
@@ -226,7 +227,10 @@ function makeEnvelope({
   >[0]['envelope'];
 }
 
-function makeFallbackEnvelope(ts = 1_700_000_000_001) {
+function makeFallbackEnvelope(
+  ts = 1_700_000_000_001,
+  overrides: { role?: string; toModelId?: string } = {},
+) {
   return {
     ...makeEnvelope({ ts, location: 'none' }),
     metadata: {
@@ -241,6 +245,7 @@ function makeFallbackEnvelope(ts = 1_700_000_000_001) {
         toProvider: 'anthropic',
         toModelId: 'anthropic/claude-sonnet-4',
         toReasoningEffort: 'high',
+        ...overrides,
       },
     },
   } as Parameters<typeof maybeNotifySourceThreadOfModelFallback>[0]['envelope'];
@@ -393,6 +398,17 @@ describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
 
       expect(mockSlackPostMessage.mock.calls[0]?.[0].text).toBe(
         `:warning: ${errorSummary}. ${MODELS_TEXT}`,
+      );
+    });
+
+    it('reports that the last model ran out of credits', async () => {
+      const errorSummary = formatInferenceCreditsExhaustedMessage('OpenRouter');
+      mockFindFirstRun.mockResolvedValue(slackRun());
+
+      await notify(makeEnvelope({ errorSummary, modelsTried: MODELS }));
+
+      expect(mockSlackPostMessage.mock.calls[0]?.[0].text).toBe(
+        `:warning: ${errorSummary} ${MODELS_TEXT}`,
       );
     });
 
@@ -665,6 +681,55 @@ describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
     expect(postedText).not.toContain("reply and I'll pick it back up");
   });
 
+  it('names the next model in each direct fallback notice', async () => {
+    mockFindFirstRun.mockResolvedValue(makeRun({ payload: discordPayload }));
+
+    for (const [index, overrides] of [
+      { toModelId: 'anthropic/claude-sonnet-4' },
+      { toModelId: 'requesty/gpt-5.6-luna@eu' },
+      { role: 'codeReview', toModelId: 'amazon-bedrock/nova-pro-v1:0' },
+      { role: 'planning', toModelId: 'openai/gpt-5.4' },
+      { role: 'explore', toModelId: 'openai/<!channel>' },
+    ].entries()) {
+      await maybeNotifySourceThreadOfModelFallback({
+        runId: 7,
+        taskId: 'task-1',
+        envelope: makeFallbackEnvelope(50 + index, overrides),
+      });
+    }
+
+    expect(
+      mockDiscordPostMessage.mock.calls.map(
+        ([message]) => message.text.split('\n')[0],
+      ),
+    ).toEqual([
+      'Switching to a fallback model after the active provider failed. Continuing with anthropic/claude-sonnet-4.',
+      'Switching to a fallback model after the active provider failed. Continuing with requesty/gpt-5.6-luna@eu.',
+      'Switching to a fallback model after the active provider failed. Continuing with amazon-bedrock/nova-pro-v1:0.',
+      'Switching the advisor subagent to a fallback model after its provider failed. Continuing with openai/gpt-5.4.',
+      'Switching the explore subagent to a fallback model after its provider failed. Continuing the task.',
+    ]);
+  });
+
+  it.each([
+    'openai/a [link](https://attacker.example)',
+    'openai/a\nsecond line',
+    'openai/a@everyone',
+    'openai/sk-proj-abcdefghijklmnopqrstuvwxyz0123456789',
+  ])('leaves an unsafe model ID out of the notice (%j)', async (toModelId) => {
+    mockFindFirstRun.mockResolvedValue(makeRun({ payload: discordPayload }));
+
+    await maybeNotifySourceThreadOfModelFallback({
+      runId: 7,
+      taskId: 'task-1',
+      envelope: makeFallbackEnvelope(60, { toModelId }),
+    });
+
+    expect(mockDiscordPostMessage.mock.calls[0]?.[0].text).toBe(
+      'Switching to a fallback model after the active provider failed. Continuing the task.\n\n[Open the task](https://example.com/task)',
+    );
+  });
+
   it('does not notify the Session for a transient provider retry notice', async () => {
     await notify({
       ...makeEnvelope({ location: 'none' }),
@@ -701,6 +766,18 @@ describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
     [
       'an error carrying a credential',
       'The provider returned an error: api_key=sk-secret rejected',
+    ],
+    [
+      'a credits message written by the provider',
+      'You have run out of credits for key sk-secret. Top up to continue.',
+    ],
+    [
+      'a credits message carrying a URL',
+      formatInferenceCreditsExhaustedMessage('https://attacker.example'),
+    ],
+    [
+      'a credits message carrying a credential',
+      formatInferenceCreditsExhaustedMessage('api_key=sk-secret'),
     ],
   ])('does not echo %s into the thread', async (_label, errorSummary) => {
     mockFindFirstRun.mockResolvedValue(
