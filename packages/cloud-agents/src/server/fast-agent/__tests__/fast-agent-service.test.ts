@@ -16257,8 +16257,8 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             ...baseParams,
             conversation: {
               ...baseParams.conversation,
-              surface: 'agentmail',
-            } as typeof baseParams.conversation,
+              surface: 'agentmail' as const,
+            },
             adapter,
           });
 
@@ -17197,7 +17197,8 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             expect(
               mocks.upsertMessage.mock.calls
                 .map(([{ message }]) => message.metadata)
-                .findLast((metadata) => metadata?.inferenceRetryNotice),
+                .filter((metadata) => metadata?.inferenceRetryNotice)
+                .at(-1),
             ).toMatchObject({
               inferenceRetryState: {
                 modelId: orchestrationModel,
@@ -17392,11 +17393,12 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             ]);
             const closeout = mocks.upsertMessage.mock.calls
               .map(([{ message }]) => message)
-              .findLast(
+              .filter(
                 (message) =>
                   message.role === 'assistant' &&
                   message.metadata?.purpose === 'closeout',
-              );
+              )
+              .at(-1);
             expect(closeout?.contentBlocks).toEqual([
               { type: 'text', text: 'Answered by the fallback.' },
             ]);
