@@ -49,7 +49,9 @@ Environment overrides:
 EOF
 }
 log() { printf '==> %s\n' "$*"; }
+report='' # set during a recovery; keeps the messages that a lost SSH session misses
 warn() {
+  [ -z "$report" ] || printf 'warning: %s\n' "$*" 2>/dev/null >>"$report" || true
   printf 'warning: %s\n' "$*" >&2 && return
   # Ctrl-C also ends the `tee` that the output was piped to. What happens to
   # the deployment after that has to be visible; use the terminal, if any.
@@ -278,6 +280,8 @@ recover() { # <saved directory>
   # A dropped SSH session or an impatient Ctrl-C must not stop this.
   trap '' HUP INT TERM PIPE
   remove_leftovers # first, because the disk may be full
+  report="$1/recovery.log"
+  (umask 077 && : >>"$report") 2>/dev/null || report=''
   warn "Restoring the previous deployment from $1. This can take ten minutes and cannot be interrupted. Progress: $1/recovery.log"
   local name target mode status=0
   while IFS='|' read -r name target mode; do
@@ -410,6 +414,7 @@ if [ -f "$marker" ]; then
   warn "${marked_from#*|} is running again. No data was lost."
   mention_tasks "$marked_dir"
   mention_backup "$marked_dir"
+  report=''
   trap - HUP INT TERM PIPE
 fi
 

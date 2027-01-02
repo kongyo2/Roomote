@@ -800,7 +800,11 @@ for (const [name, terminal] of [
       readdirSync(host.backups).find((entry) => entry.startsWith('switch-')),
     );
     const recovery = resolve(saved, 'recovery.log');
-    assert.match(readFileSync(recovery, 'utf8'), /web-1 Starting/);
+    // What nobody could read on the terminal any more is kept there, too.
+    assert.match(
+      readFileSync(recovery, 'utf8'),
+      /web-1 Starting[^]*v1\.25\.3 is running again[^]*contain secrets/,
+    );
     assert.equal(statSync(recovery).mode & 0o777, 0o600);
     if (terminal) {
       assert.match(result.output, /Restoring the previous deployment from/);

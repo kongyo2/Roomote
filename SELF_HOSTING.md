@@ -201,7 +201,9 @@ are healthy. It replaces the application images, the Compose file, the Caddyfile
 and the `roomote` command.
 
 If a step fails, the script puts the old files back and starts the old release
-again. Let it finish; this can take ten minutes. When the new release did not
+again. Let it finish; this can take ten minutes. It also finishes after a lost SSH
+connection; what it reports at the end is kept in
+`/opt/roomote/backups/switch-<time>/recovery.log`. When the new release did not
 start, its last log lines are kept in
 `/opt/roomote/backups/switch-<time>/failed-release.log`. When the backup was
 already complete, the script also names it and its passphrase file. It names the
