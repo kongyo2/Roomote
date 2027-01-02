@@ -608,6 +608,8 @@ export class NonTaskOpenCodePromptError extends Error {
   constructor(
     public readonly providerError: unknown,
     label: string,
+    /** The prompt ended at the caller's `maxProviderRetryAttempts`. */
+    public readonly retriesExhausted = false,
   ) {
     super(`${label}: ${formatOpenCodeSdkError(providerError)}`, {
       cause: providerError,
@@ -2295,6 +2297,7 @@ async function runNonTaskSdkPrompt(
                       },
                     },
                     promptErrorLabel,
+                    true,
                   ),
                 );
                 return;
@@ -2765,7 +2768,10 @@ async function runControlPlaneWithFallback<T>(
       if (isAgentSafetyStop(error instanceof Error ? error.message : error))
         throw error;
       const trigger = classifyModelFallbackTrigger(error, {
-        retriesUsed: attempt - 1,
+        retriesUsed:
+          error instanceof NonTaskOpenCodePromptError && error.retriesExhausted
+            ? MODEL_FALLBACK_PROVIDER_ERROR_RETRIES
+            : attempt - 1,
       });
       let fallback = trigger
         ? resolveNextModelFallback(fallbacks, activeModel, [])

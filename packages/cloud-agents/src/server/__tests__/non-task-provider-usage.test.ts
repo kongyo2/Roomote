@@ -4062,6 +4062,7 @@ describe('resolveOpenCodeSmallModel', () => {
         timeoutMs: number;
         requiredInputModality: 'image' | 'audio' | 'video';
         reasoningEffort: 'medium';
+        maxProviderRetryAttempts: number;
       }> = {},
     ) => {
       const { generateTrackedNonTaskText } =
@@ -4153,6 +4154,71 @@ describe('resolveOpenCodeSmallModel', () => {
         backupB,
         backupC,
       ]);
+    });
+
+    it('leaves a primary model that OpenCode cannot find', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce({
+          data: {
+            info: {
+              error: {
+                name: 'UnknownError',
+                data: { message: `Model not found: ${primary}.` },
+              },
+            },
+            parts: [],
+          },
+          error: undefined,
+        })
+        .mockResolvedValueOnce(answer('Second model.'));
+
+      await expect(ask()).resolves.toBe('Second model.');
+      expect(requestedModels()).toEqual([primary, backupB]);
+    });
+
+    describe('at the retry cap of the call', () => {
+      beforeEach(() => {
+        process.env.OPENCODE_SDK_SERVER_URL = 'http://127.0.0.1:4096';
+        eventSubscribeMock.mockResolvedValueOnce({
+          stream: (async function* () {
+            yield {
+              type: 'session.status' as const,
+              properties: {
+                sessionID: 'session-1',
+                status: {
+                  type: 'retry' as const,
+                  attempt: 1,
+                  message: 'Too Many Requests',
+                  next: Date.now() + 2_000,
+                },
+              },
+            };
+          })(),
+        });
+        sessionPromptMock.mockReturnValueOnce(new Promise(() => undefined));
+      });
+
+      it('moves to the first fallback', async () => {
+        sessionPromptMock.mockResolvedValueOnce(answer('Second model.'));
+
+        await expect(ask({ maxProviderRetryAttempts: 1 })).resolves.toBe(
+          'Second model.',
+        );
+        expect(requestedModels()).toEqual([primary, backupB]);
+      });
+
+      it('rethrows the error when no fallback is configured', async () => {
+        mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+          R_MODEL: listEnv.R_MODEL,
+          R_SMALL_MODEL: primary,
+          OPENROUTER_API_KEY: 'test-key',
+        });
+
+        await expect(ask({ maxProviderRetryAttempts: 1 })).rejects.toThrow(
+          'Too Many Requests',
+        );
+        expect(requestedModels()).toEqual([primary]);
+      });
     });
 
     it('gives a fallback that times out one attempt', async () => {
