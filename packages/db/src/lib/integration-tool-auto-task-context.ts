@@ -2,6 +2,7 @@ import { and, desc, eq, gt, lt, lte, sql } from 'drizzle-orm';
 
 import {
   ACP_ENVELOPE_EVENT_TYPES,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
   PROVIDER_RETRY_NOTICE_PAYLOAD_KEY,
   SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
   TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY,
@@ -167,7 +168,9 @@ async function findSessionReplies(input: {
         ),
         eq(fastAgentMessages.role, 'assistant'),
         sql`coalesce(${fastAgentMessages.metadata}->>'visibleInTranscript', 'true') <> 'false'`,
+        // Retry and model switch notices are not something the agent said.
         sql`coalesce(${fastAgentMessages.metadata}->>'inferenceRetryNotice', 'false') <> 'true'`,
+        sql`not (${fastAgentMessages.payload} ? ${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY})`,
       ),
     )
     .orderBy(desc(fastAgentMessages.ts), desc(fastAgentMessages.turnSeq))
@@ -200,10 +203,12 @@ async function findTaskReplies(input: {
         lt(taskMessages.ts, input.beforeTs),
         eq(taskMessages.eventType, ACP_ENVELOPE_EVENT_TYPES.AssistantMessage),
         sql`coalesce(${taskMessages.metadata}->>'visibleInTranscript', 'true') <> 'false'`,
-        // Retry, provider-error and failed subagent notices are not something the agent said.
+        // Retry, provider-error, failed subagent and model switch notices are
+        // not something the agent said.
         sql`not (${payload} ? ${PROVIDER_RETRY_NOTICE_PAYLOAD_KEY})`,
         sql`not (${payload} ? ${TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY})`,
         sql`not (${payload} ? ${SUBAGENT_MODELS_FAILED_PAYLOAD_KEY})`,
+        sql`not (${payload} ? ${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY})`,
       ),
     )
     .orderBy(desc(taskMessages.ts), desc(taskMessages.createdAt))

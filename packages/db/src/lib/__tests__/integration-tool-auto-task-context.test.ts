@@ -1,4 +1,7 @@
-import { ACP_ENVELOPE_EVENT_TYPES } from '@roomote/types';
+import {
+  ACP_ENVELOPE_EVENT_TYPES,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
+} from '@roomote/types';
 
 import {
   db,
@@ -21,6 +24,28 @@ import {
 const sessionIds: string[] = [];
 const taskIds: string[] = [];
 const conversationIds: string[] = [];
+
+/** One notice per switch, recorded in both columns as the writers do. */
+const modelFallbackNoticeRows = ['b', 'c', 'd'].map((toModel) => {
+  const text = 'Switching to fallback model';
+  const notice = {
+    [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: {
+      role: 'orchestration',
+      trigger: 'immediate',
+      fromProvider: 'a',
+      fromModelId: 'a/a',
+      errorSummary: 'Rate limited.',
+      toProvider: toModel,
+      toModelId: `${toModel}/${toModel}`,
+      toReasoningEffort: null,
+    },
+  };
+  return {
+    text,
+    metadata: { visibleInTranscript: true, ...notice },
+    payload: { text, ...notice },
+  };
+});
 
 afterEach(async () => {
   for (const id of sessionIds.splice(0)) {
@@ -82,6 +107,7 @@ async function seed(input: {
     text: string;
     role?: 'assistant';
     metadata?: Record<string, unknown>;
+    payload?: Record<string, unknown>;
   }) => {
     turnSeq += 1;
     return db.insert(fastAgentMessages).values({
@@ -99,7 +125,7 @@ async function seed(input: {
       metadata:
         message.metadata ??
         (message.role === 'assistant' ? {} : { turnSource: 'human' }),
-      payload: {},
+      payload: message.payload ?? {},
     });
   };
   const taskMessage = (message: {
@@ -166,6 +192,14 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       text: ':+1:',
       metadata: { turnSource: 'human', inputKind: 'reaction' },
     });
+    // Not replies: one model switch notice for each reply the lookup keeps.
+    for (const [index, notice] of modelFallbackNoticeRows.entries()) {
+      await sessionMessage({
+        ts: 1_800 + index,
+        role: 'assistant',
+        ...notice,
+      });
+    }
     await sessionMessage({ ts: 2_000, text: 'yes, go ahead' });
     await sessionMessage({
       ts: 2_500,
@@ -254,6 +288,13 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
       payload: { subagentModelsFailed: { agentType: 'explore' } },
     });
+    for (const [index, notice] of modelFallbackNoticeRows.entries()) {
+      await taskMessage({
+        ts: 5_300 + index,
+        eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+        ...notice,
+      });
+    }
     await taskMessage({
       ts: 6_000,
       text: 'yes, that one too',
