@@ -159,7 +159,7 @@ export function PreviewRuntimeSetup() {
           <TaskStatusIndicator
             compact
             phase={isSetupReady ? 'waiting_for_prompt' : 'shutting_down'}
-            className="mt-1.5 ml-1.25 mr-0.75"
+            className="mt-0.75"
           />
           <div>
             <p className="text-sm font-medium">{setupStatusText}</p>
