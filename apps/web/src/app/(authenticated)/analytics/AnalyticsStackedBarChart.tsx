@@ -468,6 +468,18 @@ export function AnalyticsStackedBarChart({
 
   return (
     <div className="space-y-4">
+      <ul className="flex max-h-16 flex-wrap gap-x-4 gap-y-1 overflow-y-auto text-xs text-muted-foreground">
+        {chart.series.map((series, index) => (
+          <li key={series.key} className="flex min-w-0 items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="size-2.5 shrink-0 rounded-[3px]"
+              style={{ backgroundColor: getSeriesColor({ index }) }}
+            />
+            <span className="truncate">{series.label}</span>
+          </li>
+        ))}
+      </ul>
       <div className="h-[320px] md:h-[420px]">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
@@ -477,11 +489,7 @@ export function AnalyticsStackedBarChart({
             tabIndex={-1}
             margin={chartMargin}
           >
-            <CartesianGrid
-              vertical={false}
-              stroke="var(--color-border)"
-              strokeOpacity={0.35}
-            />
+            <CartesianGrid vertical={false} stroke="var(--color-border)" />
             <XAxis
               dataKey="label"
               tickLine={false}
@@ -536,7 +544,7 @@ export function AnalyticsStackedBarChart({
               />
             ) : null}
             <Tooltip
-              cursor={{ fill: 'var(--color-muted)', opacity: 0.12 }}
+              cursor={{ fill: 'var(--color-accent)', opacity: 0.5 }}
               wrapperStyle={{ pointerEvents: 'auto', outline: 'none' }}
               content={
                 <AnalyticsTooltip
@@ -580,6 +588,8 @@ export function AnalyticsStackedBarChart({
                   });
                 }}
                 radius={[0, 0, 0, 0]}
+                stroke="var(--color-card)"
+                strokeWidth={1}
                 fill={getSeriesColor({
                   index,
                 })}

@@ -131,7 +131,7 @@ function AnalyticsFilterControl({
       selectedValue,
   );
   const activeLabel = getAnalyticsFilterLabel(dimension, selectedLabels);
-  const activeFilterStyle = 'text-accent-foreground font-medium';
+  const activeFilterStyle = 'text-primary font-semibold border-primary';
   const defaultFilterStyle = 'text-foreground hover:text-accent-foreground';
 
   const toggleValue = (nextValue: string) => {
@@ -150,11 +150,14 @@ function AnalyticsFilterControl({
           variant={presentation === 'drawer' ? 'outline' : 'ghost'}
           size="sm"
           className={cn(
+            presentation === 'drawer'
+              ? 'w-full justify-between gap-2 rounded-lg bg-card px-3'
+              : 'gap-0 px-1!',
             selectedValues.length > 0 ? activeFilterStyle : defaultFilterStyle,
             selectedValues.length === 0 && 'font-normal',
-            presentation === 'drawer'
-              ? 'w-full justify-between gap-2 rounded-lg border-border/60 bg-card px-3'
-              : 'gap-0 px-1!',
+            selectedValues.length > 0 &&
+              presentation === 'toolbar' &&
+              'rounded-none border-b-2',
           )}
         >
           <span className="flex min-w-0 items-center gap-1.5">
@@ -304,7 +307,7 @@ export function AnalyticsFilterBar({
       <Button
         type="button"
         variant="outline"
-        className="justify-between gap-2 text-sm rounded-lg bg-card border-border md:hidden font-light"
+        className="justify-between gap-2 text-sm rounded-lg bg-card md:hidden font-light"
         onClick={() => setIsMobileOpen(true)}
       >
         <Funnel className="size-4" />

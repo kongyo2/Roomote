@@ -7,6 +7,7 @@ import {
   getStandaloneArtifactViewUrl,
 } from '@/lib/artifact-view-urls';
 import { formatAutomationLabel } from '@/lib/task-creator-filter';
+import { cn } from '@/lib/utils';
 import {
   Avatar,
   Tooltip,
@@ -94,6 +95,7 @@ export function SessionCard({
       ? formatAutomationLabel(session.ownerAutomation)
       : ownerDisplayName;
   const status = session.cachedStatus ?? 'ready';
+  const isUnread = session.unread && session.ownerUserId === viewerUserId;
   const surfaceLabel = getSessionSurfaceLabel(session.sourceSurface);
   const hasOutputMetadata =
     session.pullRequests.length > 0 || session.artifactCount > 0;
@@ -114,14 +116,14 @@ export function SessionCard({
   return (
     <SessionSelectionRow
       sessionId={session.id}
-      className="ph-no-capture group/card relative flex w-full @container items-start gap-3 p-4 transition-colors hover:bg-accent-foreground/10 group-data-[dragging=true]/board:hover:bg-transparent"
+      className="ph-no-capture group/card relative flex w-full @container items-start gap-3 p-4 transition-colors hover:bg-accent/60 group-data-[dragging=true]/board:hover:bg-transparent"
     >
       <SessionSelectionLink
         sessionId={session.id}
         title={session.title}
         canManage={session.canManage ?? false}
         href={`/sessions/${session.id}`}
-        className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="focus-inset absolute inset-0 z-0"
       >
         <span className="sr-only">{session.title}</span>
       </SessionSelectionLink>
@@ -133,7 +135,7 @@ export function SessionCard({
         >
           {session.ownerKind === 'automation' ? (
             <span
-              className="flex size-8 items-center justify-center overflow-clip rounded-full border border-border bg-white dark:bg-muted"
+              className="flex size-8 items-center justify-center overflow-clip rounded-[30%] border border-border bg-white dark:bg-muted"
               aria-hidden="true"
             >
               <TaskAutomationIcon
@@ -152,16 +154,17 @@ export function SessionCard({
               decoding="sync"
             />
           )}
-          {session.unread && session.ownerUserId === viewerUserId ? (
+          {isUnread ? (
             <span
+              role="img"
               aria-label="Unread activity"
-              className="absolute top-0 right-0 size-2 rounded-full bg-accent-foreground ring-2 ring-background"
+              className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-card"
             />
           ) : null}
         </SessionSelectionControl>
       </div>
       <div className="pointer-events-none relative z-10 min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-2 text-xs text-muted-foreground/75 md:items-center">
+        <div className="flex items-start justify-between gap-2 text-xs text-muted-foreground md:items-center">
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             {session.privacy === 'private' ? <PrivateSessionIcon /> : null}
             <span className="truncate">
@@ -186,10 +189,7 @@ export function SessionCard({
                 </TooltipContent>
               </Tooltip>
             ) : null}
-            {status === 'active' ||
-            status === 'ready' ||
-            (hideAttentionBadges &&
-              (status === 'needs_input' || status === 'blocked')) ? null : (
+            {status === 'ready' || hideAttentionBadges ? null : (
               <SessionStatusBadge status={status} className="capitalize" />
             )}
           </div>
@@ -207,7 +207,12 @@ export function SessionCard({
             </span>
           </time>
         </div>
-        <p className="mt-1 line-clamp-2 wrap-anywhere text-base font-medium group-hover/card:underline group-data-[dragging=true]/board:no-underline">
+        <p
+          className={cn(
+            'mt-1 line-clamp-2 wrap-anywhere text-base text-foreground group-hover/card:underline group-data-[dragging=true]/board:no-underline',
+            isUnread ? 'font-bold' : 'font-medium',
+          )}
+        >
           {session.title}
         </p>
         <SessionSearchSnippet

@@ -18,7 +18,10 @@ import {
   Alert,
   AlertDescription,
   AlertTitle,
+  ArrowRight,
+  BookPlus,
   Button,
+  Check,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -26,6 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
   ExternalLink,
+  GitFork,
   Input,
   Label,
   Loader2,
@@ -38,7 +42,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/system';
-import { ArrowRight, BookPlus, Check, GitFork } from 'lucide-react';
 
 export type DetectedRepository = {
   id: string;

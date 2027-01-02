@@ -136,7 +136,7 @@ export function PullRequestsList({ enabled }: PullRequestsListProps) {
           onValueChange={onStatusFilterChange}
           className="gap-0"
         >
-          <TabsList className="h-auto border-0 border-b-2 border-background w-full justify-start gap-0 rounded-none bg-transparent p-0 inset-shadow-none">
+          <TabsList className="h-auto border-0 border-b border-border w-full justify-start gap-0 rounded-none bg-transparent p-0 inset-shadow-none">
             {FILTER_OPTIONS.map((option) => {
               const Icon = option.icon;
 
@@ -144,7 +144,7 @@ export function PullRequestsList({ enabled }: PullRequestsListProps) {
                 <TabsTrigger
                   key={option.value}
                   value={option.value}
-                  className="h-8 flex-none gap-1.5 rounded-none border-none px-4 text-xs text-muted-foreground hover:text-accent-foreground! data-[state=active]:bg-foreground dark:data-[state=active]:text-accent-foreground dark:data-[state=active]:bg-accent-foreground dark:data-[state=active]:text-card data-[state=active]:shadow-none"
+                  className="h-8 flex-none gap-1.5 rounded-none border-none px-4 text-xs text-muted-foreground hover:text-accent-foreground focus-inset"
                 >
                   <Icon className="size-3" />
                   {option.label}
@@ -175,19 +175,19 @@ export function PullRequestsList({ enabled }: PullRequestsListProps) {
             : `No recent ${statusFilter} pull requests. Yet.`}
         </p>
       ) : (
-        <ul className="divide-y divide-background">
+        <ul className="divide-y divide-border">
           {filteredPullRequests.map((pr) => {
             const statusBadge = getStatusBadge(pr.status ?? null);
 
             return (
               <li key={`${pr.repo}#${pr.prNumber}`}>
-                <div className="relative px-4 pt-3 pb-2 hover:bg-muted/40">
+                <div className="relative px-4 pt-3 pb-2 hover:bg-accent/60">
                   <a
                     href={pr.prUrl}
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`Open pull request ${pr.prTitle}`}
-                    className="absolute inset-0 z-0"
+                    className="focus-inset absolute inset-0 z-0"
                   />
 
                   <div className="relative z-10 flex items-center gap-3 pointer-events-none">

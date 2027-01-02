@@ -73,7 +73,7 @@ export function describeBrainStatus(
     case 'connected':
       return {
         label: 'Connected',
-        dotClassName: 'bg-accent-foreground',
+        dotClassName: 'bg-success',
         tone: 'ok',
       };
     case 'unreachable':
@@ -108,11 +108,11 @@ export function describeSourceStatus(
 ): BrainSourceStatusPresentation {
   switch (status) {
     case 'ingesting':
-      return { label: 'Connected', dotClassName: 'bg-emerald-500' };
+      return { label: 'Connected', dotClassName: 'bg-success' };
     case 'backfilling':
       return {
         label: 'Backfilling',
-        dotClassName: 'bg-yellow-500',
+        dotClassName: 'bg-info',
       };
     case 'idle':
       return {

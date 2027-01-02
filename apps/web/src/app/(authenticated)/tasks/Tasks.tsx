@@ -532,7 +532,7 @@ export const Tasks = () => {
   const canSelect = tasks.length > 0 && !isSelectionMode && !isLoading;
   return (
     <div className="flex h-full min-h-0 w-full flex-col bg-card">
-      <div className="bg-background border-b-4 border-b-card p-4">
+      <div className="bg-background border-b border-border p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 bg-b">
           <TaskFilters
             userId={effectiveFilterUserId}
@@ -604,7 +604,7 @@ export const Tasks = () => {
                 </div>
                 <Button
                   variant="ghost"
-                  className="text-red-700"
+                  className="text-destructive"
                   size="xs"
                   aria-label="Delete selected tasks"
                   onClick={handleBulkDelete}
@@ -623,24 +623,27 @@ export const Tasks = () => {
                 </Button>
               </div>
             )}
-            <div className="flex items-center rounded-lg border border-border p-0.5">
+            <div className="flex items-center rounded-lg border border-input p-0.5">
               <Button
-                variant={isBoardView ? 'ghost' : 'default'}
+                variant="ghost"
                 size="sm"
                 onClick={() => handleViewChange('list')}
                 aria-pressed={!isBoardView}
                 title="List view"
-                className="rounded-r-none"
+                className={cn(
+                  'rounded-r-none',
+                  !isBoardView && 'selected-tab!',
+                )}
               >
                 <List />
               </Button>
               <Button
-                variant={isBoardView ? 'default' : 'ghost'}
+                variant="ghost"
                 size="sm"
                 onClick={() => handleViewChange('board')}
                 aria-pressed={isBoardView}
                 title="Board view"
-                className="rounded-l-none"
+                className={cn('rounded-l-none', isBoardView && 'selected-tab!')}
               >
                 <Columns3 />
               </Button>
@@ -735,7 +738,7 @@ export const Tasks = () => {
               {isBoardView ? (
                 <TaskBoard tasks={tasks} />
               ) : (
-                <div className="divide-y divide-card">
+                <div className="divide-y divide-border">
                   {tasks.map((task) => (
                     <TaskCard
                       key={task.id}

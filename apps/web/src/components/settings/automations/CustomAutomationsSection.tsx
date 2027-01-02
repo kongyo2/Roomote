@@ -1831,7 +1831,6 @@ export function CustomAutomationsSection({
                           aria-busy={toggleMutation.isPending || undefined}
                           checked={row.enabled}
                           disabled={busy}
-                          className="border-border data-[state=unchecked]:bg-muted"
                           onCheckedChange={(enabled) => {
                             if (enabled && row.scheduleMode !== 'off') {
                               editAutomation(row, true);

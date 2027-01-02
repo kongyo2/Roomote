@@ -71,8 +71,8 @@ export const TaskCard = ({
       className={cn(
         'ph-no-capture relative flex items-start gap-3 w-full p-4',
         {
-          'bg-foreground/20': isSelected,
-          'cursor-pointer transition-colors hover:bg-accent-foreground/10':
+          'selected-surface': isSelected,
+          'cursor-pointer transition-colors hover:bg-accent/60':
             !inSelectionMode,
         },
       )}
@@ -108,10 +108,10 @@ export const TaskCard = ({
               <TooltipTrigger asChild>
                 <div
                   className={cn(
-                    'size-8 flex items-center justify-center overflow-clip rounded-full border border-border ring-1 ring-background',
+                    'size-8 flex items-center justify-center overflow-clip border border-border',
                     task.attributionKind === 'automation'
-                      ? 'bg-white dark:bg-muted'
-                      : 'bg-muted',
+                      ? 'rounded-[30%] bg-white dark:bg-muted'
+                      : 'rounded-full bg-muted',
                   )}
                 >
                   {task.attributionKind === 'automation' ? (
@@ -134,7 +134,7 @@ export const TaskCard = ({
         {onSelectionChange && (
           <div
             className={cn(
-              'flex items-center justify-center absolute left-2 right-2 top-0 bottom-0 z-10 transition-transform rounded-full bg-primary',
+              'flex items-center justify-center absolute left-2 right-2 top-0 bottom-0 z-10 transition-transform rounded-full bg-card',
               inSelectionMode
                 ? 'scale-100 opacity-100'
                 : 'scale-0 opacity-0 pointer-events-none',
@@ -167,7 +167,7 @@ export const TaskCard = ({
               {isActivelyRunningTask(
                 task.taskRun.status,
                 task.taskRun.taskPhase,
-              ) && <Spinner className="size-3 animate-spin" />}
+              ) && <Spinner className="size-3 animate-spin text-info" />}
             </span>
           </div>
           <Tooltip>

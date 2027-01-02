@@ -1,7 +1,5 @@
 'use client';
 
-import { ExternalLink, Loader2 } from 'lucide-react';
-
 import { useTRPC } from '@/trpc/client';
 import { useDeviceCodeFlow } from '@/hooks/useDeviceCodeFlow';
 import {
@@ -13,7 +11,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  ExternalLink,
   Input,
+  Loader2,
   Spinner,
 } from '@/components/system';
 

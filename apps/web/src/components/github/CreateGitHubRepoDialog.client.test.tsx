@@ -89,6 +89,8 @@ vi.mock('@/components/system', () => {
     Alert: passthrough(),
     AlertDescription: passthrough(),
     AlertTitle: passthrough(),
+    ArrowRight: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
+    BookPlus: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
     Button: ({
       children,
       asChild: _asChild,
@@ -104,6 +106,7 @@ vi.mock('@/components/system', () => {
           {children}
         </button>
       ),
+    Check: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
     CircleCheck: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
     Dialog: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? <div>{children}</div> : null,
@@ -113,6 +116,7 @@ vi.mock('@/components/system', () => {
     DialogHeader: passthrough(),
     DialogTitle: passthrough('p'),
     ExternalLink: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
+    GitFork: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
     Input: (props: InputHTMLAttributes<HTMLInputElement>) => (
       <input {...props} />
     ),

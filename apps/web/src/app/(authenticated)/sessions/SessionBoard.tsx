@@ -359,9 +359,9 @@ export const SessionBoardColumn = forwardRef<
           : 'unavailable';
   const dropClasses =
     dropTargetState === 'over'
-      ? 'bg-accent-foreground/10 ring-2 ring-inset ring-accent-foreground/35'
+      ? 'rounded-xl bg-accent ring-2 ring-primary'
       : dropTargetState === 'available'
-        ? 'bg-accent-foreground/[0.04] ring-1 ring-inset ring-accent-foreground/20'
+        ? 'rounded-xl bg-accent/40 ring-1 ring-input'
         : dropTargetState === 'unavailable'
           ? 'opacity-60'
           : '';
@@ -407,9 +407,9 @@ export const SessionBoardColumn = forwardRef<
         </div>
         <BasicTooltip content={filterLabel}>
           <Button
-            variant={filterActive ? 'default' : 'ghost'}
+            variant="ghost"
             size="icon"
-            className="size-6 shrink-0"
+            className={`size-6 shrink-0 ${filterActive ? 'bg-selected! text-primary!' : ''}`}
             aria-label={filterLabel}
             aria-pressed={filterActive}
             onClick={() => {
@@ -427,11 +427,11 @@ export const SessionBoardColumn = forwardRef<
       </header>
       <div
         data-session-board-card-list={column}
-        className="divide-y-2 divide-background bg-card md:min-h-0 md:flex-1 md:overflow-y-auto md:scroll-thin"
+        className="divide-y divide-border rounded-xl border border-border bg-card *:first:rounded-t-xl *:last:rounded-b-xl md:min-h-0 md:flex-1 md:overflow-y-auto md:scroll-thin"
       >
         {children}
         {count === 0 && isDropTarget ? (
-          <div className="flex min-h-20 items-center justify-center border border-dashed border-foreground/20 px-4 text-center text-xs text-muted-foreground">
+          <div className="flex min-h-20 items-center justify-center rounded-xl border border-dashed border-input px-4 text-center text-xs text-muted-foreground">
             Drop here to mark as {label}
           </div>
         ) : null}
@@ -532,7 +532,7 @@ export function SessionBoardCard({
         <div
           ref={setDragNodeRef}
           style={{ transform: dragTransform }}
-          className={`relative w-full ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
+          className={`focus-inset relative w-full ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
           {...(canDrag ? draggable.attributes : {})}
           {...(canDrag ? dragListeners : {})}
           role={canDrag ? 'group' : undefined}

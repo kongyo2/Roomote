@@ -46,7 +46,7 @@ const ADVANCED_FILTER_PARAMS = [
 ] as const;
 
 const activeFilterStyle =
-  'text-accent-foreground font-medium border-b-2 border-accent-foreground focus-visible:border-accent-foreground rounded-none';
+  'text-primary font-semibold border-b-2 border-primary rounded-none';
 const defaultFilterStyle = 'text-muted-foreground hover:text-accent-foreground';
 
 const scopeOptions = [
@@ -329,9 +329,9 @@ export function SessionsFilters({
           }
         >
           <Button
-            variant={advancedFiltersVisible ? 'default' : 'ghost'}
+            variant="ghost"
             size="sm"
-            className="size-8"
+            className={cn('size-8', advancedFiltersVisible && 'selected-tab!')}
             aria-label="Toggle advanced filters"
             aria-pressed={advancedFiltersVisible}
             disabled={hasAdvancedUrlFilters}
@@ -382,9 +382,9 @@ export function SessionsFilters({
           </form>
         ) : null}
         <Button
-          variant={isSearchActive ? 'default' : 'ghost'}
+          variant="ghost"
           size="sm"
-          className="size-8"
+          className={cn('size-8', isSearchActive && 'selected-tab!')}
           aria-label="Toggle session search"
           aria-pressed={isSearchActive}
           title="Search sessions"
@@ -401,14 +401,14 @@ export function SessionsFilters({
         >
           <Search />
         </Button>
-        <div className="flex items-center rounded-lg border border-border p-0.5">
+        <div className="flex items-center rounded-lg border border-input p-0.5">
           <Button
-            variant={view === 'list' ? 'default' : 'ghost'}
+            variant="ghost"
             size="sm"
             aria-label="List view"
             aria-pressed={view === 'list'}
             title="List view"
-            className="rounded-r-none"
+            className={cn('rounded-r-none', view === 'list' && 'selected-tab!')}
             onClick={() =>
               updateParams((params) => {
                 params.delete('view');
@@ -419,12 +419,15 @@ export function SessionsFilters({
             <List />
           </Button>
           <Button
-            variant={view === 'board' ? 'default' : 'ghost'}
+            variant="ghost"
             size="sm"
             aria-label="Board view"
             aria-pressed={view === 'board'}
             title="Board view"
-            className="rounded-l-none"
+            className={cn(
+              'rounded-l-none',
+              view === 'board' && 'selected-tab!',
+            )}
             onClick={() =>
               updateParams((params) => params.set('view', 'board'))
             }

@@ -153,8 +153,8 @@ function ProbabilityBar({
       <div
         className={
           secondary
-            ? 'absolute inset-y-0 left-0 bg-amber-500/80'
-            : 'absolute inset-y-0 left-0 bg-primary/80'
+            ? 'absolute inset-y-0 left-0 bg-warning/35'
+            : 'absolute inset-y-0 left-0 bg-info/35'
         }
         style={{ width: `${Math.round((value ?? 0) * 100)}%` }}
       />
@@ -494,9 +494,7 @@ export function JudgmentDecisionTesterPage() {
                           variant={result.ok ? 'secondary' : 'destructive'}
                         >
                           <span
-                            className={
-                              index === 1 ? 'text-amber-600' : undefined
-                            }
+                            className={index === 1 ? 'text-warning' : undefined}
                           >
                             {catalog.targets[target].label}
                           </span>

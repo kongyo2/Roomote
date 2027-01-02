@@ -1,20 +1,31 @@
 import { getSessionStatusLabel, type SessionStatus } from '@roomote/types';
 
-import { Badge } from '@/components/system';
+import {
+  Badge,
+  CircleCheck,
+  LoaderCircle,
+  type LucideIcon,
+  MessageCircleQuestionMark,
+  OctagonAlert,
+} from '@/components/system';
 
-const STATUS_VARIANTS: Record<
+const STATUS_PRESENTATION: Record<
   SessionStatus,
-  'success' | 'warning' | 'destructive' | 'secondary'
+  {
+    variant: 'info' | 'warning' | 'destructive' | 'success';
+    Icon: LucideIcon;
+    iconClassName?: string;
+  }
 > = {
-  active: 'success',
-  needs_input: 'warning',
-  blocked: 'destructive',
-  ready: 'secondary',
+  active: {
+    variant: 'info',
+    Icon: LoaderCircle,
+    iconClassName: 'animate-spin',
+  },
+  needs_input: { variant: 'warning', Icon: MessageCircleQuestionMark },
+  blocked: { variant: 'destructive', Icon: OctagonAlert },
+  ready: { variant: 'success', Icon: CircleCheck },
 };
-
-function getSessionStatusVariant(status: string) {
-  return STATUS_VARIANTS[status as SessionStatus] ?? 'secondary';
-}
 
 export function SessionStatusBadge({
   status,
@@ -23,8 +34,13 @@ export function SessionStatusBadge({
   status: string;
   className?: string;
 }) {
+  const presentation = STATUS_PRESENTATION[status as SessionStatus];
+
   return (
-    <Badge variant={getSessionStatusVariant(status)} className={className}>
+    <Badge variant={presentation?.variant ?? 'secondary'} className={className}>
+      {presentation ? (
+        <presentation.Icon className={presentation.iconClassName} />
+      ) : null}
       {getSessionStatusLabel(status)}
     </Badge>
   );

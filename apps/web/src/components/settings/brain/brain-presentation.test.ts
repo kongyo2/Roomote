@@ -64,7 +64,7 @@ describe('describeSourceStatus', () => {
   it('provides a compact status label and dot color for every state', () => {
     expect(describeSourceStatus('ingesting')).toMatchObject({
       label: 'Connected',
-      dotClassName: 'bg-emerald-500',
+      dotClassName: 'bg-success',
     });
     expect(describeSourceStatus('backfilling').label).toBe('Backfilling');
     expect(describeSourceStatus('idle').label).toBe('Waiting');

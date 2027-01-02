@@ -327,6 +327,20 @@ describe('TaskCard', () => {
     expect(screen.getByText('38 minutes ago')).toBeInTheDocument();
   });
 
+  it('marks the selected task in selection mode', () => {
+    const props = {
+      task: createTask(),
+      filterState: { hasSpecificUserFilter: false },
+      inSelectionMode: true,
+      onSelectionChange: vi.fn(),
+    };
+    const { container, rerender } = render(<TaskCard {...props} />);
+    expect(container.firstElementChild).not.toHaveClass('selected-surface');
+
+    rerender(<TaskCard {...props} isSelected />);
+    expect(container.firstElementChild).toHaveClass('selected-surface');
+  });
+
   it('opens the task when the card is clicked outside selection mode', () => {
     const { container } = render(
       <TaskCard

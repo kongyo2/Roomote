@@ -136,7 +136,7 @@ export function SessionSelection({
     <SessionSelectionContext.Provider
       value={{ active, pending, selected, toggle }}
     >
-      <div className="flex flex-wrap items-center gap-3 border-b-4 border-b-card bg-background p-4">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-background p-4">
         <div className="min-w-0 flex-1">{toolbar}</div>
         {active ? (
           <div
@@ -246,7 +246,7 @@ export function SessionSelectionRow({
     <div
       className={cn(
         className,
-        selection?.selected.has(sessionId) && 'bg-accent-foreground/10',
+        selection?.selected.has(sessionId) && 'selected-surface!',
       )}
     >
       {children}

@@ -2,8 +2,7 @@
 
 import { useMemo } from 'react';
 
-import { Checkbox, ScrollArea } from '@/components/system';
-import { PackagePlus } from 'lucide-react';
+import { Checkbox, PackagePlus, ScrollArea } from '@/components/system';
 
 type RepositorySummary = {
   id: string;

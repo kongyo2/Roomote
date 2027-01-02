@@ -119,7 +119,7 @@ function DetailsCell({
       <Link
         href={href}
         title={title}
-        className="font-medium text-primary hover:underline"
+        className="font-medium text-secondary-foreground hover:text-foreground hover:underline"
       >
         {value}
       </Link>
@@ -132,7 +132,7 @@ function DetailsCell({
       target="_blank"
       rel="noreferrer"
       title={title}
-      className="font-medium text-primary hover:underline"
+      className="font-medium text-secondary-foreground hover:text-foreground hover:underline"
     >
       {value}
     </a>
@@ -164,13 +164,13 @@ export function AnalyticsDetailsDialog({
         showCloseButton={false}
         size="max"
         className={[
-          'ph-no-capture inset-x-auto bottom-auto left-1/2 top-1/2 w-[calc(100vw-2rem)] max-h-[calc(var(--effective-viewport-height)-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-4 md:p-6',
+          'ph-no-capture inset-x-auto bottom-auto left-1/2 top-1/2 w-[calc(100vw-2rem)] max-h-[calc(var(--effective-viewport-height)-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border p-4 md:p-6',
           'overflow-hidden',
           DIALOG_WIDTH_BY_OBJECT[object],
         ].join(' ')}
       >
-        <DialogClose className="absolute top-4 right-4 rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none">
-          <X className="size-5" />
+        <DialogClose className="absolute top-4 right-4 flex size-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+          <X className="size-4" />
           <span className="sr-only">Close</span>
         </DialogClose>
 

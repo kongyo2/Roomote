@@ -385,7 +385,7 @@ export function Analytics({
         }
         onItemSelect={handleObjectChange}
       >
-        <div className="space-y-0.5 rounded-lg overflow-clip">
+        <div className="space-y-0.5 rounded-xl border border-border overflow-clip">
           <div className="overflow-hidden bg-card flex flex-row flex-wrap items-center gap-2 px-4 py-2">
             <AnalyticsFilterBar
               object={object}

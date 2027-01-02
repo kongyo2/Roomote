@@ -167,13 +167,19 @@ describe('SessionCard', () => {
     const { rerender } = render(
       <SessionCard session={session} viewerUserId="user-2" />,
     );
+    const title = () =>
+      screen.getByText('Review customer feedback', { selector: 'p' });
     expect(screen.queryByLabelText('Unread activity')).not.toBeInTheDocument();
+    expect(title()).not.toHaveClass('font-bold');
 
     rerender(<SessionCard session={session} viewerUserId="user-1" />);
-    expect(screen.getByLabelText('Unread activity')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Unread activity' }),
+    ).toBeInTheDocument();
+    expect(title()).toHaveClass('font-bold');
   });
 
-  it('only renders attention indicators for needs-input and blocked states', () => {
+  it('names every state except ready with an icon and a word', () => {
     const session = {
       id: 'session-4',
       title: 'Review status indicators',
@@ -200,8 +206,17 @@ describe('SessionCard', () => {
     const { container, rerender } = render(
       <SessionCard session={session} viewerUserId="user-1" />,
     );
-    expect(container.querySelector('.animate-spin')).not.toBeInTheDocument();
-    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+    expect(container.querySelector('.animate-spin')).toBeInTheDocument();
+    expect(screen.getByText('active')).toHaveClass('text-info');
+
+    rerender(
+      <SessionCard
+        session={session}
+        viewerUserId="user-1"
+        hideAttentionBadges
+      />,
+    );
+    expect(screen.queryByText('active')).not.toBeInTheDocument();
 
     rerender(
       <SessionCard
@@ -219,6 +234,9 @@ describe('SessionCard', () => {
       />,
     );
     expect(screen.getByText('needs input')).toHaveClass('capitalize');
+    expect(
+      screen.getByText('needs input').querySelector('svg'),
+    ).toBeInTheDocument();
 
     rerender(
       <SessionCard
@@ -227,6 +245,9 @@ describe('SessionCard', () => {
       />,
     );
     expect(screen.getByText('blocked')).toHaveClass('capitalize');
+    expect(
+      screen.getByText('blocked').querySelector('svg'),
+    ).toBeInTheDocument();
 
     rerender(
       <SessionCard

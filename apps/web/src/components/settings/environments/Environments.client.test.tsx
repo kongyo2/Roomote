@@ -451,11 +451,14 @@ describe('Environments', () => {
   it('shows a create-environment notice when there are no environments', () => {
     state.environments = [];
 
-    render(<Environments />);
+    const { container } = render(<Environments />);
 
     expect(
       screen.getByText(/Environments help Roomote verify its work\./i),
     ).toBeInTheDocument();
+    expect(
+      container.querySelector('img[src*="sandboxes.png"]'),
+    ).toHaveAttribute('alt', '');
     expect(screen.getByRole('link', { name: /add/i })).toHaveAttribute(
       'href',
       '/settings/environments/new',

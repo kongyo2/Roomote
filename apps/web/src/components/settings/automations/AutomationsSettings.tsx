@@ -42,7 +42,6 @@ import {
   type TaskTrigger,
   type TriggerableBackgroundAutomationKey,
 } from '@roomote/types';
-import { GitMergeIcon } from '@primer/octicons-react';
 
 import { useConnectSlack } from '@/hooks/slack';
 import { formatDistanceToNowCompact } from '@/lib/formatters';
@@ -118,6 +117,7 @@ import {
   DialogHeader,
   DialogTitle,
   GitMergeConflict,
+  GitMerge,
   GitPullRequest,
   Info,
   Input,
@@ -583,7 +583,7 @@ const AUTOMATION_DEFINITIONS: Record<AutomationId, AutomationDefinition> = {
     category: 'communication',
   },
   announcer: {
-    ...getAutomationDefinition('announcer', 'announcer', GitMergeIcon),
+    ...getAutomationDefinition('announcer', 'announcer', GitMerge),
     category: 'communication',
   },
   platformIssueAlerts: {
@@ -744,13 +744,13 @@ function asDate(value: Date | string | null | undefined): Date | null {
 function getAutomationRunStatusClasses(state: TaskState) {
   switch (state) {
     case 'failed':
-      return 'border-destructive/30 bg-destructive/10 text-destructive';
+      return 'border-transparent bg-destructive-soft text-destructive';
     case 'completed':
-      return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+      return 'border-transparent bg-success-soft text-success';
     case 'active':
-      return 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300';
+      return 'border-transparent bg-info-soft text-info';
     case 'canceled':
-      return 'border-border bg-muted text-muted-foreground';
+      return 'border-transparent bg-muted text-muted-foreground';
   }
 }
 
@@ -1763,7 +1763,6 @@ function AutomationCard({
             checked={iconEnabled}
             disabled={disabled || togglePending}
             aria-busy={togglePending || undefined}
-            className="border-border data-[state=unchecked]:bg-muted"
             aria-label={`${iconEnabled ? 'Disable' : 'Enable'} ${automation.label}`}
             onCheckedChange={(enabled) =>
               automationList.onToggle(automation.id, enabled)

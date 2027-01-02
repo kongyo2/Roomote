@@ -107,6 +107,7 @@ function FallbackRow({
           open={pickerOpen}
           onOpenChange={handleOpenChange}
           trigger={
+            // One width for every row, so that the buttons line up.
             <ModelReasoningPickerTrigger
               label={modelName}
               reasoningEffort={
@@ -114,7 +115,7 @@ function FallbackRow({
                 (reasoningEffort ?? modelDefaultReasoningEffort)
               }
               appearance="select"
-              className="max-w-full min-w-0"
+              className="w-full min-w-0 max-w-80 justify-start [&>svg]:ml-auto"
               disabled={disabled}
               ariaLabel={getPickerLabel(roleLabel, index)}
             />
