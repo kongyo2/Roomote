@@ -508,7 +508,7 @@ function PickerContent({
         <span className="min-w-0 flex-1 truncate flex items-center gap-2">
           <span className="size-4">
             <ArrowDownIcon
-              className={`size-4 text-current transition-opacity -rotate-90 ${selected ? 'opacity-100 animate-bounce' : 'opacity-0'}`}
+              className={`size-4 text-current transition-opacity -rotate-90 ${selected ? 'opacity-100' : 'opacity-0'}`}
             />
           </span>
           {option.displayName}
@@ -611,7 +611,12 @@ function PickerContent({
                 <span
                   key={effort}
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-1/2 z-10 h-0.5 w-2 -translate-x-1/2 translate-y-1/2 rounded-full bg-background/40"
+                  className={cn(
+                    'pointer-events-none absolute left-1/2 z-10 h-0.5 w-2 -translate-x-1/2 translate-y-1/2 rounded-full',
+                    index > effortIndex
+                      ? 'bg-foreground/40'
+                      : 'bg-background/40',
+                  )}
                   style={{
                     bottom: `calc(${position * 100}% + ${endpointOffset}px)`,
                   }}
@@ -632,7 +637,7 @@ function PickerContent({
                   : REASONING_UNAVAILABLE_LABEL
               }
               className={cn(
-                'h-full min-h-0 data-[orientation=vertical]:min-h-0 [&>span:not([data-slot])]:transition-[bottom] [&>span:not([data-slot])]:duration-300 [&>span:not([data-slot])]:ease-out motion-reduce:[&>span:not([data-slot])]:transition-none [&_[data-slot=slider-track]]:w-4 [&_[data-slot=slider-track]]:border [&_[data-slot=slider-track]]:border-input [&_[data-slot=slider-track]]:bg-input [&_[data-slot=slider-thumb]]:size-7 [&_[data-slot=slider-thumb]]:border-2',
+                'h-full min-h-0 data-[orientation=vertical]:min-h-0 [&>span:not([data-slot])]:transition-[bottom] [&>span:not([data-slot])]:duration-300 [&>span:not([data-slot])]:ease-out motion-reduce:[&>span:not([data-slot])]:transition-none [&_[data-slot=slider-track]]:w-4 [&_[data-slot=slider-track]]:border [&_[data-slot=slider-track]]:border-input [&_[data-slot=slider-track]]:bg-muted [&_[data-slot=slider-thumb]]:size-7 [&_[data-slot=slider-thumb]]:border-2',
                 reasoningUnavailable
                   ? '[&_[data-slot=slider-range]]:bg-transparent [&_[data-slot=slider-thumb]]:border-input [&_[data-slot=slider-thumb]]:hover:ring-0'
                   : '[&_[data-slot=slider-range]]:bg-primary [&_[data-slot=slider-thumb]]:border-primary',
