@@ -8,7 +8,7 @@ import {
   within,
   waitFor,
 } from '@testing-library/react';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import {
   ACP_ENVELOPE_EVENT_TYPES,
   SETUP_RECEIPT_INPUT_KIND,
@@ -95,6 +95,7 @@ const {
   authenticatedUserState,
   invalidateQueries,
   fetchOlderMessages,
+  fetchMessages,
 } = vi.hoisted(() => ({
   replyMutate: vi.fn(),
   deleteQueuedMessageMutate: vi.fn(),
@@ -135,6 +136,7 @@ const {
   },
   invalidateQueries: vi.fn(),
   fetchOlderMessages: vi.fn(),
+  fetchMessages: vi.fn(),
   liveVoiceState: {
     active: false,
     status: 'idle' as
@@ -216,8 +218,9 @@ vi.mock('@/hooks/useNarrationMode', () => ({
   useNarrationMode: () => ({ enabled: narrationState.enabled }),
 }));
 
-vi.mock('@/trpc/client', () => ({
-  useTRPCClient: () => ({
+vi.mock('@/trpc/client', () => {
+  // The app shares one client, so its identity survives re-renders.
+  const trpcClient = {
     fastSessions: {
       tasks: {
         queryKey: (input: unknown) => ['fastSessions.tasks', input],
@@ -229,6 +232,7 @@ vi.mock('@/trpc/client', () => ({
       startGoal: { mutate: startGoalMutate },
       reviewAction: { mutate: reviewActionMutate },
       updateModelSelection: { mutate: updateModelSelectionMutate },
+      messages: { query: fetchMessages },
       olderMessages: { query: fetchOlderMessages },
     },
     voice: {
@@ -236,44 +240,50 @@ vi.mock('@/trpc/client', () => ({
       recordTurn: { mutate: recordVoiceTurnMutate },
       recordCallEvent: { mutate: recordVoiceCallEventMutate },
     },
-  }),
-  useTRPC: () => ({
-    sessions: {
-      list: {
-        queryKey: () => ['sessions.list'],
+  };
+  return {
+    useTRPCClient: () => trpcClient,
+    useTRPC: () => ({
+      sessions: {
+        list: {
+          queryKey: () => ['sessions.list'],
+        },
       },
-    },
-    slack: {
-      resolveUsers: {
-        queryOptions: (input: unknown) => ({
-          queryKey: ['slack.resolveUsers', input],
-        }),
+      slack: {
+        resolveUsers: {
+          queryOptions: (input: unknown) => ({
+            queryKey: ['slack.resolveUsers', input],
+          }),
+        },
       },
-    },
-    fastSessions: {
-      tasks: {
-        queryKey: (input: unknown) => ['fastSessions.tasks', input],
+      fastSessions: {
+        tasks: {
+          queryKey: (input: unknown) => ['fastSessions.tasks', input],
+        },
+        composerSuggestion: {
+          queryOptions: (
+            input: unknown,
+            options?: Record<string, unknown>,
+          ) => ({
+            ...options,
+            queryKey: ['fastSessions.composerSuggestion', input],
+            queryFn: async () => ({ suggestion: null, messageCount: 0 }),
+          }),
+        },
       },
-      composerSuggestion: {
-        queryOptions: (input: unknown, options?: Record<string, unknown>) => ({
-          ...options,
-          queryKey: ['fastSessions.composerSuggestion', input],
-          queryFn: async () => ({ suggestion: null, messageCount: 0 }),
-        }),
+      sandboxSession: {
+        byTaskId: {
+          queryKey: (input: unknown) => ['sandboxSession.byTaskId', input],
+        },
       },
-    },
-    sandboxSession: {
-      byTaskId: {
-        queryKey: (input: unknown) => ['sandboxSession.byTaskId', input],
+      artifacts: {
+        forTask: {
+          queryKey: (input: unknown) => ['artifacts.forTask', input],
+        },
       },
-    },
-    artifacts: {
-      forTask: {
-        queryKey: (input: unknown) => ['artifacts.forTask', input],
-      },
-    },
-  }),
-}));
+    }),
+  };
+});
 
 // The session composer's suggestion query needs no QueryClientProvider here;
 // these tests exercise the transcript, not suggestions.
@@ -483,6 +493,8 @@ beforeEach(() => {
   invalidateQueries.mockReset();
   invalidateQueries.mockResolvedValue(undefined);
   fetchOlderMessages.mockReset();
+  fetchMessages.mockReset();
+  fetchMessages.mockRejectedValue(new Error('offline'));
   voiceStatusQuery.mockReset();
   voiceStatusQuery.mockResolvedValue({ enabled: false });
   recordVoiceTurnMutate.mockReset();
@@ -3373,11 +3385,12 @@ describe('FastSessionTranscript', () => {
       expect.objectContaining({
         sessionId: 'session-1',
         text: 'Follow up question',
-        model: null,
-        reasoningEffort: null,
         clientMessageId: expect.any(String),
       }),
     );
+    // The session's stored model applies, not the one this page loaded with.
+    expect(replyMutate.mock.calls[0]![0]).not.toHaveProperty('model');
+    expect(replyMutate.mock.calls[0]![0]).not.toHaveProperty('reasoningEffort');
   });
 
   it('keeps a durably queued admission out of the transcript until delivery', async () => {
@@ -3994,7 +4007,7 @@ describe('FastSessionTranscript', () => {
     );
   });
 
-  it('persists model selections immediately and uses them for the next reply', async () => {
+  it('saves model selections immediately and leaves them out of the next reply', async () => {
     updateModelSelectionMutate.mockResolvedValue({ success: true });
     replyMutate.mockResolvedValue({ success: true });
 
@@ -4035,12 +4048,12 @@ describe('FastSessionTranscript', () => {
         expect.objectContaining({
           sessionId: 'session-1',
           text: 'Use these settings',
-          model: 'openrouter/z-ai/glm-5.2',
-          reasoningEffort: 'high',
           clientMessageId: expect.any(String),
         }),
       );
     });
+    expect(replyMutate.mock.calls[0]![0]).not.toHaveProperty('model');
+    expect(replyMutate.mock.calls[0]![0]).not.toHaveProperty('reasoningEffort');
   });
 
   it('persists clearing the session model override', async () => {
@@ -4085,8 +4098,7 @@ describe('FastSessionTranscript', () => {
       screen.getByRole('button', { name: 'Use combined selection' }),
     );
 
-    // Both values update together so the voice-turn selection ref never
-    // observes a stale intermediate model or effort.
+    // Both values update together, in one save.
     expect(screen.getByTestId('session-model')).toHaveTextContent(
       'openrouter/anthropic/claude-fable-5',
     );
@@ -4134,11 +4146,236 @@ describe('FastSessionTranscript', () => {
         expect.objectContaining({
           sessionId: 'session-1',
           text: 'Wait for the model save',
-          model: 'openrouter/z-ai/glm-5.2',
-          reasoningEffort: null,
           clientMessageId: expect.any(String),
         }),
       );
+    });
+  });
+
+  describe('model chosen by the server', () => {
+    const fallbackNotice = (
+      id: string,
+      ts: number,
+      fromModelId: string,
+      toModelId: string,
+      role = 'orchestration',
+    ) => {
+      const message = textMessage({
+        id,
+        role: 'assistant',
+        text: `Switched to ${toModelId}`,
+        ts,
+      });
+      const modelFallbackNotice = {
+        role,
+        trigger: 'immediate',
+        fromProvider: 'Provider',
+        fromModelId,
+        errorSummary: `${fromModelId} rejected the request`,
+        toProvider: 'Provider',
+        toModelId,
+        toReasoningEffort: null,
+      };
+      return {
+        ...message,
+        metadata: { ...message.metadata, modelFallbackNotice },
+        payload: { modelFallbackNotice },
+      };
+    };
+    const renderSession = (
+      props: Partial<ComponentProps<typeof FastSessionTranscript>> = {},
+    ) =>
+      render(
+        <FastSessionTranscript
+          sessionId="session-1"
+          initialMessages={[
+            textMessage({ id: 'user-1', role: 'user', text: 'Hi', ts: 1 }),
+            textMessage({
+              id: 'assistant-1',
+              role: 'assistant',
+              text: 'Hello',
+              ts: 2,
+            }),
+          ]}
+          sessionModel="provider/a"
+          canReply
+          {...props}
+        />,
+      );
+    const emit = (type: string, data: unknown) =>
+      act(async () => FakeEventSource.instances[0]!.emit(type, data));
+    const startTurn = async () => {
+      // The first frame only reports the state the page was opened in.
+      await emit('session', { conversationResponding: false });
+      await emit('session', { conversationResponding: true });
+    };
+    const endTurn = () => emit('session', { conversationResponding: false });
+
+    it('shows the model the session moved to once the turn ends', async () => {
+      fetchMessages.mockResolvedValue({
+        model: 'provider/b',
+        reasoningEffort: 'high',
+      });
+      renderSession();
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'provider/a',
+      );
+      await startTurn();
+      expect(fetchMessages).not.toHaveBeenCalled();
+
+      await endTurn();
+
+      expect(fetchMessages).toHaveBeenCalledExactlyOnceWith({
+        sessionId: 'session-1',
+      });
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'provider/b',
+      );
+      expect(screen.getByTestId('session-reasoning')).toHaveTextContent('high');
+    });
+
+    it('shows a fallback as soon as its notice arrives during a turn', async () => {
+      fetchMessages.mockResolvedValue({
+        model: 'provider/b',
+        reasoningEffort: null,
+      });
+      const known = fallbackNotice('notice-0', 1, 'provider/z', 'provider/a');
+      renderSession({ initialMessages: [known] });
+      await startTurn();
+      // A replayed notice and another role's fallback do not move the session.
+      await emit('messages', {
+        messages: [
+          known,
+          fallbackNotice('notice-1', 2, 'provider/x', 'provider/y', 'coding'),
+        ],
+      });
+      expect(fetchMessages).not.toHaveBeenCalled();
+
+      await emit('messages', {
+        messages: [fallbackNotice('notice-2', 3, 'provider/a', 'provider/b')],
+      });
+
+      expect(fetchMessages).toHaveBeenCalledOnce();
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'provider/b',
+      );
+    });
+
+    it('keeps a choice made while the stored model is being read', async () => {
+      let resolveStale!: (value: unknown) => void;
+      fetchMessages
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            resolveStale = resolve;
+          }),
+        )
+        .mockResolvedValue({
+          model: 'openrouter/z-ai/glm-5.2',
+          reasoningEffort: null,
+        });
+      updateModelSelectionMutate.mockResolvedValue({ success: true });
+      renderSession();
+      await startTurn();
+      await endTurn();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Use GLM 5.2' }));
+      await act(async () =>
+        resolveStale({ model: 'provider/b', reasoningEffort: null }),
+      );
+
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'openrouter/z-ai/glm-5.2',
+      );
+      await waitFor(() => expect(fetchMessages).toHaveBeenCalledTimes(2));
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'openrouter/z-ai/glm-5.2',
+      );
+    });
+
+    it('returns to the model it was opened with after a choice was replaced', async () => {
+      fetchMessages.mockResolvedValue({
+        model: 'provider/a',
+        reasoningEffort: null,
+      });
+      updateModelSelectionMutate.mockResolvedValue({ success: true });
+      renderSession();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Use GLM 5.2' }));
+      });
+      await startTurn();
+      await endTurn();
+
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'provider/a',
+      );
+    });
+
+    it('returns to the previous model and sends again when a choice cannot be saved', async () => {
+      updateModelSelectionMutate.mockRejectedValue(new Error('offline'));
+      replyMutate.mockResolvedValue({ success: true });
+      renderSession();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Use GLM 5.2' }));
+      });
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'provider/a',
+      );
+
+      const input = screen.getByPlaceholderText('Message agent');
+      fireEvent.change(input, { target: { value: 'Carry on' } });
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', charCode: 13 });
+      await waitFor(() => expect(replyMutate).toHaveBeenCalledOnce());
+    });
+
+    it('reads the stored model when the page is rendered with another one', async () => {
+      fetchMessages.mockResolvedValue({
+        model: 'provider/b',
+        reasoningEffort: null,
+      });
+      const { rerender } = renderSession();
+      await act(async () =>
+        rerender(
+          <FastSessionTranscript
+            sessionId="session-1"
+            initialMessages={[]}
+            sessionModel="provider/b"
+            canReply
+          />,
+        ),
+      );
+
+      expect(fetchMessages).toHaveBeenCalledOnce();
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'provider/b',
+      );
+    });
+
+    it('keeps the shown model when it cannot be read', async () => {
+      renderSession();
+      await startTurn();
+      await endTurn();
+
+      expect(fetchMessages).toHaveBeenCalledOnce();
+      expect(screen.getByTestId('session-model')).toHaveTextContent(
+        'provider/a',
+      );
+    });
+
+    it('shows one row per fallback in the order they happened', () => {
+      renderSession({
+        initialMessages: [
+          fallbackNotice('notice-1', 1, 'provider/a', 'provider/b'),
+          fallbackNotice('notice-2', 2, 'provider/b', 'provider/c'),
+        ],
+      });
+
+      const rows = screen.getAllByTestId('model-fallback-notice');
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        fireEvent.click(within(row).getByRole('button'));
+      }
+      expect(rows[0]).toHaveTextContent('Switched to: provider/b');
+      expect(rows[1]).toHaveTextContent('Switched to: provider/c');
     });
   });
 
@@ -4167,8 +4404,6 @@ describe('FastSessionTranscript', () => {
           sessionId: 'session-1',
           text: '',
           images: ['data:image/png;base64,image-1'],
-          model: null,
-          reasoningEffort: null,
           clientMessageId: expect.any(String),
         }),
       );
@@ -4230,7 +4465,7 @@ describe('FastSessionTranscript', () => {
     };
     const retryButton = () => screen.queryByRole('button', { name: 'Retry' });
 
-    it('retries once with the current model and a stable id', async () => {
+    it('retries once on the stored model with a stable id', async () => {
       replyMutate.mockResolvedValue({ success: true, admission: 'turn' });
       render(
         <FastSessionTranscript
@@ -4249,8 +4484,6 @@ describe('FastSessionTranscript', () => {
         sessionId,
         clientMessageId: failedMessageId,
         text: 'Try that setup step again.',
-        model: 'openrouter/z-ai/glm-5.2',
-        reasoningEffort: 'high',
       });
       // The mutation is mocked, so check the server would accept the input.
       expect(
@@ -4261,6 +4494,33 @@ describe('FastSessionTranscript', () => {
         await screen.findByText('Try that setup step again.'),
       ).toBeInTheDocument();
       expect(retryButton()).toBeNull();
+    });
+
+    it('waits for a model choice to be saved', async () => {
+      let resolveModelUpdate!: (value: { success: true }) => void;
+      updateModelSelectionMutate.mockReturnValue(
+        new Promise((resolve) => {
+          resolveModelUpdate = resolve;
+        }),
+      );
+      replyMutate.mockResolvedValue({ success: true, admission: 'turn' });
+      render(
+        <FastSessionTranscript
+          sessionId={sessionId}
+          initialMessages={[failedSetupMessage()]}
+          canReply
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Use GLM 5.2' }));
+      expect(retryButton()).toBeDisabled();
+      fireEvent.click(retryButton()!);
+      expect(replyMutate).not.toHaveBeenCalled();
+
+      await act(async () => resolveModelUpdate({ success: true }));
+      expect(retryButton()).toBeEnabled();
+      fireEvent.click(retryButton()!);
+      await waitFor(() => expect(replyMutate).toHaveBeenCalledOnce());
     });
 
     it('keeps the action available when the retry cannot be sent', async () => {
@@ -4878,6 +5138,37 @@ describe('FastSessionTranscript', () => {
 
       releaseLease();
       await waitFor(() => expect(replyMutate).toHaveBeenCalledOnce());
+    });
+
+    it('holds a spoken request until a model choice is saved', async () => {
+      let resolveModelUpdate!: (value: { success: true }) => void;
+      updateModelSelectionMutate.mockReturnValue(
+        new Promise((resolve) => {
+          resolveModelUpdate = resolve;
+        }),
+      );
+      replyMutate.mockResolvedValue({ success: true });
+      render(
+        <FastSessionTranscript
+          sessionId="session-1"
+          initialMessages={[]}
+          canReply
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Use GLM 5.2' }));
+      await act(async () => {
+        liveVoiceState.onUtterance?.('Check the build', 'item_1');
+      });
+      expect(waitForVoiceCallLease).not.toHaveBeenCalled();
+      expect(replyMutate).not.toHaveBeenCalled();
+
+      await act(async () => resolveModelUpdate({ success: true }));
+      await waitFor(() => expect(replyMutate).toHaveBeenCalledOnce());
+      expect(replyMutate.mock.calls[0]![0]).toMatchObject({
+        text: 'Check the build',
+      });
+      expect(replyMutate.mock.calls[0]![0]).not.toHaveProperty('model');
     });
 
     it('reads the answer to a spoken request to Live as it streams, and leaves typed replies on screen', async () => {

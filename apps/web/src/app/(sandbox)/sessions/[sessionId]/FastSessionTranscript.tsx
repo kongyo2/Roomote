@@ -19,6 +19,7 @@ import {
   SETUP_RECEIPT_INPUT_KIND,
   formatRequestUserInputResponseText,
   getImageUrisFromContentBlocks,
+  getModelFallbackNoticeFromMessageData,
   getTextFromContentBlocks,
   inferAcpMessageKind,
   parseAcpRequestUserInputPayload,
@@ -48,6 +49,7 @@ import {
   MessageContent,
   MessageUiOptionsProvider,
   Shimmer,
+  type PromptInputMessage,
 } from '@/components/ai-elements';
 import { type SlackMentionScope } from '@/components/ai-elements/slack-mention-context';
 import {
@@ -66,11 +68,7 @@ import { useLiveVoice } from '@/hooks/useLiveVoice';
 import { useSessionVoiceCallLease } from '@/hooks/useSessionVoiceCallLease';
 import { useSessionNavigationState } from '@/hooks/useSessionNavigationState';
 import { useVoiceEnabled } from '@/hooks/useVoiceEnabled';
-import {
-  SessionPromptInput,
-  type SessionModelSelection,
-  type SessionPromptSubmission,
-} from './SessionPromptInput';
+import { SessionPromptInput } from './SessionPromptInput';
 import {
   SessionQueuedMessageList,
   type SessionQueuedMessage,
@@ -112,6 +110,7 @@ import { PendingIntegrationKeys } from '@/components/sessions/PendingIntegration
 import { PendingIntegrationToolApprovals } from '@/components/sessions/PendingIntegrationToolApprovals';
 import { useSessionIntegrationToolApprovals } from '@/hooks/useSessionIntegrationToolApprovals';
 import { openIntegrationKeyDialog } from '@/components/sessions/integration-key-dialog';
+import { useSessionModelSelection } from './use-session-model-selection';
 import { useSessionTitlePropagation } from './use-session-title-propagation';
 import { MemorySavedMessage } from '@/components/ai-elements/MemorySavedMessage';
 
@@ -705,7 +704,17 @@ export function FastSessionTranscript({
   const taskStateRevision = useSessionTaskStateRevision();
   const { enabled: narrationModeEnabled } = useNarrationMode();
   const displayMode = narrationModeEnabled ? 'narration' : 'default';
-  const effectiveSessionModel = sessionModel ?? defaultModelId;
+  const {
+    selection: modelSelection,
+    isSaving: isSavingModelSelection,
+    updateSelection: updateModelSelection,
+    refresh: refreshModelSelection,
+  } = useSessionModelSelection({
+    sessionId,
+    model: sessionModel,
+    reasoningEffort: sessionReasoningEffort,
+  });
+  const effectiveSessionModel = modelSelection.model ?? defaultModelId;
   const slackMentionScope = useMemo<SlackMentionScope>(
     () => ({ kind: 'session', sessionId }),
     [sessionId],
@@ -844,6 +853,17 @@ export function FastSessionTranscript({
           (responding !== true || canonicalMessages.length > 0)
         ) {
           setConversationResponding(responding);
+        }
+        // A turn can keep running long after the session moved to a fallback
+        // model, so the picker follows the notice, not the end of the turn.
+        if (
+          canonicalMessages.some(
+            (message) =>
+              getModelFallbackNoticeFromMessageData(message.metadata)?.role ===
+              'orchestration',
+          )
+        ) {
+          refreshModelSelection();
         }
         const canonicalUserMessages = canonicalMessages.filter(
           (message) => message.role === 'user',
@@ -1092,6 +1112,7 @@ export function FastSessionTranscript({
     initialStreamCursor,
     clearStreamMessages,
     getStreamService,
+    refreshModelSelection,
     replaceOptimisticMessages,
     replaceStreamMessages,
   ]);
@@ -1610,7 +1631,7 @@ export function FastSessionTranscript({
   const streamTurnIdsRef = useRef(new Map<string, string>());
   const sendReply = useCallback(
     async (
-      message: SessionPromptSubmission,
+      message: PromptInputMessage,
       options?: {
         voiceDelegationId?: string | null;
         clientMessageId?: string;
@@ -1669,6 +1690,8 @@ export function FastSessionTranscript({
           userImageUrl: currentUser?.imageUrl ?? null,
           createdAt: new Date(),
         };
+        // The reply carries no model: the session's stored choice applies,
+        // which the server may have changed since this page loaded.
         const result = await trpcClient.fastSessions.reply.mutate({
           sessionId,
           clientMessageId,
@@ -1680,8 +1703,6 @@ export function FastSessionTranscript({
           ...(prepared.attachmentTexts?.length
             ? { attachmentTexts: prepared.attachmentTexts }
             : {}),
-          model: message.model ?? null,
-          reasoningEffort: message.reasoningEffort ?? null,
         });
 
         if (result?.admission === 'queued') {
@@ -1843,10 +1864,6 @@ export function FastSessionTranscript({
   // --- Live voice conversation -------------------------------------------
 
   const voiceEnabled = useVoiceEnabled();
-  const modelSelectionRef = useRef<SessionModelSelection>({
-    model: sessionModel,
-    reasoningEffort: sessionReasoningEffort,
-  });
   /** Assistant messages at or before this ts predate the conversation. */
   const voiceCutoffTsRef = useRef(0);
   /** Persisted assistant messages already returned to the Live conversation. */
@@ -1906,9 +1923,10 @@ export function FastSessionTranscript({
   );
 
   // Utterances queue rather than dropping when one lands while the previous
-  // reply is still in flight; the queue drains as each send settles.
+  // reply is still in flight; the queue drains as each send settles. A model
+  // choice still being saved holds the queue too, so the request runs on it.
   useEffect(() => {
-    if (isSending) {
+    if (isSending || isSavingModelSelection) {
       return;
     }
 
@@ -1921,21 +1939,27 @@ export function FastSessionTranscript({
     void waitForVoiceCallLease()
       .then(() =>
         sendReply(
-          {
-            text: next.text,
-            files: [],
-            model: modelSelectionRef.current.model,
-            reasoningEffort: modelSelectionRef.current.reasoningEffort,
-          },
+          { text: next.text, files: [] },
           { voiceDelegationId: next.delegationId },
         ),
       )
       .finally(() => {
         setVoiceRequestsInFlight((count) => Math.max(0, count - 1));
       });
-  }, [isSending, utteranceQueueVersion, sendReply, waitForVoiceCallLease]);
+  }, [
+    isSending,
+    isSavingModelSelection,
+    utteranceQueueVersion,
+    sendReply,
+    waitForVoiceCallLease,
+  ]);
 
   const agentWorking = transcriptWorking;
+  const wasAgentWorkingRef = useRef(agentWorking);
+  useEffect(() => {
+    if (wasAgentWorkingRef.current && !agentWorking) refreshModelSelection();
+    wasAgentWorkingRef.current = agentWorking;
+  }, [agentWorking, refreshModelSelection]);
   const liveVoiceActive = liveVoice.active;
   const speakRef = useRef(liveVoice.speak);
   speakRef.current = liveVoice.speak;
@@ -2390,15 +2414,10 @@ export function FastSessionTranscript({
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={isSavingModelSelection}
                   onClick={() =>
                     void sendReply(
-                      {
-                        text: 'Try that setup step again.',
-                        files: [],
-                        model: modelSelectionRef.current.model,
-                        reasoningEffort:
-                          modelSelectionRef.current.reasoningEffort,
-                      },
+                      { text: 'Try that setup step again.', files: [] },
                       // The failed row's own id (a GUID, as the reply input
                       // requires), so repeated attempts to send the same retry
                       // are admitted once.
@@ -2452,8 +2471,11 @@ export function FastSessionTranscript({
               onSteerQueuedMessage={steerQueuedMessage}
               onStop={() => void stopSession()}
               isStopping={isStopping}
-              initialModel={sessionModel}
-              initialReasoningEffort={sessionReasoningEffort}
+              modelSelection={modelSelection}
+              isSavingModelSelection={isSavingModelSelection}
+              onModelSelectionChange={(changes) =>
+                void updateModelSelection(changes)
+              }
               defaultModelId={defaultModelId}
               defaultReasoningEffort={defaultReasoningEffort}
               voice={
@@ -2477,9 +2499,6 @@ export function FastSessionTranscript({
                     }
                   : undefined
               }
-              onModelSelectionChange={(selection) => {
-                modelSelectionRef.current = selection;
-              }}
               toolApprovalsSessionId={secretSessionId}
             />
             {replyError ? (

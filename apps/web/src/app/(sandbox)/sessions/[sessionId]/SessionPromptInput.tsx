@@ -55,16 +55,7 @@ import {
   type SessionQueuedMessageSteerOutcome,
 } from './SessionQueuedMessageList';
 import { SessionWakeups } from './SessionWakeups';
-
-export type SessionPromptSubmission = PromptInputMessage & {
-  model: string | null;
-  reasoningEffort: ReasoningEffort | null;
-};
-
-export type SessionModelSelection = {
-  model: string | null;
-  reasoningEffort: ReasoningEffort | null;
-};
+import type { SessionModelSelection } from './use-session-model-selection';
 
 type SessionVoiceControls = {
   /** Whether the deployment has voice configured at all. */
@@ -256,17 +247,17 @@ export function SessionPromptInput({
   onSteerQueuedMessage,
   onStop,
   isStopping = false,
-  initialModel = null,
-  initialReasoningEffort = null,
+  modelSelection,
+  isSavingModelSelection,
+  onModelSelectionChange,
   defaultModelId = null,
   defaultReasoningEffort = null,
   voice,
-  onModelSelectionChange,
   toolApprovalsSessionId,
 }: {
   sessionId: string;
   isBusy: boolean;
-  onSend: (submission: SessionPromptSubmission) => Promise<boolean>;
+  onSend: (message: PromptInputMessage) => Promise<boolean>;
   /** Persisted user/assistant messages with text; gates suggestions. */
   historyMessageCount?: number;
   /** Persisted assistant messages with text; each completed agent turn
@@ -293,14 +284,14 @@ export function SessionPromptInput({
   ) => Promise<SessionQueuedMessageSteerOutcome>;
   onStop?: () => void;
   isStopping?: boolean;
-  initialModel?: string | null;
-  initialReasoningEffort?: ReasoningEffort | null;
+  modelSelection: SessionModelSelection;
+  /** True while a model choice is being saved; a reply runs on the stored
+   * model, so nothing is sent until the save settles. */
+  isSavingModelSelection: boolean;
+  onModelSelectionChange: (changes: Partial<SessionModelSelection>) => void;
   defaultModelId?: string | null;
   defaultReasoningEffort?: ReasoningEffort | null;
   voice?: SessionVoiceControls;
-  /** Keeps the parent's view of the picker current, so voice utterances
-   * round-trip the same model selection a typed reply would. */
-  onModelSelectionChange?: (selection: SessionModelSelection) => void;
   /** The unified session, when the viewer owns it and may pick its tool
    * approvals mode. */
   toolApprovalsSessionId?: string;
@@ -313,11 +304,6 @@ export function SessionPromptInput({
     () => !navigationState?.consumeSessionSwitch(sessionId),
   );
   const [isTextareaFocused, setIsTextareaFocused] = useState(false);
-  const [model, setModel] = useState(initialModel ?? '');
-  const [reasoningEffort, setReasoningEffort] =
-    useState<ReasoningEffort | null>(initialReasoningEffort);
-  const [isUpdatingModelSelection, setIsUpdatingModelSelection] =
-    useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   useAutoFocusOnce(textareaRef, !isBusy && shouldAutoFocus);
   const voiceDictation = useVoiceDictation({
@@ -360,7 +346,7 @@ export function SessionPromptInput({
     handleSuggestionPointerDown,
   } = useGhostSuggestion({
     suggestion,
-    active: !prompt && !isBusy && !isUpdatingModelSelection && !agentWorking,
+    active: !prompt && !isBusy && !isSavingModelSelection && !agentWorking,
     surface: 'session',
     onAccept: (text) => setPrompt(text),
   });
@@ -371,7 +357,7 @@ export function SessionPromptInput({
   });
 
   const handleSubmit = async (message: PromptInputMessage) => {
-    if (isBusy || isUpdatingModelSelection) {
+    if (isBusy || isSavingModelSelection) {
       return false;
     }
 
@@ -400,13 +386,7 @@ export function SessionPromptInput({
       toast.success(`Pursuing goal: ${objective}`);
       sent = true;
     } else {
-      // Always send the current picker state: it round-trips the persisted
-      // choice and clears it when the picker is reset to the default.
-      sent = await onSend({
-        ...message,
-        model: model || null,
-        reasoningEffort,
-      });
+      sent = await onSend(message);
     }
     if (sent) {
       setPrompt('');
@@ -414,88 +394,7 @@ export function SessionPromptInput({
     return sent;
   };
 
-  const updateModelSelection = async (
-    next: { model?: string | null; reasoningEffort?: ReasoningEffort | null },
-    rollback: () => void,
-  ) => {
-    setIsUpdatingModelSelection(true);
-    try {
-      await trpcClient.fastSessions.updateModelSelection.mutate({
-        sessionId,
-        ...next,
-      });
-    } catch (error) {
-      rollback();
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Failed to update the model settings',
-      );
-    } finally {
-      setIsUpdatingModelSelection(false);
-    }
-  };
-
-  const handleModelChange = (nextModel: string) => {
-    const previousModel = model;
-    setModel(nextModel);
-    onModelSelectionChange?.({ model: nextModel || null, reasoningEffort });
-    void updateModelSelection({ model: nextModel || null }, () => {
-      setModel(previousModel);
-      onModelSelectionChange?.({
-        model: previousModel || null,
-        reasoningEffort,
-      });
-    });
-  };
-
-  const handleReasoningEffortChange = (
-    nextReasoningEffort: ReasoningEffort | null,
-  ) => {
-    const previousReasoningEffort = reasoningEffort;
-    setReasoningEffort(nextReasoningEffort);
-    onModelSelectionChange?.({
-      model: model || null,
-      reasoningEffort: nextReasoningEffort,
-    });
-    void updateModelSelection({ reasoningEffort: nextReasoningEffort }, () => {
-      setReasoningEffort(previousReasoningEffort);
-      onModelSelectionChange?.({
-        model: model || null,
-        reasoningEffort: previousReasoningEffort,
-      });
-    });
-  };
-
-  const handleModelSelectionChange = (selection: {
-    model: string;
-    reasoningEffort: ReasoningEffort | null;
-  }) => {
-    // The picker emits model and effort together (a model switch can
-    // normalize the effort); applying both atomically keeps the voice-turn
-    // selection ref from observing a stale intermediate model.
-    const previousModel = model;
-    const previousReasoningEffort = reasoningEffort;
-    setModel(selection.model);
-    setReasoningEffort(selection.reasoningEffort);
-    onModelSelectionChange?.(selection);
-    void updateModelSelection(
-      {
-        model: selection.model || null,
-        reasoningEffort: selection.reasoningEffort,
-      },
-      () => {
-        setModel(previousModel);
-        setReasoningEffort(previousReasoningEffort);
-        onModelSelectionChange?.({
-          model: previousModel || null,
-          reasoningEffort: previousReasoningEffort,
-        });
-      },
-    );
-  };
-
-  const controlsDisabled = isBusy || isUpdatingModelSelection;
+  const controlsDisabled = isBusy || isSavingModelSelection;
 
   return (
     <div className="mx-auto w-full max-w-4xl">
@@ -575,11 +474,22 @@ export function SessionPromptInput({
                 </PromptInputActionMenuContent>
               </PromptInputActionMenu>
               <SessionModelSwitcher
-                model={model}
-                onModelChange={handleModelChange}
-                reasoningEffort={reasoningEffort}
-                onReasoningEffortChange={handleReasoningEffortChange}
-                onModelSelectionChange={handleModelSelectionChange}
+                model={modelSelection.model ?? ''}
+                onModelChange={(model) =>
+                  onModelSelectionChange({ model: model || null })
+                }
+                reasoningEffort={modelSelection.reasoningEffort}
+                onReasoningEffortChange={(reasoningEffort) =>
+                  onModelSelectionChange({ reasoningEffort })
+                }
+                // A model switch can normalize the effort, so both are saved
+                // together.
+                onModelSelectionChange={({ model, reasoningEffort }) =>
+                  onModelSelectionChange({
+                    model: model || null,
+                    reasoningEffort,
+                  })
+                }
                 defaultModelId={defaultModelId}
                 defaultReasoningEffort={defaultReasoningEffort}
                 disabled={controlsDisabled}
