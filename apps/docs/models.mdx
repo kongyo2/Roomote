@@ -791,10 +791,13 @@ deployment. It helps admins compare models without relying on stale defaults.
   model handles images separately.
 - **A model works from one provider but not another.** Check provider-specific
   credentials, rate limits, model availability, and model ID prefix.
-- **A task switched to a fallback model.** The transcript has one row per switch,
-  and the newest row shows the active model. Check the credits, credentials, and
-  model availability of each provider that failed. The current task stays on the
-  fallback; a new task starts on the configured default.
+- **A task switched to a fallback model.** The transcript has one row per switch.
+  Expand a row to see which role switched, the model that failed, and its
+  replacement. A switch of a subagent role, such as explore, leaves the task's own
+  model unchanged: the newest row for the coding model, or the code review model
+  in a review, shows the active one unless someone changed it since. Check the
+  credits, credentials, and model availability of each provider that failed. The
+  current task stays on the fallback; a new task starts on the configured default.
 - **Work stops with "You seem to have run out of credits".** The provider
   reported that the account has no remaining credits or quota, or that a
   ChatGPT subscription reached its usage limit. If that role has an enabled

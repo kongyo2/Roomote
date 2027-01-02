@@ -199,10 +199,14 @@ describe('AcpTextMessage', () => {
   });
 
   it('renders each model switch as its own row, in order', () => {
-    const fallbackNotice = (from: string, to: string) =>
+    const fallbackNotice = (
+      role: 'coding' | 'explore',
+      from: string,
+      to: string,
+    ) =>
       noticeMessage(`${from}-${to}`, {
         [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: {
-          role: 'coding',
+          role,
           trigger: 'immediate',
           fromProvider: from,
           fromModelId: `${from}/model`,
@@ -215,14 +219,18 @@ describe('AcpTextMessage', () => {
 
     render(
       <>
-        <AcpTextMessage msg={fallbackNotice('a', 'b')} />
-        <AcpTextMessage msg={fallbackNotice('b', 'c')} />
+        <AcpTextMessage msg={fallbackNotice('coding', 'a', 'b')} />
+        <AcpTextMessage msg={fallbackNotice('explore', 'b', 'c')} />
       </>,
     );
 
     const rows = screen.getAllByTestId('model-fallback-notice');
     expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Role: coding');
+    expect(rows[0]).toHaveTextContent('Failed model: a/model');
     expect(rows[0]).toHaveTextContent('Switched to: b/model');
+    expect(rows[1]).toHaveTextContent('Role: explore');
+    expect(rows[1]).toHaveTextContent('Failed model: b/model');
     expect(rows[1]).toHaveTextContent('Switched to: c/model');
   });
 
