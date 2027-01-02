@@ -66,7 +66,14 @@ export function SetupLayoutClient({ children }: { children: React.ReactNode }) {
   return (
     <SetupDocsContentProvider setContent={setDocsContent}>
       <div className="notranslate text-foreground relative min-h-viewport w-full overflow-hidden bg-sidebar md:h-viewport">
-        <RoomoteWordmark className="absolute top-8 left-8 h-5 hidden lg:block" />
+        {/* Above the surface, which is opaque, and only while the left margin has
+            room for it: the open docs panel moves the content to the left. */}
+        <RoomoteWordmark
+          className={cn(
+            'pointer-events-none absolute top-8 left-8 z-10 hidden h-5',
+            hasDocsContent && isDocsOpen ? '2xl:block' : 'xl:block',
+          )}
+        />
         <div ref={setUserMenuPortalContainer} className="text-foreground" />
         <FramedSurface
           variant="bold"
