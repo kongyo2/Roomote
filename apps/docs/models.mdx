@@ -477,8 +477,10 @@ attempts. Safety refusals, context-length failures, output-length failures, and
 user aborts do not trigger a fallback. An HTML gateway or WAF 403 is treated as
 a transient provider failure rather than a credential rejection.
 
-After a switch, the task or session stays on the fallback for the rest of its
-life, including snapshot resumes. New tasks and sessions start on their defaults.
+After a switch, a task stays on the fallback for the rest of its life, including
+snapshot resumes. A session does too, unless the fallback fails as well: its next
+message then starts on the model it used before the switch. New tasks and
+sessions start on their defaults.
 Choosing another model manually takes precedence and re-arms fallback protection
 for that model. The transcript shows an expandable fallback row, and work started
 from a communications provider also receives one notice in its originating

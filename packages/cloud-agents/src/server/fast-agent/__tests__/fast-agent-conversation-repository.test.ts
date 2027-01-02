@@ -38,7 +38,9 @@ import {
   listRecentFastAgentHumanUserPromptTexts,
   findFastAgentActiveInferenceRetryNotice,
   findFastAgentUnresolvedRequest,
+  loadFastAgentModelFallbackOrigin,
   loadFastAgentTurnAttemptSummary,
+  restoreFastAgentConversationModel,
   type FastAgentMessageWrite,
   INTERRUPTED_INFERENCE_RETRY_MESSAGE,
   scheduleFastAgentDurableTurnRetry,
@@ -2755,6 +2757,8 @@ describe('Fast conversation repository', () => {
   });
 
   describe('switching a conversation to a fallback model', () => {
+    const fallbackState = { origin: { model: null, reasoningEffort: null } };
+
     async function createConversation(initialModel?: string) {
       const user = await createUser();
       return fastAgentConversationRepository.getOrCreate({
@@ -2794,6 +2798,7 @@ describe('Fast conversation repository', () => {
           model: 'provider-b/model',
           reasoningEffort: 'high',
           notice: fallbackNoticeMessage(),
+          fallbackState,
         }),
       ).resolves.toBe(true);
 
@@ -2806,6 +2811,7 @@ describe('Fast conversation repository', () => {
             metadata: {
               visibleInTranscript: true,
               [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: modelFallbackNotice,
+              modelFallbackState: fallbackState,
             },
           },
         ],
@@ -2822,6 +2828,7 @@ describe('Fast conversation repository', () => {
           model: 'provider-b/model',
           reasoningEffort: null,
           notice: fallbackNoticeMessage({ turnId: null as unknown as string }),
+          fallbackState,
         }),
       ).rejects.toThrow();
 
@@ -2841,6 +2848,7 @@ describe('Fast conversation repository', () => {
           model: 'provider-b/model',
           reasoningEffort: null,
           notice: fallbackNoticeMessage(),
+          fallbackState,
         }),
       ).resolves.toBe(false);
 
@@ -2859,6 +2867,7 @@ describe('Fast conversation repository', () => {
           model: 'provider-b/model',
           reasoningEffort: null,
           notice,
+          fallbackState,
         });
 
       await expect(switchModel(fallbackNoticeMessage())).resolves.toBe(true);
@@ -2931,6 +2940,176 @@ describe('Fast conversation repository', () => {
       await expect(
         loadFastAgentTurnAttemptSummary(id, 'turn-a'),
       ).resolves.toMatchObject({ events: [], next: { turnSeq: 5 } });
+    });
+  });
+
+  describe('returning a conversation to its starting model', () => {
+    const origin = {
+      model: 'provider-a/model',
+      reasoningEffort: 'low' as const,
+    };
+
+    async function createConversation() {
+      const user = await createUser();
+      return fastAgentConversationRepository.getOrCreate({
+        userId: user.id,
+        conversation: slackConversation,
+        initialModel: origin.model,
+        initialReasoningEffort: origin.reasoningEffort,
+      });
+    }
+
+    async function storedSelection(conversationId: string) {
+      const [conversation] = await db
+        .select({
+          model: fastAgentConversations.model,
+          reasoningEffort: fastAgentConversations.reasoningEffort,
+        })
+        .from(fastAgentConversations)
+        .where(eq(fastAgentConversations.id, conversationId));
+      return conversation;
+    }
+
+    const switchToFallback = (
+      conversationId: string,
+      eventId: string,
+      ts: number,
+    ) =>
+      switchFastAgentConversationModel({
+        conversationId,
+        expectedModel: origin.model,
+        model: 'provider-b/model',
+        reasoningEffort: 'high',
+        notice: fallbackNoticeMessage({ eventId, ts }),
+        fallbackState: { origin },
+      });
+    const loadOrigin = (conversationId: string, activeModelId: string) =>
+      loadFastAgentModelFallbackOrigin({ conversationId, activeModelId });
+    const restore = (
+      conversationId: string,
+      overrides: { model?: string | null; reasoningEffort?: null } = {},
+    ) =>
+      restoreFastAgentConversationModel({
+        conversationId,
+        expectedModel: 'provider-b/model',
+        ...origin,
+        ...overrides,
+      });
+
+    it('reads the origin of the newest switch and restores it', async () => {
+      const { id } = await createConversation();
+      await switchToFallback(id, 'switch-1', 1_000);
+
+      await expect(loadOrigin(id, 'provider-b/model')).resolves.toEqual(origin);
+      await expect(restore(id)).resolves.toBe(true);
+      await expect(storedSelection(id)).resolves.toEqual(origin);
+    });
+
+    it('can return to the deployment default', async () => {
+      const { id } = await createConversation();
+      await switchToFallback(id, 'switch-1', 1_000);
+
+      await expect(
+        restore(id, { model: null, reasoningEffort: null }),
+      ).resolves.toBe(true);
+      await expect(storedSelection(id)).resolves.toEqual({
+        model: null,
+        reasoningEffort: null,
+      });
+    });
+
+    it('has no origin for a model the newest switch did not select', async () => {
+      const { id } = await createConversation();
+
+      await expect(loadOrigin(id, origin.model)).resolves.toBeNull();
+      await switchToFallback(id, 'switch-1', 1_000);
+      await expect(loadOrigin(id, origin.model)).resolves.toBeNull();
+    });
+
+    it('uses the model named by a switch that recorded no origin', async () => {
+      const { id } = await createConversation();
+      await fastAgentConversationRepository.upsertMessage({
+        conversationId: id,
+        message: fallbackNoticeMessage(),
+      });
+
+      await expect(loadOrigin(id, 'provider-b/model')).resolves.toEqual({
+        model: 'provider-a/model',
+        reasoningEffort: null,
+      });
+    });
+
+    it('returns to the same model after a redelivered turn switches again', async () => {
+      const { id } = await createConversation();
+      await switchToFallback(id, 'switch-1', 1_000);
+      await restore(id);
+
+      await expect(switchToFallback(id, 'switch-2', 2_000)).resolves.toBe(true);
+      await expect(loadOrigin(id, 'provider-b/model')).resolves.toEqual(origin);
+      await expect(restore(id)).resolves.toBe(true);
+
+      const switches = await db
+        .select({ eventId: fastAgentMessages.eventId })
+        .from(fastAgentMessages)
+        .where(eq(fastAgentMessages.conversationId, id))
+        .orderBy(fastAgentMessages.ts);
+      expect(switches.map(({ eventId }) => eventId)).toEqual([
+        'switch-1',
+        'switch-2',
+      ]);
+      await expect(storedSelection(id)).resolves.toEqual(origin);
+    });
+
+    it.each([
+      { name: 'the fallback itself', choices: ['provider-b/model'] },
+      {
+        name: 'the fallback after another model',
+        choices: ['provider-d/model', 'provider-b/model'],
+      },
+    ])('keeps a choice of $name', async ({ choices }) => {
+      const { id } = await createConversation();
+      await switchToFallback(id, 'switch-1', 1_000);
+      for (const model of choices) {
+        await saveFastAgentModelSelection({
+          conversationId: id,
+          changes: { model },
+          manualChoice: true,
+        });
+      }
+
+      await expect(loadOrigin(id, 'provider-b/model')).resolves.toBeNull();
+      await expect(restore(id)).resolves.toBe(false);
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        model: 'provider-b/model',
+      });
+    });
+
+    it('keeps the fallback when it was chosen after a return to the starting model', async () => {
+      const { id } = await createConversation();
+      await switchToFallback(id, 'switch-1', 1_000);
+      await restore(id);
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { model: 'provider-b/model' },
+        manualChoice: true,
+      });
+
+      await expect(loadOrigin(id, 'provider-b/model')).resolves.toBeNull();
+      await expect(restore(id)).resolves.toBe(false);
+    });
+
+    it('changes nothing when the session no longer uses the fallback', async () => {
+      const { id } = await createConversation();
+      await switchToFallback(id, 'switch-1', 1_000);
+      await db
+        .update(fastAgentConversations)
+        .set({ model: 'provider-d/model' })
+        .where(eq(fastAgentConversations.id, id));
+
+      await expect(restore(id)).resolves.toBe(false);
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        model: 'provider-d/model',
+      });
     });
   });
 

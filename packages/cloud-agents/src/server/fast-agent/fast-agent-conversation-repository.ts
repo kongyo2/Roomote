@@ -32,6 +32,7 @@ import {
   fastAgentConversationSchema,
   getModelFallbackNoticeFromMessageData,
   MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
+  normalizeOptionalReasoningEffort,
   type FastAgentConversationOwner,
   type ReasoningEffort,
 } from '@roomote/types';
@@ -78,8 +79,19 @@ export type FastAgentMessageUpsertResult = {
   inserted?: boolean;
 };
 
+export type FastAgentModelSelection = {
+  /** Null runs on the deployment's orchestration model. */
+  model: string | null;
+  reasoningEffort: ReasoningEffort | null;
+};
+
 /** Session fallback state kept in the metadata of each switch's notice row. */
 const MODEL_FALLBACK_STATE_METADATA_KEY = 'modelFallbackState';
+
+type FastAgentModelFallbackState = {
+  /** What the session used before its first switch in a row. */
+  origin: FastAgentModelSelection;
+};
 
 export const INTERRUPTED_INFERENCE_RETRY_MESSAGE =
   'The inference retry was interrupted before it completed. Please send the request again.';
@@ -1552,11 +1564,111 @@ async function upsertMessageInTransaction(
   return { initialHumanTurn, inserted: !existingEvent };
 }
 
+function newestOrchestrationSwitch(
+  database: DatabaseOrTransaction,
+  conversationId: string,
+) {
+  return database
+    .select({ id: fastAgentMessages.id, metadata: fastAgentMessages.metadata })
+    .from(fastAgentMessages)
+    .where(
+      and(
+        eq(fastAgentMessages.conversationId, conversationId),
+        sql`${fastAgentMessages.metadata}->${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY}::text->>'role' = 'orchestration'`,
+      ),
+    )
+    .orderBy(desc(fastAgentMessages.ts), desc(fastAgentMessages.turnSeq))
+    .limit(1);
+}
+
+async function readModelFallbackOrigin(
+  database: DatabaseOrTransaction,
+  conversationId: string,
+  activeModelId: string,
+): Promise<FastAgentModelSelection | null> {
+  const [newestSwitch] = await newestOrchestrationSwitch(
+    database,
+    conversationId,
+  );
+  const notice = getModelFallbackNoticeFromMessageData(newestSwitch?.metadata);
+  if (!notice || notice.toModelId !== activeModelId) return null;
+
+  const state = newestSwitch?.metadata?.[MODEL_FALLBACK_STATE_METADATA_KEY] as
+    | (Partial<FastAgentModelFallbackState> & { superseded?: boolean })
+    | undefined;
+  if (state?.superseded) return null;
+  // Switches stored by earlier releases name only the model they left.
+  return state?.origin
+    ? {
+        model: state.origin.model ?? null,
+        reasoningEffort: normalizeOptionalReasoningEffort(
+          state.origin.reasoningEffort,
+        ),
+      }
+    : { model: notice.fromModelId, reasoningEffort: null };
+}
+
+/**
+ * The model settings a session had before a fallback moved it to
+ * `activeModelId`. Null when that model is not the result of a fallback:
+ * nothing switched to it, or someone has chosen a model since.
+ */
+export async function loadFastAgentModelFallbackOrigin(input: {
+  conversationId: string;
+  activeModelId: string;
+}): Promise<FastAgentModelSelection | null> {
+  return readModelFallbackOrigin(
+    db,
+    await resolveCanonicalId(db, input.conversationId),
+    input.activeModelId,
+  );
+}
+
+/**
+ * Return a conversation from its fallback to the given model settings. False
+ * when someone chose a model in the meantime, even the fallback itself: their
+ * choice stays. Takes the same lock as a choice, so the two are ordered.
+ */
+export async function restoreFastAgentConversationModel(
+  input: {
+    conversationId: string;
+    expectedModel: string;
+  } & FastAgentModelSelection,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const conversationId = await resolveCanonicalId(tx, input.conversationId);
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
+    );
+    if (
+      !(await readModelFallbackOrigin(tx, conversationId, input.expectedModel))
+    ) {
+      return false;
+    }
+    const restored = await tx
+      .update(fastAgentConversations)
+      .set({
+        model: input.model,
+        reasoningEffort: input.reasoningEffort,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(fastAgentConversations.id, conversationId),
+          eq(fastAgentConversations.model, input.expectedModel),
+        ),
+      )
+      .returning({ id: fastAgentConversations.id });
+    return restored.length > 0;
+  });
+}
+
 /**
  * Move a conversation to a fallback model and record the notice for it in one
- * transaction, so neither exists without the other. False when the stored
- * model is no longer `expectedModel`: someone changed it, and their choice
- * stays.
+ * transaction, so neither exists without the other. The notice also keeps
+ * `fallbackState`, so that a later turn can undo the switch. False when the
+ * stored model is no longer `expectedModel`: someone changed it, and their
+ * choice stays.
  */
 export async function switchFastAgentConversationModel(input: {
   conversationId: string;
@@ -1564,6 +1676,7 @@ export async function switchFastAgentConversationModel(input: {
   model: string;
   reasoningEffort: ReasoningEffort | null;
   notice: FastAgentMessageWrite;
+  fallbackState: FastAgentModelFallbackState;
 }): Promise<boolean> {
   return db.transaction(async (tx) => {
     const conversationId = await resolveCanonicalId(tx, input.conversationId);
@@ -1587,7 +1700,13 @@ export async function switchFastAgentConversationModel(input: {
     if (!updated) return false;
     await upsertMessageInTransaction(tx, {
       conversationId,
-      message: input.notice,
+      message: {
+        ...input.notice,
+        metadata: {
+          ...input.notice.metadata,
+          [MODEL_FALLBACK_STATE_METADATA_KEY]: input.fallbackState,
+        },
+      },
       insertOnly: true,
     });
     return true;
@@ -1621,17 +1740,7 @@ export async function saveFastAgentModelSelection(input: {
     }
     if (!input.manualChoice) return;
 
-    const [newestSwitch] = await tx
-      .select({ id: fastAgentMessages.id })
-      .from(fastAgentMessages)
-      .where(
-        and(
-          eq(fastAgentMessages.conversationId, conversationId),
-          sql`${fastAgentMessages.metadata}->${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY}::text->>'role' = 'orchestration'`,
-        ),
-      )
-      .orderBy(desc(fastAgentMessages.ts), desc(fastAgentMessages.turnSeq))
-      .limit(1);
+    const [newestSwitch] = await newestOrchestrationSwitch(tx, conversationId);
     if (!newestSwitch) return;
     await tx
       .update(fastAgentMessages)
