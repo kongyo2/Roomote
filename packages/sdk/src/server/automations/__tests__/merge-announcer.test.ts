@@ -180,7 +180,7 @@ describe('handleMergeAnnouncerPush', () => {
           },
           icon: expect.objectContaining({
             image_url: expect.stringContaining(
-              '/automation-icons/git-merge.png',
+              '/automation-icons/git-merge.png?v=2',
             ),
           }),
           child_blocks: expect.arrayContaining([

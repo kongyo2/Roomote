@@ -177,7 +177,7 @@ describe('provider usage limit automation', () => {
       },
       icon: {
         image_url: expect.stringContaining(
-          '/automation-icons/battery-warning.png',
+          '/automation-icons/battery-warning.png?v=2',
         ),
       },
     });

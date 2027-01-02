@@ -365,7 +365,7 @@ describe('release announcement delivery', () => {
             }),
             icon: expect.objectContaining({
               image_url: expect.stringContaining(
-                '/automation-icons/megaphone.png',
+                '/automation-icons/megaphone.png?v=2',
               ),
               alt_text: 'Announce Roomote Updates automation icon',
             }),
