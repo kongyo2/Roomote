@@ -653,7 +653,7 @@ cmd_rollback() {
   # Recorded as <repo>|<registry>|<namespace>|<version> by deploy/migrate.sh.
   switched_from="$(read_env_value ROOMOTE_SWITCHED_FROM)"
   [ -z "$switched_from" ] ||
-    switch_hint="; to return to ${switched_from%%|*} ${switched_from##*|}, run migrate.sh --back (see SELF_HOSTING.md)"
+    switch_hint="; to return to ${switched_from%%|*} ${switched_from##*|}, run: curl -fsSL $(fetch_base_for_repo "$(read_env_value ROOMOTE_REPO)")/migrate.sh | sudo bash -s -- --back"
   [ -n "$previous_version" ] || die "no previous release recorded in $env_file; run 'roomote upgrade <version>' with an explicit tag instead$switch_hint"
   log "Rolling back to the previously deployed release $previous_version"
   cmd_upgrade "$previous_version" --skip-backup

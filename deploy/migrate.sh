@@ -670,11 +670,12 @@ if [ "$skip_backup" = 'false' ]; then
   [ -s "$bundle.partial" ] || die 'the backup is empty'
   mv "$bundle.passphrase.partial" "$bundle.passphrase"
   mv "$bundle.partial" "$bundle"
+  log "Backup complete: $bundle"
 fi
 
 # --- Switch ------------------------------------------------------------------
 
-log "Switching to $repo $version"
+log "Switching to $repo $version$([ "$skip_backup" = 'true' ] || echo '; the upgrade takes no backup of its own, because the one above is complete')"
 set_env_value ROOMOTE_REPO "$repo"
 set_env_value IMAGE_REGISTRY "$registry"
 set_env_value IMAGE_NAMESPACE "$namespace"
@@ -709,7 +710,11 @@ if [ "$skip_backup" = 'false' ]; then
                  sudo roomote restore $bundle --yes --passphrase-file $bundle.passphrase
 EOF
 fi
-printf '  Old images     docker image ls "%s/%s/roomote-*"   (keep roomote-minio)\n' "$old_registry" "$old_namespace"
+cat <<EOF
+  Clean up       Later, once you are satisfied:
+                 sudo docker image ls "$old_registry/$old_namespace/roomote-*"   (remove these, but keep roomote-minio)
+                 Delete switch-*, before-switch-* and replaced-* in $root/backups; they contain secrets.
+EOF
 }
 
 # In braces, so that a download cut off inside this line cannot drop arguments.

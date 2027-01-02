@@ -802,7 +802,7 @@ test('the installer refuses to change the image namespace of a deployment', (t) 
   assert.ok(guard, 'install.sh must check the saved image namespace');
   const installRoot = resolve(host.workDir, 'install');
   mkdirSync(installRoot);
-  const check = (savedEnv, repo, namespace) => {
+  const check = (savedEnv, repo, namespace, version = '') => {
     rmSync(resolve(installRoot, '.env'), { force: true });
     if (savedEnv !== null)
       writeFileSync(resolve(installRoot, '.env'), savedEnv);
@@ -813,13 +813,14 @@ ${['die', 'site_for_repo', 'read_saved_env_value']
   .map((name) => scriptFunction('install.sh', name))
   .join('\n')}
 default_repo='${distributionRepository}'
-install_root="$1" repo="$2" image_namespace="$3"
+install_root="$1" repo="$2" image_namespace="$3" requested_version="$4"
 ${guard}
 echo passed`,
       'test',
       installRoot,
       repo,
       namespace,
+      version,
     ]);
   };
   const upstreamEnv =
@@ -856,11 +857,17 @@ echo passed`,
     ),
   );
 
-  const toUpstream = check(forkEnv, 'RooCodeInc/Roomote', 'roocodeinc');
+  // A named version must not silently become the newest one.
+  const toUpstream = check(
+    forkEnv,
+    'RooCodeInc/Roomote',
+    'roocodeinc',
+    'v1.25.3',
+  );
   assert.equal(toUpstream.status, 1);
   assert.ok(
     toUpstream.stderr.includes(
-      `curl -fsSL ${distributionSite}/migrate.sh | sudo bash -s -- --repo RooCodeInc/Roomote\n`,
+      `curl -fsSL ${distributionSite}/migrate.sh | sudo bash -s -- --repo RooCodeInc/Roomote --version v1.25.3\n`,
     ),
     toUpstream.stderr,
   );
@@ -942,8 +949,8 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
     assert.equal(result.status, 1);
     assert.match(result.stderr, /no previous release recorded/);
     assert.equal(
-      /to return to RooCodeInc\/Roomote v1\.25\.3, run migrate\.sh --back/.test(
-        result.stderr,
+      result.stderr.includes(
+        `to return to RooCodeInc/Roomote v1.25.3, run: curl -fsSL ${distributionSite}/migrate.sh | sudo bash -s -- --back\n`,
       ),
       hint,
       result.stderr,

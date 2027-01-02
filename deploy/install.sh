@@ -293,6 +293,7 @@ resolve_latest_version() {
   printf '%s' "$latest"
 }
 
+requested_version="$roomote_version"
 if [ -z "$roomote_version" ]; then
   log "Resolving the latest Roomote release"
   roomote_version="$(resolve_latest_version)"
@@ -339,14 +340,15 @@ fi
 if [ -n "$saved_image_namespace" ] && [ "$saved_image_namespace" != "$image_namespace" ]; then
   saved_repo="$(read_saved_env_value "$install_root/.env" ROOMOTE_REPO)"
   migrate_args=''
-  [ "$repo" = "$default_repo" ] || migrate_args=" -s -- --repo $repo"
+  [ "$repo" = "$default_repo" ] || migrate_args=" --repo $repo"
+  [ -z "${requested_version:-}" ] || migrate_args="$migrate_args --version $requested_version"
   die "$(cat <<EOF
 this deployment runs the images of $saved_image_namespace, but this installer would
 switch it to $image_namespace. Nothing was changed.
 
 To switch, with a backup and a way back:
 
-  curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash$migrate_args
+  curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash${migrate_args:+ -s --$migrate_args}
 
 To stay with $saved_image_namespace, run the installer again with these options:
 

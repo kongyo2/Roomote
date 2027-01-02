@@ -255,7 +255,7 @@ step 'Daily commands'
 ROOMOTE_FETCH_BASE="$site" roomote upgrade 2>&1 </dev/null | tee "$work/output"
 grep -qF "Upgrade to $fork_version complete" "$work/output" || fail 'roomote upgrade did not resolve the newest build'
 check_fork
-unchanged expect_failure 'migrate.sh --back' roomote rollback
+unchanged expect_failure 'migrate.sh | sudo bash -s -- --back' roomote rollback
 
 # --- The way back ------------------------------------------------------------
 

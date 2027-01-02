@@ -433,6 +433,11 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   for (const name of names.slice(0, 2)) {
     assert.equal(statSync(resolve(host.backups, name)).mode & 0o777, 0o600);
   }
+  // The CLI of the old release names the file under its temporary name.
+  assert.ok(
+    result.stdout.includes(`Backup complete: ${host.backups}/${names[0]}\n`),
+  );
+  assert.match(result.stdout, /Delete switch-\*.*they contain secrets/);
   // The printed last-resort lines name files that exist.
   assert.ok(result.stdout.includes(`${saved}/roomote`));
   assert.ok(
