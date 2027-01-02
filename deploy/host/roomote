@@ -660,14 +660,16 @@ cmd_rollback() {
 }
 
 stop_task_workers() {
-  local worker_ids worker_network
-  worker_network="$(read_env_value DOCKER_WORKER_NETWORK)"
-  worker_network="${worker_network:-roomote_worker}"
-  worker_ids="$(docker ps --filter "network=$worker_network" --format '{{.ID}} {{.Names}}' | awk '$2 ~ /^roomote-worker-/ { print $1 }')"
+  local worker_ids
+  # By name: each task has a network of its own and is not attached to
+  # DOCKER_WORKER_NETWORK. -docker is the task's own Docker daemon.
+  worker_ids="$(docker ps --format '{{.ID}} {{.Names}}' | awk '$2 ~ /^roomote-worker-[0-9]+(-docker)?$/ { print $1 }')"
   if [ -n "$worker_ids" ]; then
     log "Stopping active task worker containers for a consistent backup"
     # shellcheck disable=SC2086
-    docker stop --timeout 30 $worker_ids
+    # -t: the long option differs between Docker versions. A task that ends by
+    # itself at this moment must not fail the backup.
+    docker stop -t 30 $worker_ids || warn 'not every task container could be stopped'
   fi
 }
 

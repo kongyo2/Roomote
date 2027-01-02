@@ -129,7 +129,11 @@ case "$*" in
   info*) echo "\${DOCKER_ROOT:-/var/lib/docker}" ;;
   'ps -a '*) printf '%s' "\${CHECKOUT:+$CHECKOUT
 }" ;;
-  ps*'{{.Names}}'*) printf 'roomote-worker-1\\nother\\n' ;;
+  # A task is attached only to the network of its own.
+  ps*'network='*) printf 'roomote-api-1\\n' ;;
+  'ps --format {{.Names}}')
+    printf '%s\\n' roomote-api-1 roomote-worker-image-1 other
+    grep -q '^docker stop .*roomote-worker-1 ' "$LOG" || printf '%s\\n' roomote-worker-1 roomote-worker-1-docker ;;
   'image inspect --format'*Digests*) echo sha ;;
   'image inspect --format'*) echo id ;;
   'image inspect'*) case " \${MISSING_IMAGES:-} " in *" $3 "*) exit 1 ;; esac ;;
@@ -410,7 +414,11 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
     'run --rm',
     `up with kongyo2 ${forkVersion}`,
   ].map((text) => log.lastIndexOf(text));
-  const firstStop = log.indexOf(' stop web ');
+  const firstStop = log.indexOf(' stop controller');
+  const taskStop = log.indexOf(
+    'docker stop -t 30 roomote-worker-1 roomote-worker-1-docker\n',
+  );
+  assert.ok(taskStop > firstStop && taskStop < order[1], log);
   assert.ok(log.indexOf('docker pull ghcr.io/kongyo2/') < firstStop);
   assert.ok(order[1] > firstStop && order[2] > order[1], log);
   assert.ok(order[4] > log.lastIndexOf('db-migrate'), log);

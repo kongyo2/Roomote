@@ -52,6 +52,10 @@ case "${1:-} ${2:-}" in
     esac
     ;;
   'inspect '*) printf 'minio-volume\n' ;;
+  # A running task is attached only to the network of its own.
+  'ps --filter') printf 'cid-api roomote-api-1\n' ;;
+  'ps --format') printf '%s\n' 'cid-api roomote-api-1' 'cid-task roomote-worker-7' ;;
+  'stop '*) [ "$*" = 'stop -t 30 cid-task' ] || exit 1 ;;
   'pull '*) [ "$MOCK_FAIL" != pull ] || exit 1 ;;
   'run '*)
     case "${*: -1}" in
@@ -160,6 +164,7 @@ bundle="$install_root/backups/new.roomote"
 run_cli none backup --output "$bundle"
 [ "$status" -eq 0 ] || fail 'a healthy backup failed'
 [ -s "$bundle" ] || fail 'no bundle was written'
+grep -qx 'stop -t 30 cid-task' "$docker_log" || fail 'the running task was not stopped'
 assert_nothing_left
 
 # Nothing was stopped yet at this point of a restore, so nothing is started.

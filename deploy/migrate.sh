@@ -568,10 +568,11 @@ else
   fi
 fi
 
-worker_network="$(read_env_value DOCKER_WORKER_NETWORK)"
-running_tasks="$(docker ps --filter "network=${worker_network:-roomote_worker}" --format '{{.Names}}' | grep -c '^roomote-worker-' || true)"
+# By name: each task has a network of its own, and is not attached to the one
+# in DOCKER_WORKER_NETWORK. A name ending in -docker is the task's own daemon.
+running_tasks="$(docker ps --format '{{.Names}}' | grep -cE '^roomote-worker-[0-9]+$' || true)"
 if [ "$skip_backup" = 'true' ]; then
-  tasks_line="$running_tasks running task container(s); finish them first if you can"
+  tasks_line="$running_tasks running task container(s) will lose their connection to Roomote; finish them first"
 else
   tasks_line="$running_tasks running task container(s) will be stopped; push their work first"
 fi
@@ -656,6 +657,15 @@ if [ "$skip_backup" = 'false' ]; then
   bundle="$root/backups/before-switch-$stamp.roomote"
   (umask 077 && openssl rand -base64 32 >"$bundle.passphrase.partial")
   log 'Backing up; Roomote is offline until this finishes'
+  # Released CLIs, v1.25.3 included, look for the tasks in the wrong network and
+  # leave them running. The controller goes first, so that it starts no new one.
+  compose stop controller
+  tasks="$(docker ps --format '{{.Names}}' | grep -E '^roomote-worker-[0-9]+(-docker)?$' || true)"
+  if [ -n "$tasks" ]; then
+    log 'Stopping the running task containers'
+    # shellcheck disable=SC2086 # one word per container
+    docker stop -t 30 $tasks || warn 'not every task container could be stopped'
+  fi
   run_cli "$cli" backup --include-redis --passphrase-file "$bundle.passphrase.partial" --output "$bundle.partial"
   [ -s "$bundle.partial" ] || die 'the backup is empty'
   mv "$bundle.passphrase.partial" "$bundle.passphrase"

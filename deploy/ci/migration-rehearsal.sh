@@ -231,6 +231,9 @@ check_release roocodeinc "$upstream_version"
 # --- The switch --------------------------------------------------------------
 
 step "Switch to $repository $fork_version, answering the question on a terminal"
+# In place of a running task, outside the Compose networks like a real one.
+docker run -d --rm --init --name roomote-worker-999999999 --network none \
+  --entrypoint sleep "$(docker inspect -f '{{.Config.Image}}' "$(compose ps -q redis)")" 3600 >/dev/null
 printf 'y\n' | script -qec "curl -fsSL '$site/migrate.sh' | sudo ROOMOTE_FETCH_BASE='$site' bash -s -- --repo '$repository'" /dev/null
 check_fork() {
   check_release "$namespace" "$fork_version"
@@ -240,6 +243,7 @@ check_fork() {
   cmp "$fork_files/deploy/caddy/Caddyfile" "$root/caddy/Caddyfile"
 }
 check_fork
+[ -z "$(docker ps -q --filter name=roomote-worker-999999999)" ] || fail 'the running task container was not stopped for the backup'
 
 step 'Stop and start through systemd, as a reboot does'
 before="$(running_containers)"
