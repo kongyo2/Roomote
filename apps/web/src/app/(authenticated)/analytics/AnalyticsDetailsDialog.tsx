@@ -48,13 +48,6 @@ const DIALOG_WIDTH_BY_OBJECT: Record<AnalyticsObject, string> = {
   costs: 'md:w-[min(96vw,1240px)] md:max-w-[1240px]',
 };
 
-const TABLE_MIN_WIDTH_BY_OBJECT: Record<AnalyticsObject, string> = {
-  sessions: 'min-w-[900px] md:min-w-[1040px]',
-  tasks: 'min-w-[980px] md:min-w-[1100px]',
-  pullRequests: 'min-w-[1140px] md:min-w-[1220px]',
-  costs: 'min-w-[1140px] md:min-w-[1220px]',
-};
-
 const SERIES_LABEL_MAX_LENGTH = 28;
 const TASK_TITLE_CELL_MAX_LENGTH = 90;
 
@@ -208,10 +201,8 @@ export function AnalyticsDetailsDialog({
         ) : (
           <div className="min-w-0 w-full rounded-2xl border border-border/60 bg-card">
             <div className="max-h-[60vh] w-full min-w-0 overflow-x-auto overflow-y-auto rounded-t-2xl overscroll-contain">
-              <div
-                className={`inline-block min-w-max align-top ${TABLE_MIN_WIDTH_BY_OBJECT[object]}`}
-              >
-                <table className="w-max min-w-max table-auto caption-bottom text-sm">
+              <div className="w-full min-w-max">
+                <table className="w-full min-w-max table-auto caption-bottom text-sm">
                   <TableHeader>
                     <TableRow>
                       {(data?.columns ?? []).map((column) => (
