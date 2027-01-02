@@ -104,7 +104,6 @@ import {
   withEnvironmentVerificationRetryLock,
   resolveEffectiveModelRuntimeEnv,
   resolveSessionIntegrationToolAutoOwner,
-  fastAgentConversations,
 } from '@roomote/db/server';
 import { captureInstanceEvent } from '@roomote/telemetry/server';
 import {
@@ -234,6 +233,7 @@ import {
   type FastAgentTurnAttemptSummary,
   type FastAgentUnresolvedRequest,
   loadFastAgentTurnAttemptSummary,
+  switchFastAgentConversationModel,
 } from './fast-agent-conversation-repository';
 import {
   bindFastAgentNativeToolExecutor,
@@ -7419,29 +7419,19 @@ export async function answerFastAgentQuestion({
                   toModelId: orchestrationFallbackModel,
                   toReasoningEffort: nextReasoning,
                 };
-                const [updatedConversation] = await db
-                  .update(fastAgentConversations)
-                  .set({
+                let switched: boolean;
+                try {
+                  switched = await switchFastAgentConversationModel({
+                    conversationId: session.id,
+                    expectedModel: fallbackExpectedStoredModel,
                     model: orchestrationFallbackModel,
                     reasoningEffort: nextReasoning,
-                    updatedAt: new Date(),
-                  })
-                  .where(
-                    and(
-                      eq(fastAgentConversations.id, session.id),
-                      sql`${fastAgentConversations.model} is not distinct from ${fallbackExpectedStoredModel}`,
-                    ),
-                  )
-                  .returning({ id: fastAgentConversations.id });
-                if (!updatedConversation) return false;
-                try {
-                  await upsertFastAgentMessage({
-                    sessionId: session.id,
-                    insertOnly: true,
-                    message: {
-                      eventId: `${turnId}:model-fallback:0`,
+                    notice: {
+                      // The same turn can enter this model again when its
+                      // event is delivered again; each switch keeps a row.
+                      eventId: `${turnId}:model-fallback:${randomUUID()}`,
                       turnId,
-                      turnSeq: 1_999_999_999,
+                      turnSeq: nextTurnSeq++,
                       ts: Date.now(),
                       eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
                       role: 'assistant',
@@ -7459,13 +7449,21 @@ export async function answerFastAgentQuestion({
                       source: 'roomote',
                     },
                   });
+                } catch (switchError) {
+                  console.error(
+                    `[Fast Agent] Failed to store the switch to the fallback model: ${formatErrorForLog(switchError)}`,
+                  );
+                  return false;
+                }
+                if (!switched) return false;
+                try {
                   await adapter.postReply({
                     purpose: 'progress',
                     message: `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${orchestrationFallbackModel}.`,
                   });
-                } catch (noticeError) {
+                } catch (announcementError) {
                   console.warn(
-                    `[Fast Agent] Failed to persist or post model fallback notice: ${formatErrorForLog(noticeError)}`,
+                    `[Fast Agent] Failed to announce the switch to the fallback model: ${formatErrorForLog(announcementError)}`,
                   );
                 }
                 void captureInstanceEvent('model_fallback_switched', {

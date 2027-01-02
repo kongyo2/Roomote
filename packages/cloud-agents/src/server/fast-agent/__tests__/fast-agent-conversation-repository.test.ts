@@ -22,6 +22,7 @@ import {
 } from '@roomote/db/server';
 import {
   ACP_ENVELOPE_EVENT_TYPES,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
   type FastAgentConversation,
   type FastAgentSurface,
 } from '@roomote/types';
@@ -50,6 +51,7 @@ import {
   reconcileExpiredFastAgentInferenceRetryNotices,
   reconcileFastAgentInferenceRetryNotices,
   renewFastSessionRespondingLease,
+  switchFastAgentConversationModel,
 } from '../fast-agent-conversation-repository';
 import { FAST_AGENT_REACTION_INPUT_TYPE } from '../fast-agent-conversation';
 import {
@@ -74,6 +76,38 @@ const slackConversation = {
     threadId: 'thread-repository-test',
   },
 };
+
+const modelFallbackNotice = {
+  role: 'orchestration',
+  trigger: 'immediate',
+  fromProvider: 'provider-a',
+  fromModelId: 'provider-a/model',
+  errorSummary: 'The inference provider rejected these credentials.',
+  toProvider: 'provider-b',
+  toModelId: 'provider-b/model',
+  toReasoningEffort: 'high',
+};
+
+function fallbackNoticeMessage(
+  overrides: Partial<FastAgentMessageWrite> = {},
+): FastAgentMessageWrite {
+  return {
+    eventId: 'turn-a:model-fallback:first',
+    turnId: 'turn-a',
+    turnSeq: 1,
+    ts: 1_000,
+    eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+    role: 'assistant',
+    contentBlocks: [{ type: 'text', text: 'Switching to fallback model' }],
+    metadata: {
+      visibleInTranscript: true,
+      [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: modelFallbackNotice,
+    },
+    payload: { [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: modelFallbackNotice },
+    source: 'roomote',
+    ...overrides,
+  };
+}
 
 afterEach(async () => {
   captureEvent.mockClear();
@@ -1138,6 +1172,17 @@ describe('Fast conversation repository', () => {
       metadata: { ...reply, inferenceRetryNotice: true },
     });
     await persist({
+      eventId: 'fallback-notice',
+      ts: 155,
+      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      role: 'assistant',
+      text: 'Switching to fallback model',
+      metadata: {
+        visibleInTranscript: true,
+        [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: modelFallbackNotice,
+      },
+    });
+    await persist({
       eventId: 'hidden-reply',
       ts: 160,
       eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
@@ -1388,6 +1433,14 @@ describe('Fast conversation repository', () => {
       'assistant',
       'Use Opus?',
       { inferenceRetryNotice: true },
+    );
+    await persist(
+      'fallback:assistant',
+      'prior',
+      ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      'assistant',
+      'Switching to fallback model',
+      { [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: modelFallbackNotice },
     );
     await persist(
       'proposal:assistant',
@@ -2697,6 +2750,186 @@ describe('Fast conversation repository', () => {
         turnSeq: 0,
       },
       prompt: null,
+    });
+  });
+
+  describe('switching a conversation to a fallback model', () => {
+    async function createConversation(initialModel?: string) {
+      const user = await createUser();
+      return fastAgentConversationRepository.getOrCreate({
+        userId: user.id,
+        conversation: slackConversation,
+        ...(initialModel ? { initialModel } : {}),
+      });
+    }
+
+    async function storedState(conversationId: string) {
+      const [conversation] = await db
+        .select({
+          model: fastAgentConversations.model,
+          reasoningEffort: fastAgentConversations.reasoningEffort,
+        })
+        .from(fastAgentConversations)
+        .where(eq(fastAgentConversations.id, conversationId));
+      const messages = await db
+        .select({
+          eventId: fastAgentMessages.eventId,
+          turnSeq: fastAgentMessages.turnSeq,
+          metadata: fastAgentMessages.metadata,
+        })
+        .from(fastAgentMessages)
+        .where(eq(fastAgentMessages.conversationId, conversationId))
+        .orderBy(fastAgentMessages.turnSeq);
+      return { conversation, messages };
+    }
+
+    it('stores the model and its notice together', async () => {
+      const { id } = await createConversation();
+
+      await expect(
+        switchFastAgentConversationModel({
+          conversationId: id,
+          expectedModel: null,
+          model: 'provider-b/model',
+          reasoningEffort: 'high',
+          notice: fallbackNoticeMessage(),
+        }),
+      ).resolves.toBe(true);
+
+      await expect(storedState(id)).resolves.toEqual({
+        conversation: { model: 'provider-b/model', reasoningEffort: 'high' },
+        messages: [
+          {
+            eventId: 'turn-a:model-fallback:first',
+            turnSeq: 1,
+            metadata: {
+              visibleInTranscript: true,
+              [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: modelFallbackNotice,
+            },
+          },
+        ],
+      });
+    });
+
+    it('keeps the current model when the notice cannot be stored', async () => {
+      const { id } = await createConversation('provider-a/model');
+
+      await expect(
+        switchFastAgentConversationModel({
+          conversationId: id,
+          expectedModel: 'provider-a/model',
+          model: 'provider-b/model',
+          reasoningEffort: null,
+          notice: fallbackNoticeMessage({ turnId: null as unknown as string }),
+        }),
+      ).rejects.toThrow();
+
+      await expect(storedState(id)).resolves.toEqual({
+        conversation: { model: 'provider-a/model', reasoningEffort: null },
+        messages: [],
+      });
+    });
+
+    it('stores nothing when the model was changed meanwhile', async () => {
+      const { id } = await createConversation('provider-c/model');
+
+      await expect(
+        switchFastAgentConversationModel({
+          conversationId: id,
+          expectedModel: 'provider-a/model',
+          model: 'provider-b/model',
+          reasoningEffort: null,
+          notice: fallbackNoticeMessage(),
+        }),
+      ).resolves.toBe(false);
+
+      await expect(storedState(id)).resolves.toEqual({
+        conversation: { model: 'provider-c/model', reasoningEffort: null },
+        messages: [],
+      });
+    });
+
+    it('records every switch of a turn that enters the same model twice', async () => {
+      const { id } = await createConversation();
+      const switchModel = (notice: FastAgentMessageWrite) =>
+        switchFastAgentConversationModel({
+          conversationId: id,
+          expectedModel: null,
+          model: 'provider-b/model',
+          reasoningEffort: null,
+          notice,
+        });
+
+      await expect(switchModel(fallbackNoticeMessage())).resolves.toBe(true);
+      await db
+        .update(fastAgentConversations)
+        .set({ model: null })
+        .where(eq(fastAgentConversations.id, id));
+      await expect(
+        switchModel(
+          fallbackNoticeMessage({
+            eventId: 'turn-a:model-fallback:second',
+            turnSeq: 2,
+          }),
+        ),
+      ).resolves.toBe(true);
+
+      const { messages } = await storedState(id);
+      expect(messages.map(({ eventId }) => eventId)).toEqual([
+        'turn-a:model-fallback:first',
+        'turn-a:model-fallback:second',
+      ]);
+    });
+
+    it.each([
+      { name: 'in transcript order', noticeTurnSeq: 1 },
+      {
+        name: 'after the closeout by an earlier release',
+        noticeTurnSeq: 1_999_999_999,
+      },
+    ])(
+      'leaves the closeout as the last reply of a resumed turn with a notice stored $name',
+      async ({ noticeTurnSeq }) => {
+        const { id } = await createConversation();
+        await fastAgentConversationRepository.upsertMessage({
+          conversationId: id,
+          message: fallbackNoticeMessage({ turnSeq: noticeTurnSeq }),
+        });
+        await fastAgentConversationRepository.upsertMessage({
+          conversationId: id,
+          message: {
+            eventId: 'turn-a:assistant:0',
+            turnId: 'turn-a',
+            turnSeq: 2,
+            ts: 2_000,
+            eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+            role: 'assistant',
+            contentBlocks: [{ type: 'text', text: 'Here is the answer.' }],
+            metadata: { visibleInTranscript: true, purpose: 'closeout' },
+            payload: { purpose: 'closeout' },
+            source: 'slack',
+          },
+        });
+
+        const summary = await loadFastAgentTurnAttemptSummary(id, 'turn-a');
+
+        expect(summary.events).toEqual([
+          { kind: 'reply', text: 'Here is the answer.', purpose: 'closeout' },
+        ]);
+        expect(summary.next.turnSeq).toBe(3);
+      },
+    );
+
+    it('numbers a resumed turn after a notice that is its last row', async () => {
+      const { id } = await createConversation();
+      await fastAgentConversationRepository.upsertMessage({
+        conversationId: id,
+        message: fallbackNoticeMessage({ turnSeq: 4 }),
+      });
+
+      await expect(
+        loadFastAgentTurnAttemptSummary(id, 'turn-a'),
+      ).resolves.toMatchObject({ events: [], next: { turnSeq: 5 } });
     });
   });
 

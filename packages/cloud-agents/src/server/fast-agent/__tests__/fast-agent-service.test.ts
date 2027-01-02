@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   clearIntegrationToolCache: vi.fn(),
   setOpenCodeSession: vi.fn(),
   upsertMessage: vi.fn(),
+  switchConversationModel: vi.fn(),
   getEnvironments: vi.fn(),
   getActiveRepositories: vi.fn(),
   listActiveRepositories: vi.fn(),
@@ -218,6 +219,7 @@ vi.mock('../fast-agent-conversation-repository', () => ({
   listRecentFastAgentHumanUserPromptTexts:
     mocks.listRecentFastAgentHumanUserPromptTexts,
   loadFastAgentTurnAttemptSummary: mocks.loadTurnAttempt,
+  switchFastAgentConversationModel: mocks.switchConversationModel,
   findFastAgentRepliesBeforeHumanPrompt: mocks.repliesBeforeHumanPrompt,
   listFastAgentModelRequestDialogue: mocks.modelRequestDialogue,
   loadFastAgentModelAuthorizationSnapshot: mocks.loadModelAuthorizationSnapshot,
@@ -260,7 +262,6 @@ vi.mock('@roomote/db/server', () => ({
   lt: vi.fn((...values) => values),
   or: vi.fn((...values) => values),
   sql: vi.fn(),
-  fastAgentConversations: { id: 'id', model: 'model' },
   fastAgentParentEvents: {
     admission: 'admission',
     conversationId: 'conversationId',
@@ -15942,15 +15943,12 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     const attemptedModels = () =>
       mocks.generateText.mock.calls.map(([params]) => params.model);
     const fallbackNotices = () =>
-      mocks.upsertMessage.mock.calls.flatMap(([{ message }]) => {
-        const notice = message.metadata?.[MODEL_FALLBACK_NOTICE_PAYLOAD_KEY];
-        return notice ? [notice] : [];
-      });
+      mocks.switchConversationModel.mock.calls.map(
+        ([{ notice }]) => notice.metadata?.[MODEL_FALLBACK_NOTICE_PAYLOAD_KEY],
+      );
 
     beforeEach(() => {
-      mocks.updateParentEventWhere.mockReturnValue({
-        returning: vi.fn().mockResolvedValue([{ id: 'conversation-1' }]),
-      });
+      mocks.switchConversationModel.mockReset().mockResolvedValue(true);
       mocks.classifyInferenceError.mockReturnValue({
         message: 'The inference provider rejected these credentials.',
         reason: 'invalid_credentials',
@@ -16017,6 +16015,115 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
       expect(attemptedModels()).toEqual([undefined]);
       expect(fallbackNotices()).toEqual([]);
+    });
+
+    describe('with a configured fallback', () => {
+      beforeEach(() => {
+        mocks.resolveModelRuntimeEnv.mockResolvedValue({
+          R_MODEL: codingModel,
+          R_ORCHESTRATION_MODEL_FALLBACK: fallbackModel,
+          R_ORCHESTRATION_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+        });
+      });
+      const answer = (
+        adapter: ReturnType<typeof callbacks>,
+        turnId = 'turn-1',
+      ) =>
+        answerFastAgentQuestion({
+          ...baseParams,
+          adapter,
+          currentMessageId: turnId,
+        });
+
+      it('stores the notice with the switch, between the prompt and the answer', async () => {
+        mocks.getSession.mockResolvedValueOnce({
+          id: 'conversation-1',
+          model: orchestrationModel,
+          reasoningEffort: null,
+          compatibilityMessages: [],
+          openCodeSessionId: null,
+        });
+        await answer(callbacks());
+
+        expect(mocks.switchConversationModel).toHaveBeenCalledExactlyOnceWith({
+          conversationId: 'conversation-1',
+          expectedModel: orchestrationModel,
+          model: fallbackModel,
+          reasoningEffort: 'high',
+          notice: expect.objectContaining({
+            eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+            role: 'assistant',
+          }),
+        });
+        const notice = mocks.switchConversationModel.mock.calls[0]![0].notice;
+        const messages = mocks.upsertMessage.mock.calls.map(
+          ([{ message }]) => message,
+        );
+        const prompt = messages.find((message) => message.role === 'user');
+        const closeout = messages.find(
+          (message) =>
+            message.role === 'assistant' &&
+            message.metadata?.purpose === 'closeout',
+        );
+        expect(notice.turnSeq).toBeGreaterThan(prompt.turnSeq);
+        expect(notice.turnSeq).toBeLessThan(closeout.turnSeq);
+      });
+
+      it('gives the notice a new event id when the same turn is delivered again', async () => {
+        await answer(callbacks());
+        await answer(callbacks());
+
+        const [first, second] = mocks.switchConversationModel.mock.calls.map(
+          ([{ notice }]) => notice,
+        );
+        expect(second.turnId).toBe(first.turnId);
+        expect(second.eventId).not.toBe(first.eventId);
+      });
+
+      it('stays on the fallback when the chat announcement fails', async () => {
+        const postReply = vi
+          .fn()
+          .mockRejectedValueOnce(new Error('chat unavailable'))
+          .mockResolvedValue(undefined);
+
+        await expect(answer(callbacks({ postReply }))).resolves.toBe(
+          'Answered by the fallback.',
+        );
+
+        expect(attemptedModels()).toEqual([undefined, fallbackModel]);
+      });
+
+      it.each([
+        {
+          name: 'the session model was changed meanwhile',
+          arrange: () => mocks.switchConversationModel.mockResolvedValue(false),
+        },
+        {
+          name: 'the switch cannot be stored',
+          arrange: () =>
+            mocks.switchConversationModel.mockRejectedValue(
+              new Error('database unavailable'),
+            ),
+        },
+      ])('stays on the current model when $name', async ({ arrange }) => {
+        arrange();
+        const adapter = callbacks();
+
+        await expect(answer(adapter)).resolves.toContain(
+          'Could not authenticate',
+        );
+
+        expect(attemptedModels()).toEqual([undefined]);
+        expect(adapter.postReply).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining('Switching to fallback model'),
+          }),
+        );
+        expect(mocks.captureInstanceEvent).not.toHaveBeenCalledWith(
+          'model_fallback_switched',
+          expect.anything(),
+        );
+      });
     });
   });
 
