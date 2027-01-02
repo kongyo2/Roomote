@@ -440,6 +440,11 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   assert.match(result.stdout, /Delete switch-\*.*they contain secrets/);
   // The printed last-resort lines name files that exist.
   assert.ok(result.stdout.includes(`${saved}/roomote`));
+  // v1.25.3's restore leaves running tasks alone, so they are stopped first.
+  assert.match(
+    result.stdout,
+    /name=roomote-worker- \| xargs -r sudo docker stop -t 30\n.*sudo install .*\n.*roomote restore /,
+  );
   assert.ok(
     result.stdout.includes(
       `restore ${host.backups}/${names[0]} --yes --passphrase-file ${host.backups}/${names[1]}`,

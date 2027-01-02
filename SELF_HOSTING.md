@@ -250,15 +250,18 @@ curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash -s -- --repo
 The last resort is the backup from the switch. It returns the server to that
 moment and **loses everything written since then**. Because the backup includes
 Redis, work that was queued at that moment is queued again. The script prints
-these two lines with the real paths at the end of the switch:
+these three lines with the real paths at the end of the switch:
 
 ```sh
+sudo docker ps -q --filter name=roomote-worker- | xargs -r sudo docker stop -t 30
 sudo install -m 755 /opt/roomote/backups/switch-<time>/roomote /usr/local/bin/roomote
 sudo roomote restore /opt/roomote/backups/before-switch-<time>.roomote --yes --passphrase-file /opt/roomote/backups/before-switch-<time>.roomote.passphrase
 ```
 
-The first line is needed because `restore` does not replace the `roomote` command.
-`restore` needs the bundle, its passphrase file, and access to the image registry.
+The first line stops running tasks, which the `restore` of v1.25.3 would leave
+running. The second is needed because `restore` does not replace the `roomote`
+command. `restore` needs the bundle, its passphrase file, and access to the image
+registry.
 
 ### Move a source checkout
 

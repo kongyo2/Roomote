@@ -706,6 +706,7 @@ if [ "$skip_backup" = 'false' ]; then
   Backup         $bundle
                  Copy it and its .passphrase file off this host.
   Last resort    Return to the moment of the backup, losing everything since:
+                 sudo docker ps -q --filter name=roomote-worker- | xargs -r sudo docker stop -t 30
                  sudo install -m 755 $keep/roomote $cli
                  sudo roomote restore $bundle --yes --passphrase-file $bundle.passphrase
 EOF
