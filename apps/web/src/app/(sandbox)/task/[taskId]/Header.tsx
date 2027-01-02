@@ -145,7 +145,10 @@ export const Header = ({ session: { taskRun, task, taskId } }: HeaderProps) => {
       {parentSession ? (
         <TaskSessionReadTracker sessionId={parentSession.sessionId} />
       ) : null}
-      <WorkspaceHeader contentClassName="!flex-col !items-stretch !gap-1">
+      <WorkspaceHeader
+        className="py-2.5"
+        contentClassName="!flex-col !items-stretch !gap-1"
+      >
         <div className="flex min-w-0 items-start">
           {sessionHref ? (
             <BasicTooltip content="Back to session">

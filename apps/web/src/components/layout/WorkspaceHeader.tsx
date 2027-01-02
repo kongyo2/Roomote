@@ -25,7 +25,7 @@ export function WorkspaceHeader({
   return (
     <header
       className={cn(
-        'flex shrink-0 items-center overflow-hidden border-b border-border py-3 @container',
+        'flex min-h-16.75 shrink-0 items-center overflow-hidden border-b border-border py-3 @container',
         className,
       )}
       {...props}

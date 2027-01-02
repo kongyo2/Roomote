@@ -216,7 +216,7 @@ export default async function SessionDetailPage({
           ) : (
             <>
               <WorkspaceHeader
-                className="py-4"
+                className="py-3.25"
                 contentClassName={`${SESSION_HEADER_CONTENT_CLASS_NAME} !flex-nowrap`}
                 actions={
                   <>

@@ -380,7 +380,7 @@ export function NestedTaskSidePanel({
               pullRequests={pullRequests}
               prRepo={prRepo}
               prNumber={prNumber}
-              className="pl-7"
+              className="flex-nowrap pl-7 *:min-w-0 [&>*:not(:first-child)]:shrink-0"
             />
           </TaskHeaderContent>
         }

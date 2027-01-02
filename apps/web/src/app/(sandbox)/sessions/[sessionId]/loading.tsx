@@ -1,13 +1,10 @@
 import { Skeleton } from '@/components/system';
+import { WorkspaceSurface } from '@/components/layout';
 
 export default function LoadingSession() {
   return (
-    <div
-      role="status"
-      aria-label="Loading session"
-      className="flex min-h-0 min-w-0 flex-1 flex-col rounded-r-3xl bg-background"
-    >
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b px-4 @[600px]:px-6">
+    <WorkspaceSurface role="status" aria-label="Loading session">
+      <div className="flex min-h-16.75 shrink-0 items-center gap-3 border-b border-border px-4 @[600px]:px-6">
         <Skeleton className="h-5 w-64 max-w-2/3" />
         <Skeleton className="ml-auto size-8 rounded-full" />
       </div>
@@ -19,6 +16,6 @@ export default function LoadingSession() {
         </div>
         <Skeleton className="h-24 w-full rounded-2xl" />
       </div>
-    </div>
+    </WorkspaceSurface>
   );
 }

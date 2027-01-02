@@ -6,7 +6,7 @@ import { WorkspaceSurface } from '@/components/layout';
 export function TaskWorkspaceSkeleton() {
   return (
     <WorkspaceSurface aria-busy="true" aria-label="Loading task workspace">
-      <div className="flex shrink-0 items-center border-b border-border px-4 py-3">
+      <div className="flex min-h-16.75 shrink-0 items-center border-b border-border px-4 py-3">
         <Skeleton className="mx-auto h-5 w-48 max-w-full" />
       </div>
       <div className="flex min-h-0 flex-1 flex-col rounded-r-3xl bg-background">
