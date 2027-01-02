@@ -48,6 +48,10 @@ export function PageNavigationShell<T extends string = string>({
   onItemSelect,
   children,
 }: PageNavigationShellProps<T>) {
+  // A page can be open without being listed (for example before it is set up).
+  // Then no item is marked and the mobile switcher shows its placeholder.
+  const hasActiveItem = items.some((item) => item.id === activeItemId);
+
   return (
     <div
       className={cn(
@@ -111,7 +115,7 @@ export function PageNavigationShell<T extends string = string>({
         {!hideNavigation && (
           <div className="space-y-4 lg:hidden">
             <Select
-              value={activeItemId}
+              value={hasActiveItem ? activeItemId : ''}
               onValueChange={(value) => onItemSelect(value as T)}
             >
               <SelectTrigger

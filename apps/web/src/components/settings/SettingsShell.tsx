@@ -46,10 +46,6 @@ export function SettingsShell({
     cloudEnabled,
     brainConfigured,
   });
-  const activeItemId =
-    (accessibleItems.some((item) => item.id === pageId)
-      ? pageId
-      : accessibleItems[0]?.id) ?? 'personal';
 
   if (!navigationItem && !standalone) {
     throw new Error(`Unknown settings page: ${pageId}`);
@@ -58,7 +54,7 @@ export function SettingsShell({
   return (
     <PageNavigationShell
       items={accessibleItems}
-      activeItemId={activeItemId}
+      activeItemId={pageId}
       hideNavigation={standalone}
       title={titleOverride ?? navigationItem?.title ?? ''}
       description={descriptionOverride ?? navigationItem?.description}
