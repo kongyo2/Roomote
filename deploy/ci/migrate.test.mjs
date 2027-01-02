@@ -135,13 +135,15 @@ case "$*" in
   ps*'network='*) printf 'roomote-api-1\\n' ;;
   'ps --format {{.Names}}')
     printf '%s\\n' roomote-api-1 roomote-worker-image-1 other
-    grep -q '^docker stop .*roomote-worker-1 ' "$LOG" || printf '%s\\n' roomote-worker-1 roomote-worker-1-docker ;;
+    [ -n "\${TASKS_STOPPED:-}" ] || grep -q '^docker stop .*roomote-worker-1 ' "$LOG" || printf '%s\\n' roomote-worker-1 roomote-worker-1-docker ;;
   'image inspect --format'*Digests*) [ "$5" = "\${LOCAL_IMAGE:-}" ] || echo sha ;;
   'image inspect --format'*) echo id ;;
   'image inspect'*) case " \${MISSING_IMAGES:-} " in *" $3 "*) exit 1 ;; esac ;;
   'manifest inspect'*) case "$3" in *:develop-00000000) exit 1 ;; esac ;;
+  # The daemon finishes a stop whose client is gone.
+  'stop -t 30 roomote-worker-1 '*) [ -z "\${KILL_STOP:-}" ] || kill -9 "$(cat "$PID_FILE")" ;;
   'rename roomote-worker-1-docker '*) [ -z "\${TASK_GONE:-}" ] ;;
-  'container inspect roomote-worker-1-docker') [ -z "\${TASK_GONE:-}" ] ;;
+  'container inspect roomote-worker-1-docker'*) [ -z "\${TASK_GONE:-}" ] ;;
   'pull redis:7-alpine') [ -z "\${FAIL_REDIS_PULL:-}" ] ;;
   pull*|*'prod.yml pull') [ -z "\${FAIL_PULL:-}" ] ;;
   *'run --rm'*db-migrate*)
@@ -976,6 +978,34 @@ test('a killed switch is put back by the next run', (t) => {
   assert.match(host.log(), /up with roocodeinc v1\.25\.3/);
   assert.equal(host.snapshot(), before);
   assert.deepEqual(host.leftovers(), []);
+});
+
+test('tasks stopped by a killed switch are renamed before the old release starts', (t) => {
+  for (const stopped of [true, false]) {
+    const host = createHost(t);
+    const killed = host.run(['--yes'], { KILL_STOP: '1' });
+    assert.equal(killed.signal, 'SIGKILL');
+    assert.doesNotMatch(host.log(), /^docker rename/m);
+
+    const restored = host.run(['--yes', '--version', 'develop-12345678'], {
+      TASKS_STOPPED: stopped ? '1' : '',
+    });
+    assert.match(restored.stderr, /is running again/);
+    const log = host.log();
+    const names = [...log.matchAll(/^docker rename \S+ (\S+)$/gm)];
+    // A task that was not stopped after all keeps its name and keeps running.
+    assert.equal(names.length, stopped ? 2 : 0, log);
+    assert.equal(
+      /These task containers were stopped/.test(restored.stderr),
+      stopped,
+    );
+    for (const { 1: name, index } of names) {
+      assert.match(name, /^roomote-worker-1(-docker)?-stopped-\d+$/);
+      assert.ok(index < log.indexOf(' up -d '), log);
+      assert.ok(restored.stderr.includes(name), restored.stderr);
+    }
+    assert.doesNotMatch(log, /^docker stop/m);
+  }
 });
 
 test('the installed command does not finish a killed switch', (t) => {

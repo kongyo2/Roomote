@@ -224,6 +224,11 @@ says how to update.
   `roomote-worker-<number>-stopped-<id>`, because Roomote would otherwise remove
   them by itself a few minutes later. Copy work that was not pushed out of them with
   `sudo docker cp`, then remove them with `sudo docker rm`.
+- Roomote resumes a task by the original name of its container. To resume a stopped
+  task that Roomote still offers to resume, first give each of its containers, also
+  the one with `-docker` in its name, the old name back:
+  `sudo docker rename <new name> <old name>`. Copy its work first, because Roomote
+  may then remove the container.
 - Sign in, send one message through each connected service, and run one task.
 - Run `systemctl is-enabled roomote-compose`. It should print `enabled`, which
   means that Roomote starts again after a reboot.
@@ -245,10 +250,11 @@ Later, remove the old `roomote-app`, `roomote-worker`, `roomote-gbrain`, and
 `roomote-judgment` images with `sudo docker image rm <image>:<tag>`, but keep
 `roomote-minio`, which this fork also uses. Docker refuses to remove the worker
 image while a stopped task container still uses it; once its work is copied, remove
-that container first with `sudo docker rm <container>`. If you need the backup
-later, `restore` downloads these images again. Once you are satisfied, also delete
-the `switch-*`, `before-switch-*`, and `replaced-*` entries in
-`/opt/roomote/backups`; they contain secrets.
+that container first with `sudo docker rm <container>`. Stopped `roomote-worker-*`
+containers without `-stopped-` in their name are sleeping tasks; removing them ends
+those tasks. If you need the backup later, `restore` downloads these images again.
+Once you are satisfied, also delete the `switch-*`, `before-switch-*`, and
+`replaced-*` entries in `/opt/roomote/backups`; they contain secrets.
 
 #### Go back
 

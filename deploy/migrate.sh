@@ -254,6 +254,23 @@ remove_leftovers() {
   rm -rf "$root"/backups/.switch-staging.* "$env_file.switching"
 }
 
+# Roomote removes the stopped container of a task that it has given up, by its
+# name and minutes after it runs again. Another name keeps the work.
+rename_stopped_tasks() { # <saved directory> <container>...
+  local saved_dir="$1" task renamed names=''
+  shift
+  for task in "$@"; do
+    renamed="$task-stopped-${saved_dir##*-}" # the same when a later run continues
+    case "$task" in *-stopped-*) renamed="$task" ;; esac
+    if docker rename "$task" "$renamed" 2>/dev/null || docker container inspect "$renamed" >/dev/null 2>&1; then
+      names="$names$renamed"$'\n'
+    elif docker container inspect "$task" >/dev/null 2>&1; then
+      names="$names$task"$'\n'
+    fi
+  done
+  printf '%s' "$names" >"$saved_dir/stopped-tasks.new" && mv "$saved_dir/stopped-tasks.new" "$saved_dir/stopped-tasks"
+}
+
 # Puts the saved release back and starts it. Also covers a failed backup, where
 # the files are unchanged but the services are stopped. Returns 1 when a file
 # could not be restored and 2 when the release did not start completely.
@@ -267,6 +284,14 @@ recover() { # <saved directory>
     cmp -s "$1/$name" "$target" && continue
     install -m "$mode" "$1/$name" "$target.restoring" && mv -f "$target.restoring" "$target" || return 1
   done <<<"$saved_files"
+  # The switch was interrupted between stopping the tasks and renaming them. A
+  # stop can still be in progress; a task that keeps running is left alone.
+  if grep -qv -- '-stopped-' "$1/stopped-tasks" 2>/dev/null; then
+    # shellcheck disable=SC2046 # one word per container
+    timeout 35 docker wait $(cat "$1/stopped-tasks") >/dev/null 2>&1 || true
+    # shellcheck disable=SC2046
+    rename_stopped_tasks "$1" $(grep -vxFf <(docker ps --format '{{.Names}}') "$1/stopped-tasks") || true
+  fi
   compose_detached "$1/recovery.log" up -d --wait --wait-timeout 600 || status=2
   # Always: an earlier attempt may have restored the Caddyfile without getting
   # as far as this, and then the files no longer show that Caddy needs it.
@@ -742,16 +767,8 @@ if [ "$skip_backup" = 'false' ]; then
     printf '%s\n' "$tasks" >"$keep/stopped-tasks" # named after a failure
     # shellcheck disable=SC2086 # one word per container
     docker stop -t 30 $tasks || warn 'not every task container could be stopped'
-    # Roomote removes the stopped container of a task that it has given up, by
-    # its name and minutes after it runs again. Another name keeps the work.
-    for task in $tasks; do
-      if docker rename "$task" "$task-stopped-$$" 2>/dev/null; then
-        printf '%s\n' "$task-stopped-$$"
-      elif docker container inspect "$task" >/dev/null 2>&1; then
-        printf '%s\n' "$task"
-      fi
-    done >"$stage/stopped-tasks"
-    mv "$stage/stopped-tasks" "$keep/stopped-tasks"
+    # shellcheck disable=SC2086
+    rename_stopped_tasks "$keep" $tasks
   fi
   run_cli "$cli" backup --include-redis --passphrase-file "$bundle.passphrase.partial" --output "$bundle.partial"
   [ -s "$bundle.partial" ] || die 'the backup is empty'
