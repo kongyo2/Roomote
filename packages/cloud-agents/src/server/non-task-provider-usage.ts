@@ -42,6 +42,8 @@ import {
   classifyModelFallbackTrigger,
   getDisplayModelProviderId,
   MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
+  readModelFallbackChain,
+  resolveNextModelFallback,
   TASK_MODEL_ROLE_DESCRIPTORS,
 } from '@roomote/types';
 import { captureInstanceEvent } from '@roomote/telemetry/server';
@@ -1190,6 +1192,9 @@ type NonTaskSdkPromptOptions = {
   >;
 };
 
+/** The model a call is sent to, by its runtime id and its task-model id. */
+type NonTaskSelectedModel = { model: string; catalogModelId: string };
+
 /**
  * Returns the first candidate model whose OpenCode provider catalog entry
  * accepts `modality` input and produces text output, or undefined when none
@@ -1294,23 +1299,30 @@ async function findModelSupportingInputModality(input: {
   }
 }
 
+/**
+ * Picks the model for a call that may need `requiredInputModality`.
+ * `fallbackModel` restricts the choice to that model: widening it again would
+ * route the call back to the model that just failed.
+ */
 async function resolveModelForInputModality(
   params: GenerateTrackedNonTaskTextParams,
   runtime: {
     model: string;
+    catalogModelId: string;
     visionModel: string | undefined;
     audioVideoModel: string | undefined;
     resolvedModelRuntimeEnv: NonTaskModelRuntimeEnv;
   },
-): Promise<string> {
+  fallbackModel?: string,
+): Promise<NonTaskSelectedModel> {
   const modality = params.requiredInputModality;
   if (!modality) {
-    return runtime.model;
+    return { model: runtime.model, catalogModelId: runtime.catalogModelId };
   }
 
   const audioVideoModel =
     modality === 'audio' || modality === 'video'
-      ? (params.model ?? runtime.audioVideoModel)
+      ? (fallbackModel ?? params.model ?? runtime.audioVideoModel)
       : undefined;
   const modalityModels =
     modality === 'image' || modality === 'video'
@@ -1322,17 +1334,19 @@ async function resolveModelForInputModality(
           runtime.resolvedModelRuntimeEnv.R_SMALL_MODEL,
           runtime.resolvedModelRuntimeEnv.R_VISION_MODEL,
         ];
+  const onlyModel = audioVideoModel ?? fallbackModel;
+  const candidates = onlyModel
+    ? [onlyModel]
+    : [
+        params.model,
+        ...modalityModels,
+        runtime.resolvedModelRuntimeEnv.R_MODEL,
+        runtime.catalogModelId,
+      ];
   const model = await findModelSupportingInputModality({
     env: runtime.resolvedModelRuntimeEnv,
     modality,
-    candidates: audioVideoModel
-      ? [audioVideoModel]
-      : [
-          params.model,
-          ...modalityModels,
-          runtime.resolvedModelRuntimeEnv.R_MODEL,
-          runtime.model,
-        ],
+    candidates,
     allowUnknownModalityFallback: true,
     timeoutMs: params.timeoutMs,
   });
@@ -1342,7 +1356,14 @@ async function resolveModelForInputModality(
       audioVideoModel ? getTaskModelDisplayName(audioVideoModel) : undefined,
     );
   }
-  return model;
+  return {
+    model,
+    catalogModelId:
+      candidates.find(
+        (candidate) =>
+          candidate && toBedrockMantleRuntimeModelId(candidate) === model,
+      ) ?? model,
+  };
 }
 
 /**
@@ -2603,10 +2624,7 @@ export async function generateTrackedNonTaskText(
         reasoningEffort: audioVideoReasoningOverride,
         ...(audioVideoModality ? { modelRole: 'audioVideo' as const } : {}),
       },
-      async (runtime, usingFallback) => {
-        selectedAudioVideoModel = usingFallback
-          ? runtime.catalogModelId
-          : (audioVideoModelOverride ?? runtime.audioVideoModel);
+      async (runtime, usingFallback, model) => {
         const audioVideoReasoningEffort = usingFallback
           ? runtime.reasoningEffort
           : (audioVideoReasoningOverride ??
@@ -2618,20 +2636,9 @@ export async function generateTrackedNonTaskText(
           isReasoningEffort(audioVideoReasoningEffort)
             ? { ...modalityParams, reasoningEffort: audioVideoReasoningEffort }
             : modalityParams;
-        const model = await resolveModelForInputModality(
-          usingFallback && audioVideoModality
-            ? { ...promptParams, model: runtime.catalogModelId }
-            : promptParams,
-          runtime,
-        );
         return runNonTaskSdkPrompt(
           promptParams,
-          {
-            ...runtime,
-            model,
-            reasoningEffort:
-              model === runtime.model ? runtime.reasoningEffort : undefined,
-          },
+          { ...runtime, model },
           {
             system: params.system,
             parts: [
@@ -2651,6 +2658,16 @@ export async function generateTrackedNonTaskText(
             ],
           },
           { promptErrorLabel: 'OpenCode text prompt failed' },
+        );
+      },
+      (runtime, usingFallback) => {
+        selectedAudioVideoModel = usingFallback
+          ? runtime.catalogModelId
+          : (audioVideoModelOverride ?? runtime.audioVideoModel);
+        return resolveModelForInputModality(
+          modalityParams,
+          runtime,
+          usingFallback ? runtime.catalogModelId : undefined,
         );
       },
     );
@@ -2685,12 +2702,39 @@ export async function generateTrackedNonTaskText(
   return text;
 }
 
+/**
+ * Whether a failed fallback attempt moves on to the next configured model. A
+ * provider error or a prompt timeout does. Errors raised before a provider was
+ * asked, such as a failed OpenCode start or unsupported audio or video, end the
+ * call, and the fallback classifier cannot tell them from a provider error
+ * without an HTTP status.
+ */
+function shouldTryNextControlPlaneFallback(error: unknown): boolean {
+  if (isAgentSafetyStop(error instanceof Error ? error.message : error))
+    return false;
+  const trigger = classifyModelFallbackTrigger(error, {
+    retriesUsed: MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
+  });
+  return (
+    trigger === 'immediate' ||
+    (trigger === 'after_retries' &&
+      (error instanceof NonTaskOpenCodePromptError ||
+        error instanceof NonTaskOpenCodePromptTimeoutError))
+  );
+}
+
 async function runControlPlaneWithFallback<T>(
   params: GenerateTrackedNonTaskBaseParams,
   execute: (
     runtime: Awaited<ReturnType<typeof resolveNonTaskModelRuntime>>,
     usingFallback: boolean,
+    model: string,
   ) => Promise<T>,
+  /** Resolves the model to call when it can differ from the role's own. */
+  selectModel: (
+    runtime: Awaited<ReturnType<typeof resolveNonTaskModelRuntime>>,
+    usingFallback: boolean,
+  ) => Promise<NonTaskSelectedModel> = async (runtime) => runtime,
 ): Promise<T> {
   const role = params.modelRole ?? 'small';
   let runtime = await resolveNonTaskModelRuntime(params.model, role);
@@ -2702,64 +2746,84 @@ async function runControlPlaneWithFallback<T>(
         : role === 'audioVideo'
           ? 'audioVideo'
           : undefined;
-  const configuredFallbackDescriptor = fallbackRole
-    ? TASK_MODEL_ROLE_DESCRIPTORS[fallbackRole]
-    : undefined;
-  const fallbackDescriptor =
-    configuredFallbackDescriptor &&
+  const fallbacks =
+    fallbackRole &&
     (
-      configuredFallbackDescriptor.fallbackRuntime as readonly string[]
+      TASK_MODEL_ROLE_DESCRIPTORS[fallbackRole]
+        .fallbackRuntime as readonly string[]
     ).includes('control-plane')
-      ? configuredFallbackDescriptor
-      : undefined;
-  const fallbackModel = fallbackDescriptor
-    ? runtime.resolvedModelRuntimeEnv[fallbackDescriptor.fallbackModelEnvVar]
-    : undefined;
-  const fallbackReasoningEffort = fallbackDescriptor
-    ? runtime.resolvedModelRuntimeEnv[
-        fallbackDescriptor.fallbackReasoningEnvVar
-      ]
-    : undefined;
-  const validFallbackReasoningEffort = isReasoningEffort(
-    fallbackReasoningEffort,
-  )
-    ? fallbackReasoningEffort
-    : undefined;
+      ? readModelFallbackChain(runtime.resolvedModelRuntimeEnv, fallbackRole)
+      : [];
 
+  let activeModel = runtime.catalogModelId;
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await execute(runtime, false);
+      const selected = await selectModel(runtime, false);
+      activeModel = selected.catalogModelId;
+      return await execute(runtime, false, selected.model);
     } catch (error) {
       if (isAgentSafetyStop(error instanceof Error ? error.message : error))
         throw error;
       const trigger = classifyModelFallbackTrigger(error, {
         retriesUsed: attempt - 1,
       });
-      if (
-        trigger &&
-        fallbackModel &&
-        fallbackModel !== runtime.catalogModelId
-      ) {
-        const fromModel = runtime.catalogModelId;
-        runtime = await resolveNonTaskModelRuntime(
-          fallbackModel,
-          'primary',
-          validFallbackReasoningEffort,
-        );
-        const fromProvider = getDisplayModelProviderId(fromModel) ?? 'opencode';
-        const toProvider =
-          getDisplayModelProviderId(runtime.catalogModelId) ?? 'opencode';
-        void captureInstanceEvent('model_fallback_switched', {
-          fromProvider,
-          fromModel,
-          toProvider,
-          toModel: runtime.catalogModelId,
-        });
-        return execute(runtime, true);
+      let fallback = trigger
+        ? resolveNextModelFallback(fallbacks, activeModel, [])
+        : null;
+      if (fallback) {
+        const calledModels = [activeModel];
+        const unsupportedModels: string[] = [];
+        let lastError = error;
+        // Each fallback gets one attempt, which bounds how long a helper call
+        // can hold up its caller.
+        while (fallback) {
+          runtime = await resolveNonTaskModelRuntime(
+            fallback.modelId,
+            'primary',
+            fallback.reasoningEffort ?? undefined,
+          );
+          try {
+            const selected = await selectModel(runtime, true);
+            const fromModel = activeModel;
+            activeModel = selected.catalogModelId;
+            calledModels.push(activeModel);
+            void captureInstanceEvent('model_fallback_switched', {
+              fromProvider: getDisplayModelProviderId(fromModel) ?? 'opencode',
+              fromModel,
+              toProvider: getDisplayModelProviderId(activeModel) ?? 'opencode',
+              toModel: activeModel,
+            });
+            return await execute(runtime, true, selected.model);
+          } catch (fallbackError) {
+            if (
+              fallbackError instanceof NonTaskInputModalityUnsupportedError &&
+              fallbackError.modality === 'image'
+            ) {
+              // Image calls use the helper list, whose models may only read
+              // text. Such an entry is skipped without being called.
+              unsupportedModels.push(fallback.modelId);
+            } else if (shouldTryNextControlPlaneFallback(fallbackError)) {
+              lastError = fallbackError;
+            } else {
+              throw fallbackError;
+            }
+            fallback = resolveNextModelFallback(fallbacks, fallback.modelId, [
+              ...calledModels,
+              ...unsupportedModels,
+            ]);
+          }
+        }
+        // Callers classify the error itself, so the models are named here.
+        if (calledModels.length > 1) {
+          console.warn(
+            `[NonTaskProviderUsage] All configured models failed: ${calledModels.join(', ')}`,
+          );
+        }
+        throw lastError;
       }
       const failure = classifyNonTaskInferenceError(error);
       if (
-        !fallbackModel ||
+        fallbacks.length === 0 ||
         !failure.retryable ||
         attempt > MODEL_FALLBACK_PROVIDER_ERROR_RETRIES
       ) {
