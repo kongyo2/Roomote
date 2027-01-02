@@ -320,7 +320,7 @@ export function SessionsFilters({
         </>
       ) : null}
 
-      <div className="flex items-center gap-2 md:ml-auto">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 md:ml-auto">
         <BasicTooltip
           content={
             hasAdvancedUrlFilters
@@ -352,7 +352,7 @@ export function SessionsFilters({
         </BasicTooltip>
         {showSearch ? (
           <form
-            className="relative"
+            className="relative order-last min-w-0 basis-full sm:order-none sm:basis-auto"
             onSubmit={(event) => {
               event.preventDefault();
               updateNullableParam('q', searchValue.trim() || null);
@@ -365,7 +365,7 @@ export function SessionsFilters({
               onChange={(event) => setSearchValue(event.target.value)}
               aria-label="Search sessions"
               placeholder="Search..."
-              className="h-8 w-40 pr-9 sm:w-48"
+              className="h-8 w-full pr-9 sm:w-48"
             />
             {searchValue ? (
               <Button
