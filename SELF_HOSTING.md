@@ -56,8 +56,10 @@ already installed, it says so, but still takes the backup and installs that buil
 again, which also repairs a deployment. If a new build does not start, return with
 `sudo roomote rollback`, or install a corrected one with
 `sudo roomote upgrade --skip-backup`: the backup would wait for the service that
-does not start. To see first whether there is a newer build, compare the one that
-the site names with yours:
+does not start. `sudo roomote rollback` returns to the build that was installed
+before the one that does not start; if that one did not work either, name a build
+that did: `sudo roomote upgrade <version> --skip-backup`. To see first whether
+there is a newer build, compare the one that the site names with yours:
 
 ```sh
 curl -fsSL https://kongyo2.github.io/Roomote/latest-version

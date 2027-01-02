@@ -707,7 +707,7 @@ cmd_upgrade() {
     [ "${ROOMOTE_SWITCHING:-}" != 'true' ] || die "Roomote $version did not start completely"
     previous_version="$(read_env_value ROOMOTE_PREVIOUS_VERSION)"
     [ "$previous_version" != "$version" ] || previous_version=''
-    die "Roomote $version did not start completely; see: sudo roomote logs.${previous_version:+ To return to $previous_version, run: sudo roomote rollback.} To install a build once more, skip the backup, which would wait for the same unhealthy service: sudo roomote upgrade --skip-backup"
+    die "Roomote $version did not start completely; see: sudo roomote logs.${previous_version:+ To return to $previous_version, the build installed before it, run: sudo roomote rollback.} To install another build, or this one once more, skip the backup, which would wait for the same unhealthy service: sudo roomote upgrade [<version>] --skip-backup"
   fi
   # Compose does not notice a changed Caddyfile; Caddy reads it only on start.
   if [ -f "$install_root/caddy/.restart-needed" ]; then

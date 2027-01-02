@@ -115,7 +115,7 @@ for switching in '' true; do
     "$roomote_cli" upgrade v1.0.1 --skip-backup >"$output_log" 2>&1
   grep -q 'error: Roomote v1.0.1 did not start completely' "$output_log"
   if [ -z "$switching" ]; then
-    grep -q 'To return to v1.0.0, run: sudo roomote rollback\. .*sudo roomote upgrade --skip-backup' "$output_log"
+    grep -q 'To return to v1.0.0, the build installed before it, run: sudo roomote rollback\. .*sudo roomote upgrade \[<version>\] --skip-backup' "$output_log"
   else
     ! grep -q 'roomote rollback' "$output_log" || exit 1
   fi
