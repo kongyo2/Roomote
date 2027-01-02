@@ -158,10 +158,10 @@ const SHARED_STYLE = `
             border-width: 2px;
             margin: 0;
           }
-          .step.pending .step-icon { color: hsl(var(--muted-foreground) / 0.3); }
+          .step.pending .step-icon { color: hsl(var(--muted-foreground)); }
           .step.active .step-icon { color: hsl(var(--muted-foreground) / 0.5); }
           .step.completed .step-icon { color: hsl(var(--muted-foreground)); }
-          .step.pending .step-text { color: hsl(var(--muted-foreground) / 0.5); }
+          .step.pending .step-text { color: hsl(var(--muted-foreground)); }
           .step.active .step-text { color: hsl(var(--foreground)); font-weight: 500; }
           .step.completed .step-text { color: hsl(var(--muted-foreground)); }
           .error-container {

@@ -32,6 +32,17 @@ describe('preview-proxy branding', () => {
     expect(page).toContain('--foreground: 37.1 53.8% 92.4%;'); // #f6eee1
   });
 
+  it('does not fade the steps that are still to come', () => {
+    const page = renderResumingPage('0123456789abc', '123');
+
+    expect(page).toMatch(
+      /\.step\.pending \.step-icon \{ color: hsl\(var\(--muted-foreground\)\); \}/,
+    );
+    expect(page).toMatch(
+      /\.step\.pending \.step-text \{ color: hsl\(var\(--muted-foreground\)\); \}/,
+    );
+  });
+
   it('uses graphite for the widget and slate for the element picker', () => {
     expect(PREVIEW_WIDGET).toContain('background: #242422;');
     expect(PREVIEW_WIDGET).toContain('border: 2px solid #3c5a92;');
