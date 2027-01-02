@@ -472,6 +472,46 @@ describe('setup mode commands', () => {
     expect(await readLease()).toEqual(lease);
   });
 
+  it.each([
+    ['manual', chooseManualSetupCommand],
+    ['finished', finishSetupCommand],
+  ] as const)('leaves guided setup as %s', async (mode, leave) => {
+    const chosenAt = fromNow(-60 * MINUTE_MS).toISOString();
+    await setSetupModeChoice({
+      mode: 'guided',
+      chosenAt,
+      setupSessionId: sessionId,
+    });
+    const row = await addRow(SETUP);
+
+    await leave(auth);
+
+    const choice = await getSetupModeChoice();
+    expect(choice).toMatchObject({ mode, setupSessionId: sessionId });
+    expect(Date.parse(choice!.chosenAt)).toBeGreaterThan(Date.parse(chosenAt));
+    expect((await readRow(row)).discardedAt).toBeInstanceOf(Date);
+  });
+
+  it('also ends answers given during manual setup when it finishes', async () => {
+    const chosenAt = fromNow(-60 * MINUTE_MS).toISOString();
+    await setSetupModeChoice({
+      mode: 'manual',
+      chosenAt,
+      setupSessionId: sessionId,
+    });
+    const answer = await addRow({
+      ...ANSWER,
+      userActionAt: fromNow(-MINUTE_MS).toISOString(),
+    });
+
+    await finishSetupCommand(auth);
+
+    const choice = await getSetupModeChoice();
+    expect(choice?.mode).toBe('finished');
+    expect(Date.parse(choice!.chosenAt)).toBeGreaterThan(Date.parse(chosenAt));
+    expect((await readRow(answer)).discardedAt).toBeInstanceOf(Date);
+  });
+
   it.each<[string, Row]>([
     [
       'a claimed setup turn',
