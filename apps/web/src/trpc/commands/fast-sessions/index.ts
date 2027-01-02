@@ -1240,6 +1240,26 @@ export async function handleFastSessionPrReviewActionCommand(
   });
 }
 
+/** Whether only another administrator may continue this setup conversation. */
+async function isSetupSessionOfAnotherAdmin(
+  auth: UserAuthSuccess,
+  fastConversationId: string,
+): Promise<boolean> {
+  const [settings] = await db
+    .select({ setupCompletedAt: deploymentSettings.setupCompletedAt })
+    .from(deploymentSettings)
+    .where(eq(deploymentSettings.id, 'default'))
+    .limit(1);
+  if (settings?.setupCompletedAt) return false;
+  const { findSetupSessionConversationRecord } =
+    await import('../setup/setup-session');
+  const setupConversation = await findSetupSessionConversationRecord();
+  return (
+    setupConversation?.fastConversationId === fastConversationId &&
+    setupConversation.ownerUserId !== auth.userId
+  );
+}
+
 export async function resolveFastSessionCapabilityOfferCommand(
   auth: UserAuthSuccess,
   input: {
@@ -1293,12 +1313,22 @@ export async function resolveFastSessionCapabilityOfferCommand(
   // A page that shows a card from before the administrator left guided setup
   // completes it by itself once the capability is ready. Record that without
   // starting a turn; only starter work is always completed by a click.
-  const closedAt =
-    input.resolution === 'completed' && input.capability !== 'starter_work'
-      ? await getSetupTurnsClosedAt(session.id)
-      : null;
+  const canCompleteByItself =
+    input.resolution === 'completed' && input.capability !== 'starter_work';
+  const closedAt = canCompleteByItself
+    ? await getSetupTurnsClosedAt(session.id)
+    : null;
   const answersLeftBehindCard =
     closedAt !== null && offer.ts < Date.parse(closedAt);
+  // Only the owner's completion can continue setup, so leave the card pending
+  // for their page. An error would make this page retry without end.
+  if (
+    canCompleteByItself &&
+    !answersLeftBehindCard &&
+    (await isSetupSessionOfAnotherAdmin(auth, session.id))
+  ) {
+    return { success: true };
+  }
   let responseCreated = false;
   let advancedInitialSetup = false;
   let sandboxReadyDuringSetup = false;
@@ -1416,7 +1446,14 @@ export async function resolveFastSessionCapabilityOfferCommand(
     await reconcileSetupPlatformEvents(
       auth,
       advancedInitialSetup ? { userActionAt } : {},
-    );
+    ).catch((error) => {
+      if (!sandboxReadyDuringSetup) throw error;
+      // The response is saved, so a retry would not get here again: the card
+      // must still be answered. Continue setup starts the starter work.
+      console.error(
+        `[Fast Web] Failed to continue setup after the sandbox became ready: ${formatErrorForLog(error)}`,
+      );
+    });
   }
 
   const { resolveSetupSessionTurnContext } =

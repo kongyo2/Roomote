@@ -1161,8 +1161,8 @@ describe('optional setup integration discovery', () => {
       },
       source: 'web',
     });
-    return (resolution: 'completed' | 'dismissed') =>
-      actualFastSessions.resolveFastSessionCapabilityOfferCommand(auth, {
+    return (resolution: 'completed' | 'dismissed', actor = auth) =>
+      actualFastSessions.resolveFastSessionCapabilityOfferCommand(actor, {
         sessionId: target.sessionId,
         offerId,
         capability,
@@ -1406,6 +1406,48 @@ describe('optional setup integration discovery', () => {
       await resolve('completed');
       expect(mocks.schedule).toHaveBeenCalledOnce();
       expect(mocks.after).toHaveBeenCalledOnce();
+    });
+
+    it("leaves a sandbox card that another administrator's page completes to the owner", async () => {
+      await selectStarterWork();
+      const resolve = await offer('sandbox', ts++);
+      const other = await userFactory.create({ role: 'admin' });
+      try {
+        const before = await readRows();
+
+        await expect(
+          resolve('completed', { ...auth, userId: other.id }),
+        ).resolves.toEqual({ success: true });
+
+        await expect(readRows()).resolves.toEqual(before);
+        expect(mocks.schedule).not.toHaveBeenCalled();
+        expect(mocks.after).not.toHaveBeenCalled();
+
+        await resolve('completed');
+
+        expect(scheduledChanges()).toEqual([
+          expect.arrayContaining(['starter_selection']),
+        ]);
+        expect(mocks.after).toHaveBeenCalledOnce();
+      } finally {
+        await db.delete(users).where(eq(users.id, other.id));
+      }
+    });
+
+    it('still answers a sandbox card when setup cannot be continued', async () => {
+      await selectStarterWork();
+      const resolve = await offer('sandbox', ts++);
+      mocks.getStatus.mockRejectedValueOnce(new Error('database unavailable'));
+
+      await expect(resolve('completed')).resolves.toEqual({ success: true });
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.after).toHaveBeenCalledOnce();
+
+      await continueGuidedSetupCommand(auth);
+      expect(scheduledChanges()).toEqual([
+        expect.arrayContaining(['starter_selection']),
+      ]);
     });
 
     it('only answers a sandbox card once setup is complete', async () => {
