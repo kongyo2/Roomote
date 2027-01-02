@@ -828,25 +828,7 @@ describe('ModelSettingsSection', () => {
     expect(within(modelMappingSection).getAllByText('Low')).toHaveLength(5);
   });
 
-  it('omits each role default from its fallback choices', () => {
-    settingsData.current = {
-      ...buildSettingsData(),
-      modelFallbacks: { enabled: true, roles: {} },
-    };
-
-    renderModelSettingsSection();
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Coding model fallback model and reasoning',
-      }),
-    );
-
-    expect(screen.getByRole('option', { name: 'None' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'GLM 5.2' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'GPT 5.4' })).toBeNull();
-  });
-
-  describe('editing a role with several saved fallbacks', () => {
+  describe('fallback lists', () => {
     const glm = {
       modelId: 'openrouter/z-ai/glm-5.2',
       reasoningEffort: 'medium' as const,
@@ -855,91 +837,132 @@ describe('ModelSettingsSection', () => {
       modelId: 'openrouter/google/gemini-3.8-flash',
       reasoningEffort: 'medium' as const,
     };
-    const claude = {
-      modelId: 'anthropic/claude-sonnet-5',
-      reasoningEffort: null,
-    };
 
-    function openCodingFallbackPicker(
-      coding: Array<{ modelId: string; reasoningEffort: string | null }>,
+    function renderFallbacks(
+      roles: Partial<
+        Record<
+          TaskModelRole,
+          Array<{ modelId: string; reasoningEffort: string | null }>
+        >
+      >,
+      data: Record<string, unknown> = buildSettingsData(),
     ) {
       settingsData.current = {
-        ...buildSettingsData(),
-        modelFallbacks: { enabled: true, roles: { coding, helper: [glm] } },
+        ...data,
+        modelFallbacks: { enabled: true, roles },
       };
       renderModelSettingsSection();
-      const trigger = screen.getByRole('button', {
-        name: 'Coding model fallback model and reasoning',
-      });
-      fireEvent.click(trigger);
-      return trigger;
     }
 
-    it('replaces the first entry and keeps the others', async () => {
-      const trigger = openCodingFallbackPicker([glm, claude]);
-      expect(trigger).toHaveTextContent('GLM 5.2');
+    function button(name: string) {
+      return screen.getByRole('button', { name });
+    }
 
+    it('offers enabled models other than the role default', () => {
+      const data = buildSettingsData();
+      const disabledModel = {
+        ...data.models[1]!,
+        id: 'openrouter/test/disabled',
+        displayName: 'Disabled Model',
+        enabled: false,
+      };
+      renderFallbacks(
+        {},
+        {
+          ...data,
+          models: [...data.models, disabledModel],
+          helperModelOptions: [...data.models, disabledModel],
+        },
+      );
+
+      fireEvent.click(button('Add Helper model fallback'));
+
+      expect(
+        screen.getAllByRole('option').map((option) => option.textContent),
+      ).toEqual(['GLM 5.2', 'Gemini 3.8 Flash']);
+    });
+
+    it('appends a fallback and keeps the other roles', async () => {
+      renderFallbacks({ coding: [glm], helper: [glm] });
+
+      fireEvent.click(button('Add Coding model fallback'));
       fireEvent.click(screen.getByRole('option', { name: 'Gemini 3.8 Flash' }));
 
       await waitFor(() =>
-        expect(updateMutateAsyncMock).toHaveBeenCalledWith({
+        expect(updateMutateAsyncMock).toHaveBeenCalledExactlyOnceWith({
           enabled: true,
-          roles: { coding: [gemini, claude], helper: [glm] },
+          roles: { coding: [glm, gemini], helper: [glm] },
         }),
       );
-      expect(trigger).toHaveTextContent('Gemini 3.8 Flash');
+      expect(
+        button('Coding model fallback 2 model and reasoning'),
+      ).toHaveTextContent('Gemini 3.8 Flash');
     });
 
-    it('does not repeat a later entry that becomes the first', async () => {
-      openCodingFallbackPicker([glm, gemini, claude]);
+    it('drops the role after its last fallback is removed', async () => {
+      renderFallbacks({ coding: [glm], helper: [glm] });
 
-      fireEvent.click(screen.getByRole('option', { name: 'Gemini 3.8 Flash' }));
+      fireEvent.click(button('Remove Coding model fallback 1'));
 
       await waitFor(() =>
-        expect(updateMutateAsyncMock).toHaveBeenCalledWith({
-          enabled: true,
-          roles: { coding: [gemini, claude], helper: [glm] },
-        }),
-      );
-    });
-
-    it('removes the first entry, and the role after the last one', async () => {
-      const trigger = openCodingFallbackPicker([glm, gemini]);
-
-      fireEvent.click(screen.getByRole('option', { name: 'None' }));
-      await waitFor(() =>
-        expect(updateMutateAsyncMock).toHaveBeenCalledWith({
-          enabled: true,
-          roles: { coding: [gemini], helper: [glm] },
-        }),
-      );
-      expect(trigger).toHaveTextContent('Gemini 3.8 Flash');
-
-      fireEvent.click(screen.getByRole('option', { name: 'None' }));
-      await waitFor(() =>
-        expect(updateMutateAsyncMock).toHaveBeenLastCalledWith({
+        expect(updateMutateAsyncMock).toHaveBeenCalledExactlyOnceWith({
           enabled: true,
           roles: { helper: [glm] },
         }),
       );
-      expect(trigger).toHaveTextContent('None');
     });
 
-    it('changes the reasoning level of the first entry only', async () => {
-      openCodingFallbackPicker([glm, gemini]);
-
-      fireEvent.keyDown(
-        screen.getByRole('slider', { name: 'Reasoning level' }),
-        { key: 'End' },
+    it('pauses fallback edits of every role until a save is read back', async () => {
+      let finishSave = () => {};
+      updateMutateAsyncMock.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
       );
+      let finishRefetch = () => {};
+      invalidateQueriesMock.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishRefetch = resolve;
+        }),
+      );
+      renderFallbacks({ coding: [glm, gemini], helper: [glm] });
+      const expectPaused = () => {
+        expect(button('Remove Helper model fallback 1')).toBeDisabled();
+        expect(button('Add Vision model fallback')).toBeDisabled();
+        expect(
+          screen.getByRole('switch', { name: 'Fallback config' }),
+        ).toBeDisabled();
+      };
 
-      await waitFor(() => expect(updateMutateAsyncMock).toHaveBeenCalled());
-      const { roles } = updateMutateAsyncMock.mock.lastCall![0];
-      expect(roles.coding).toEqual([
-        { modelId: glm.modelId, reasoningEffort: expect.any(String) },
-        gemini,
-      ]);
-      expect(roles.coding[0].reasoningEffort).not.toBe('medium');
+      fireEvent.click(button('Move Coding model fallback 2 up'));
+      expectPaused();
+      await act(async () => finishSave());
+      expectPaused();
+      await act(async () => finishRefetch());
+
+      expect(button('Remove Helper model fallback 1')).toBeEnabled();
+    });
+
+    it('restores the saved list and reports a failed save', async () => {
+      updateMutateAsyncMock.mockRejectedValue(
+        new Error('Choose an enabled fallback model for coding.'),
+      );
+      renderFallbacks({ coding: [glm, gemini] });
+
+      fireEvent.click(button('Move Coding model fallback 2 up'));
+      expect(
+        button('Coding model fallback 1 model and reasoning'),
+      ).toHaveTextContent('Gemini 3.8 Flash');
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          'Choose an enabled fallback model for coding.',
+        ),
+      );
+      expect(
+        button('Coding model fallback 1 model and reasoning'),
+      ).toHaveTextContent('GLM 5.2');
+      expect(button('Move Coding model fallback 2 up')).toBeEnabled();
     });
   });
 
@@ -2331,7 +2354,7 @@ describe('ModelSettingsSection', () => {
       if (enabled)
         expect(
           screen.getByRole('button', {
-            name: 'Coding model fallback model and reasoning',
+            name: 'Coding model fallback 1 model and reasoning',
           }),
         ).toHaveTextContent('GLM 5.2');
     },

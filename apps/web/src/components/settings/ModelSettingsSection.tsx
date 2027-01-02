@@ -67,6 +67,7 @@ import {
   type CodingModelRoutingRulesChange,
   type CodingModelRoutingRulesDraft,
 } from './CodingModelRoutingRulesEditor';
+import { ModelFallbackListEditor } from './ModelFallbackListEditor';
 import { formatMetadataSummary } from './model-metadata';
 import { type EditableRuntimeModelOption } from './TaskModelSelect';
 import {
@@ -1036,9 +1037,7 @@ export function ModelSettingsSection({
     enabled: false,
     roles: {},
   });
-  const [fallbackPickerOpen, setFallbackPickerOpen] = useState<
-    Partial<Record<TaskModelRole, boolean>>
-  >({});
+  const [isSavingFallbacks, setIsSavingFallbacks] = useState(false);
   const [newModelId, setNewModelId] = useState('');
   const [newModelProvider, setNewModelProvider] =
     useState<SetupModelProviderId>('openrouter');
@@ -1303,6 +1302,9 @@ export function ModelSettingsSection({
   const persistFallbacks = async (next: ModelFallbackConfig) => {
     const previous = modelFallbacks;
     setModelFallbacks(next);
+    // Each save replaces the whole config, so further edits wait until the
+    // saved one has been read back.
+    setIsSavingFallbacks(true);
     try {
       await updateFallbacksMutation.mutateAsync(next);
       await queryClient.invalidateQueries({
@@ -1315,19 +1317,16 @@ export function ModelSettingsSection({
           ? error.message
           : 'Failed to save fallback models.',
       );
+    } finally {
+      setIsSavingFallbacks(false);
     }
   };
 
-  // The page edits the first fallback of a role and keeps the ones after it.
-  const persistFirstFallback = (
+  const updateRoleFallbacks = (
     role: TaskModelRole,
-    first: ModelFallbackEntry | null,
+    fallbacks: ModelFallbackEntry[],
   ) => {
     const roles = { ...modelFallbacks.roles };
-    const others = (roles[role] ?? [])
-      .slice(1)
-      .filter((fallback) => fallback.modelId !== first?.modelId);
-    const fallbacks = first ? [first, ...others] : others;
     if (fallbacks.length > 0) roles[role] = fallbacks;
     else delete roles[role];
     void persistFallbacks({ ...modelFallbacks, roles });
@@ -2386,7 +2385,7 @@ export function ModelSettingsSection({
               <Switch
                 aria-label="Fallback config"
                 checked={modelFallbacks.enabled}
-                disabled={updateFallbacksMutation.isPending}
+                disabled={isSavingFallbacks}
                 onCheckedChange={(enabled) =>
                   void persistFallbacks({ ...modelFallbacks, enabled })
                 }
@@ -2422,9 +2421,9 @@ export function ModelSettingsSection({
         )}
         {modelFallbacks.enabled ? (
           <p className="text-sm text-muted-foreground">
-            Pick default and fallback models for each role. Fallbacks are used
-            when the provider for the default model isn&apos;t responding or has
-            run out of credits.
+            Pick a default model and up to five fallbacks for each role.
+            Fallbacks are tried in order when a provider isn&apos;t responding
+            or has run out of credits.
           </p>
         ) : null}
         <div className="divide-y divide-background">
@@ -2433,7 +2432,6 @@ export function ModelSettingsSection({
               settingsData.runtimeModels[
                 TASK_MODEL_ROLE_DESCRIPTORS[config.role].runtimeStatusKey
               ];
-            const roleFallback = modelFallbacks.roles[config.role]?.[0];
 
             return (
               <TaskModelRoleEditor
@@ -2463,79 +2461,34 @@ export function ModelSettingsSection({
                 showDefaultLabel={modelFallbacks.enabled}
                 fallback={
                   modelFallbacks.enabled ? (
-                    <div className="space-y-2 pt-1">
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Fallback
-                      </span>
-                      <ModelReasoningPicker
-                        open={fallbackPickerOpen[config.role] === true}
-                        onOpenChange={(open) =>
-                          setFallbackPickerOpen((current) => ({
-                            ...current,
-                            [config.role]: open,
-                          }))
-                        }
-                        trigger={
-                          <ModelReasoningPickerTrigger
-                            label={
-                              roleFallback
-                                ? (models.find(
-                                    (model) =>
-                                      model.id === roleFallback.modelId,
-                                  )?.displayName ?? 'None')
-                                : 'None'
-                            }
-                            reasoningEffort={
-                              roleFallback?.reasoningEffort ?? null
-                            }
-                            appearance="select"
-                            ariaLabel={`${config.label} fallback model and reasoning`}
-                          />
-                        }
-                        models={[
-                          {
-                            id: '__none__',
-                            displayName: 'None',
-                            metadata: null,
-                          },
-                          ...roleOptionGroups[config.role].flatMap((group) =>
-                            group.items.filter(
-                              (model) =>
-                                model.id !== resolvedModelIds[config.role],
-                            ),
-                          ),
-                        ]}
-                        model={roleFallback?.modelId ?? '__none__'}
-                        onModelChange={(modelId) => {
-                          if (modelId === '__none__') {
-                            persistFirstFallback(config.role, null);
-                            return;
-                          }
-                          const metadata = models.find(
-                            (model) => model.id === modelId,
-                          )?.metadata;
-                          persistFirstFallback(config.role, {
-                            modelId,
-                            reasoningEffort: normalizeReasoningEffortForModel(
-                              DEFAULT_MODEL_ROLE_REASONING_EFFORTS[config.role],
-                              metadata,
-                              modelId,
-                            ),
-                          });
-                        }}
-                        reasoningEffort={roleFallback?.reasoningEffort ?? null}
-                        defaultReasoningEffort={
-                          DEFAULT_MODEL_ROLE_REASONING_EFFORTS[config.role]
-                        }
-                        onReasoningEffortChange={(reasoningEffort) => {
-                          if (!roleFallback) return;
-                          persistFirstFallback(config.role, {
-                            ...roleFallback,
-                            reasoningEffort,
-                          });
-                        }}
-                      />
-                    </div>
+                    <ModelFallbackListEditor
+                      roleLabel={config.label}
+                      entries={modelFallbacks.roles[config.role] ?? []}
+                      options={mappingModelOptionsByRole[config.role].filter(
+                        (model) =>
+                          enabledModelSet.has(model.id) &&
+                          model.id !== resolvedModelIds[config.role],
+                      )}
+                      getModelName={(modelId) =>
+                        models.find((model) => model.id === modelId)
+                          ?.displayName ?? modelId
+                      }
+                      getModelDefaultReasoning={(modelId) =>
+                        normalizeReasoningEffortForModel(
+                          DEFAULT_MODEL_ROLE_REASONING_EFFORTS[config.role],
+                          models.find((model) => model.id === modelId)
+                            ?.metadata,
+                          modelId,
+                        )
+                      }
+                      defaultReasoningEffort={
+                        DEFAULT_MODEL_ROLE_REASONING_EFFORTS[config.role]
+                      }
+                      disabled={isSavingFallbacks}
+                      onChange={(fallbacks) =>
+                        updateRoleFallbacks(config.role, fallbacks)
+                      }
+                    />
                   ) : undefined
                 }
               >

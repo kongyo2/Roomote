@@ -16,6 +16,7 @@ export {
   ArrowRightIcon,
   ArrowRightToLine,
   ArrowUpFromLine,
+  ArrowUpIcon,
   ArrowUpRightIcon,
   AtSignIcon,
   AudioLines,
