@@ -424,6 +424,12 @@ describe('SetupSignedInFlow', () => {
       cachedOnNavigation = queryClient.getQueryData(['setup.sessionStatus']);
     });
 
+    mocks.mutations.startGuided.mockImplementationOnce(async () => {
+      mocks.loaders.sessionStatus.mockResolvedValue(
+        sessionStatus('guided', 'session-1'),
+      );
+      return { sessionId: 'session-1', created: false };
+    });
     fireEvent.click(screen.getByText('Use guided setup'));
 
     await waitFor(() =>

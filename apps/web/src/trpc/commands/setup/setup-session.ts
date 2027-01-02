@@ -1462,7 +1462,8 @@ export async function getSetupSessionStatusCommand(
 
 /**
  * Choose guided setup: open the administrator's setup session, creating it
- * when there is none, and let Roomote take the next step there.
+ * when there is none, and let Roomote take the next step there. While another
+ * administrator is in guided setup, this leads to their session instead.
  */
 export async function getOrCreateSetupSessionCommand(
   auth: UserAuthSuccess,
@@ -1501,24 +1502,33 @@ export async function getOrCreateSetupSessionCommand(
     const existing = normalizeSetupNewSetupSession(state.setupSession);
     if (existing) {
       const [session] = await tx
-        .select({ id: sessions.id })
+        .select({
+          id: sessions.id,
+          ownerUserId: fastAgentConversations.userId,
+        })
         .from(sessions)
         .innerJoin(
           fastAgentConversations,
           eq(sessions.fastConversationId, fastAgentConversations.id),
         )
-        .where(
-          and(
-            eq(sessions.id, existing.sessionId),
-            eq(fastAgentConversations.userId, auth.userId),
-          ),
-        )
+        .where(eq(sessions.id, existing.sessionId))
         .limit(1);
-      if (session) {
-        const choice = await getSetupModeChoice(tx);
-        if (!choice || choice.mode === 'guided') {
-          return { sessionId: session.id, created: false };
-        }
+      const choice = session ? await getSetupModeChoice(tx) : null;
+      if (session && (!choice || choice.mode === 'guided')) {
+        return {
+          sessionId: session.id,
+          created: false,
+          // Repeating a return from manual setup repeats its turn, also when
+          // that turn could not be scheduled the first time.
+          runKey:
+            choice && choice.chosenAt !== existing.startedAt
+              ? choice.chosenAt
+              : undefined,
+        };
+      }
+      // Manual setup can be left by any administrator, in a session of their
+      // own.
+      if (session?.ownerUserId === auth.userId) {
         const chosenAt = new Date().toISOString();
         await setSetupModeChoice(
           { mode: 'guided', chosenAt, setupSessionId: session.id },

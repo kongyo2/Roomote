@@ -2001,8 +2001,28 @@ describe('optional setup integration discovery', () => {
       await getOrCreateSetupSessionCommand(auth);
       expect(await getSetupModeChoice()).toEqual(guided);
       expect(mocks.schedule.mock.calls[1]![0].currentMessageId).toBe(
-        earlierTurnId,
+        mocks.schedule.mock.calls[0]![0].currentMessageId,
       );
+    });
+
+    it('repeats the turn of a return after setup changed in manual setup', async () => {
+      await getOrCreateSetupSessionCommand(auth);
+      await chooseManualSetupCommand(auth);
+      await db
+        .update(deploymentSettings)
+        .set({
+          setupNewState: { ...(await readState()), computeProvider: 'docker' },
+        })
+        .where(eq(deploymentSettings.id, 'default'));
+      mocks.schedule.mockClear();
+
+      await getOrCreateSetupSessionCommand(auth);
+      await getOrCreateSetupSessionCommand(auth);
+
+      const [first, second] = mocks.schedule.mock.calls.map(
+        ([turn]) => turn.currentMessageId,
+      );
+      expect(second).toBe(first);
     });
 
     it('corrects a missed card again after returning from manual setup', async () => {
@@ -2061,7 +2081,31 @@ describe('optional setup integration discovery', () => {
       await removeSession(result.sessionId);
     });
 
-    it('gives another administrator a session of their own', async () => {
+    it.each(['no stored choice', 'guided'] as const)(
+      'leads another administrator to a live guided session (%s)',
+      async (stored) => {
+        if (stored === 'guided') {
+          await setSetupModeChoice({
+            mode: 'guided',
+            chosenAt: new Date().toISOString(),
+            setupSessionId: sessionId,
+          });
+        }
+        const choice = await getSetupModeChoice();
+        const other = await userFactory.create({ role: 'admin' });
+
+        await expect(
+          getOrCreateSetupSessionCommand({ ...auth, userId: other.id }),
+        ).resolves.toEqual({ sessionId, created: false });
+
+        expect((await readState()).setupSession?.sessionId).toBe(sessionId);
+        expect(await getSetupModeChoice()).toEqual(choice);
+        expect(mocks.schedule).not.toHaveBeenCalled();
+        await db.delete(users).where(eq(users.id, other.id));
+      },
+    );
+
+    it('gives another administrator a session of their own after manual setup', async () => {
       await chooseManualSetupCommand(auth);
       const other = await userFactory.create({ role: 'admin' });
 

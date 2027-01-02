@@ -34,6 +34,8 @@ export function useStartGuidedSetup() {
             },
         );
         router.replace(`/sessions/${sessionId}`);
+        // The session can be another administrator's, who alone continues it.
+        void queryClient.invalidateQueries({ queryKey });
       },
       onError: () => {
         // Setup may have been completed, or the provider removed, elsewhere.
