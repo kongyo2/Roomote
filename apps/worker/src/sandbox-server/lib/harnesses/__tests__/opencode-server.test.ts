@@ -7946,6 +7946,159 @@ describe('OpenCodeServerHarness model fallback', () => {
     }
   });
 
+  describe('provider retries of the main model', () => {
+    async function startTask(
+      next: { modelId: string; reasoningEffort: null } | null,
+      options: Parameters<typeof createHarness>[1] = {},
+    ) {
+      const { client, harness } = createHarness(undefined, {
+        ...options,
+        fallback: {
+          fallbackRole: 'coding',
+          activeModelId: MODEL_A,
+          agentFallbacks: {
+            explore: { role: 'explore', activeModelId: MODEL_A },
+          },
+          resolveNextFallback: () => next,
+        },
+      });
+      const requests: Array<{ trigger: string; role: string }> = [];
+      const eventNames: string[] = [];
+      harness.on('modelFallbackRequested', (request) => requests.push(request));
+      harness.subscribe((event) => eventNames.push(event.eventName));
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      const emitRetry = async (status: Record<string, unknown>) =>
+        await client.emit({
+          type: 'session.status',
+          properties: {
+            sessionID: 'ses_1',
+            status: { type: 'retry', ...status },
+          },
+        });
+      const emitError = async (error: unknown) =>
+        await client.emit({
+          type: 'session.error',
+          properties: { sessionID: 'ses_1', error },
+        });
+      return { client, harness, requests, eventNames, emitRetry, emitError };
+    }
+    const NEXT = { modelId: MODEL_B, reasoningEffort: null };
+
+    it.each(['Too Many Requests', 'Provider is overloaded'])(
+      'switches after three OpenCode retries of "%s"',
+      async (message) => {
+        const task = await startTask(NEXT);
+        try {
+          await task.emitRetry({ attempt: 1, message });
+          await task.emitRetry({ attempt: 2, message });
+          expect(task.requests).toEqual([]);
+          await task.emitRetry({ attempt: 3, message });
+
+          expect(task.requests).toEqual([
+            expect.objectContaining({ trigger: 'after_retries' }),
+          ]);
+          expect(task.eventNames).not.toContain(TaskEventName.TaskAborted);
+        } finally {
+          task.harness.dispose();
+        }
+      },
+    );
+
+    it('switches at once when the provider asks for a long wait', async () => {
+      const task = await startTask(NEXT);
+      try {
+        await task.emitRetry({
+          attempt: 1,
+          message: 'Too Many Requests',
+          next: Date.now() + 10 * 60_000,
+        });
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'after_retries' }),
+        ]);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('switches at once when a retry status reports a rejected key', async () => {
+      const task = await startTask(NEXT);
+      try {
+        await task.emitRetry({
+          attempt: 1,
+          message: 'Invalid API key',
+          statusCode: 401,
+        });
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'immediate' }),
+        ]);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('ends the task after three OpenCode retries when no fallback is left', async () => {
+      const task = await startTask(null);
+      try {
+        for (const attempt of [1, 2, 3]) {
+          await task.emitRetry({ attempt, message: 'Too Many Requests' });
+        }
+        expect(task.requests).toEqual([]);
+        expect(task.eventNames).toContain(TaskEventName.TaskAborted);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('switches after three rate-limit continue prompts', async () => {
+      const task = await startTask(NEXT, {
+        providerRateLimitBaseDelayMs: 1,
+        providerRateLimitMaxDelayMs: 1,
+      });
+      const error = {
+        name: 'UnknownError',
+        data: { message: '{"code":429,"message":"Provider returned error"}' },
+      };
+      try {
+        for (let prompts = 2; prompts <= 4; prompts += 1) {
+          await task.emitError(error);
+          await vi.waitFor(() => {
+            expect(task.client.promptAsync).toHaveBeenCalledTimes(prompts);
+          });
+        }
+        expect(task.requests).toEqual([]);
+        await task.emitError(error);
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'after_retries' }),
+        ]);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('switches at once when OpenCode cannot find the model', async () => {
+      const task = await startTask(NEXT);
+      try {
+        await task.emitError({
+          name: 'UnknownError',
+          data: { message: `Model not found: ${MODEL_A}.` },
+        });
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'immediate' }),
+        ]);
+        expect(task.eventNames).not.toContain(TaskEventName.TaskAborted);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+  });
+
   describe('subagents', () => {
     async function startExploreSubagent(
       resolveNextFallback: NonNullable<
@@ -8037,6 +8190,112 @@ describe('OpenCodeServerHarness model fallback', () => {
             agentType: 'explore',
           },
         ]);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    const childRetry = (attempt: number) => ({
+      type: 'session.status',
+      properties: {
+        sessionID: 'ses_child_1',
+        status: { type: 'retry', attempt, message: 'Overloaded' },
+      },
+    });
+
+    it('requests the next fallback after three OpenCode retries', async () => {
+      const { client, harness, requests } = await startExploreSubagent(() => ({
+        modelId: MODEL_B,
+        reasoningEffort: null,
+      }));
+      try {
+        await client.emit(childRetry(1));
+        await client.emit(childRetry(2));
+        expect(requests).toEqual([]);
+        await client.emit(childRetry(3));
+        expect(requests).toEqual([
+          expect.objectContaining({ trigger: 'after_retries' }),
+        ]);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it.each([
+      {
+        name: 'switches on a rate limit that OpenCode does not retry',
+        error: {
+          name: 'UnknownError',
+          data: {
+            message:
+              '{"code":429,"message":"Provider returned error","metadata":{"error_type":"rate_limit_exceeded"}}',
+          },
+        },
+        expected: 1,
+      },
+      {
+        name: 'does not switch on an abort',
+        error: { name: 'MessageAbortedError', data: { message: 'Aborted' } },
+        expected: 0,
+      },
+      {
+        name: 'does not switch on a context overflow',
+        error: { name: 'ContextOverflowError', data: { message: 'Too long' } },
+        expected: 0,
+      },
+      {
+        name: 'does not switch on a rejected request',
+        error: {
+          name: 'APIError',
+          data: { message: 'Bad request', statusCode: 400 },
+        },
+        expected: 0,
+      },
+    ])('$name', async ({ error, expected }) => {
+      const { client, harness, requests } = await startExploreSubagent(() => ({
+        modelId: MODEL_B,
+        reasoningEffort: null,
+      }));
+      try {
+        const event = {
+          type: 'session.error',
+          properties: { sessionID: 'ses_child_1', error },
+        };
+        await client.emit(event);
+        await client.emit(event);
+        expect(requests).toHaveLength(expected);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it('ends only the delegation when its last model keeps failing', async () => {
+      const { client, harness, requests, taskEvents, failureRows } =
+        await startExploreSubagent(() => null, [MODEL_B, MODEL_A]);
+      try {
+        await client.emit(childRetry(1));
+        await client.emit(childRetry(2));
+        expect(client.abort).not.toHaveBeenCalled();
+        expect(failureRows()).toEqual([]);
+
+        await client.emit(childRetry(3));
+        await client.emit(childRetry(4));
+        expect(requests).toEqual([]);
+        expect(failureRows()).toHaveLength(1);
+        expect(client.abort).toHaveBeenCalledTimes(1);
+        expect(client.abort).toHaveBeenCalledWith(
+          expect.objectContaining({ sessionId: 'ses_child_1' }),
+        );
+
+        client.message.mockResolvedValue(createFinalAssistantMessage());
+        client.messages.mockResolvedValue([createFinalAssistantMessage()]);
+        await client.emit({
+          type: 'session.idle',
+          properties: { sessionID: 'ses_1' },
+        });
+        const eventNames = taskEvents.map(({ eventName }) => eventName);
+        expect(eventNames).toContain(TaskEventName.TaskCompleted);
+        expect(eventNames).not.toContain(TaskEventName.TaskAborted);
       } finally {
         harness.dispose();
       }
@@ -8225,7 +8484,7 @@ describe('OpenCodeServerHarness model fallback', () => {
           type: 'session.status',
           properties: {
             sessionID: 'ses_child_1',
-            status: { type: 'retry', attempt: 3, message: 'Overloaded' },
+            status: { type: 'retry', attempt: 2, message: 'Overloaded' },
           },
         });
         expect(retrying.failureRows()).toEqual([]);

@@ -31,6 +31,7 @@ import {
   resolveInferenceProviderDisplayName,
   TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY,
   TaskEventName,
+  MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
   classifyModelFallbackTrigger,
   formatTriedModelsText,
   SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
@@ -358,6 +359,8 @@ const OPEN_CODE_READ_TOOLS = new Set(['read']);
 const OPEN_CODE_SEARCH_TOOLS = new Set(['grep', 'glob', 'find', 'list', 'ls']);
 const MAX_OPENCODE_STOP_HOOK_REMINDERS = 3;
 const MAX_OPENCODE_INTERNAL_RETRY_ATTEMPTS = 3;
+// A provider wait this long counts as used-up retries when a fallback exists.
+const MODEL_FALLBACK_LONG_RETRY_WAIT_MS = 5 * 60_000;
 // Fail-safe for a wedged stop-hook reminder cycle. After a turn finishes
 // without the required Slack closeout, we resubmit a reminder prompt and then
 // wait for a fresh turn (a future session.idle re-enters finishCurrentTurn).
@@ -1685,6 +1688,8 @@ export class OpenCodeServerHarness
   >;
   private readonly agentFallbackRolesRequested = new Set<TaskModelRole>();
   private readonly reportedFailedChildSessions = new Set<string>();
+  // Child sessions stopped because no model is left for their role.
+  private readonly exhaustedChildSessions = new Set<string>();
   private readonly resolveNextFallback: NonNullable<
     OpenCodeServerHarnessOptions['resolveNextFallback']
   >;
@@ -4269,7 +4274,9 @@ export class OpenCodeServerHarness
             sessionId,
             relationship,
             error,
-            0,
+            // Nothing retries a child session after this event, so a
+            // temporary error has used up its retries here.
+            MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
           )
         ) {
           return;
@@ -4280,16 +4287,29 @@ export class OpenCodeServerHarness
       }
       if (payload.type === 'session.status') {
         const status = asRecord(asRecord(payload.properties)?.status);
-        if (
-          asString(status?.type) === 'retry' &&
-          (await this.requestChildModelFallback(
-            sessionId,
-            relationship,
-            status,
-            asFiniteNumber(status?.attempt) ?? 0,
-          ))
-        ) {
-          return;
+        const statusType = asString(status?.type);
+        if (statusType === 'busy') {
+          // A later delegation can continue the same child session.
+          this.exhaustedChildSessions.delete(sessionId);
+        }
+        if (statusType === 'retry') {
+          const retriesUsed = this.openCodeRetriesUsed(status);
+          if (
+            (await this.requestChildModelFallback(
+              sessionId,
+              relationship,
+              status,
+              retriesUsed,
+            )) ||
+            (await this.stopExhaustedChildSession(
+              sessionId,
+              relationship,
+              status,
+              retriesUsed,
+            ))
+          ) {
+            return;
+          }
         }
       }
       if (payload.type === 'session.idle') {
@@ -4462,6 +4482,7 @@ export class OpenCodeServerHarness
         Math.max(
           this.providerRateLimitRetryCount,
           this.providerErrorRecoveryCounts.provider_error,
+          this.openCodeRetriesUsed(status),
         ),
       );
 
@@ -4551,6 +4572,23 @@ export class OpenCodeServerHarness
 
       await this.finishCurrentTurn('session_status');
     }
+  }
+
+  /** Retries of OpenCode's own provider loop, read from a retry status. */
+  private openCodeRetriesUsed(status: unknown): number {
+    const record = asRecord(status);
+    const nextRetryAtMs = asFiniteNumber(record?.next);
+    return nextRetryAtMs !== undefined &&
+      nextRetryAtMs - Date.now() >= MODEL_FALLBACK_LONG_RETRY_WAIT_MS
+      ? MODEL_FALLBACK_PROVIDER_ERROR_RETRIES
+      : (asFiniteNumber(record?.attempt) ?? 0);
+  }
+
+  /**
+   * True from a fallback request until the reconnect replaces this harness.
+   */
+  private isModelSwitchPending(): boolean {
+    return this.fallbackRequested || this.agentFallbackRolesRequested.size > 0;
   }
 
   private resolveModelFallback(
@@ -4715,6 +4753,42 @@ export class OpenCodeServerHarness
       sessionId: this.sessionId,
       agentType: relationship.agentType ?? undefined,
     });
+    return true;
+  }
+
+  /**
+   * Ends a delegation whose provider keeps failing when no model is left.
+   * OpenCode would otherwise back off until the pass limit stops the task.
+   */
+  private async stopExhaustedChildSession(
+    childSessionId: string,
+    relationship: OpenCodeChildSessionRelationship,
+    error: unknown,
+    retriesUsed: number,
+  ): Promise<boolean> {
+    if (
+      !relationship.agentType ||
+      !this.agentFallbacks[relationship.agentType] ||
+      this.isModelSwitchPending() ||
+      !classifyModelFallbackTrigger(error, { retriesUsed })
+    ) {
+      return false;
+    }
+    if (this.exhaustedChildSessions.has(childSessionId)) return true;
+
+    this.exhaustedChildSessions.add(childSessionId);
+    this.reportSubagentModelsFailed(childSessionId, relationship, error);
+    try {
+      await this.client.abort({
+        sessionId: childSessionId,
+        signal: this.eventAbortController.signal,
+      });
+    } catch (abortError) {
+      this.logger.warn(
+        `Failed to abort OpenCode child session ${childSessionId} after its last model failed: ${abortError instanceof Error ? abortError.message : String(abortError)}`,
+      );
+    }
+    this.handleChildSessionTerminal(childSessionId);
     return true;
   }
 
