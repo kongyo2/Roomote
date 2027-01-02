@@ -226,7 +226,7 @@ export function SetupSessionSourceControlCardBody({
       presentation={presentation}
     >
       {oauthError ? (
-        <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <p className="callout-destructive rounded-lg px-3 py-2 text-sm text-destructive">
           {oauthError}
         </p>
       ) : null}

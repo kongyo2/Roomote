@@ -3,7 +3,6 @@
 import type { SetupAuthProviderId } from '@roomote/types';
 
 import { ArrowRight, BrandIcon, Button, KeyRound } from '@/components/system';
-import { cn } from '@/lib/utils';
 
 import { StepTitle } from './StepTitle';
 
@@ -46,8 +45,8 @@ export function StepBootstrapAccount({
       <div className="space-y-2 max-w-md">
         <Button
           type="button"
-          variant="default"
-          className="w-full"
+          variant="outline"
+          className="w-full bg-card py-5"
           onClick={onUseEmailPassword}
         >
           <KeyRound />
@@ -59,10 +58,8 @@ export function StepBootstrapAccount({
             key={provider.id}
             type="button"
             onClick={() => onUseProviderSignIn(provider.id)}
-            className={cn(
-              'group flex w-full py-5',
-              'hover:text-accent-foreground hover:bg-foreground',
-            )}
+            variant="outline"
+            className="w-full bg-card py-5"
           >
             <BrandIcon
               icon={provider.icon}

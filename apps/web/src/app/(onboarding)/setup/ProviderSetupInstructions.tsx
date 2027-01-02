@@ -43,7 +43,7 @@ export function InstructionUrl({
       <p className="text-sm font-semibold text-foreground sm:w-50 sm:shrink-0">
         {heading}
       </p>
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-black px-2 py-1.5">
+      <div className="flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md border border-input px-2 py-1.5">
         <BasicTooltip content={url}>
           <span className="min-w-0 break-all font-mono text-xs text-foreground">
             {url}

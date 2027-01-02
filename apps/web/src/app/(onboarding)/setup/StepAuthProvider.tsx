@@ -6,7 +6,6 @@ import {
 } from '@roomote/types';
 
 import { ArrowRight, BrandIcon, Button } from '@/components/system';
-import { cn } from '@/lib/utils';
 
 import { StepTitle } from './StepTitle';
 export type AdditionalCommunicationProviderChoice = 'telegram' | 'discord';
@@ -50,7 +49,7 @@ export function StepAuthProvider({
           What do you use?
         </p>
 
-        <div className="space-y-0.5 max-w-sm">
+        <div className="space-y-2 max-w-sm">
           {providers.map((provider) => {
             return (
               <Button
@@ -58,10 +57,8 @@ export function StepAuthProvider({
                 type="button"
                 onClick={() => onContinue(provider.id)}
                 disabled={disabled}
-                className={cn(
-                  'group flex w-full py-5',
-                  'hover:text-accent-foreground hover:bg-foreground',
-                )}
+                variant="outline"
+                className="w-full bg-card py-5"
               >
                 <BrandIcon
                   icon={provider.id}

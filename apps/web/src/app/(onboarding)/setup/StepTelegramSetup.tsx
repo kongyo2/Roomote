@@ -163,7 +163,7 @@ export function StepTelegramSetup({
           </p>
           {provider.telegramWebhook &&
           provider.telegramWebhook.status !== 'connected' ? (
-            <div className="flex items-center justify-between gap-4 rounded-md border border-amber-600/30 bg-amber-500/10 p-3 text-sm">
+            <div className="flex items-center justify-between gap-4 callout-warning rounded-lg p-3 text-sm">
               <p>
                 {provider.telegramWebhook.lastErrorMessage ??
                   'Telegram is configured, but its webhook is not connected.'}

@@ -77,7 +77,7 @@ function Steps({ children }: { children: ReactNode }) {
 
 function Step({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <li className="relative border-l border-border pl-5 before:absolute before:-left-2 before:grid before:size-4 before:place-items-center before:rounded-full before:bg-primary before:text-[10px] before:font-semibold before:text-primary-foreground before:content-[counter(list-item)]">
+    <li className="relative border-l border-border pl-5 before:absolute before:-left-2 before:grid before:size-4 before:place-items-center before:rounded-full before:bg-selected before:text-[11px] before:font-semibold before:text-primary before:content-[counter(list-item)]">
       <p className="font-medium">{title}</p>
       <div className="mt-1 [&_p]:my-0">{children}</div>
     </li>

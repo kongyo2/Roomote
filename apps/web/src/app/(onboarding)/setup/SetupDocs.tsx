@@ -71,7 +71,7 @@ export function SetupDocs({
             variant="ghost"
             size="sm"
             onClick={() => onOpenChange(true)}
-            className="rounded-full hover:bg-foreground hover:text-accent-bright-foreground gap-0"
+            className="rounded-full hover:bg-accent gap-0"
           >
             <ArrowLeftFromLine className="mr-1" />
             <span className="animate-[squish-out_0.5s_1_6000ms_forwards] mr-1">

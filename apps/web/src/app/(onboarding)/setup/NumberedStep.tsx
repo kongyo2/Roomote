@@ -14,7 +14,7 @@ export function NumberedStep({
       className={`${number >= 0 && 'flex gap-2 items-start'} ${className ?? ''}`}
     >
       {number >= 0 && (
-        <span className="rounded-full bg-foreground text-background font-bold size-8 inline-flex items-center justify-center shrink-0">
+        <span className="rounded-full bg-selected text-primary font-bold size-8 inline-flex items-center justify-center shrink-0">
           {number}
         </span>
       )}

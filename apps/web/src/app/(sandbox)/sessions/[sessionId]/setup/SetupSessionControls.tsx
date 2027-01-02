@@ -159,7 +159,7 @@ export function SetupSessionControls({ sessionId }: { sessionId: string }) {
 
   return (
     // The right padding leaves room for the mobile sidebar toggle.
-    <div className="shrink-0 border-b-2 border-card">
+    <div className="shrink-0 border-b border-border">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-2 py-2 pr-12 pl-4 text-sm md:pr-4">
         <span className="sr-only text-muted-foreground sm:not-sr-only sm:flex-1">
           Setup in progress

@@ -28,15 +28,6 @@ vi.mock('@tanstack/react-query', async () => {
   };
 });
 
-vi.mock('lucide-react', () => ({
-  Gift: (props: SVGProps<SVGSVGElement>) => (
-    <svg data-testid="gift" {...props} />
-  ),
-  Plug: (props: SVGProps<SVGSVGElement>) => (
-    <svg data-testid="plug" {...props} />
-  ),
-}));
-
 vi.mock('@/components/system', () => ({
   ArrowRight: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
   Button: ({
@@ -52,6 +43,12 @@ vi.mock('@/components/system', () => ({
     <button type={props.type ?? 'button'} {...props}>
       {children}
     </button>
+  ),
+  Gift: (props: SVGProps<SVGSVGElement>) => (
+    <svg data-testid="gift" {...props} />
+  ),
+  Plug: (props: SVGProps<SVGSVGElement>) => (
+    <svg data-testid="plug" {...props} />
   ),
   Spinner: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
 }));

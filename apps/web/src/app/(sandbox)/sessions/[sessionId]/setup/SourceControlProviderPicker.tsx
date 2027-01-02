@@ -39,9 +39,9 @@ export function SourceControlProviderPicker({
               type="button"
               onClick={() => onContinue(provider.provider)}
               disabled={disabled}
-              variant="default"
+              variant="outline"
               size="sm"
-              className="w-full justify-start gap-3 text-left"
+              className="w-full justify-start gap-3 bg-card text-left"
             >
               <BrandIcon
                 icon={provider.provider}

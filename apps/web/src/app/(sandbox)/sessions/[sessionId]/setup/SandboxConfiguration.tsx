@@ -320,7 +320,7 @@ export function SandboxConfiguration({
     <div className="space-y-4">
       <div className="space-y-5">
         <div className="flex gap-2 items-start">
-          <span className="rounded-full bg-foreground text-background font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
+          <span className="rounded-full bg-selected text-primary font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
             1
           </span>
           <div className="min-w-0 flex-1 space-y-2 mt-2">
@@ -338,7 +338,7 @@ export function SandboxConfiguration({
                       ) : (
                         <a
                           key={index}
-                          className="underline underline-offset-4 hover:text-foreground"
+                          className="text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                           href={segment.href}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -365,7 +365,7 @@ export function SandboxConfiguration({
 
         {selectedProvider && credentialFields.length > 0 ? (
           <div className="flex gap-2 items-start">
-            <span className="rounded-full bg-foreground text-background font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
+            <span className="rounded-full bg-selected text-primary font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
               2
             </span>
             <div className="min-w-0 flex-1 space-y-2 mt-2">
@@ -391,7 +391,7 @@ export function SandboxConfiguration({
 
         {shouldRenderAdvancedSettings ? (
           <div className="flex gap-2 items-start">
-            <span className="rounded-full bg-foreground text-background font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
+            <span className="rounded-full bg-selected text-primary font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
               3
             </span>
             <div className="min-w-0 flex-1 space-y-2">

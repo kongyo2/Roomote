@@ -12,7 +12,6 @@ import {
   MessagesSquare,
   Spinner,
 } from '@/components/system';
-import { cn } from '@/lib/utils';
 
 import { FinishSetupButton } from './FinishSetupButton';
 import { SetupFooter } from './SetupFooter';
@@ -69,17 +68,19 @@ function ModeButton({
   return (
     <Button
       type="button"
-      className={cn(
-        'group flex h-auto w-full items-center gap-3 py-4 text-left whitespace-normal',
-        'hover:text-accent-foreground hover:bg-foreground',
-      )}
+      variant="outline"
+      className="h-auto w-full gap-4 rounded-xl bg-card p-5 text-left whitespace-normal hover:bg-accent disabled:text-muted-foreground"
       disabled={disabled}
       onClick={onClick}
     >
-      {busy ? <Spinner /> : icon}
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-selected text-primary">
+        {busy ? <Spinner className="size-5" /> : icon}
+      </span>
       <span className="grow space-y-1">
         <span className="block">{title}</span>
-        <span className="block text-sm font-normal">{description}</span>
+        <span className="block text-sm font-normal text-muted-foreground">
+          {description}
+        </span>
       </span>
       <ArrowRight />
     </Button>
@@ -126,9 +127,9 @@ export function StepSetupMode({
     <div className="relative w-full max-w-2xl space-y-6 py-2 md:py-0">
       <StepTitle text="How do you want to set up Roomote?" />
       <div className="max-w-xl space-y-4">
-        <div className="max-w-md space-y-0.5">
+        <div className="max-w-md space-y-3">
           <ModeButton
-            icon={<MessagesSquare />}
+            icon={<MessagesSquare className="size-5" />}
             title="Guided setup"
             description={
               <>
@@ -145,7 +146,7 @@ export function StepSetupMode({
             }}
           />
           <ModeButton
-            icon={<ListChecks />}
+            icon={<ListChecks className="size-5" />}
             title="Manual setup"
             description="Connect everything yourself from a checklist. Your provider is not used unless you start a task."
             busy={chooseManual.isPending}

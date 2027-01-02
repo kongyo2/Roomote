@@ -363,7 +363,7 @@ export function StepInferenceProvider({
           Roomote needs a model provider for, you know, AI stuff. Popular
           choices are ChatGPT subscriptions and OpenRouter.
         </p>
-        <p className="text-sm text-foreground/50">
+        <p className="text-sm text-muted-foreground">
           <Lock className="inline size-3 mr-1" />
           Credentials are encrypted in your database.
         </p>
@@ -497,7 +497,7 @@ export function StepInferenceProvider({
           <p className="max-w-lg text-xs text-muted-foreground">
             {selectedProviderStatus.credentialHelp.text}{' '}
             <a
-              className="font-medium underline underline-offset-2 hover:text-foreground"
+              className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
               href={selectedProviderStatus.credentialHelp.href}
               target="_blank"
               rel="noreferrer"
@@ -526,7 +526,7 @@ export function StepInferenceProvider({
             <p className="max-w-lg text-xs text-muted-foreground">
               {selectedProviderStatus.credentialHelp.text}{' '}
               <a
-                className="font-medium underline underline-offset-2 hover:text-foreground"
+                className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
                 href={selectedProviderStatus.credentialHelp.href}
                 target="_blank"
                 rel="noreferrer"
@@ -567,7 +567,7 @@ export function StepInferenceProvider({
           <p className="max-w-lg text-xs text-muted-foreground">
             {selectedProviderStatus.credentialHelp.text}{' '}
             <a
-              className="font-medium underline underline-offset-2 hover:text-foreground"
+              className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
               href={selectedProviderStatus.credentialHelp.href}
               target="_blank"
               rel="noreferrer"

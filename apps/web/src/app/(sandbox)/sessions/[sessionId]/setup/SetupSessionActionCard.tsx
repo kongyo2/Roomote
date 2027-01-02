@@ -40,7 +40,7 @@ export function SetupSessionActionCard({
   }
 
   return (
-    <section className="w-full max-w-2xl rounded-xl bg-card p-5 text-sm sm:p-6">
+    <section className="w-full max-w-2xl rounded-xl border border-border bg-card p-5 text-sm sm:p-6">
       <div className="flex items-start gap-3">
         <span
           className="mt-0.5 shrink-0 text-muted-foreground [&>svg]:size-5"

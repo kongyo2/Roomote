@@ -166,6 +166,7 @@ export function SetupIntegrationsCard({
                 <Button
                   type="button"
                   size="sm"
+                  variant="outline"
                   aria-label={`Connect ${integration.name}`}
                   disabled={!isAdmin || submit.isPending}
                   onClick={() => {

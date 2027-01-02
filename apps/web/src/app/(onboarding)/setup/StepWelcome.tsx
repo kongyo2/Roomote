@@ -22,14 +22,14 @@ export function StepWelcome({
       <Image
         src="/elements/welcome.png"
         alt=""
-        width={160}
-        height={129}
-        className="relative -left-4 block max-w-40 md:-left-6"
+        width={800}
+        height={800}
+        className="block size-44"
       />
       <h2 className="relative flex flex-wrap items-center gap-2 text-3xl font-bold tracking-tighter">
         <span>Welcome to</span>
         <span className="hidden md:inline">{PRODUCT_NAME}!</span>
-        <RoomoteWordmark className="inline-block md:hidden" />
+        <RoomoteWordmark className="inline-block h-6 md:hidden" />
       </h2>
       <div className="space-y-2">
         {isOnboarding ? (

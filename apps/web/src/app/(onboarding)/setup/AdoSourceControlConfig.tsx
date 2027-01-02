@@ -1,4 +1,4 @@
-import { Blocks, Cog, PlugZap, UserCog, UserKey } from 'lucide-react';
+import { Blocks, Cog, PlugZap, UserCog, UserKey } from '@/components/system';
 import { ADO_ENTRA_REQUIRED_API_PERMISSIONS_TEXT } from '@roomote/types';
 
 import { InstructionUrl } from './ProviderSetupInstructions';
@@ -21,7 +21,7 @@ export function AdoSourceControlConfig({
         <button
           type="button"
           aria-pressed={authMode === 'delegated'}
-          className={`flex gap-2 items-start cursor-pointer rounded-md border px-4 py-3 text-left ${authMode === 'delegated' ? 'border-foreground' : 'border-foreground/30 hover:border-foreground/60'}`}
+          className={`flex gap-2 items-start cursor-pointer rounded-md border px-4 py-3 text-left ${authMode === 'delegated' ? 'border-primary bg-selected' : 'border-input bg-card hover:bg-accent'}`}
           onClick={() => onAuthModeChange('delegated')}
         >
           <PlugZap className="size-6 shrink-0 mt-1" />
@@ -37,7 +37,7 @@ export function AdoSourceControlConfig({
         <button
           type="button"
           aria-pressed={authMode === 'pat'}
-          className={`flex gap-2 items-start cursor-pointer rounded-md border px-4 py-3 text-left ${authMode === 'pat' ? 'border-foreground' : 'border-foreground/30 hover:border-foreground/60'}`}
+          className={`flex gap-2 items-start cursor-pointer rounded-md border px-4 py-3 text-left ${authMode === 'pat' ? 'border-primary bg-selected' : 'border-input bg-card hover:bg-accent'}`}
           onClick={() => onAuthModeChange('pat')}
         >
           <UserKey className="size-6 shrink-0 mt-1" />
@@ -51,7 +51,7 @@ export function AdoSourceControlConfig({
         <button
           type="button"
           aria-pressed={authMode === 'entra'}
-          className={`flex gap-2 items-start cursor-pointer rounded-md border px-4 py-3 text-left ${authMode === 'entra' ? 'border-foreground' : 'border-foreground/30 hover:border-foreground/60'}`}
+          className={`flex gap-2 items-start cursor-pointer rounded-md border px-4 py-3 text-left ${authMode === 'entra' ? 'border-primary bg-selected' : 'border-input bg-card hover:bg-accent'}`}
           onClick={() => onAuthModeChange('entra')}
         >
           <Blocks className="size-6 shrink-0 mt-1" />
@@ -109,7 +109,7 @@ export function AdoSourceControlInstructions({
           href="https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
           target="_blank"
           rel="noopener noreferrer"
-          className="font-semibold text-foreground underline"
+          className="font-semibold text-secondary-foreground underline hover:text-foreground"
         >
           Azure App registrations
         </a>{' '}
@@ -151,7 +151,7 @@ export function AdoSourceControlInstructions({
               href="https://entra.microsoft.com/#view/Microsoft_AAD_IAM/StartboardApplicationsMenuBlade/~/AppAppsPreview"
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-foreground underline"
+              className="font-semibold text-secondary-foreground underline hover:text-foreground"
             >
               Entra Enterprise Apps
             </a>{' '}

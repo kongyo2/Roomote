@@ -8,7 +8,7 @@ import { SETUP_INTEGRATIONS, type SourceControlProvider } from '@roomote/types';
 import { useTRPC } from '@/trpc/client';
 import { buildManualSetupSourceControlReturnTarget } from '@/lib/server/source-control-oauth-redirect';
 import { McpOAuthResultFeedback } from '@/components/layout/McpOAuthResultFeedback';
-import { Button, Check } from '@/components/system';
+import { Button, CircleCheck } from '@/components/system';
 import { SetupIntegrationList } from '@/app/(sandbox)/sessions/[sessionId]/setup/SetupIntegrationList';
 import { SetupSandboxCard } from '@/app/(sandbox)/sessions/[sessionId]/setup/SetupSandboxCard';
 import { SetupSessionSourceControlCardBody } from '@/app/(sandbox)/sessions/[sessionId]/setup/SetupSourceControlCard';
@@ -62,7 +62,9 @@ function ChecklistRow({
         ) : null}
         {done === null ? null : (
           <span className="ml-auto flex items-center gap-1.5 text-sm text-muted-foreground">
-            {done ? <Check className="size-4 shrink-0" /> : null}
+            {done ? (
+              <CircleCheck className="size-4 shrink-0 text-success" />
+            ) : null}
             {done ? 'Done' : 'Not set up'}
           </span>
         )}
@@ -147,7 +149,7 @@ export function ManualSetupChecklist({
               : null
           }
         >
-          <div className="scroll-minimal max-h-80 overflow-y-auto pr-3 text-sm [&_li]:border-foreground/15">
+          <div className="text-sm sm:[&_ul]:grid sm:[&_ul]:grid-cols-2 sm:[&_ul]:gap-x-8 [&_li]:border-foreground/15">
             <SetupIntegrationList
               // Without any, the list explains that they are turned off.
               integrationIds={
@@ -219,7 +221,10 @@ export function ManualSetupChecklist({
         ) : (
           <p className="text-sm text-muted-foreground">
             To use guided setup, configure an inference provider in{' '}
-            <Link href="/settings/models" className="underline">
+            <Link
+              href="/settings/models"
+              className="text-secondary-foreground underline hover:text-foreground"
+            >
               Settings &gt; Models
             </Link>
             .

@@ -285,7 +285,7 @@ export function EmailPasswordAuth({
               Forgot your password?{' '}
               <button
                 type="button"
-                className="font-medium underline underline-offset-2"
+                className="font-medium text-secondary-foreground hover:text-foreground underline underline-offset-2"
                 onClick={() => {
                   setErrorMessage(null);
                   setForgotPassword(true);

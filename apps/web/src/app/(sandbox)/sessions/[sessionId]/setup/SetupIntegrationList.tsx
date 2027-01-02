@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { MCP_INTEGRATIONS, SETUP_INTEGRATIONS } from '@roomote/types';
 
-import { Button, Check } from '@/components/system';
+import { Button, CircleCheck } from '@/components/system';
 import { Integrations } from '@/components/settings/Integrations';
 import { McpIcon } from '@/components/settings/McpIcon';
 
@@ -50,13 +50,14 @@ export function SetupIntegrationList({
               </span>
               {connectedIntegrationIds.has(integration.id) ? (
                 <span className="flex h-8 items-center gap-1.5 text-muted-foreground">
-                  <Check className="size-4 shrink-0" />
+                  <CircleCheck className="size-4 shrink-0 text-success" />
                   <span>Connected</span>
                 </span>
               ) : (
                 <Button
                   type="button"
                   size="sm"
+                  variant="outline"
                   aria-label={`Connect ${integration.name}`}
                   onClick={() => {
                     nextConfigurationSequence.current += 1;

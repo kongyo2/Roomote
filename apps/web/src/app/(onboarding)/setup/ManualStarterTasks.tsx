@@ -10,7 +10,7 @@ import {
   SETUP_STARTER_TASKS,
   type SetupStarterTaskId,
 } from '@/lib/setup-starter-tasks';
-import { Button, Check, Checkbox } from '@/components/system';
+import { Button, Checkbox, CircleCheck } from '@/components/system';
 
 import { SetupStartError } from './StepSetupMode';
 
@@ -145,13 +145,13 @@ export function ManualStarterTasks({
             <li key={id}>
               {taskId ? (
                 <div className="flex items-start gap-2">
-                  <Check className="mt-0.5 size-4 shrink-0" />
+                  <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
                   <div>
                     {/* A new tab keeps the checklist open. */}
                     <Link
                       href={`/task/${taskId}`}
                       target="_blank"
-                      className="font-medium underline"
+                      className="font-medium text-secondary-foreground underline hover:text-foreground"
                     >
                       {title}
                     </Link>
@@ -159,9 +159,9 @@ export function ManualStarterTasks({
                   </div>
                 </div>
               ) : (
-                <label className="flex items-start gap-2 has-disabled:opacity-60">
+                <label className="flex items-start gap-2 has-disabled:text-muted-foreground">
                   <Checkbox
-                    className="mt-0.5 border-foreground/60 disabled:opacity-100"
+                    className="mt-0.5 border-muted-foreground disabled:border-input disabled:opacity-100"
                     aria-label={title}
                     aria-describedby={descriptionId}
                     checked={selected}
@@ -194,6 +194,7 @@ export function ManualStarterTasks({
       <Button
         type="button"
         size="sm"
+        variant="outline"
         loading={startTasks.isPending}
         disabled={disabled || selectedIds.length === 0}
         onClick={startSelected}
