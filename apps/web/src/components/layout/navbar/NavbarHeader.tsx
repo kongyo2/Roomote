@@ -31,11 +31,11 @@ export const NavbarHeader = ({ className, ...props }: NavbarHeaderProps) => {
         {...props}
       >
         <NavbarDrawer onNewSession={() => setIsNewTaskDialogOpen(true)} />
-        <Link href="/" className="shrink-0">
+        <Link href="/" className="flex shrink-0">
           <BrandIcon
             icon="roomote"
             name="Roomote"
-            className="block size-7 cursor-pointer text-primary transition-all duration-300 hover:scale-105 hover:opacity-80"
+            className="size-7 cursor-pointer text-primary transition-all duration-300 hover:scale-105 hover:opacity-80"
           />
         </Link>
         <Button

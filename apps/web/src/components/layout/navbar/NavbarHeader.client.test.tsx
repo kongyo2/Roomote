@@ -77,7 +77,10 @@ describe('NavbarHeader', () => {
   it('renders the current Roomote mark in the mobile header', () => {
     render(<NavbarHeader />);
 
-    expect(screen.getByRole('link')).toHaveAttribute('href', '/');
+    const home = screen.getByRole('link');
+    expect(home).toHaveAttribute('href', '/');
+    // An inline link would add the descender of a text line below the mark.
+    expect(home).toHaveClass('flex');
     const mark = screen.getByRole('img', { name: 'Roomote' });
     expect(mark).toHaveClass('text-primary');
     expect(mark.style.maskImage).toContain('/logos/r.svg');
