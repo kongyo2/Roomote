@@ -77,7 +77,7 @@ ROOMOTE_CADDY_WILDCARD_TLS_SNIPPET="import roomote_on_demand_wildcard_tls"
 `;
 
 const fakeCurl = `#!/usr/bin/env bash
-out='' url=''
+out='' url='' arguments=" $* "
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
@@ -86,6 +86,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 echo "curl $url" >>"$LOG"
+case "$url$arguments" in https:*' --proto-redir =https '*) ;; https:*) echo 'redirects to http are allowed' >&2; exit 2 ;; esac
 case "$url" in
   file://*) cp "\${url#file://}" "$out" 2>/dev/null || exit 37 ;;
   */latest-version) printf '%s\\n' "\${POINTER-${forkVersion}}" ;;

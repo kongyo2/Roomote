@@ -164,6 +164,8 @@ site_for_repo() {
   fi
 }
 fetch_base="${ROOMOTE_FETCH_BASE:-$(site_for_repo "$repo")}"
+installer_site="$(site_for_repo "$repo")"
+installer_url="${installer_site:-https://raw.githubusercontent.com/$repo/develop/deploy}/install.sh"
 
 # --- Preflight ---------------------------------------------------------------
 
@@ -217,7 +219,7 @@ cannot run on ${host_kernel}.
 SSH into the Ubuntu/Debian server you want to run Roomote on and run the
 installer there:
 
-  curl -fsSL https://raw.githubusercontent.com/$repo/develop/deploy/install.sh | sudo bash
+  curl -fsSL $installer_url | sudo bash
 
 For local development on this machine, clone the repo and use 'pnpm dev'
 instead (see README.md).
@@ -228,11 +230,15 @@ EOF
 fi
 
 if [ "$(id -u)" -ne 0 ]; then
-  die "run as root, e.g.: curl -fsSL https://raw.githubusercontent.com/$repo/develop/deploy/install.sh | sudo bash -s -- [options]"
+  die "run as root, e.g.: curl -fsSL $installer_url | sudo bash -s -- [options]"
 fi
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v openssl >/dev/null 2>&1 || die "openssl is required"
+
+# curl follows a redirect from https to http by default. What is downloaded here
+# runs as root, so a redirect may lead only to https.
+curl() { command curl --proto-redir =https "$@"; }
 
 arch="$(uname -m)"
 case "$arch" in
@@ -548,6 +554,10 @@ fetch_file() {
       return
     fi
     warn "$source_path of $fetch_ref is not available; using the newest one, which may not match the image"
+    if [ -n "$fetch_base" ] &&
+      curl -fsSL "$fetch_base/raw/develop/$source_path" -o "$target_path" 2>/dev/null; then
+      return
+    fi
     github_ref='develop'
   fi
 

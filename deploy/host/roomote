@@ -67,6 +67,10 @@ compose_uninterrupted() {
   $session docker compose --env-file "$env_file" -f "$compose_file" "$@"
 }
 
+# curl follows a redirect from https to http by default. What is downloaded here
+# runs as root, so a redirect may lead only to https.
+curl() { command curl --proto-redir =https "$@"; }
+
 backup_usage() {
   cat <<'EOF'
 usage: roomote backup [options]
@@ -289,6 +293,10 @@ fetch_deploy_file() {
       return
     fi
     warn "$source_path of $fetch_ref is not available; using the newest one, which may not match the image"
+    if [ -n "$fetch_base" ] &&
+      curl -fsSL "$fetch_base/raw/develop/$source_path" -o "$target_path" 2>/dev/null; then
+      return
+    fi
     github_ref='develop'
   fi
 

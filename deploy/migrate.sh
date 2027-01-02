@@ -126,6 +126,9 @@ marker="$root/backups/.switch-in-progress"
 for command in docker curl flock setsid; do
   command -v "$command" >/dev/null 2>&1 || die "$command is required"
 done
+# curl follows a redirect from https to http by default. What is downloaded here
+# runs as root, so a redirect may lead only to https.
+curl() { command curl --proto-redir =https "$@"; }
 docker info >/dev/null || die 'Docker does not answer; is it running?'
 
 # Compose prefers exported variables over .env. Left over from a root shell,

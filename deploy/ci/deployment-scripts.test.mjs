@@ -137,17 +137,14 @@ test('the installer defaults to this distribution', (t) => {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${fakeBin}:${process.env.PATH}` },
     });
-  const installCommand = (repository) =>
-    `https://raw.githubusercontent.com/${repository}/develop/deploy/install.sh | sudo bash`;
-
-  for (const [args, repository] of [
-    [[], distributionRepository],
-    [['--repo', 'RooCodeInc/Roomote'], 'RooCodeInc/Roomote'],
+  for (const [args, site] of [
+    [[], distributionSite],
+    [['--repo', 'RooCodeInc/Roomote'], 'https://get.roomote.dev'],
   ]) {
     const result = runInstaller(...args);
     assert.equal(result.status, 1);
     assert.ok(
-      result.stderr.includes(installCommand(repository)),
+      result.stderr.includes(`curl -fsSL ${site}/install.sh | sudo bash\n`),
       result.stderr,
     );
   }
@@ -690,7 +687,12 @@ fetch_deploy_file '${distributionRepository}' "$fetch_ref" deploy/caddy/Caddyfil
       ['v1.25.3', [site('v1.25.3'), github('v1.25.3')]],
       [
         'develop-4db204e6',
-        [site('develop-4db204e6'), github('4db204e6'), github('develop')],
+        [
+          site('develop-4db204e6'),
+          github('4db204e6'),
+          site('develop'),
+          github('develop'),
+        ],
         /develop-4db204e6.*may not match/,
       ],
       ['develop', [site('develop'), github('develop')]],
@@ -715,7 +717,7 @@ fetch_deploy_file '${distributionRepository}' "$fetch_ref" deploy/caddy/Caddyfil
                 : `${asked} with token`,
             ),
         );
-        if (warning && index === urls.length - 1) {
+        if (warning && index >= 2) {
           assert.match(result.stderr, warning);
         } else {
           assert.doesNotMatch(result.stderr, /may not match/);
@@ -955,6 +957,22 @@ echo passed`,
     ),
     refused.stderr,
   );
+});
+
+test('downloads do not follow a redirect to http', () => {
+  for (const path of ['install.sh', 'host/roomote', 'migrate.sh']) {
+    const source = readDeployFile(path);
+    const wrapper = source.indexOf(
+      '\ncurl() { command curl --proto-redir =https "$@"; }\n',
+    );
+    assert.notEqual(wrapper, -1, `${path} must restrict redirects`);
+    // `command -v curl` would find the function instead of the program.
+    assert.ok(
+      source.lastIndexOf('command -v curl') < wrapper &&
+        source.lastIndexOf('for command in docker curl') < wrapper,
+      `${path} must look for curl before it defines the function`,
+    );
+  }
 });
 
 test('upgrade and rollback of the host CLI follow the published builds', (t) => {
