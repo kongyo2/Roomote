@@ -468,6 +468,16 @@ describe.each(['conversation', 'checklist'] as const)(
       ).toBe('github');
     });
 
+    it('connects GitHub after returning while another provider is saved', () => {
+      mocks.searchParams = 'setup=source-control';
+
+      renderCard({ preferredProvider: 'github', selectedProvider: 'gitlab' });
+
+      expect(
+        mocks.connectionProps.at(-1)?.sourceControlSetup.selectedProvider,
+      ).toBe('github');
+    });
+
     it.each([
       ['every value', ['R_GITHUB_APP_SLUG', 'R_GITHUB_APP_ID']],
       ['one value', ['R_GITHUB_APP_ID']],

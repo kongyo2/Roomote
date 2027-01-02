@@ -274,11 +274,10 @@ export function SetupSessionSourceControlCardBody({
       ) : (
         <SourceControlConnection
           // A capability offer can name a provider other than the saved choice.
-          sourceControlSetup={
-            activeProvider
-              ? { ...sourceControlSetup, selectedProvider: activeProvider }
-              : sourceControlSetup
-          }
+          sourceControlSetup={{
+            ...sourceControlSetup,
+            selectedProvider: provider,
+          }}
           onContinue={refreshSetupStatus}
           onRemoveSyncMarker={removeSourceControlSyncMarker}
           onBack={() => setStage('config')}
