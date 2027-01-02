@@ -46,6 +46,9 @@ type SideNavItemProps = Omit<
   >;
 };
 
+const badgeClasses =
+  'pointer-events-none flex h-4 min-w-4 items-center justify-center rounded-full bg-primary text-[11px] font-semibold leading-none text-primary-foreground';
+
 export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
   (
     {
@@ -88,13 +91,12 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
         : onClick;
 
     const itemClasses = cn(
-      'relative cursor-pointer flex items-center transition-all text-sm',
+      // The side navigation clips its overflow, so the focus outline goes inside.
+      'focus-inset relative cursor-pointer flex items-center transition-all text-sm',
       '[&_svg]:size-5 [&_svg]:shrink-0',
       expanded
         ? 'w-full rounded-xl justify-start px-2.5'
         : 'w-9 justify-center rounded-xl',
-      // These items touch the edge of a container that clips.
-      (expanded || !isLeftSide) && 'focus-inset',
       disabled &&
         'cursor-not-allowed opacity-50 !bg-transparent hover:!bg-transparent',
       isCurrentItem ? 'selected-nav! font-semibold' : 'text-sidebar-foreground',
@@ -109,9 +111,14 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
         {(children ?? Icon) ? (
           <span className="relative inline-flex shrink-0 items-center justify-center">
             {children ?? (Icon ? <Icon /> : null)}
-            {badgeCount > 0 ? (
-              <span className="pointer-events-none absolute -right-2.25 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold leading-none text-primary-foreground ring-2 ring-sidebar">
-                {badgeCount > 99 ? '99+' : badgeCount}
+            {badgeCount > 0 && !expanded ? (
+              <span
+                className={cn(
+                  badgeClasses,
+                  'absolute -right-3 -top-2.5 px-0.5 ring-2 ring-sidebar',
+                )}
+              >
+                {badgeCount > 9 ? '9+' : badgeCount}
               </span>
             ) : null}
             {!asChild && highlight ? (
@@ -142,6 +149,11 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
             >
               {resolvedLabel}
             </span>
+          </span>
+        ) : null}
+        {badgeCount > 0 && expanded ? (
+          <span className={cn(badgeClasses, 'ml-auto shrink-0 px-1')}>
+            {badgeCount > 99 ? '99+' : badgeCount}
           </span>
         ) : null}
       </>
@@ -202,6 +214,7 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
         variant="ghost"
         disabled={disabled && !focusableWhenDisabled}
         aria-disabled={isFocusableDisabled || undefined}
+        aria-current={isCurrentItem ? 'true' : undefined}
         className={itemClasses}
         onClick={handleClick}
         aria-label={ariaLabel ?? (!expanded ? resolvedLabel : undefined)}
