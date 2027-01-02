@@ -48,6 +48,16 @@ Update later with:
 sudo roomote upgrade
 ```
 
+The command takes a backup first, even if the newest build is already installed.
+Roomote is offline meanwhile, a few minutes or more depending on the amount of
+data, and running task containers are stopped, so let running tasks finish. To see
+whether there is a newer build, compare the one that the site names with yours:
+
+```sh
+curl -fsSL https://kongyo2.github.io/Roomote/latest-version
+sudo grep '^ROOMOTE_VERSION=' /opt/roomote/.env
+```
+
 Without a version, the installer and `roomote upgrade` use the newest build that
 the site names, and the Compose file and Caddyfile of exactly that build. To
 choose a build yourself, pass its tag: `--version develop-<sha8>` to the
@@ -57,16 +67,21 @@ last upgrade.
 
 The site can lag behind the published images. After you chose a newer build by its
 tag, an upgrade without a version can therefore go back to an older one. Compare
-<https://kongyo2.github.io/Roomote/latest-version> with the running build first.
+the two as shown above first.
 
 `roomote upgrade` does not update the `roomote` command itself. To do that, run
 the installer again after an upgrade. It keeps the secrets and the domain, but it
 takes no backup and replaces the Compose file and Caddyfile, including your own
-edits:
+edits. Name the running version, as here:
 
 ```sh
-curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --no-setup-url
+version="$(sudo sed -n 's/^ROOMOTE_VERSION=//p' /opt/roomote/.env)"
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --no-setup-url --version "${version:?}"
 ```
+
+Without `--version`, the installer also moves the deployment to the build that the
+site names and migrates the database without a backup, and `sudo roomote rollback`
+does not know about that step.
 
 A push to `develop` starts the **Publish GHCR Images** workflow, which publishes
 an immutable `develop-<sha8>` tag and moves the `develop` tag. Runs are queued
@@ -288,7 +303,9 @@ are manual.
 
 Finish running tasks first. Then run this inside the checkout, in the shell
 account that you normally use for it. If you start Roomote with other `-f` files
-than the ones below, change the first line in both blocks.
+than the ones below, change the first line in both blocks. Without
+`docker-compose.compute-docker.yml` there is no local worker image: then also leave
+out the `worker=` line and every `docker tag` line that names `roomote-worker`.
 
 ```sh
 compose() { docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.self-host.yml -f docker-compose.compute-docker.yml -f docker-compose.production.yml "$@"; }
@@ -333,6 +350,10 @@ Update later, in a shell with the same `compose` function:
 git pull --ff-only --autostash && test -z "$(git ls-files -u)" && compose up -d --build
 ```
 
+With your own commits on `fork-develop`, use `--rebase` instead of `--ff-only`,
+which would stop there. If the rebase stops at a conflict, resolve it, run
+`git rebase --continue`, then run `compose up -d --build`.
+
 To go back, first check that this fork has not changed the database schema since
 the version you came from. Nothing checks that for you on this route:
 
@@ -358,12 +379,32 @@ the saved dump leads back, without the data written since.
 
 To move to this fork once more after going back, do not repeat the first block: it
 stops at `git branch before-fork`, and by then it has replaced the first dump.
-Everything it prepares is still there, so this is enough, in a shell with the
-functions of the block above:
+That dump is old: restoring it would lose everything written since the first move.
+The following saves the current state under new names, and renews `before-fork` in
+case you updated upstream Roomote in between. Finish running tasks, then run it on
+the branch that the site now runs, in the shell of the block above or after running
+the first three lines of that block again:
 
 ```sh
-switch_to fork-develop && git pull --ff-only --autostash && test -z "$(git ls-files -u)" && compose up -d --build
+saved="../roomote-before-fork-$(date +%F-%H%M%S)"
+test "$(git branch --show-current)" != fork-develop &&
+(umask 077 &&
+  compose exec -T postgres pg_dumpall -U postgres </dev/null >"$saved.sql" &&
+  tail -n 20 "$saved.sql" | grep -q 'cluster dump complete' &&
+  cp .env.production "$saved.env" &&
+  git diff HEAD >"$saved.patch") &&
+git update-ref refs/heads/before-fork HEAD &&
+docker tag roomote-app:self-host roomote-app:before-fork &&
+docker tag "$worker" roomote-worker:before-fork &&
+switch_to fork-develop &&
+git pull --ff-only --autostash &&
+test -z "$(git ls-files -u)" &&
+compose up -d --build
 ```
+
+If `switch_to` or a later line fails, fix the cause and continue from that line;
+after an earlier error, run the whole block again. The notes above on the saved
+files, on conflicts, and on `--rebase` with your own commits apply here too.
 
 ### Releases and upstream tags
 

@@ -29,7 +29,8 @@
 > curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --domain roomote.example.com
 > ```
 >
-> **Update:** `sudo roomote upgrade`
+> **Update:** `sudo roomote upgrade`. Roomote is offline during the backup that it
+> takes first, and running tasks are stopped, so let them finish.
 >
 > The commands come from this fork's [installer page](https://kongyo2.github.io/Roomote/).
 > They work once its **Publish GHCR Images** and **Pages** workflows have
