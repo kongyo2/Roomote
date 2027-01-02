@@ -55,6 +55,10 @@ installer, or `sudo roomote upgrade develop-<sha8>`. `<sha8>` is the first eight
 characters of the commit. `sudo roomote rollback` returns to the build before the
 last upgrade.
 
+The site can lag behind the published images. After you chose a newer build by its
+tag, an upgrade without a version can therefore go back to an older one. Compare
+<https://kongyo2.github.io/Roomote/latest-version> with the running build first.
+
 `roomote upgrade` does not update the `roomote` command itself. To do that, run
 the installer again after an upgrade. It keeps the secrets and the domain, but it
 takes no backup and replaces the Compose file and Caddyfile, including your own

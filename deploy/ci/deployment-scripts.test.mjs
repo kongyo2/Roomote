@@ -1000,6 +1000,47 @@ ${start}`,
   }
 });
 
+test('the installer asks for a first admin only on a new deployment', (t) => {
+  const host = fakeHost(t);
+  const installer = readDeployFile('install.sh');
+  const ending = installer.match(
+    /^if \[ "\$existing_deployment" = 'true' \]; then\n[\s\S]*?^fi$/m,
+  )?.[0];
+  assert.ok(ending, 'install.sh must tell an existing deployment apart');
+  assert.match(
+    installer,
+    /^existing_deployment='false'\nif \[ -f "\$env_file" \]; then\n  existing_deployment='true'$/m,
+  );
+  writeFileSync(resolve(host.workDir, '.env'), 'SETUP_TOKEN=token\n');
+  const end = (existing, printSetupUrl) => {
+    const result = host.run([
+      '-c',
+      `set -euo pipefail
+cd "$1"
+existing_deployment="$2" print_setup_url="$3" domain=roomote.example.com
+${ending}`,
+      'test',
+      host.workDir,
+      existing,
+      printSetupUrl,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+
+  assert.match(end('false', 'true'), /setup\?token=token/);
+  assert.match(end('false', 'false'), /create the first admin account/);
+  for (const printSetupUrl of ['true', 'false']) {
+    const output = end('true', printSetupUrl);
+    assert.match(
+      output,
+      /up at https:\/\/roomote\.example\.com with its exist/,
+    );
+    assert.match(output, /Only if nobody .*`sudo roomote setup-url`/s);
+    assert.doesNotMatch(output, /One step left|token=/);
+  }
+});
+
 test('downloads do not follow a redirect to http', () => {
   for (const path of ['install.sh', 'host/roomote', 'migrate.sh']) {
     const source = readDeployFile(path);
@@ -1060,6 +1101,10 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
     ],
   });
   assert.equal(upgrade.status, 0, upgrade.stderr);
+  assert.match(
+    upgrade.stdout,
+    /Moving from develop-11111111 to develop-22222222, which is named/,
+  );
   // There was no Caddyfile before, so Caddy has just read this one.
   assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
   let saved = readFileSync(envFile, 'utf8');
@@ -1075,6 +1120,7 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
   });
   assert.equal(rollback.status, 0, rollback.stderr);
   assert.match(rollback.stderr, /develop-11111111.*may not match/);
+  assert.doesNotMatch(rollback.stdout, /Moving from/);
   assert.match(
     readFileSync(dockerLog, 'utf8'),
     / up -d [^\n]*\n[^\n]* restart caddy\n/,

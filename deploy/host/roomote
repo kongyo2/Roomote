@@ -538,7 +538,7 @@ cmd_upgrade() {
   local backup_passphrase_arg=''
   local repo image_registry image_namespace previous_worker_image worker_image
   local modal_base_image_ref fetch_ref app_domain previous_version
-  local caddyfile_changed='false'
+  local version_given='true' caddyfile_changed='false'
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -575,12 +575,17 @@ cmd_upgrade() {
   repo="${repo:-kongyo2/Roomote}"
 
   if [ -z "$version" ]; then
+    version_given='false'
     log "Resolving the latest Roomote release"
     version="$(resolve_latest_version "$repo")"
     [ -n "$version" ] || die "could not resolve a release tag from github.com/$repo; pass a version explicitly"
   fi
 
   previous_version="$(read_env_value ROOMOTE_VERSION)"
+  # Nothing here can tell which one is newer: the site can lag behind.
+  if [ "$version_given" = 'false' ] && [ -n "$previous_version" ] && [ "$previous_version" != "$version" ]; then
+    log "Moving from $previous_version to $version, which is named as the newest build"
+  fi
   if [ "$skip_backup" = 'true' ]; then
     log "Skipping the pre-upgrade backup (--skip-backup)"
   else

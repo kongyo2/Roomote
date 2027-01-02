@@ -631,7 +631,9 @@ generate_p256_keypair() {
   rm -rf "$workdir"
 }
 
+existing_deployment='false'
 if [ -f "$env_file" ]; then
+  existing_deployment='true'
   log "Existing $env_file found; keeping secrets and refreshing deployment metadata"
 else
   log "Generating secrets"
@@ -775,7 +777,17 @@ fi
 log "Downloading the task worker image in the background"
 nohup sh -c "docker pull $(printf '%q' "$worker_image") >>/var/log/roomote-worker-pull.log 2>&1" >/dev/null 2>&1 &
 
-if [ "$print_setup_url" = 'true' ]; then
+if [ "$existing_deployment" = 'true' ]; then
+  cat <<EOF
+
+Roomote is up at https://$domain with its existing data and secrets.
+
+Only if nobody has created an admin account yet: run \`sudo roomote setup-url\`
+in a trusted terminal and open the result.
+
+Manage later with the roomote command: roomote status | logs | upgrade | backup
+EOF
+elif [ "$print_setup_url" = 'true' ]; then
   setup_token="$(awk -F= '/^SETUP_TOKEN=/ { print $2; exit }' .env)"
 
   cat <<EOF
