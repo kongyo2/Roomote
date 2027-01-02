@@ -201,7 +201,8 @@ If a step fails, the script puts the old files back and starts the old release
 again. Let it finish; this can take ten minutes. When the new release did not
 start, its last log lines are kept in
 `/opt/roomote/backups/switch-<time>/failed-release.log`. When the backup was
-already complete, the script also names it and its passphrase file. If the script
+already complete, the script also names it and its passphrase file. It names the
+task containers that it stopped, too; they are not started again. If the script
 or the server was stopped in the middle, run the same command again: it finds the
 unfinished switch and offers to restore the old release before it does anything
 else. Until then, this fork's installer and its `roomote upgrade` refuse to run.

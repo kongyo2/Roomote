@@ -684,6 +684,9 @@ test('a finished backup is named after a failed switch', (t) => {
   const early = host.run(['--yes'], { FAIL_DUMP: '1' });
   assert.notEqual(early.status, 0);
   assert.doesNotMatch(early.stderr, /before-switch-|roomote restore/);
+  const stoppedTasks =
+    /is running again[^]*were not started again: roomote-worker-1 roomote-worker-1-docker\. /;
+  assert.match(early.stderr, stoppedTasks);
 
   const recovered = host.run(['--yes'], { FAIL_UP: 'kongyo2' });
   const bundleIn = (result) => {
@@ -946,6 +949,10 @@ test('a killed switch is put back by the next run', (t) => {
   });
   assert.notEqual(restored.status, 0);
   assert.match(restored.stderr, /develop-00000000 is not available/);
+  assert.match(
+    restored.stderr,
+    /No data was lost\.\n[^]*were not started again: roomote-worker-1 roomote-worker-1-docker\. /,
+  );
   assert.match(host.log(), /up with roocodeinc v1\.25\.3/);
   assert.equal(host.snapshot(), before);
   assert.deepEqual(host.leftovers(), []);

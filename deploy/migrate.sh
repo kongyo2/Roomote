@@ -298,7 +298,12 @@ mention_backup() { # <saved directory>
   [ ! -s "$bundle" ] ||
     warn "The backup taken before the switch is complete: $bundle, with its passphrase in $bundle.passphrase. Both, and $1, contain secrets; delete them when you no longer need them."
 }
+mention_tasks() { # <saved directory>; the old release does not start them again
+  [ ! -s "$1/stopped-tasks" ] ||
+    warn "These task containers were stopped for the backup and were not started again: $(paste -sd' ' "$1/stopped-tasks"). Work that was not pushed is only inside them; copy it with \"sudo docker cp\" before they are removed."
+}
 explain_failed_recovery() { # <saved directory> <status of recover>
+  mention_tasks "$1"
   if [ "$2" -ne 2 ]; then
     warn "The old files could not be put back. They are in $1. Fix the cause shown above, then run this script again."
     mention_backup "$1"
@@ -362,6 +367,7 @@ if [ -f "$marker" ]; then
     exit 1
   }
   warn "${marked_from#*|} is running again. No data was lost."
+  mention_tasks "$marked_dir"
   mention_backup "$marked_dir"
   trap - HUP INT TERM PIPE
 fi
@@ -439,6 +445,7 @@ finish() {
     fi
     if recover "$saved"; then
       warn "$old_repo $old_version is running again. No data was lost; the cause is shown above."
+      mention_tasks "$saved"
       mention_backup "$saved"
     else
       explain_failed_recovery "$saved" "$?"
@@ -732,6 +739,7 @@ if [ "$skip_backup" = 'false' ]; then
   tasks="$(docker ps --format '{{.Names}}' | grep -E '^roomote-worker-[0-9]+(-docker)?$' || true)"
   if [ -n "$tasks" ]; then
     log 'Stopping the running task containers'
+    printf '%s\n' "$tasks" >"$keep/stopped-tasks" # named after a failure
     # shellcheck disable=SC2086 # one word per container
     docker stop -t 30 $tasks || warn 'not every task container could be stopped'
   fi
