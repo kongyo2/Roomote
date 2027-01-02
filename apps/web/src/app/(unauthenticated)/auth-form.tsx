@@ -22,7 +22,6 @@ import {
   BrandIcon,
   Button,
   Mail,
-  Slack,
   Spinner,
 } from '@/components/system';
 
@@ -35,10 +34,6 @@ const SOCIAL_PROVIDERS = SETUP_AUTH_PROVIDER_CATALOG.map((provider) => ({
 }));
 
 function AuthProviderIcon({ provider }: { provider: AuthProvider }) {
-  if (provider === 'slack') {
-    return <Slack aria-hidden="true" className="size-4" />;
-  }
-
   if (provider === 'microsoft') {
     return <BrandIcon icon="teams" name="" className="size-4" />;
   }
