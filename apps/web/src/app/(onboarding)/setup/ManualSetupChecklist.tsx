@@ -117,7 +117,10 @@ export function ManualSetupChecklist({
       <McpOAuthResultFeedback />
       <div className="space-y-2">
         <StepTitle text="Set up Roomote" />
-        <p>Connect what you need, in any order. You can finish at any time.</p>
+        <p>
+          Connect what you need, in any order. Select Finish setup when you are
+          done; setup stays open until then.
+        </p>
       </div>
 
       <ul className="divide-y divide-foreground/15 border-y border-foreground/15">
@@ -176,6 +179,10 @@ export function ManualSetupChecklist({
       <div className="space-y-6">
         <div className="space-y-2">
           <FinishSetupButton />
+          <p className="text-sm text-muted-foreground">
+            Until you finish setup, anyone with the setup link can join as an
+            administrator.
+          </p>
           {repositoryConnected ? (
             <p className="text-sm text-muted-foreground">
               Automatic pull request reviews stay as they are. You can change

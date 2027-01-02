@@ -108,6 +108,8 @@ vi.mock('./FinishSetupButton', () => ({
 
 import { ManualSetupChecklist } from './ManualSetupChecklist';
 
+const SETUP_LINK_NOTE =
+  'Until you finish setup, anyone with the setup link can join as an administrator.';
 const REVIEW_NOTE =
   'Automatic pull request reviews stay as they are. You can change them in Automations.';
 
@@ -228,7 +230,7 @@ describe('ManualSetupChecklist', () => {
 
     expect(
       screen.getByText(
-        'Connect what you need, in any order. You can finish at any time.',
+        'Connect what you need, in any order. Select Finish setup when you are done; setup stays open until then.',
       ),
     ).toBeVisible();
     for (const [name, text] of [
@@ -250,6 +252,7 @@ describe('ManualSetupChecklist', () => {
     expect(screen.queryByText(/\b(I|me|my)\b/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Finish setup' })).toBeEnabled();
     expect(screen.queryByText(REVIEW_NOTE)).toBeNull();
+    expect(screen.getByText(SETUP_LINK_NOTE)).toBeVisible();
     expect(screen.getByText('mcp-result-feedback')).toBeInTheDocument();
     expect(startGuidedState.mutate).not.toHaveBeenCalled();
     expect(mocks.mutations.startStarterTasks).not.toHaveBeenCalled();
@@ -342,6 +345,7 @@ describe('ManualSetupChecklist', () => {
       }),
     ).toBeVisible();
     expect(screen.getByText(REVIEW_NOTE)).toBeVisible();
+    expect(screen.getByText(SETUP_LINK_NOTE)).toBeVisible();
   });
 
   it('needs a repository, not only an authorized provider', async () => {

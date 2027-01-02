@@ -13,6 +13,7 @@ import { useUser } from '@/hooks/useUser';
 import { useTRPC } from '@/trpc/client';
 
 import { NavbarHeader, SideNav, Logo } from '@/components/layout';
+import { ManualSetupNotice } from '@/components/layout/ManualSetupNotice';
 import { Spinner } from '@/components/system';
 import { SessionNavigationStateProvider } from '@/hooks/useSessionNavigationState';
 
@@ -77,12 +78,14 @@ export function SandboxShell({
   const setupSessionPath = setupSessionStatus?.sessionId
     ? `/sessions/${setupSessionStatus.sessionId}`
     : null;
-  const needsAdminSetup =
+  const isAdminSetupOpen =
     user?.isAdmin === true &&
     setupStatus?.setupCompletedAt == null &&
-    setupSessionStatus?.completed !== true &&
-    // Manual setup has no session to return to, and tasks can be open during it.
-    setupSessionStatus?.mode !== 'manual';
+    setupSessionStatus?.completed !== true;
+  // Manual setup has no session to return to, and tasks can be open during it.
+  const isManualSetupOpen =
+    isAdminSetupOpen && setupSessionStatus?.mode === 'manual';
+  const needsAdminSetup = isAdminSetupOpen && !isManualSetupOpen;
   const isAllowedSetupSession =
     setupSessionPath !== null && pathname === setupSessionPath;
   const sandboxLayoutValue = useMemo(
@@ -120,6 +123,7 @@ export function SandboxShell({
   return (
     <SessionNavigationStateProvider>
       <div className="h-viewport flex flex-col overflow-hidden">
+        {isManualSetupOpen ? <ManualSetupNotice /> : null}
         {/* Mobile-only top bar */}
         <div
           className={`md:hidden top-0 ${zIndex('NAV_HEADER')} w-full shrink-0 bg-card`}

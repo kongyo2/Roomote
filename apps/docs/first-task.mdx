@@ -209,8 +209,10 @@ you delete the setup conversation during guided setup, Roomote asks again how
 you want to set up. If you delete it after switching to manual setup, you
 stay in the checklist.
 
-To return to the manual checklist, open `/setup` on your deployment URL. It shows
-what is already connected. Select **Use guided setup** there to continue in a
+During manual setup, administrators see **Setup is not finished** on the
+other pages. Select **Open checklist** there, or open `/setup` on your deployment
+URL, to return to the checklist. It shows what is already connected and which
+starter tasks you started from it. Select **Use guided setup** there to continue in a
 conversation instead, which uses your inference provider, or **Finish setup**
 when you have connected what you need.
 
@@ -228,6 +230,10 @@ During guided setup, administrators see these actions above the conversation:
   providers later in **Settings**.
 
 You can switch between guided and manual setup until setup is complete.
+
+Manual setup stays open until you select **Finish setup**. Until setup is
+complete, anyone with the setup link, which contains the setup token, can join
+as an administrator.
 
 **Finish setup** leaves automatic pull request reviews as they are, so they are
 not turned on by manual setup. To turn them on, open **Review Code** in

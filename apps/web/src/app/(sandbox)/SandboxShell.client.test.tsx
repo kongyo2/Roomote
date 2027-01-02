@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 const mocks = vi.hoisted(() => ({
   pathname: '/',
   replace: vi.fn(),
+  isAdmin: true,
   setupCompletedAt: null as string | null,
   sessionStatus: undefined as
     | { mode: string; sessionId: string | null; completed: boolean }
@@ -43,7 +44,7 @@ vi.mock('@/hooks/useUser', () => ({
   useUser: () => ({
     authStatus: 'signed-in',
     isSignedIn: true,
-    user: { isAdmin: true },
+    user: { isAdmin: mocks.isAdmin },
   }),
 }));
 vi.mock('@/hooks/useSignInRedirect', () => ({ useRedirectToSignIn: vi.fn() }));
@@ -75,6 +76,7 @@ function renderShell(pathname: string) {
 describe('SandboxShell during administrator setup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.isAdmin = true;
     mocks.setupCompletedAt = null;
     mocks.sessionStatus = undefined;
   });
@@ -104,6 +106,31 @@ describe('SandboxShell during administrator setup', () => {
       renderShell(pathname);
 
       expect(mocks.replace).toHaveBeenCalledExactlyOnceWith('/setup');
+    },
+  );
+
+  it.each([
+    { mode: 'manual', shown: true },
+    { mode: 'choice', shown: false },
+    { mode: 'guided', shown: false },
+    { mode: 'completed', shown: false },
+    { mode: 'manual', setupCompletedAt: '2026-01-01', shown: false },
+    { mode: 'manual', isAdmin: false, shown: false },
+  ])(
+    'leads back to the checklist only during manual setup: %o',
+    ({ mode, setupCompletedAt = null, isAdmin = true, shown }) => {
+      mocks.isAdmin = isAdmin;
+      mocks.setupCompletedAt = setupCompletedAt;
+      mocks.sessionStatus = {
+        mode,
+        sessionId: null,
+        completed: mode === 'completed',
+      };
+      renderShell('/task/task-1');
+
+      const link = screen.queryByRole('link', { name: 'Open checklist' });
+      if (shown) expect(link).toHaveAttribute('href', '/setup');
+      else expect(link).toBeNull();
     },
   );
 
