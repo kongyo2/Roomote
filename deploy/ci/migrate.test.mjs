@@ -550,10 +550,34 @@ test('a target that migrates the database says that --back will be refused', (t)
     /v1\.25\.3 is running again[^]*may already have applied its new database/,
   );
 
-  // The failed attempt has migrated the database already.
+  // The failed attempt has migrated the database already. Its backup leads
+  // back, and the one of the next attempt does not.
   const env = { APPLIED: added };
+  const bundles = () =>
+    readdirSync(host.backups)
+      .filter((name) => name.endsWith('.roomote'))
+      .map((name) => `${host.backups}/${name}`);
+  const [first] = bundles();
+  const broken = host.run(['--yes'], { ...env, FAIL_LATE_UP: '1' });
+  assert.match(broken.stderr, /of this switch already holds the newer/);
+  assert.ok(broken.stderr.includes(`, or return to the backup ${first}.`));
   const result = host.run(['--yes'], env);
   assert.equal(result.status, 0, result.output);
+  assert.equal(bundles().length, 3);
+  assert.ok(result.stderr.includes(`only the backup ${first} leads back`));
+  assert.ok(
+    result.stdout.includes(`Otherwise only the backup ${first} leads back.\n`),
+  );
+  assert.match(
+    result.stdout,
+    /It holds the newer database schema and does not/,
+  );
+  for (const output of [broken.stderr, result.stdout]) {
+    assert.deepEqual(
+      [...output.matchAll(/roomote restore (\S+)/g)].map(([, name]) => name),
+      [first],
+    );
+  }
   assert.match(result.stderr, /--back will be refused/);
   assert.match(result.stdout, /Go back +This build has a newer database/);
   assert.doesNotMatch(result.stdout, /--back$/m);
@@ -565,6 +589,13 @@ test('a target that migrates the database says that --back will be refused', (t)
   assert.equal(host.snapshot(), before);
   const back = host.run(['--back', '--yes', '--allow-newer-schema'], env);
   assert.equal(back.status, 0, back.output);
+
+  // Without the backup of the first attempt, no restore is offered.
+  rmSync(first);
+  const without = host.run(['--yes'], env);
+  assert.equal(without.status, 0, without.output);
+  assert.match(without.stderr, /earlier switch \(none was found in /);
+  assert.doesNotMatch(without.output, /roomote restore|Last resort/);
 });
 
 test('the documented pipe works on a terminal with an old Compose', (t) => {

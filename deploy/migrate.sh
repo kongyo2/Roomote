@@ -305,6 +305,15 @@ recover() { # <saved directory>
 bundle_of() { # <saved directory>; the backup of the same switch
   printf '%s/backups/before-%s.roomote' "$root" "${1##*/}"
 }
+# An earlier switch that failed late has already migrated the database. The
+# backup of the next one then holds the newer schema as well, and only an older
+# backup leads back to the old release. `way-back` names the saved directory that
+# belongs to it, or says "none"; without that file it is not known.
+way_back_of() { # <saved directory>; prints nothing when no such backup exists
+  local dir
+  dir="$(cat "$1/way-back" 2>/dev/null)" || dir="$1"
+  [ ! -s "$(bundle_of "$dir")" ] || printf '%s' "$dir"
+}
 # The CLI's `restore` leaves tasks running with v1.25.3. The controller goes
 # first, so that it does not start a queued one in the meantime.
 restore_commands() { # <saved directory>
@@ -322,6 +331,8 @@ mention_backup() { # <saved directory>
   local bundle copies="$1"
   bundle="$(bundle_of "$1")"
   [ ! -d "$replaced" ] || copies="$1 and $replaced"
+  [ ! -s "$bundle" ] || [ "$(cat "$1/way-back" 2>/dev/null || printf '%s' "$1")" = "$1" ] ||
+    warn "The backup of this switch already holds the newer database schema of an earlier one, so it does not lead back to the old release."
   [ ! -s "$bundle" ] ||
     warn "The backup taken before the switch is complete: $bundle, with its passphrase in $bundle.passphrase. Both contain secrets; delete them when you no longer need them."
   warn "The copies of the old files in $copies contain secrets. Delete them once Roomote works and you are satisfied."
@@ -344,9 +355,11 @@ Find the cause with: sudo roomote logs <service>
 When it is fixed, run this script again, or start Roomote with: sudo roomote up
 If Roomote works but this script keeps stopping here, delete $marker; nothing else is left to restore."
   mention_backup "$1"
-  [ ! -s "$(bundle_of "$1")" ] ||
-    warn "Last resort, only if the old release cannot be started: return to the moment of that backup, losing everything since:
-$(restore_commands "$1")"
+  local way_back
+  way_back="$(way_back_of "$1")"
+  [ -z "$way_back" ] ||
+    warn "Last resort, only if the old release cannot be started: return to the moment of the backup $(bundle_of "$way_back"), losing everything since:
+$(restore_commands "$way_back")"
 }
 
 # A previous run that was killed outright left its marker behind.
@@ -603,13 +616,24 @@ if ! grep -qx "$applied" <<<"$known" && [ "$allow_newer_schema" = 'false' ]; the
 fi
 # The same check will stand in the way of --back when this switch adds migrations,
 # or when an earlier attempt, which failed later on, has already added them.
-newer_schema='false'
-if [ -n "$(awk -v applied="$applied" '$1 > applied' <<<"$known")" ]; then
-  newer_schema='true'
-elif [[ "$old_version" =~ $version_pattern ]] &&
-  download "$(site_for_repo "$old_repo")" "$old_repo" "$old_version" packages/db/drizzle/meta/_journal.json "$stage/published" &&
-  ! grep -qE "\"when\": *$applied,*\$" "$stage/published"; then
-  newer_schema='true'
+newer_schema='false' way_back='' old_backup='a backup from before the switch' schema_age=''
+[ -z "$(awk -v applied="$applied" '$1 > applied' <<<"$known")" ] || newer_schema='true'
+if [[ "$old_version" =~ $version_pattern ]] &&
+  download "$(site_for_repo "$old_repo")" "$old_repo" "$old_version" packages/db/drizzle/meta/_journal.json "$stage/published"; then
+  if grep -qE "\"when\": *$applied,*\$" "$stage/published"; then
+    way_back='this'
+  else
+    newer_schema='true' way_back='none'
+    for dir in "$root"/backups/switch-*; do # in the order of their time
+      if [ "$(cat "$dir/way-back" 2>/dev/null)" = "$dir" ] && [ -s "$(bundle_of "$dir")" ] &&
+        [ "$(env_file="$dir/.env" read_env_value ROOMOTE_VERSION)" = "$old_version" ]; then
+        way_back="$dir"
+      fi
+    done
+    old_backup="the backup $(bundle_of "$way_back")"
+    [ "$way_back" != 'none' ] || old_backup="a backup from before that earlier switch (none was found in $root/backups)"
+    schema_age=' An earlier switch has already migrated this database, so the backup of this one will hold the newer schema, too, and does not lead back.'
+  fi
 fi
 
 volume_mb() { # <service> <container path>
@@ -710,7 +734,7 @@ esac
 [ "$finds_updates" = 'true' ] ||
   warn "the roomote command of $version cannot find newer builds by itself; updating needs the tag of a build, and then the installer"
 [ "$back" = 'true' ] || [ "$newer_schema" = 'false' ] ||
-  warn "$repo $version uses database migrations that $old_version does not know. After the switch, --back will be refused, and only a backup from before it leads back, without the data written since. If $old_version is exactly one release older, --back --allow-newer-schema works as well."
+  warn "$repo $version uses database migrations that $old_version does not know.$schema_age After the switch, --back will be refused, and only $old_backup leads back, without the data written since. If $old_version is exactly one release older, --back --allow-newer-schema works as well."
 # Best effort: point out hand edits, which the switch does not carry over.
 for file in "$compose_file" "$caddy_file"; do
   path='deploy/compose/docker-compose.prod.yml'
@@ -753,6 +777,11 @@ install -m 600 "$env_file" "$keep/.env"
 install -m 600 "$compose_file" "$keep/docker-compose.prod.yml"
 install -m 600 "$caddy_file" "$keep/Caddyfile"
 install -m 755 "$cli" "$keep/roomote"
+case "$way_back" in
+  '') ;;
+  this) printf '%s\n' "$keep" >"$keep/way-back" ;;
+  *) printf '%s\n' "$way_back" >"$keep/way-back" ;;
+esac
 printf '%s\n' "$keep" "$old_namespace|$old_version" "$namespace|$version" >"$stage/marker"
 saved="$keep" # from here on any failure restores these files and starts them
 mv "$stage/marker" "$marker"
@@ -787,7 +816,7 @@ set_env_value ROOMOTE_REPO "$repo"
 set_env_value IMAGE_REGISTRY "$registry"
 set_env_value IMAGE_NAMESPACE "$namespace"
 [ "$newer_schema" = 'false' ] ||
-  schema_note="$version may already have applied its new database migrations, which $old_version does not know. Unless $old_version is exactly one release older, run the switch again once the cause is fixed, or return to a backup from before it."
+  schema_note="$version may already have applied its new database migrations, which $old_version does not know. Unless $old_version is exactly one release older, run the switch again once the cause is fixed, or return to $old_backup."
 # The target's own CLI refreshes the files, migrates the database before it
 # replaces a service, and waits until the new services are healthy.
 # Without ROOMOTE_SWITCHING it would refuse because of the marker.
@@ -827,7 +856,7 @@ EOF
   Go back        This build has a newer database schema. Only if $old_version is exactly
                  one release older:
                  $go_back --allow-newer-schema
-                 Otherwise only a backup from before the switch leads back.
+                 Otherwise only $old_backup leads back.
 EOF
   fi
 fi
@@ -835,8 +864,12 @@ if [ "$skip_backup" = 'false' ]; then
   cat <<EOF
   Backup         $bundle
                  Copy it and its .passphrase file off this host.
-  Last resort    Return to the moment of the backup, losing everything since:
-$(restore_commands "$keep")
+EOF
+  way_back="$(way_back_of "$keep")"
+  [ -z "$schema_age" ] || echo "                 It holds the newer database schema and does not lead back to $old_version."
+  [ -z "$way_back" ] || cat <<EOF
+  Last resort    Return to the moment of the backup$([ -z "$schema_age" ] || echo " $(bundle_of "$way_back")"), losing everything since:
+$(restore_commands "$way_back")
 EOF
 fi
 cat <<EOF

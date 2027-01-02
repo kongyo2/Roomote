@@ -276,8 +276,11 @@ so both must be reachable; the old images on the disk alone are not enough.
 If this switch or a later build of this fork has migrated the database, the script
 refuses, because the old release does not know the newer schema. `--check` warns
 before the switch when the new build adds migrations. Then only the backup leads
-back, as described below. If the old release is exactly one release older than the
-schema, adding `--allow-newer-schema` continues anyway.
+back, as described below. When an earlier switch failed after it had migrated the
+database, the backup of the next one holds the newer schema, too; the script then
+names the older backup that leads back, if it is still there. If the old release is
+exactly one release older than the schema, adding `--allow-newer-schema` continues
+anyway.
 
 After going back to v1.25.3:
 
