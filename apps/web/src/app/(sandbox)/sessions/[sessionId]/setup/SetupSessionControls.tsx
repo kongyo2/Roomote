@@ -114,6 +114,12 @@ export function SetupSessionControls({ sessionId }: { sessionId: string }) {
     trpc.setup.sessionStatus.queryOptions(undefined, {
       enabled: setupIncomplete,
       staleTime: 10_000,
+      // The conversation can complete setup without an action here. Checking
+      // never starts a turn, and also completes setup after queued starter work.
+      refetchInterval: ({ state }) =>
+        state.data?.sessionId === sessionId && !state.data.completed
+          ? 10_000
+          : false,
     }),
   );
 

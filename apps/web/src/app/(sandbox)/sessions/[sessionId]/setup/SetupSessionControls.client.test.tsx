@@ -213,6 +213,48 @@ describe('SetupSessionControls', () => {
     expect(mocks.toastError).toHaveBeenCalledTimes(errors);
   });
 
+  it('disappears by itself when setup completes during the conversation', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await renderControls();
+
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(mocks.loadSessionStatus).toHaveBeenCalledTimes(2);
+      expect(button('Finish setup')).toBeInTheDocument();
+
+      mocks.loadSessionStatus.mockResolvedValue({
+        ready: false,
+        sessionId: null,
+        completed: true,
+      });
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      await waitFor(() => expect(button('Finish setup')).toBeNull());
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(mocks.loadSessionStatus).toHaveBeenCalledTimes(3);
+      expect(mocks.continueGuided).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not poll in a session other than the setup session', async () => {
+    mocks.loadSessionStatus.mockResolvedValue({
+      ready: true,
+      sessionId: 'another-session',
+      completed: false,
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await renderControls();
+
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(mocks.loadSessionStatus).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('asks before switching to manual setup', async () => {
     await renderControls();
 
