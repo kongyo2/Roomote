@@ -298,7 +298,8 @@ export function TaskPromptInput({
             {submitLeadingAction}
             <SubmitButton
               isBusy={isBusy}
-              isEmpty={promptText.trim().length === 0}
+              // A custom icon marks an action that works without text.
+              isEmpty={!submitIcon && promptText.trim().length === 0}
               disabledReason={submitDisabledReason}
               icon={submitIcon}
               submitWithMetaKey={submitWithMetaKey}

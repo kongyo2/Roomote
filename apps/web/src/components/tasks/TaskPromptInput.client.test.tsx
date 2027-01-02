@@ -99,6 +99,23 @@ describe('TaskPromptInput', () => {
     expect(submitButton).not.toHaveClass('bg-muted');
   });
 
+  it('keeps the primary look without text when the button has its own icon', () => {
+    render(
+      <TaskPromptInput
+        isBusy={false}
+        promptText=""
+        onPromptTextChange={() => {}}
+        onSubmit={() => {}}
+        placeholder="Wake up Roomote"
+        submitIcon={<svg />}
+      />,
+    );
+
+    const submitButton = screen.getByRole('button', { name: 'Submit' });
+    expect(submitButton).toHaveClass('bg-primary');
+    expect(submitButton).not.toHaveClass('bg-muted');
+  });
+
   it('submits on Enter in plain-Enter mode', async () => {
     const onSubmit = vi.fn();
     render(<KeyboardPrompt onSubmit={onSubmit} />);
