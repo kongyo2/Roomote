@@ -565,6 +565,8 @@ fetch_file() {
 }
 
 fetch_file deploy/compose/docker-compose.prod.yml "$install_root/docker-compose.prod.yml"
+caddyfile_before=''
+[ ! -f "$install_root/caddy/Caddyfile" ] || caddyfile_before="$(sha256sum "$install_root/caddy/Caddyfile")"
 fetch_file deploy/caddy/Caddyfile "$install_root/caddy/Caddyfile"
 fetch_file deploy/host/roomote /usr/local/bin/roomote
 chmod 0755 /usr/local/bin/roomote
@@ -763,6 +765,10 @@ docker compose --env-file .env -f docker-compose.prod.yml pull
 
 log "Starting Roomote"
 docker compose --env-file .env -f docker-compose.prod.yml up -d --wait --wait-timeout 600
+# Compose does not notice a changed Caddyfile; Caddy reads it only on start.
+if [ -n "$caddyfile_before" ] && [ "$caddyfile_before" != "$(sha256sum "$install_root/caddy/Caddyfile")" ]; then
+  docker compose --env-file .env -f docker-compose.prod.yml restart caddy
+fi
 
 # The worker image is only needed once the first task runs, so it downloads
 # in the background while the operator finishes setup in the browser.

@@ -959,6 +959,47 @@ echo passed`,
   );
 });
 
+test('an installer rerun loads a changed Caddyfile', (t) => {
+  const host = fakeHost(t);
+  const installer = readDeployFile('install.sh');
+  const fetchCaddyfile = installer.match(
+    /^caddyfile_before=''\n[\s\S]*?^fetch_file deploy\/caddy\/Caddyfile [^\n]*$/m,
+  )?.[0];
+  const start = installer.match(/^log "Starting Roomote"\n[\s\S]*?^fi$/m)?.[0];
+  assert.ok(fetchCaddyfile && start, 'install.sh must compare the Caddyfile');
+  const installRoot = resolve(host.workDir, 'install');
+  const target = resolve(installRoot, 'caddy/Caddyfile');
+  mkdirSync(resolve(installRoot, 'caddy'), { recursive: true });
+  host.addCommand('docker', '#!/bin/sh\necho "docker $*"\n');
+
+  for (const [before, restarted] of [
+    [null, false],
+    ['new\n', false],
+    ['old\n', true],
+  ]) {
+    rmSync(target, { force: true });
+    if (before !== null) writeFileSync(target, before);
+    const result = host.run([
+      '-c',
+      `set -euo pipefail
+log() { :; }
+fetch_file() { echo new >"$2"; }
+install_root="$1"
+${fetchCaddyfile}
+${start}`,
+      'test',
+      installRoot,
+    ]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(
+      / up -d [^\n]*\ndocker [^\n]* restart caddy\n$/.test(result.stdout),
+      restarted,
+      result.stdout,
+    );
+    assert.equal(/restart/.test(result.stdout), restarted);
+  }
+});
+
 test('downloads do not follow a redirect to http', () => {
   for (const path of ['install.sh', 'host/roomote', 'migrate.sh']) {
     const source = readDeployFile(path);
@@ -977,7 +1018,8 @@ test('downloads do not follow a redirect to http', () => {
 
 test('upgrade and rollback of the host CLI follow the published builds', (t) => {
   const host = fakeHost(t);
-  host.addCommand('docker', '#!/bin/sh\nexit 0\n');
+  const dockerLog = resolve(host.workDir, 'docker.log');
+  host.addCommand('docker', `#!/bin/sh\necho "$*" >>'${dockerLog}'\n`);
   host.addCommand('systemctl', '#!/bin/sh\nexit 0\n');
   const installRoot = resolve(host.workDir, 'install');
   mkdirSync(resolve(installRoot, 'caddy'), { recursive: true });
@@ -994,12 +1036,14 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
         '',
       ].join('\n'),
     );
-  const roomote = (args, env) =>
-    host.run([resolve(deployRoot, 'host/roomote'), ...args], {
+  const roomote = (args, env) => {
+    writeFileSync(dockerLog, '');
+    return host.run([resolve(deployRoot, 'host/roomote'), ...args], {
       ROOMOTE_TEST_MODE: 'true',
       ROOMOTE_INSTALL_ROOT: installRoot,
       ...env,
     });
+  };
   const paths = [
     'deploy/compose/docker-compose.prod.yml',
     'deploy/caddy/Caddyfile',
@@ -1016,6 +1060,8 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
     ],
   });
   assert.equal(upgrade.status, 0, upgrade.stderr);
+  // There was no Caddyfile before, so Caddy has just read this one.
+  assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
   let saved = readFileSync(envFile, 'utf8');
   assert.match(saved, /^ROOMOTE_VERSION=develop-22222222$/m);
   assert.match(saved, /^ROOMOTE_PREVIOUS_VERSION=develop-11111111$/m);
@@ -1029,9 +1075,23 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
   });
   assert.equal(rollback.status, 0, rollback.stderr);
   assert.match(rollback.stderr, /develop-11111111.*may not match/);
+  assert.match(
+    readFileSync(dockerLog, 'utf8'),
+    / up -d [^\n]*\n[^\n]* restart caddy\n/,
+  );
   assert.match(readFileSync(composeFile, 'utf8'), /\/develop\/deploy\/compose/);
   saved = readFileSync(envFile, 'utf8');
   assert.match(saved, /^ROOMOTE_VERSION=develop-11111111$/m);
+
+  // The same version again brings the same Caddyfile.
+  const repeated = roomote(['upgrade', 'develop-11111111', '--skip-backup'], {
+    available: paths.map(
+      (path) =>
+        `https://raw.githubusercontent.com/${distributionRepository}/develop/${path}`,
+    ),
+  });
+  assert.equal(repeated.status, 0, repeated.stderr);
+  assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
 
   for (const [record, hint] of [
     ['', false],
