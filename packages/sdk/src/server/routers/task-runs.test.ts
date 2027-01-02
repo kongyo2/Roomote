@@ -858,6 +858,7 @@ describe('taskRunsRouter queue message guards', () => {
   ])(
     'answers a model fallback for a run that stores %s with %s',
     async (storedModel, status) => {
+      mockRecordTaskMessageEnvelope.mockClear();
       mockApplyTaskModelSelectionToRun.mockReset();
       mockApplyTaskModelSelectionToRun.mockResolvedValue({
         applied: true,
@@ -882,6 +883,31 @@ describe('taskRunsRouter queue message guards', () => {
       ).resolves.toEqual({ status });
       expect(mockApplyTaskModelSelectionToRun).toHaveBeenCalledTimes(
         status === 'applied' ? 1 : 0,
+      );
+
+      if (status === 'already_applied') {
+        expect(mockRecordTaskMessageEnvelope).not.toHaveBeenCalled();
+        return;
+      }
+
+      const modelFallbackNotice = expect.objectContaining({
+        role: 'coding',
+        trigger: 'immediate',
+        fromModelId: 'vercel/spacexai/grok-4.6',
+        toModelId: 'anthropic/b',
+        toReasoningEffort: null,
+        errorSummary: 'Invalid API key',
+      });
+      expect(mockRecordTaskMessageEnvelope).toHaveBeenCalledTimes(1);
+      expect(mockRecordTaskMessageEnvelope).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: 42,
+          taskId: 'task-42',
+          envelope: expect.objectContaining({
+            metadata: expect.objectContaining({ modelFallbackNotice }),
+            payload: expect.objectContaining({ modelFallbackNotice }),
+          }),
+        }),
       );
     },
   );
