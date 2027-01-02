@@ -45,8 +45,10 @@ import {
   fastAgentMessages,
   fastAgentParentEvents,
   getSessionForFastConversation,
+  getSetupTurnsClosedAt,
   gt,
   isNotNull,
+  isNull,
   like,
   retireCanonicalPrReviewActionsForDestinationKey,
   sessions,
@@ -60,6 +62,8 @@ import {
   formatErrorForLog,
   getAcpRequestUserInputValidationError,
   getUserDisplayName,
+  isClosedSetupEvent,
+  isSetupOwnedEvent,
   isSetupIntegrationDiscoveryQuestionId,
   isSetupStarterTaskId,
   parseAcpRequestUserInputAnswers,
@@ -180,6 +184,8 @@ type WebFastAgentTurnInput = {
   turnSource?: FastAgentTurnSource;
   platformEventKind?: FastAgentPlatformEventKind;
   platformEventVisibility?: FastAgentPlatformEventVisibility;
+  /** ISO time of the administrator's submission this platform turn answers. */
+  userActionAt?: string;
   /** Deterministic turn ID override. Canonical event IDs derive from it, so a
    * fixed value lets a turn be claimed idempotently across retries. */
   currentMessageId?: string;
@@ -287,6 +293,28 @@ async function reportAbandonedSetupTurn(input: {
 }
 
 /**
+ * Retire an admitted setup turn that must not run because the administrator
+ * left guided setup, so the queue does not resume it either.
+ */
+async function discardClosedSetupTurn(eventRowId: string): Promise<void> {
+  const now = new Date();
+  await db
+    .update(fastAgentParentEvents)
+    .set({
+      discardedAt: now,
+      lastError: 'Setup left guided mode.',
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(fastAgentParentEvents.id, eventRowId),
+        isNull(fastAgentParentEvents.deliveredAt),
+        isNull(fastAgentParentEvents.discardedAt),
+      ),
+    );
+}
+
+/**
  * Run one web-initiated Fast turn after the caller's response is ready. The
  * transcript view picks up canonical rows as the turn persists them. The Redis
  * turn lock serializes turns per conversation, so queued replies simply wait
@@ -309,6 +337,7 @@ async function runWebFastAgentTurn({
   turnSource,
   platformEventKind,
   platformEventVisibility,
+  userActionAt,
   setupSnapshot,
   setupSession,
   voiceMode,
@@ -415,6 +444,7 @@ async function runWebFastAgentTurn({
                     ...(platformEventVisibility
                       ? { platformEventVisibility }
                       : {}),
+                    ...(userActionAt ? { userActionAt } : {}),
                   }
                 : {}),
               ...(setupSession ? { setupSession: true } : {}),
@@ -443,6 +473,23 @@ async function runWebFastAgentTurn({
       return;
     }
     const durableTurn = preAdmitted?.durable ?? admission?.turn ?? null;
+    // Checked after admission: leaving guided setup stores the choice before
+    // it looks for pending turns, so one side always sees the other.
+    const setupEvent = { turnSource, platformEventKind, userActionAt };
+    if (
+      durableSessionId &&
+      isSetupOwnedEvent(setupEvent) &&
+      isClosedSetupEvent(
+        setupEvent,
+        await getSetupTurnsClosedAt(durableSessionId),
+      )
+    ) {
+      if (durableTurn) await discardClosedSetupTurn(durableTurn.id);
+      console.log(
+        `[Fast Web] Skipping turn ${turnMessageId} for ${conversation.conversationId}: setup left guided mode.`,
+      );
+      return;
+    }
     if (durableTurn && durableSessionId) {
       release.durableRowId = durableTurn.id;
       release.durableResume = () =>
@@ -1196,6 +1243,7 @@ export async function resolveFastSessionCapabilityOfferCommand(
   const [offer] = await db
     .select({
       eventId: fastAgentMessages.eventId,
+      ts: fastAgentMessages.ts,
       payload: fastAgentMessages.payload,
     })
     .from(fastAgentMessages)
@@ -1227,6 +1275,16 @@ export async function resolveFastSessionCapabilityOfferCommand(
     throw new Error('A selected starter task was not found.');
   }
   const now = new Date();
+  const userActionAt = now.toISOString();
+  // A page that shows a card from before the administrator left guided setup
+  // completes it by itself once the capability is ready. Record that without
+  // starting a turn; only starter work is always completed by a click.
+  const closedAt =
+    input.resolution === 'completed' && input.capability !== 'starter_work'
+      ? await getSetupTurnsClosedAt(session.id)
+      : null;
+  const answersLeftBehindCard =
+    closedAt !== null && offer.ts < Date.parse(closedAt);
   let responseCreated = false;
   let advancedInitialSetup = false;
   await db.transaction(async (tx) => {
@@ -1325,10 +1383,12 @@ export async function resolveFastSessionCapabilityOfferCommand(
     },
   });
 
+  if (answersLeftBehindCard) return { success: true };
+
   if (advancedInitialSetup) {
     const { reconcileSetupPlatformEvents } =
       await import('../setup/setup-session');
-    await reconcileSetupPlatformEvents(auth);
+    await reconcileSetupPlatformEvents(auth, { userActionAt });
   }
 
   const { resolveSetupSessionTurnContext } =
@@ -1360,6 +1420,7 @@ export async function resolveFastSessionCapabilityOfferCommand(
     turnSource: 'platform_event',
     platformEventKind: 'input_response',
     platformEventVisibility: 'required',
+    userActionAt,
     currentMessageId: responseTurnId,
     durableSessionId: session.id,
     skipIfTurnCompleted: {
@@ -1403,6 +1464,7 @@ export async function submitFastSessionUserInputCommand(
     }) => Promise<unknown>;
   } = {},
 ): Promise<{ success: true }> {
+  const submittedAt = new Date();
   const session = await findAccessibleFastSession(auth, input.sessionId);
   if (!session) {
     throw new Error('Session not found');
@@ -1439,6 +1501,7 @@ export async function submitFastSessionUserInputCommand(
   const [existingResponse] = await db
     .select({
       eventId: fastAgentMessages.eventId,
+      ts: fastAgentMessages.ts,
       payload: fastAgentMessages.payload,
     })
     .from(fastAgentMessages)
@@ -1477,8 +1540,14 @@ export async function submitFastSessionUserInputCommand(
   if (validationError && !skippedOptionalStarterTasks) {
     throw new Error(validationError);
   }
+  // Submitting a saved answer again replays it with its original time.
+  let userActionAt = (
+    existingResponse ? new Date(existingResponse.ts) : submittedAt
+  ).toISOString();
   if (requestPayload.preset && existingResponse) {
-    if (setupContext) await reconcileSetupPlatformEvents(auth);
+    if (setupContext) {
+      await reconcileSetupPlatformEvents(auth, { userActionAt });
+    }
     return { success: true };
   }
   const savedResponse = existingResponse
@@ -1538,6 +1607,7 @@ export async function submitFastSessionUserInputCommand(
       turnSource: 'platform_event',
       platformEventKind: 'input_response',
       platformEventVisibility: 'required',
+      userActionAt,
       currentMessageId: responseTurnId,
       durableSessionId: session.id,
       skipIfTurnCompleted: {
@@ -1583,7 +1653,7 @@ export async function submitFastSessionUserInputCommand(
         eventId: responseEventId,
         turnId: request.turnId,
         turnSeq: 2_000_000_000,
-        ts: Date.now(),
+        ts: submittedAt.getTime(),
         eventType: ACP_ENVELOPE_EVENT_TYPES.RequestUserInputResponse,
         role: 'user',
         contentBlocks: [
@@ -1617,7 +1687,10 @@ export async function submitFastSessionUserInputCommand(
     });
     if (responseClaim?.inserted === false) {
       const [winningResponse] = await db
-        .select({ payload: fastAgentMessages.payload })
+        .select({
+          ts: fastAgentMessages.ts,
+          payload: fastAgentMessages.payload,
+        })
         .from(fastAgentMessages)
         .where(
           and(
@@ -1629,9 +1702,10 @@ export async function submitFastSessionUserInputCommand(
       const winningPayload = parseAcpRequestUserInputResponsePayload(
         winningResponse?.payload ?? null,
       );
-      if (!winningPayload) {
+      if (!winningResponse || !winningPayload) {
         throw new Error('This input response is no longer valid.');
       }
+      userActionAt = new Date(winningResponse.ts).toISOString();
       responseAnswers = winningPayload.answers;
       responseResolution = winningPayload.resolution;
     }

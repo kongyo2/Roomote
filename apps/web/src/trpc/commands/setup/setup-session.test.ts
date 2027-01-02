@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
   submit: vi.fn(),
   complete: vi.fn(),
 }));
-vi.mock('../setup-new', () => ({ getSetupNewStatusCommand: mocks.getStatus }));
+vi.mock('../setup-new', () => ({
+  getSetupNewStatusCommand: mocks.getStatus,
+  startSetupRecommendationsCommand: vi.fn(),
+}));
 vi.mock('../fast-sessions', () => ({
   scheduleWebFastAgentTurn: mocks.schedule,
   submitFastSessionUserInputCommand: mocks.submit,
@@ -44,6 +47,8 @@ import {
   fastAgentMessages,
   fastAgentParentEvents,
   sessions,
+  setSetupModeChoice,
+  sql,
   userFactory,
   users,
 } from '@roomote/db/server';
@@ -52,12 +57,15 @@ import {
   createSetupNewSetupSession,
   normalizeSetupNewState,
   type AcpRequestUserInputPayload,
+  type FastAgentCapabilityId,
+  type SetupMode,
 } from '@roomote/types';
 import type { UserAuthSuccess } from '@/types';
 import { SETUP_STARTER_TASKS } from '@/lib/setup-starter-tasks';
 import { registerExclusiveAutomationSettingsDatabaseLock } from '@/testing/exclusive-automation-settings-database-lock';
 import {
   getOrCreateSetupSessionCommand,
+  notifySetupSourceControlSynchronized,
   reconcileSetupPlatformEvents,
   resolveSetupSessionTurnContext,
   scheduleSetupPlatformEvent,
@@ -238,7 +246,10 @@ describe('optional setup integration discovery', () => {
   afterEach(async () => {
     await db
       .update(deploymentSettings)
-      .set({ setupNewState: normalizeSetupNewState({}) })
+      .set({
+        setupNewState: normalizeSetupNewState({}),
+        metadata: sql`${deploymentSettings.metadata} - 'setup_mode'`,
+      })
       .where(eq(deploymentSettings.id, 'default'));
     await db.delete(sessions).where(eq(sessions.id, sessionId));
     await db
@@ -1322,5 +1333,253 @@ describe('optional setup integration discovery', () => {
       ),
     ).rejects.toThrow('Only the setup session owner can reply during setup.');
     expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  describe('after the administrator leaves guided setup', () => {
+    const PAST = '2026-01-01T00:00:00.000Z';
+    const FUTURE = '2999-01-01T00:00:00.000Z';
+
+    async function choose(mode: SetupMode, chosenAt = PAST) {
+      await setSetupModeChoice({ mode, chosenAt, setupSessionId: sessionId });
+    }
+    async function messageCount() {
+      return (
+        await db
+          .select({ id: fastAgentMessages.id })
+          .from(fastAgentMessages)
+          .where(eq(fastAgentMessages.conversationId, conversationId))
+      ).length;
+    }
+    function turnId(call = 0): string {
+      return mocks.schedule.mock.calls[call]![0].currentMessageId;
+    }
+    async function offer(capability: FastAgentCapabilityId, offeredAt: number) {
+      const offerId = `cap:${capability}`;
+      await db.insert(fastAgentMessages).values({
+        conversationId,
+        eventId: `offer:${capability}`,
+        turnId: `offer-turn:${capability}`,
+        turnSeq: 1,
+        ts: offeredAt,
+        eventType: ACP_ENVELOPE_EVENT_TYPES.CapabilityOffer,
+        role: 'assistant',
+        payload: {
+          offerId,
+          capability,
+          message: 'Set this up.',
+          ...(capability === 'integrations'
+            ? { integrationIds: ['notion'] }
+            : {}),
+          status: 'pending',
+        },
+        source: 'web',
+      });
+      return (resolution: 'completed' | 'dismissed') =>
+        actualFastSessions.resolveFastSessionCapabilityOfferCommand(auth, {
+          sessionId,
+          offerId,
+          capability,
+          resolution,
+        });
+    }
+
+    it.each(['manual', 'finished'] as const)(
+      'schedules nothing and records nothing by itself when %s',
+      async (mode) => {
+        await reconcileSetupPlatformEvents(auth);
+        const guidedTurn = mocks.schedule.mock.calls[0]![0];
+        await choose(mode);
+        mocks.schedule.mockClear();
+        mocks.complete.mockClear();
+        const before = await messageCount();
+        const state = await readState();
+        await db
+          .update(deploymentSettings)
+          .set({
+            setupNewState: {
+              ...state,
+              computeProvider: 'docker',
+              sourceControlProvider: 'github',
+            },
+          })
+          .where(eq(deploymentSettings.id, 'default'));
+
+        await expect(reconcileSetupPlatformEvents(auth)).resolves.toBe(false);
+        await notifySetupSourceControlSynchronized(auth);
+        await guidedTurn.adapterExtensions.onIntegrationDiscoveryCompleted?.();
+        await guidedTurn.adapterExtensions.onTurnSettled();
+        await expect(
+          scheduleSetupPlatformEvent(auth, {
+            kind: 'source_connection',
+            fingerprint: 'test',
+            payload: {},
+          }),
+        ).resolves.toEqual({ scheduled: false });
+
+        expect(mocks.schedule).not.toHaveBeenCalled();
+        expect(mocks.complete).not.toHaveBeenCalled();
+        expect(await messageCount()).toBe(before);
+      },
+    );
+
+    it('does not complete setup when a starter task launches', async () => {
+      const state = await readState();
+      state.setupSession!.starterTaskSelection = {
+        requestId: 'starter-request',
+        taskIds: ['speed-up-ci'],
+        selectedAt: PAST,
+      };
+      await db
+        .update(deploymentSettings)
+        .set({ setupNewState: state })
+        .where(eq(deploymentSettings.id, 'default'));
+      await reconcileSetupPlatformEvents(auth);
+      const { launchTask } = mocks.schedule.mock.calls[0]![0].delivery.adapter;
+      mocks.complete.mockClear();
+
+      await launchTask({ prompt: 'Work' });
+      expect(mocks.complete).toHaveBeenCalledOnce();
+
+      await choose('manual');
+      await launchTask({ prompt: 'Work' });
+      expect(mocks.complete).toHaveBeenCalledOnce();
+    });
+
+    it('answers an existing integration card once without completing setup', async () => {
+      await choose('manual');
+      await continueDiscovery();
+
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      expect(mocks.schedule.mock.calls[0]![0]).toMatchObject({
+        platformEventKind: 'setup',
+        userActionAt: expect.any(String),
+      });
+      expect(mocks.complete).not.toHaveBeenCalled();
+    });
+
+    it('answers an existing starter card once', async () => {
+      const questions = await (
+        await context()
+      ).adapterExtensions!.resolveUserInputPreset!('setup_starter_tasks');
+      const row = await request({
+        requestId: 'starter',
+        sessionId: conversationId,
+        turnId: 'starter',
+        callId: 'starter',
+        status: 'pending',
+        preset: 'setup_starter_tasks',
+        questions,
+      });
+      await choose('manual');
+      mocks.submit.mockImplementationOnce(async (_auth, input, options) => {
+        await options.persistSetupPresetResponse({
+          fastConversationId: conversationId,
+          request: row,
+          answers: input.answers,
+        });
+        return { success: true };
+      });
+
+      await submitSetupSessionUserInputCommand(auth, {
+        sessionId,
+        requestId: 'starter',
+        answers: { 'setup-starter-tasks': { answers: ['speed-up-ci'] } },
+      });
+
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      expect(mocks.schedule.mock.calls[0]![0].userActionAt).toEqual(
+        expect.any(String),
+      );
+    });
+
+    it('does not replay an answer saved before leaving', async () => {
+      await continueDiscovery();
+      mocks.schedule.mockClear();
+      const replay = () =>
+        actualFastSessions.submitFastSessionUserInputCommand(auth, {
+          sessionId,
+          requestId: 'integrations',
+          answers: { 'setup-integrations': { answers: ['continue'] } },
+        });
+      await choose('manual', new Date(Date.now() + 60_000).toISOString());
+      await replay();
+      expect(mocks.schedule).not.toHaveBeenCalled();
+
+      await choose('manual');
+      await replay();
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+    });
+
+    it('records a card that completes by itself without starting a turn', async () => {
+      const resolve = await offer('sandbox', Date.parse(PAST) - 1);
+      await choose('manual');
+
+      await resolve('completed');
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.after).not.toHaveBeenCalled();
+      const [response] = await db
+        .select({ payload: fastAgentMessages.payload })
+        .from(fastAgentMessages)
+        .where(eq(fastAgentMessages.eventId, 'offer:sandbox:response'));
+      expect(response?.payload).toMatchObject({ resolution: 'completed' });
+    });
+
+    it('still advances the recorded setup progress of such a card', async () => {
+      const resolve = await offer('integrations', Date.parse(PAST) - 1);
+      await choose('manual');
+
+      await resolve('completed');
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.after).not.toHaveBeenCalled();
+      expect(
+        (await readState()).setupSession?.integrationDiscoveryCompletedAt,
+      ).toEqual(expect.any(String));
+    });
+
+    it.each([
+      { name: 'dismissed', offeredAt: -1, resolution: 'dismissed' as const },
+      { name: 'offered later', offeredAt: 1, resolution: 'completed' as const },
+    ])(
+      'answers a sandbox card that was $name',
+      async ({ offeredAt, resolution }) => {
+        const resolve = await offer('sandbox', Date.parse(PAST) + offeredAt);
+        await choose('manual');
+
+        await resolve(resolution);
+
+        expect(mocks.after).toHaveBeenCalledOnce();
+        await mocks.after.mock.calls[0]![0]();
+        expect(mocks.answerQuestion).toHaveBeenCalledOnce();
+      },
+    );
+
+    it('keeps turn ids unless a run key asks for a fresh one', async () => {
+      await reconcileSetupPlatformEvents(auth);
+      await reconcileSetupPlatformEvents(auth);
+      await reconcileSetupPlatformEvents(auth, { runKey: PAST });
+      await reconcileSetupPlatformEvents(auth, { runKey: FUTURE });
+
+      expect(turnId(1)).toBe(turnId(0));
+      expect(new Set([turnId(0), turnId(2), turnId(3)]).size).toBe(3);
+    });
+
+    it('allows a separate correction for each guided choice', async () => {
+      await reconcileSetupPlatformEvents(auth);
+      const { onTurnSettled } =
+        mocks.schedule.mock.calls[0]![0].adapterExtensions;
+      mocks.schedule.mockClear();
+
+      await onTurnSettled();
+      await choose('guided', PAST);
+      await onTurnSettled();
+      await onTurnSettled();
+      await choose('guided', FUTURE);
+      await onTurnSettled();
+
+      expect(turnId(2)).toBe(turnId(1));
+      expect(new Set([turnId(0), turnId(1), turnId(3)]).size).toBe(3);
+    });
   });
 });

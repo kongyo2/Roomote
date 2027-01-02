@@ -13,6 +13,8 @@ import {
   fastAgentConversations,
   fastAgentMessages,
   fastAgentParentEvents,
+  getSetupModeChoice,
+  getSetupTurnsClosedAt,
   gte,
   inArray,
   isNull,
@@ -35,6 +37,7 @@ import {
   SETUP_INTEGRATIONS_QUESTION_ID,
   SETUP_INTEGRATIONS_CONTINUE_OPTION,
   getSetupIntegrationQuestionId,
+  isClosedSetupEvent,
   isSetupIntegrationDiscoveryQuestionId,
   matchSetupIntegrationAnswers,
   parseAcpRequestUserInputPayload,
@@ -750,8 +753,17 @@ export async function scheduleSetupPlatformEvent(
     payload: Record<string, unknown>;
   },
 ): Promise<{ scheduled: boolean }> {
-  const turn = await buildSetupPlatformEventTurn(auth, input);
-  if (!turn) return { scheduled: false };
+  assertAdmin(auth);
+  const conversation = await findSetupSessionConversation(auth);
+  if (
+    !conversation ||
+    (await getSetupTurnsClosedAt(conversation.fastConversationId)) !== null
+  ) {
+    return { scheduled: false };
+  }
+  const turn = await buildSetupPlatformEventTurn(auth, input, {
+    conversation,
+  });
   scheduleWebFastAgentTurn(turn);
   return { scheduled: true };
 }
@@ -762,19 +774,17 @@ async function buildSetupPlatformEventTurn(
     kind: SetupPlatformEventKind;
     fingerprint: string;
     payload: Record<string, unknown>;
+    userActionAt?: string;
   },
-  prepared?: {
+  prepared: {
     conversation: SetupSessionConversation;
-    setupSnapshot: string;
+    setupSnapshot?: string;
   },
-): Promise<Parameters<typeof scheduleWebFastAgentTurn>[0] | null> {
+): Promise<Parameters<typeof scheduleWebFastAgentTurn>[0]> {
   assertAdmin(auth);
-  const conversation =
-    prepared?.conversation ?? (await findSetupSessionConversation(auth));
-  if (!conversation) return null;
-
+  const { conversation } = prepared;
   const setupSnapshot =
-    prepared?.setupSnapshot ?? (await resolveSetupSnapshot(auth));
+    prepared.setupSnapshot ?? (await resolveSetupSnapshot(auth));
   const setupContext = buildSetupTurnContext(conversation, setupSnapshot);
   const launchTask = (
     await import('@roomote/cloud-agents/server')
@@ -823,6 +833,7 @@ async function buildSetupPlatformEventTurn(
     turnSource: 'platform_event',
     platformEventKind: 'setup',
     platformEventVisibility: 'required',
+    ...(input.userActionAt ? { userActionAt: input.userActionAt } : {}),
     currentMessageId,
     skipIfTurnCompleted: {
       conversationId: conversation.fastConversationId,
@@ -886,13 +897,23 @@ async function reconcileMissedInitialCapabilityOffer(
   auth: UserAuthSuccess,
   conversation: SetupSessionConversation,
 ): Promise<void> {
+  if ((await getSetupTurnsClosedAt(conversation.fastConversationId)) !== null) {
+    return;
+  }
   const snapshot = parseFastAgentCapabilitySnapshot(
     await resolveSetupSnapshot(auth, conversation),
   );
   const capability = snapshot?.recommendedNextCapability;
   if (!capability || !snapshot.capabilities[capability]?.canOffer) return;
 
-  const fingerprint = `v${conversation.workflowVersion}:${capability}`;
+  // A correction discarded when the administrator left guided setup stays
+  // settled, so each guided choice gets its own correction.
+  const choice = await getSetupModeChoice();
+  const fingerprint = [
+    `v${conversation.workflowVersion}`,
+    capability,
+    ...(choice?.mode === 'guided' ? [choice.chosenAt] : []),
+  ].join(':');
   const correctionTurnId = buildSetupEventTurnId({
     sessionId: conversation.sessionId,
     workflowVersion: conversation.workflowVersion,
@@ -934,10 +955,19 @@ async function reconcileMissedInitialCapabilityOffer(
 /**
  * Callers must await this while inside the current Next request scope because
  * each scheduled event registers its Fast turn through `after()`.
+ *
+ * After the administrator has left guided setup this does nothing unless
+ * `userActionAt`, the time of the submission being answered, is later.
+ * `runKey` gives the turn a fresh id, so setup can be resumed even when the
+ * turn for the same state has already settled.
  */
 export async function reconcileSetupPlatformEvents(
   auth: UserAuthSuccess,
-  options: { conversation?: SetupSessionConversation } = {},
+  options: {
+    conversation?: SetupSessionConversation;
+    userActionAt?: string;
+    runKey?: string;
+  } = {},
 ): Promise<boolean> {
   assertAdmin(auth);
   const status = await getSetupNewStatusCommand(auth);
@@ -947,6 +977,19 @@ export async function reconcileSetupPlatformEvents(
   const conversation =
     options.conversation ?? (await findSetupSessionConversation(auth));
   if (!conversation) return status.setupCompletedAt != null;
+  const closedAt = await getSetupTurnsClosedAt(conversation.fastConversationId);
+  if (
+    isClosedSetupEvent(
+      {
+        turnSource: 'platform_event',
+        platformEventKind: 'setup',
+        userActionAt: options.userActionAt,
+      },
+      closedAt,
+    )
+  ) {
+    return status.setupCompletedAt != null;
+  }
   const hasSuccessfulStarterLaunch = setupSession.starterTaskSelection
     ? await hasSuccessfulSetupSessionTaskLaunch(
         auth,
@@ -965,13 +1008,15 @@ export async function reconcileSetupPlatformEvents(
     {},
     conversation,
   );
+  // Outside guided setup only the administrator completes setup.
   const setupCompleted =
     status.setupCompletedAt != null ||
-    (await completeConversationalSetupIfReady(
-      auth,
-      status,
-      attemptedStarterTaskIds,
-    ));
+    (closedAt === null &&
+      (await completeConversationalSetupIfReady(
+        auth,
+        status,
+        attemptedStarterTaskIds,
+      )));
   const setupSnapshot = buildSetupSnapshot({
     status,
     hasSuccessfulStarterLaunch,
@@ -1205,7 +1250,13 @@ export async function reconcileSetupPlatformEvents(
     ...event.payload,
   }));
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ setupSnapshot, changes }))
+    .update(
+      JSON.stringify({
+        setupSnapshot,
+        changes,
+        ...(options.runKey ? { runKey: options.runKey } : {}),
+      }),
+    )
     .digest('hex')
     .slice(0, 24);
   const turn = await buildSetupPlatformEventTurn(
@@ -1217,10 +1268,11 @@ export async function reconcileSetupPlatformEvents(
         snapshot: JSON.parse(setupSnapshot),
         changes,
       },
+      userActionAt: options.userActionAt,
     },
     { conversation, setupSnapshot },
   );
-  if (turn) scheduleWebFastAgentTurn(turn);
+  scheduleWebFastAgentTurn(turn);
   return setupCompleted;
 }
 
@@ -1228,6 +1280,9 @@ async function attemptSetupCompletionAfterStarterLaunch(
   auth: UserAuthSuccess,
   conversation: SetupSessionConversation,
 ): Promise<void> {
+  if ((await getSetupTurnsClosedAt(conversation.fastConversationId)) !== null) {
+    return;
+  }
   const status = await getSetupNewStatusCommand(auth);
   const setupSession = normalizeSetupNewSetupSession(
     status.setupNewState.setupSession,
@@ -1662,6 +1717,7 @@ export async function submitSetupSessionUserInputCommand(
   },
 ): Promise<{ success: true }> {
   assertAdmin(auth);
+  const userActionAt = new Date().toISOString();
   let setupConversation = await findSetupSessionConversation(auth);
   if (!setupConversation) {
     const [settings] = await db
@@ -1692,6 +1748,7 @@ export async function submitSetupSessionUserInputCommand(
       const result = await persistSetupPresetResponse({ auth, ...details });
       await reconcileSetupPlatformEvents(auth, {
         conversation: setupConversation,
+        userActionAt,
       });
       return result;
     },
