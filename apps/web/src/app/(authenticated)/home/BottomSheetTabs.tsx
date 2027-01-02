@@ -152,6 +152,7 @@ export function BottomSheetTabs({ onExpandedChange }: BottomSheetTabsProps) {
             <button
               type="button"
               onClick={closeSheet}
+              disabled={!isExpanded}
               aria-label="Close bottom sheet"
               className={cn(
                 'relative mr-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-all duration-500 delay-150 hover:text-foreground',

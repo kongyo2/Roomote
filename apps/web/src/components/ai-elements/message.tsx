@@ -201,7 +201,7 @@ export const MessageActions = ({
   <div
     className={cn(
       'flex items-center gap-1 pt-1',
-      'opacity-100 md:opacity-0 transition-opacity duration-200 group-hover:opacity-100',
+      'opacity-100 md:opacity-0 transition-opacity duration-200 group-hover:opacity-100 has-focus-visible:opacity-100',
       className,
     )}
     {...props}
