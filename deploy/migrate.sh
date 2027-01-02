@@ -273,9 +273,31 @@ recover() { # <saved directory>
   fi
   rm -f "$marker"
 }
+bundle_of() { # <saved directory>; the backup of the same switch
+  printf '%s/backups/before-%s.roomote' "$root" "${1##*/}"
+}
+# The CLI's `restore` leaves tasks running with v1.25.3. The controller goes
+# first, so that it does not start a queued one in the meantime.
+restore_commands() { # <saved directory>
+  local bundle
+  bundle="$(bundle_of "$1")"
+  cat <<EOF
+                 sudo docker ps -q --filter label=com.docker.compose.project=roomote --filter label=com.docker.compose.service=controller | xargs -r sudo docker stop
+                 sudo docker ps -q --filter name=roomote-worker- | xargs -r sudo docker stop -t 30
+                 sudo install -m 755 $1/roomote $cli
+                 sudo roomote restore $bundle --yes --passphrase-file $bundle.passphrase
+EOF
+}
+mention_backup() { # <saved directory>
+  local bundle
+  bundle="$(bundle_of "$1")"
+  [ ! -s "$bundle" ] ||
+    warn "The backup taken before the switch is complete: $bundle, with its passphrase in $bundle.passphrase. Both, and $1, contain secrets; delete them when you no longer need them."
+}
 explain_failed_recovery() { # <saved directory> <status of recover>
   if [ "$2" -ne 2 ]; then
     warn "The old files could not be put back. They are in $1. Fix the cause shown above, then run this script again."
+    mention_backup "$1"
     return
   fi
   local broken
@@ -284,6 +306,10 @@ explain_failed_recovery() { # <saved directory> <status of recover>
 Find the cause with: sudo roomote logs <service>
 When it is fixed, run this script again, or start Roomote with: sudo roomote up
 If Roomote works but this script keeps stopping here, delete $marker; nothing else is left to restore."
+  mention_backup "$1"
+  [ ! -s "$(bundle_of "$1")" ] ||
+    warn "Last resort, only if the old release cannot be started: return to the moment of that backup, losing everything since:
+$(restore_commands "$1")"
 }
 
 # A previous run that was killed outright left its marker behind.
@@ -332,6 +358,7 @@ if [ -f "$marker" ]; then
     exit 1
   }
   warn "${marked_from#*|} is running again. No data was lost."
+  mention_backup "$marked_dir"
   trap - HUP INT TERM PIPE
 fi
 
@@ -405,6 +432,7 @@ finish() {
     fi
     if recover "$saved"; then
       warn "$old_repo $old_version is running again. No data was lost; the cause is shown above."
+      mention_backup "$saved"
     else
       explain_failed_recovery "$saved" "$?"
     fi
@@ -669,7 +697,7 @@ saved="$keep" # from here on any failure restores these files and starts them
 mv "$stage/marker" "$marker"
 
 if [ "$skip_backup" = 'false' ]; then
-  bundle="$root/backups/before-switch-$stamp.roomote"
+  bundle="$(bundle_of "$keep")"
   (umask 077 && openssl rand -base64 32 >"$bundle.passphrase.partial")
   log 'Backing up; Roomote is offline until this finishes'
   # Released CLIs, v1.25.3 included, look for the tasks in the wrong network and
@@ -733,9 +761,7 @@ if [ "$skip_backup" = 'false' ]; then
   Backup         $bundle
                  Copy it and its .passphrase file off this host.
   Last resort    Return to the moment of the backup, losing everything since:
-                 sudo docker ps -q --filter name=roomote-worker- | xargs -r sudo docker stop -t 30
-                 sudo install -m 755 $keep/roomote $cli
-                 sudo roomote restore $bundle --yes --passphrase-file $bundle.passphrase
+$(restore_commands "$keep")
 EOF
 fi
 cat <<EOF

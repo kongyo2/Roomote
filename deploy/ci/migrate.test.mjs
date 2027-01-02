@@ -152,6 +152,8 @@ case "$*" in
     # Compose reports progress on stderr and dies when nobody reads it.
     echo 'Container roomote-web-1 Starting' >&2 || exit 255
     [ -z "\${FAIL_ALL_UP:-}" ] || exit 1
+    # Everything from the migration onwards; the start after the backup works.
+    if [ -n "\${FAIL_LATE_UP:-}" ] && grep -q 'run --rm.* db-migrate' "$LOG"; then exit 1; fi
     if [ -n "\${SIGNAL_START:-}" ]; then
       "$NODE" -e "$SIGNAL_SCRIPT" "$(cat "$PID_FILE")" "$SIGNAL_START" || exit
     fi
@@ -444,7 +446,7 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   // v1.25.3's restore leaves running tasks alone, so they are stopped first.
   assert.match(
     result.stdout,
-    /name=roomote-worker- \| xargs -r sudo docker stop -t 30\n.*sudo install .*\n.*roomote restore /,
+    /service=controller \| xargs -r sudo docker stop\n.*name=roomote-worker- \| xargs -r sudo docker stop -t 30\n.*sudo install .*\n.*roomote restore /,
   );
   assert.ok(
     result.stdout.includes(
@@ -600,6 +602,38 @@ test('the logs of a target that did not start are kept', (t) => {
   const early = host.run(['--yes'], { FAIL_DUMP: '1' });
   assert.doesNotMatch(early.output, /failed-release/);
   assert.equal(existsSync(savedLog()), false);
+});
+
+test('a finished backup is named after a failed switch', (t) => {
+  const host = createHost(t);
+  const early = host.run(['--yes'], { FAIL_DUMP: '1' });
+  assert.notEqual(early.status, 0);
+  assert.doesNotMatch(early.stderr, /before-switch-|roomote restore/);
+
+  const recovered = host.run(['--yes'], { FAIL_UP: '1' });
+  const bundleIn = (result) => {
+    const [bundle] = result.stderr.match(/\/\S+\/before-switch-\S+\.roomote/);
+    assert.ok(existsSync(bundle), bundle);
+    assert.ok(result.stderr.includes(`passphrase in ${bundle}.passphrase`));
+    assert.ok(existsSync(`${bundle}.passphrase`));
+    return bundle;
+  };
+  bundleIn(recovered);
+  assert.match(recovered.stderr, /is running again/);
+  assert.doesNotMatch(recovered.stderr, /roomote restore/);
+
+  const broken = host.run(['--yes'], { FAIL_LATE_UP: '1' });
+  assert.notEqual(broken.status, 0);
+  const bundle = bundleIn(broken);
+  const restore = `sudo roomote restore ${bundle} --yes --passphrase-file ${bundle}.passphrase`;
+  assert.ok(broken.stderr.includes(restore), broken.stderr);
+  const saved = bundle.replace('/before-', '/').replace(/\.roomote$/, '');
+  assert.ok(existsSync(`${saved}/roomote`));
+  assert.ok(broken.stderr.includes(`sudo install -m 755 ${saved}/roomote `));
+
+  // The next run knows it, too.
+  const again = host.run(['--yes'], { FAIL_ALL_UP: '1' });
+  assert.ok(again.stderr.includes(restore), again.stderr);
 });
 
 // Ctrl-C ends the tee of `migrate.sh 2>&1 | tee log` as well.
