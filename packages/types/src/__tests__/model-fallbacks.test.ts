@@ -60,6 +60,41 @@ describe('model fallbacks', () => {
     [{ status: 429 }, MODEL_FALLBACK_PROVIDER_ERROR_RETRIES - 1, null],
     [{ status: 429 }, MODEL_FALLBACK_PROVIDER_ERROR_RETRIES, 'after_retries'],
     [{ status: 503 }, MODEL_FALLBACK_PROVIDER_ERROR_RETRIES, 'after_retries'],
+    [
+      {
+        name: 'UnknownError',
+        data: { message: 'Model not found: provider/model.' },
+      },
+      0,
+      'immediate',
+    ],
+    [
+      {
+        name: 'UnknownError',
+        data: {
+          message:
+            'ProviderModelNotFoundError: Model not found: provider/model',
+        },
+      },
+      0,
+      'immediate',
+    ],
+    [
+      {
+        name: 'UnknownError',
+        data: { message: 'The tool said: Model not found: provider/model' },
+      },
+      0,
+      null,
+    ],
+    [
+      {
+        name: 'APIError',
+        data: { message: 'Model not found: provider/model' },
+      },
+      0,
+      null,
+    ],
     [{ name: 'ContextOverflowError' }, 99, null],
     [{ name: 'ContentFilterError' }, 99, null],
   ])('classifies %j after %i retries', (error, retriesUsed, expected) => {

@@ -315,6 +315,23 @@ export function extractProviderErrorHttpStatus(
   return undefined;
 }
 
+// OpenCode 1.18.30 wraps model lookup failures as UnknownError and puts the
+// original typed error only in data.message. Match that wire shape narrowly;
+// stack text and mid-message mentions are not classification signals.
+const WRAPPED_MODEL_NOT_FOUND_MESSAGE =
+  /^(?:ProviderModelNotFoundError: )?Model not found: \S/u;
+
+/** True for a failed model lookup that OpenCode reports as an UnknownError. */
+export function isWrappedModelNotFoundError(error: unknown): boolean {
+  const record = asRecord(error);
+  return (
+    asString(record?.name)?.trim().toLowerCase() === 'unknownerror' &&
+    WRAPPED_MODEL_NOT_FOUND_MESSAGE.test(
+      asString(asRecord(record?.data)?.message) ?? '',
+    )
+  );
+}
+
 export function classifyModelFallbackTrigger(
   error: unknown,
   { retriesUsed }: { retriesUsed: number },
@@ -354,8 +371,13 @@ export function classifyModelFallbackTrigger(
   ) {
     return null;
   }
-  if (status === 404 || names.has('providermodelnotfounderror'))
+  if (
+    status === 404 ||
+    names.has('providermodelnotfounderror') ||
+    records.some(isWrappedModelNotFoundError)
+  ) {
     return 'immediate';
+  }
   if (
     !gatewayBlocked &&
     (status === 401 || status === 403 || names.has('providerautherror'))
