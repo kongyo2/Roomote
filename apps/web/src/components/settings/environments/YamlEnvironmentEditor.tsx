@@ -128,6 +128,8 @@ ${repositoryYaml}
 `;
 }
 
+const VALIDATION_FAILED_TITLE = 'Validation failed';
+
 interface ValidationResult {
   success: boolean;
   data?: EnvironmentConfig;
@@ -236,7 +238,7 @@ export const YamlEnvironmentEditor = forwardRef<
 
         return {
           success: false,
-          errors: errors.length > 0 ? errors : ['Validation failed'],
+          errors: errors.length > 0 ? errors : [VALIDATION_FAILED_TITLE],
           fieldErrors,
         };
       }
@@ -451,10 +453,14 @@ export const YamlEnvironmentEditor = forwardRef<
             <div className="callout-destructive rounded-lg px-3.5 py-2.5 space-y-2">
               <div className="flex items-center gap-2 text-destructive font-semibold text-sm">
                 <AlertCircle className="size-4 shrink-0" />
-                {validation.errors && validation.errors.length === 1
-                  ? validation.errors[0]
-                  : 'Validation failed'}
+                {VALIDATION_FAILED_TITLE}
               </div>
+              {validation.errors?.length === 1 &&
+                validation.errors[0] !== VALIDATION_FAILED_TITLE && (
+                  <p className="pl-6 text-sm text-foreground wrap-break-word">
+                    {validation.errors[0]}
+                  </p>
+                )}
               {validation.errors && validation.errors.length > 1 && (
                 <ul className="text-sm space-y-1 text-foreground list-disc list-inside ml-2">
                   {validation.errors.map((err, i) => (
