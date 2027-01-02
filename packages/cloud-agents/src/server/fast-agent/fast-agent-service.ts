@@ -293,6 +293,7 @@ import { getFastAgentUserIdentity } from './fast-agent-user-identity';
 import { FastAgentTurnDiagnostics } from './fast-agent-turn-diagnostics';
 import {
   FastAgentProcessShutdownError,
+  FastAgentSessionStoppedError,
   FastAgentTurnLockLostError,
   markFastAgentShutdownCloseoutPending,
   markFastAgentShutdownCloseoutSettled,
@@ -8422,7 +8423,16 @@ export async function answerFastAgentQuestion({
         await reconcileFastAgentInferenceRetryNotices(
           canonicalConversationId,
           'turn_settled_reconcile',
-          durableAdmission ? { excludeEventId: durableAdmission.eventId } : {},
+          {
+            ...(durableAdmission
+              ? { excludeEventId: durableAdmission.eventId }
+              : {}),
+            // Leaving setup stops its turn on purpose. A retry nobody saw
+            // must not then ask for the request to be sent again.
+            keepHidden:
+              setupSession &&
+              signal?.reason instanceof FastAgentSessionStoppedError,
+          },
         ).catch((error) => {
           console.warn(
             `[Fast Agent] Failed to reconcile settled inference retry notices: ${formatErrorForLog(error)}`,

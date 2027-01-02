@@ -3999,10 +3999,35 @@ describe('Fast conversation repository', () => {
     expect(session?.cachedStatus === 'active').toBe(!cleared);
   });
 
+  const settleStoppedTurn = (conversationId: string) =>
+    reconcileFastAgentInferenceRetryNotices(
+      conversationId,
+      'turn_settled_reconcile',
+      { keepHidden: true },
+    );
+
   it.each([
-    { name: 'keeps a hidden retry notice hidden', visible: false },
-    { name: 'reports a visible retry notice as interrupted', visible: true },
-  ])('$name after turns were discarded', async ({ visible }) => {
+    {
+      name: 'keeps a hidden retry notice hidden after turns were discarded',
+      visible: false,
+      settle: settleDiscardedFastAgentTurns,
+    },
+    {
+      name: 'reports a visible retry notice as interrupted after turns were discarded',
+      visible: true,
+      settle: settleDiscardedFastAgentTurns,
+    },
+    {
+      name: 'keeps a hidden retry notice hidden after its turn was stopped',
+      visible: false,
+      settle: settleStoppedTurn,
+    },
+    {
+      name: 'reports a visible retry notice as interrupted after its turn was stopped',
+      visible: true,
+      settle: settleStoppedTurn,
+    },
+  ])('$name', async ({ visible, settle }) => {
     const user = await createUser();
     const { id } = await fastAgentConversationRepository.getOrCreate({
       userId: user.id,
@@ -4033,7 +4058,7 @@ describe('Fast conversation repository', () => {
       },
     });
 
-    await settleDiscardedFastAgentTurns(id);
+    await settle(id);
 
     const [notice] = await db
       .select()

@@ -272,6 +272,8 @@ export async function reconcileFastAgentInferenceRetryNotices(
     /** The calling turn's own durable row, which must not count as a pending
      * turn that owns the notices. */
     excludeEventId?: string;
+    /** Close a notice that nobody has seen without revealing it. */
+    keepHidden?: boolean;
   } = {},
 ): Promise<number> {
   return db.transaction((tx) =>

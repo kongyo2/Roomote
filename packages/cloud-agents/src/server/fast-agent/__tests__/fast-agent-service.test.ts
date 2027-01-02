@@ -15810,6 +15810,61 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       mocks.generateText.mockRejectedValue(new Error('APIError: 401'));
     };
 
+    it.each([
+      {
+        name: 'keeps an unseen retry notice hidden when setup is stopped',
+        setupSession: true,
+        reason: new FastAgentSessionStoppedError(),
+        keepHidden: true,
+      },
+      {
+        name: 'reveals the notice when setup is aborted for another reason',
+        setupSession: true,
+        reason: new Error('aborted'),
+        keepHidden: false,
+      },
+      {
+        name: 'reveals the notice when an ordinary session is stopped',
+        setupSession: false,
+        reason: new FastAgentSessionStoppedError(),
+        keepHidden: false,
+      },
+    ])('$name', async ({ setupSession, reason, keepHidden }) => {
+      vi.useFakeTimers();
+      try {
+        const controller = new AbortController();
+        mocks.generateText.mockRejectedValue(
+          new Error('TypeError: fetch failed'),
+        );
+        mocks.upsertMessage.mockImplementation(async ({ message }) => {
+          if (message.metadata?.inferenceRetryActive) controller.abort(reason);
+        });
+        const adapter = callbacks();
+
+        const settled = expect(
+          answerFastAgentQuestion({
+            ...setupEvent,
+            setupSession,
+            adapter,
+            signal: controller.signal,
+          }),
+        ).rejects.toBe(reason);
+        await vi.runAllTimersAsync();
+        await settled;
+
+        expect(mocks.generateText).toHaveBeenCalledOnce();
+        expect(adapter.postReply).not.toHaveBeenCalled();
+        expect(visibleCloseouts()).toEqual([]);
+        expect(mocks.reconcileRetryNotices).toHaveBeenLastCalledWith(
+          'conversation-1',
+          'turn_settled_reconcile',
+          { keepHidden },
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('reports an outage once its bounded retries are spent', async () => {
       vi.useFakeTimers();
       try {
