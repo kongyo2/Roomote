@@ -188,7 +188,9 @@ unfinished switch and offers to restore the old release before it does anything
 else.
 
 To test a particular build, add `-s -- --version develop-<sha8>` after
-`sudo bash`. `-s -- --help` lists all options.
+`sudo bash`. `-s -- --help` lists all options. The `roomote` command of a build
+from before this fork had its Pages site cannot find newer builds; the script then
+says how to update.
 
 #### After the switch
 

@@ -479,6 +479,9 @@ target_cli="$files/deploy/host/roomote"
 bash -n "$target_cli" || die 'the downloaded roomote command is damaged; nothing was changed'
 grep -q ROOMOTE_APP_DOMAIN "$files/deploy/caddy/Caddyfile" || die 'the downloaded Caddyfile is damaged; nothing was changed'
 grep -q -- '--skip-backup' "$target_cli" || die "$repo $version is too old for this script"
+# Builds from before the Pages site have a command that finds no develop-* build.
+finds_updates='true'
+[[ "$version" != develop-* ]] || grep -q 'github\.io' "$target_cli" || finds_updates='false'
 
 target_compose() {
   IMAGE_REGISTRY="$registry" IMAGE_NAMESPACE="$namespace" ROOMOTE_VERSION="$version" \
@@ -664,6 +667,8 @@ case "$old_worker_image" in
 esac
 [[ "$old_version" =~ $version_pattern ]] ||
   warn "$old_version is not a fixed release tag, so --back cannot return to it; only the backup can"
+[ "$finds_updates" = 'true' ] ||
+  warn "the roomote command of $version cannot find newer builds by itself; updating needs the tag of a build, and then the installer"
 [ "$back" = 'true' ] || [ "$newer_schema" = 'false' ] ||
   warn "$repo $version uses database migrations that $old_version does not know. After the switch, --back will be refused, and only a backup from before it leads back, without the data written since. If $old_version is exactly one release older, --back --allow-newer-schema works as well."
 # Best effort: point out hand edits, which the switch does not carry over.
@@ -759,7 +764,16 @@ saved=''
 
 printf '\nRoomote now runs %s %s at https://%s\n\n' "$repo" "$version" "$(read_env_value ROOMOTE_APP_DOMAIN)"
 if [ "$back" = 'false' ]; then
-  printf '  Update later   sudo roomote upgrade\n'
+  if [ "$finds_updates" = 'true' ]; then
+    printf '  Update later   sudo roomote upgrade\n'
+  else
+    cat <<EOF
+  Update later   The roomote command of this build cannot find newer builds. Name one,
+                 then update the command itself:
+                 sudo roomote upgrade develop-<sha8>
+                 curl -fsSL $(site_for_repo "$repo")/install.sh | sudo bash -s -- --no-setup-url
+EOF
+  fi
   go_back="curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash -s -- --back"
   if [ "$newer_schema" = 'false' ]; then
     printf '  Go back        %s\n' "$go_back"

@@ -426,6 +426,7 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   assert.ok(order[4] > log.lastIndexOf('db-migrate'), log);
   const names = readdirSync(host.backups).sort();
   assert.match(result.stdout, /Go back +curl .* -- --back\n/);
+  assert.match(result.stdout, /Update later +sudo roomote upgrade\n/);
   assert.equal(names.length, 3);
   assert.match(names[0], /^before-switch-.*\.roomote$/);
   assert.equal(names[1], `${names[0]}.passphrase`);
@@ -965,6 +966,23 @@ test('the way back names what it needs when a download fails', (t) => {
   refused({ FAIL_PULL: '1' }, /the download failed; nothing was changed/);
   rmSync(resolve(host.web, 'upstream', oldVersion), { recursive: true });
   refused({}, /could not download .* for RooCodeInc\/Roomote v1\.25\.3/);
+});
+
+test('a build whose command finds no updates is pointed out', (t) => {
+  const host = createHost(t);
+  write(
+    resolve(host.web, 'fork', forkVersion, cliFile),
+    forkFiles[cliFile].replaceAll('github.io', 'example.org'),
+  );
+  const result = host.run(['--yes']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.stderr, /develop-4db204e6 cannot find newer builds/);
+  assert.doesNotMatch(result.stdout, /sudo roomote upgrade$/m);
+  assert.match(result.stdout, /sudo roomote upgrade develop-<sha8>\n/);
+  assert.match(
+    result.stdout,
+    /kongyo2\.github\.io\/Roomote\/install\.sh \| sudo bash -s -- --no-setup-url\n/,
+  );
 });
 
 test('a second run does not interfere with a running one', (t) => {
