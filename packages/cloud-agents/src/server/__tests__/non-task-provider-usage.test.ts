@@ -3352,6 +3352,61 @@ describe('resolveOpenCodeSmallModel', () => {
     },
   );
 
+  it.each([
+    // While OpenCode retries, its status carries only the provider's words.
+    new Error('The provider failed (500).'),
+    new Error('Service Unavailable'),
+    new Error('Provider is overloaded'),
+    { name: 'APIError', data: { message: 'Oops', statusCode: 503 } },
+    {
+      name: 'APIError',
+      data: { message: 'Oops', statusCode: 500, isRetryable: true },
+    },
+  ])('names a server error for %j', async (error) => {
+    const { classifyNonTaskInferenceError } =
+      await import('../non-task-provider-usage.js');
+    expect(classifyNonTaskInferenceError(error)).toEqual({
+      message: 'The inference provider returned a server error.',
+      reason: 'provider_error',
+      retryable: true,
+    });
+  });
+
+  it('mentions validation only when a connection test fails for an unknown reason', async () => {
+    process.env = { ...originalEnv };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sessionPromptMock.mockResolvedValue({
+      data: undefined,
+      error: { data: { message: 'Something odd' } },
+    });
+
+    try {
+      const { classifyNonTaskInferenceError, validateNonTaskInference } =
+        await import('../non-task-provider-usage.js');
+
+      expect(classifyNonTaskInferenceError(new Error('Something odd'))).toEqual(
+        {
+          message: 'The inference provider returned an error.',
+          reason: 'provider_error',
+          retryable: true,
+        },
+      );
+      await expect(
+        validateNonTaskInference({
+          model: 'openrouter/openai/gpt-5.6-terra',
+          runtimeEnv: { OPENROUTER_API_KEY: 'sk-test' },
+        }),
+      ).resolves.toMatchObject({
+        success: false,
+        message: 'The inference provider rejected the validation request.',
+        reason: 'provider_error',
+        retryable: true,
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('continues observing provider errors when retry reporting fails', async () => {
     process.env = {
       ...originalEnv,

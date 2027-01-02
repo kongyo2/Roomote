@@ -3058,6 +3058,7 @@ function isContentFilterInferenceError(error: unknown): boolean {
 
 export function classifyNonTaskInferenceError(
   error: unknown,
+  unknownErrorMessage = 'The inference provider returned an error.',
 ): Pick<
   Extract<NonTaskInferenceValidationResult, { success: false }>,
   'message' | 'reason' | 'retryable'
@@ -3320,8 +3321,26 @@ export function classifyNonTaskInferenceError(
     };
   }
 
+  // OpenCode's retry status carries only the provider's message, so a server
+  // error has to be recognized by its text as well as by its status code.
+  if (
+    (statusCode !== undefined && statusCode >= 500) ||
+    detail.includes('server error') ||
+    detail.includes('server_error') ||
+    detail.includes('service unavailable') ||
+    detail.includes('bad gateway') ||
+    detail.includes('overloaded') ||
+    /\b(?:50[0234]|529)\b/u.test(detail)
+  ) {
+    return {
+      message: 'The inference provider returned a server error.',
+      reason: 'provider_error',
+      retryable: true,
+    };
+  }
+
   return {
-    message: 'The inference provider rejected the validation request.',
+    message: unknownErrorMessage,
     reason: 'provider_error',
     retryable: true,
   };
@@ -3466,7 +3485,10 @@ export async function validateNonTaskInference(params: {
       model,
     };
   } catch (error) {
-    const classified = classifyNonTaskInferenceError(error);
+    const classified = classifyNonTaskInferenceError(
+      error,
+      'The inference provider rejected the validation request.',
+    );
 
     // The sanitized result hides the provider detail from the UI on purpose;
     // keep the detail in the server log so misclassifications stay
