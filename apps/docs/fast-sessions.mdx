@@ -415,12 +415,14 @@ shorter one that can neither be parked nor end within the five minutes a request
 has to recover. The fallback stays selected for later turns and resumed work until it fails as well
 or someone changes the session model. If every configured model fails, the next
 message starts on the model the session used before the first switch, and the
-error names the models tried.
+error names the models tried. The same happens when a fallback times out or
+rejects the request, which does not switch to another model.
 
 In a chat thread, Roomote announces the switch right away when it is answering a
-message, and together with its next reply when it is handling a background
-event. Automation reports leave the announcement out. The session transcript
-shows every switch.
+message directly. It announces it together with its next reply when it is
+handling a background event, or a message that waited in the queue or resumed
+after an interruption. Automation reports leave the announcement out, and so do
+those combined replies in email. The session transcript shows every switch.
 
 ### Code Mode Integrations
 

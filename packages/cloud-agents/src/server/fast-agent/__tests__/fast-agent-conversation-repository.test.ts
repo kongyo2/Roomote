@@ -16,6 +16,7 @@ import {
   getUserChatInitiationProvider,
   inArray,
   sessions,
+  sql,
   recordUserChatInitiationProvider,
   userFactory,
   users,
@@ -3103,6 +3104,100 @@ describe('Fast conversation repository', () => {
       await expect(storedSelection(id)).resolves.toEqual(origin);
     });
 
+    it('returns with a reasoning level that was changed during the turn', async () => {
+      const { id } = await createConversation();
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { reasoningEffort: 'high' },
+        manualChoice: false,
+      });
+      // The turn read the level before the change.
+      await switchToFallback(id, 'switch-1', 1_000);
+
+      await expect(loadOrigin(id, 'provider-b/model')).resolves.toEqual({
+        ...origin,
+        reasoningEffort: 'high',
+      });
+    });
+
+    it('keeps the level of a starting model that an earlier switch left', async () => {
+      const { id } = await createConversation();
+      await switchToFallback(id, 'switch-1', 1_000);
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { reasoningEffort: 'medium' },
+        manualChoice: false,
+      });
+      await switchFastAgentConversationModel({
+        conversationId: id,
+        expectedModel: 'provider-b/model',
+        model: 'provider-c/model',
+        reasoningEffort: null,
+        notice: fallbackNoticeMessage({
+          eventId: 'switch-2',
+          ts: 2_000,
+          metadata: {
+            [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: {
+              ...modelFallbackNotice,
+              toModelId: 'provider-c/model',
+            },
+          },
+        }),
+        fallbackState: { origin, parksConsumed: 0 },
+      });
+
+      await expect(loadOrigin(id, 'provider-c/model')).resolves.toEqual(origin);
+    });
+
+    it('does not switch away from a model chosen first', async () => {
+      const { id } = await createConversation();
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { model: 'provider-d/model' },
+        manualChoice: true,
+      });
+
+      await expect(switchToFallback(id, 'switch-1', 1_000)).resolves.toBe(
+        false,
+      );
+
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        model: 'provider-d/model',
+      });
+      await expect(
+        db
+          .select({ id: fastAgentMessages.id })
+          .from(fastAgentMessages)
+          .where(eq(fastAgentMessages.conversationId, id)),
+      ).resolves.toEqual([]);
+    });
+
+    it('orders a choice after a switch that is still being stored', async () => {
+      const { id } = await createConversation();
+      let saved = false;
+      let save: Promise<void> | undefined;
+      // Stands for a switch in progress: it holds the conversation's lock.
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${id}`}, 0))`,
+        );
+        save = saveFastAgentModelSelection({
+          conversationId: id,
+          changes: { model: 'provider-d/model' },
+          manualChoice: true,
+        }).then(() => {
+          saved = true;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(saved).toBe(false);
+      });
+      await save;
+
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        model: 'provider-d/model',
+      });
+    });
+
     it('can return to the deployment default', async () => {
       const { id } = await createConversation();
       await switchToFallback(id, 'switch-1', 1_000);
@@ -3617,6 +3712,7 @@ describe('Fast conversation repository', () => {
           inferenceRetryNotice: true,
           inferenceRetryActive: true,
           platformMessageId: 'notice-1',
+          inferenceRetryState: { modelId: 'provider-a/model', settledParks: 1 },
         },
         payload: { purpose: 'progress' },
         source: 'slack',
@@ -3629,6 +3725,7 @@ describe('Fast conversation repository', () => {
       ts: 100,
       text: 'Retrying in 45s',
       platformMessageId: 'notice-1',
+      retryState: { modelId: 'provider-a/model', settledParks: 1 },
     });
     await expect(
       findFastAgentActiveInferenceRetryNotice(session.id, 'turn-other'),

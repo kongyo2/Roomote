@@ -829,6 +829,40 @@ describe('deliverFastAgentParentEvent', () => {
     },
   );
 
+  it.each([
+    {
+      event: {
+        type: 'human_follow_up' as const,
+        eventId: '100.003',
+        currentMessageId: '100.003',
+        userId: 'user-2',
+        question: 'What is the status?',
+      },
+      held: true,
+    },
+    {
+      event: {
+        type: 'child_message' as const,
+        taskId: 'task-1',
+        runId: 42,
+        messageId: '22222222-2222-4222-8222-222222222222',
+        purpose: 'progress' as const,
+        message: 'Running the tests.',
+      },
+      held: undefined,
+    },
+  ])(
+    'holds model switch announcements for queued messages ($event.type)',
+    async ({ event, held }) => {
+      await deliverFastAgentParentEvent({ parent, event });
+
+      expect(
+        mocks.answerQuestion.mock.calls.at(-1)?.[0].adapter
+          .holdModelSwitchAnnouncements,
+      ).toBe(held);
+    },
+  );
+
   it('posts a recovered child image on a later Slack human turn', async () => {
     await deliverFastAgentParentEvent({
       parent,

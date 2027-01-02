@@ -315,6 +315,14 @@ export function extractProviderErrorHttpStatus(
   return undefined;
 }
 
+const REQUEST_BOUND_ERROR_NAMES = new Set([
+  'contentfiltererror',
+  'contextoverflowerror',
+  'messageoutputlengtherror',
+  'structuredoutputerror',
+  'messageabortederror',
+]);
+
 // OpenCode 1.18.30 wraps model lookup failures as UnknownError and puts the
 // original typed error only in data.message. Match that wire shape narrowly;
 // stack text and mid-message mentions are not classification signals.
@@ -328,6 +336,23 @@ export function isWrappedModelNotFoundError(error: unknown): boolean {
     asString(record?.name)?.trim().toLowerCase() === 'unknownerror' &&
     WRAPPED_MODEL_NOT_FOUND_MESSAGE.test(
       asString(asRecord(record?.data)?.message) ?? '',
+    )
+  );
+}
+
+/**
+ * True when the request itself, its context, or a stop ended the prompt. The
+ * model is not at fault then, and another one is no remedy.
+ */
+export function isRequestBoundInferenceError(error: unknown): boolean {
+  return (
+    isAgentSafetyStop(error) ||
+    collectProviderErrorValues(error).some((value) =>
+      typeof value === 'string'
+        ? value.toLowerCase().includes('content_filter')
+        : REQUEST_BOUND_ERROR_NAMES.has(
+            asString(asRecord(value)?.name)?.trim().toLowerCase() ?? '',
+          ),
     )
   );
 }
@@ -361,16 +386,7 @@ export function classifyModelFallbackTrigger(
     ) ||
       text.includes('request was blocked by a gateway or proxy'));
 
-  if (
-    names.has('contentfiltererror') ||
-    names.has('contextoverflowerror') ||
-    names.has('messageoutputlengtherror') ||
-    names.has('structuredoutputerror') ||
-    names.has('messageabortederror') ||
-    text.includes('content_filter')
-  ) {
-    return null;
-  }
+  if (isRequestBoundInferenceError(error)) return null;
   if (
     status === 404 ||
     names.has('providermodelnotfounderror') ||

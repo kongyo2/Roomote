@@ -482,7 +482,8 @@ transcript row with that list.
 Roomote switches immediately when the active provider runs out of credits or
 quota, rejects credentials with a 401 or 403 response, or reports the model as
 unavailable with a 404 response. Other retryable provider failures, including
-rate limits and transient server errors, switch after three retries. Safety
+rate limits and transient server errors, switch after three retries, or at once
+when the provider asks for a wait of five minutes or more. Safety
 refusals, context-length failures, output-length failures, and user aborts do
 not trigger a fallback. An HTML gateway or WAF 403 is treated as a transient
 provider failure rather than a credential rejection. When providers return
@@ -491,8 +492,8 @@ time.
 
 After a switch, a task stays on the fallback for the rest of its life, including
 snapshot resumes, unless a later failure moves it to another entry. A session does
-too, unless every configured model fails: its next message then starts on the
-model it used before the first switch. New tasks and sessions start on their
+too, until a turn fails on it with no other model to switch to: its next message
+then starts on the model it used before the first switch. New tasks and sessions start on their
 defaults.
 Choosing another model manually takes precedence and re-arms fallback protection
 for that model. The transcript shows an expandable row for each switch, and work

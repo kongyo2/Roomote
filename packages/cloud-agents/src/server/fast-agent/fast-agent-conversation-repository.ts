@@ -95,6 +95,16 @@ type FastAgentModelFallbackState = {
   parksConsumed: number;
 };
 
+/** Kept in the metadata of an active inference retry notice. */
+export const INFERENCE_RETRY_STATE_METADATA_KEY = 'inferenceRetryState';
+
+export type FastAgentInferenceRetryState = {
+  /** The model the turn is retrying. */
+  modelId: string;
+  /** Durable retries of the turn that do not count against that model. */
+  settledParks: number;
+};
+
 export const INTERRUPTED_INFERENCE_RETRY_MESSAGE =
   'The inference retry was interrupted before it completed. Please send the request again.';
 
@@ -1151,6 +1161,8 @@ export type FastAgentActiveInferenceRetryNotice = {
   ts: number;
   text: string;
   platformMessageId: string | null;
+  /** Null for a notice that an earlier release stored. */
+  retryState: FastAgentInferenceRetryState | null;
 };
 
 /**
@@ -1181,6 +1193,9 @@ export async function findFastAgentActiveInferenceRetryNotice(
     .limit(1);
   if (!notice) return null;
   const platformMessageId = notice.metadata?.platformMessageId;
+  const retryState = notice.metadata?.[INFERENCE_RETRY_STATE_METADATA_KEY] as
+    | FastAgentInferenceRetryState
+    | undefined;
   return {
     eventId: notice.eventId,
     ts: notice.ts,
@@ -1189,6 +1204,7 @@ export async function findFastAgentActiveInferenceRetryNotice(
       .join('\n'),
     platformMessageId:
       typeof platformMessageId === 'string' ? platformMessageId : null,
+    retryState: retryState ?? null,
   };
 }
 
@@ -1724,6 +1740,11 @@ export async function switchFastAgentConversationModel(input: {
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
     );
+    const [current] = await tx
+      .select({ reasoningEffort: fastAgentConversations.reasoningEffort })
+      .from(fastAgentConversations)
+      .where(eq(fastAgentConversations.id, conversationId))
+      .limit(1);
     const [updated] = await tx
       .update(fastAgentConversations)
       .set({
@@ -1739,13 +1760,23 @@ export async function switchFastAgentConversationModel(input: {
       )
       .returning({ id: fastAgentConversations.id });
     if (!updated) return false;
+    // A turn knows only the reasoning level it started with. When it leaves
+    // the model to return to, keep a level someone has chosen since.
+    const { origin } = input.fallbackState;
+    const fallbackState: FastAgentModelFallbackState =
+      current && origin.model === input.expectedModel
+        ? {
+            ...input.fallbackState,
+            origin: { ...origin, reasoningEffort: current.reasoningEffort },
+          }
+        : input.fallbackState;
     await upsertMessageInTransaction(tx, {
       conversationId,
       message: {
         ...input.notice,
         metadata: {
           ...input.notice.metadata,
-          [MODEL_FALLBACK_STATE_METADATA_KEY]: input.fallbackState,
+          [MODEL_FALLBACK_STATE_METADATA_KEY]: fallbackState,
         },
       },
       insertOnly: true,
