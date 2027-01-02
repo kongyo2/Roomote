@@ -96,7 +96,7 @@ export function SetupLayoutClient({ children }: { children: React.ReactNode }) {
 
           <div
             className={cn(
-              'relative flex w-full max-w-3xl flex-col transition-transform duration-200 md:min-h-full',
+              'relative flex w-full max-w-3xl shrink-0 flex-col transition-transform duration-200 md:min-h-full',
               hasDocsContent &&
                 isDocsOpen &&
                 'min-[1050px]:-translate-x-[max(10vw,12rem)]',
