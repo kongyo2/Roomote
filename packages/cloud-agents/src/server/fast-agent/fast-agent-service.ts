@@ -3592,6 +3592,11 @@ export async function answerFastAgentQuestion({
   };
   signal?.addEventListener('abort', abortActivity, { once: true });
   let visibleUpdatePosted = false;
+  // Any post marks a background event as answered, so its queue would not
+  // deliver it again if the fallback fails too. Hold the announcement of a
+  // model switch until there is a reply to carry it.
+  const holdFallbackAnnouncements = platformEvent && !requiredSetupEvent;
+  const heldFallbackAnnouncements: string[] = [];
   let userAttention: {
     kind: 'result_ready' | 'input_needed';
     presentationKind: 'response' | 'error' | 'input';
@@ -4226,6 +4231,27 @@ export async function answerFastAgentQuestion({
       }
     };
 
+    /**
+     * Posts a reply, opening it with the model switches that were held for
+     * it. They share one post because a surface can treat a second post for
+     * the same event as a duplicate. The transcript has a row for each
+     * switch, so the recorded reply stays as written.
+     */
+    const postReplyWithFallbackAnnouncements = async (
+      reply: FastAgentReply,
+    ) => {
+      const announcements = heldFallbackAnnouncements.splice(0);
+      if (announcements.length === 0) return adapter.postReply(reply);
+      try {
+        return await adapter.postReply({
+          ...reply,
+          message: [...announcements, reply.message].join('\n\n'),
+        });
+      } catch (error) {
+        heldFallbackAnnouncements.unshift(...announcements);
+        throw error;
+      }
+    };
     const postReply = async (
       reply: FastAgentReply,
       mirrorImmediately = false,
@@ -4262,7 +4288,7 @@ export async function answerFastAgentQuestion({
       if (!replacedRetry) {
         const posted =
           (await surfaceReplyStream.deliver(replyWithImages)) ??
-          (await adapter.postReply(replyWithImages));
+          (await postReplyWithFallbackAnnouncements(replyWithImages));
         diagnostics.recordVisibleReply();
         turnVisibleMessages.push(
           buildAssistantTextMessage(replyWithImages.message),
@@ -7456,15 +7482,22 @@ export async function answerFastAgentQuestion({
                   return false;
                 }
                 if (!switched) return false;
-                try {
-                  await adapter.postReply({
-                    purpose: 'progress',
-                    message: `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${orchestrationFallbackModel}.`,
-                  });
-                } catch (announcementError) {
-                  console.warn(
-                    `[Fast Agent] Failed to announce the switch to the fallback model: ${formatErrorForLog(announcementError)}`,
-                  );
+                const announcement = `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${orchestrationFallbackModel}.`;
+                if (!holdFallbackAnnouncements) {
+                  try {
+                    await adapter.postReply({
+                      purpose: 'progress',
+                      message: announcement,
+                    });
+                  } catch (announcementError) {
+                    console.warn(
+                      `[Fast Agent] Failed to announce the switch to the fallback model: ${formatErrorForLog(announcementError)}`,
+                    );
+                  }
+                } else if (!automationReply) {
+                  // An automation's report goes out as the automation wrote
+                  // it; only its transcript mentions the switch.
+                  heldFallbackAnnouncements.push(announcement);
                 }
                 void captureInstanceEvent('model_fallback_switched', {
                   fromProvider,

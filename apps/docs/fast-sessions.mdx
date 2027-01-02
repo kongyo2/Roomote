@@ -411,6 +411,11 @@ switches the session to that model before a long retry is parked. The fallback
 remains selected for later turns and resumed work until someone changes the
 session model manually.
 
+In a chat thread, Roomote announces the switch right away when it is answering a
+message, and together with its next reply when it is handling a background
+event. Automation reports leave the announcement out. The session transcript
+shows every switch.
+
 ### Code Mode Integrations
 
 Sessions search and call each connected integration's tools through OpenCode's

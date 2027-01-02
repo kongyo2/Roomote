@@ -16124,6 +16124,253 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           expect.anything(),
         );
       });
+
+      describe('announcing the switch', () => {
+        const announcement = expect.stringMatching(
+          /^Switching to fallback model: .* Continuing with openrouter\/fallback-model\.$/,
+        );
+        const closeout =
+          'Could not authenticate with the configured inference provider. An administrator needs to reconnect or replace its credentials.';
+        const deliverEvent = (
+          adapter: ReturnType<typeof callbacks>,
+          overrides: Partial<
+            Parameters<typeof answerFastAgentQuestion>[0]
+          > = {},
+        ) =>
+          answerFastAgentQuestion({
+            ...baseParams,
+            adapter,
+            turnSource: 'platform_event',
+            platformEventKind: 'delegated_task',
+            ...overrides,
+          });
+        const answerWithFallback = (reply: () => Promise<string>) =>
+          mocks.generateText.mockImplementation(
+            async (params, _session, options) => {
+              if (params.model !== fallbackModel) {
+                throw Object.assign(new Error('Invalid API key.'), {
+                  data: { statusCode: 401, message: 'Invalid API key.' },
+                });
+              }
+              await options.onSessionReady('opencode-session-2');
+              options.onPromptStarted?.();
+              return reply();
+            },
+          );
+        const rejectEveryModel = () =>
+          mocks.generateText.mockRejectedValue(
+            Object.assign(new Error('Invalid API key.'), {
+              data: { statusCode: 401, message: 'Invalid API key.' },
+            }),
+          );
+
+        it.each([
+          { name: 'a message', overrides: { turnSource: 'human' as const } },
+          {
+            name: 'a required setup event',
+            overrides: {
+              platformEventKind: 'setup' as const,
+              platformEventVisibility: 'required' as const,
+              setupSession: true,
+            },
+          },
+        ])('posts it right away for $name', async ({ overrides }) => {
+          const adapter = callbacks();
+
+          await deliverEvent(adapter, {
+            platformEventKind: undefined,
+            ...overrides,
+          });
+
+          expect(vi.mocked(adapter.postReply).mock.calls).toEqual([
+            [{ purpose: 'progress', message: announcement }],
+            [{ purpose: 'closeout', message: 'Answered by the fallback.' }],
+          ]);
+        });
+
+        it('opens the first reply to a background event with it', async () => {
+          answerWithFallback(async () => {
+            await invokeTool(nativeToolNames.sendChatReply, {
+              purpose: 'progress',
+              message: 'Checking the result.',
+            });
+            await invokeTool(nativeToolNames.sendChatReply, {
+              purpose: 'closeout',
+              message: 'The task is done.',
+            });
+            return '';
+          });
+          const adapter = callbacks();
+
+          // Chat surfaces accept only one reply to an event; web accepts more.
+          await expect(
+            deliverEvent(adapter, {
+              conversation: { ...baseParams.conversation, surface: 'web' },
+            }),
+          ).resolves.toBe('The task is done.');
+
+          expect(vi.mocked(adapter.postReply).mock.calls).toEqual([
+            [
+              {
+                purpose: 'progress',
+                message: expect.stringMatching(
+                  /^Switching to fallback model: .* Continuing with openrouter\/fallback-model\.\n\nChecking the result\.$/,
+                ),
+              },
+            ],
+            [{ purpose: 'closeout', message: 'The task is done.' }],
+          ]);
+          // The transcript shows the switch in its own row.
+          expect(fallbackNotices()).toHaveLength(1);
+          expect(
+            mocks.upsertMessage.mock.calls
+              .map(([{ message }]) => message)
+              .filter((message) => message.role === 'assistant')
+              .map((message) => message.contentBlocks),
+          ).toEqual([
+            [{ type: 'text', text: 'Checking the result.' }],
+            [{ type: 'text', text: 'The task is done.' }],
+          ]);
+        });
+
+        it('shares one chat post with the closeout', async () => {
+          const adapter = callbacks();
+
+          await expect(deliverEvent(adapter)).resolves.toBe(
+            'Answered by the fallback.',
+          );
+
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: expect.stringMatching(
+              /^Switching to fallback model: .*\n\nAnswered by the fallback\.$/,
+            ),
+          });
+        });
+
+        it('keeps it for the next reply when a post fails', async () => {
+          answerWithFallback(async () => {
+            for (const message of ['First try.', 'Second try.']) {
+              await invokeTool(nativeToolNames.sendChatReply, {
+                purpose: 'closeout',
+                message,
+              });
+            }
+            return '';
+          });
+          const postReply = vi
+            .fn()
+            .mockRejectedValueOnce(new Error('chat unavailable'))
+            .mockResolvedValue(undefined);
+
+          await deliverEvent(callbacks({ postReply }));
+
+          expect(postReply).toHaveBeenCalledTimes(2);
+          expect(postReply).toHaveBeenLastCalledWith({
+            purpose: 'closeout',
+            message: expect.stringMatching(
+              /^Switching to fallback model: .*\n\nSecond try\.$/,
+            ),
+          });
+        });
+
+        it.each([
+          { platformEventKind: 'automation' as const },
+          {
+            platformEventKind: 'delegated_task' as const,
+            automationReport: true,
+          },
+        ])('leaves it out of an automation report (%o)', async (overrides) => {
+          const adapter = callbacks();
+
+          await deliverEvent(adapter, overrides);
+
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: 'Answered by the fallback.',
+          });
+          expect(fallbackNotices()).toHaveLength(1);
+        });
+
+        it('posts nothing when the fallback fails with a temporary error', async () => {
+          vi.useFakeTimers();
+          try {
+            mocks.classifyInferenceError.mockImplementation((error: Error) =>
+              error.message.includes('fetch failed')
+                ? {
+                    message: 'The inference provider could not be reached.',
+                    reason: 'connection_error',
+                    retryable: true,
+                  }
+                : {
+                    message:
+                      'The inference provider rejected these credentials.',
+                    reason: 'invalid_credentials',
+                    retryable: false,
+                  },
+            );
+            answerWithFallback(async () => {
+              throw new Error('TypeError: fetch failed');
+            });
+            const adapter = callbacks();
+
+            const settled = expect(deliverEvent(adapter)).rejects.toThrow(
+              'fetch failed',
+            );
+            await vi.runAllTimersAsync();
+            await settled;
+
+            expect(attemptedModels()).toContain(fallbackModel);
+            expect(fallbackNotices()).toHaveLength(1);
+            expect(adapter.postReply).not.toHaveBeenCalled();
+          } finally {
+            vi.useRealTimers();
+          }
+        });
+
+        it('posts only the error when no model can succeed', async () => {
+          rejectEveryModel();
+          const adapter = callbacks();
+
+          await expect(deliverEvent(adapter)).resolves.toBe(closeout);
+
+          expect(attemptedModels()).toEqual([undefined, fallbackModel]);
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: closeout,
+          });
+        });
+
+        it('posts nothing when the conversation already ends with that error', async () => {
+          rejectEveryModel();
+          mocks.getSession.mockResolvedValueOnce({
+            id: 'conversation-1',
+            compatibilityMessages: [{ role: 'assistant', content: closeout }],
+            openCodeSessionId: null,
+          });
+          const adapter = callbacks();
+
+          await expect(deliverEvent(adapter)).resolves.toBe(closeout);
+
+          expect(fallbackNotices()).toHaveLength(1);
+          expect(adapter.postReply).not.toHaveBeenCalled();
+        });
+
+        it('posts nothing when the event is handled silently', async () => {
+          answerWithFallback(async () => {
+            await invokeTool(nativeToolNames.ignoreEvent, {
+              reason: 'Nothing to report.',
+            });
+            return '';
+          });
+          const adapter = callbacks();
+
+          await deliverEvent(adapter);
+
+          expect(attemptedModels()).toEqual([undefined, fallbackModel]);
+          expect(adapter.postReply).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 
