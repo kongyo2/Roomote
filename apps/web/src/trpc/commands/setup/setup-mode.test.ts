@@ -171,7 +171,13 @@ describe('setup mode commands', () => {
       role: 'assistant',
       ts: Date.now(),
       source: 'web',
-      metadata: { purpose: 'progress', inferenceRetryActive: true },
+      contentBlocks: [{ type: 'text', text: 'Retrying automatically…' }],
+      // Setup turns keep their retry notices out of the transcript.
+      metadata: {
+        visibleInTranscript: false,
+        purpose: 'progress',
+        inferenceRetryActive: true,
+      },
       payload: {},
     });
   }
@@ -436,7 +442,7 @@ describe('setup mode commands', () => {
     await db.delete(users).where(eq(users.id, other.id));
   });
 
-  it('closes the retry notice of a discarded turn', async () => {
+  it('closes the retry notice of a discarded turn without showing it', async () => {
     await addRow(SETUP, {
       admission: 'inline',
       retryAt: fromNow(MINUTE_MS),
@@ -445,9 +451,13 @@ describe('setup mode commands', () => {
 
     await finishSetupCommand(auth);
 
-    expect((await readRetryNotice()).metadata).toMatchObject({
-      purpose: 'closeout',
-      inferenceRetryActive: false,
+    expect(await readRetryNotice()).toMatchObject({
+      contentBlocks: [],
+      metadata: {
+        visibleInTranscript: false,
+        purpose: 'closeout',
+        inferenceRetryActive: false,
+      },
     });
   });
 
@@ -849,8 +859,9 @@ describe('setup mode commands', () => {
       for (const id of kept) {
         expect((await readRow(id)).discardedAt).toBeNull();
       }
-      expect((await readRetryNotice()).metadata).toMatchObject({
-        inferenceRetryActive: false,
+      expect(await readRetryNotice()).toMatchObject({
+        contentBlocks: [],
+        metadata: { visibleInTranscript: false, inferenceRetryActive: false },
       });
       expect(mocks.schedule).toHaveBeenCalledOnce();
     });

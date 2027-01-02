@@ -161,7 +161,11 @@ async function reconcileInferenceRetryNotices(
   conversationId: string,
   requireExpiredLease: boolean,
   reason: FastAgentInterruptionReason,
-  options: { excludeEventId?: string } = {},
+  options: {
+    excludeEventId?: string;
+    /** Close a notice that nobody has seen without revealing it. */
+    keepHidden?: boolean;
+  } = {},
 ): Promise<number> {
   await database.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
@@ -220,15 +224,19 @@ async function reconcileInferenceRetryNotices(
   // interrupted owner commits concurrently (e.g. lock_lost) cannot be
   // overwritten by a stale snapshot; the reconciler's own reason only fills
   // in when nobody recorded one.
+  const interruptedContent = JSON.stringify([
+    { type: 'text', text: INTERRUPTED_INFERENCE_RETRY_MESSAGE },
+  ]);
+  const staysHidden = options.keepHidden
+    ? sql`coalesce(${fastAgentMessages.metadata}->>'visibleInTranscript', 'true') = 'false'`
+    : sql`false`;
   const reconciled = await database
     .update(fastAgentMessages)
     .set({
-      contentBlocks: [
-        { type: 'text', text: INTERRUPTED_INFERENCE_RETRY_MESSAGE },
-      ],
+      contentBlocks: sql`case when ${staysHidden} then '[]'::jsonb else ${interruptedContent}::jsonb end`,
       metadata: sql`coalesce(${fastAgentMessages.metadata}, '{}'::jsonb)
+        || jsonb_build_object('visibleInTranscript', not (${staysHidden}))
         || ${JSON.stringify({
-          visibleInTranscript: true,
           purpose: 'closeout',
           inferenceRetryNotice: true,
           inferenceRetryActive: false,
@@ -276,6 +284,9 @@ export async function reconcileFastAgentInferenceRetryNotices(
  * retry notice and the responding lease for the run that resumes it, and
  * nothing else ends them soon once that run is off. A pending turn that may be
  * running, or an inline one that is itself parked, still needs them.
+ *
+ * The turns were discarded on purpose, so a notice that was still hidden is
+ * closed without asking anyone to send the request again.
  */
 export async function settleDiscardedFastAgentTurns(
   conversationId: string,
@@ -286,6 +297,7 @@ export async function settleDiscardedFastAgentTurns(
       conversationId,
       false,
       'turn_settled_reconcile',
+      { keepHidden: true },
     );
 
     const now = new Date();

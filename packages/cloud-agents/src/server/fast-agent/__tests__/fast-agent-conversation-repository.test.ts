@@ -3998,6 +3998,59 @@ describe('Fast conversation repository', () => {
     expect(session?.cachedStatus === 'active').toBe(!cleared);
   });
 
+  it.each([
+    { name: 'keeps a hidden retry notice hidden', visible: false },
+    { name: 'reports a visible retry notice as interrupted', visible: true },
+  ])('$name after turns were discarded', async ({ visible }) => {
+    const user = await createUser();
+    const { id } = await fastAgentConversationRepository.getOrCreate({
+      userId: user.id,
+      conversation: {
+        surface: 'web',
+        workspaceId: user.id,
+        conversationId: crypto.randomUUID(),
+      },
+    });
+    await fastAgentConversationRepository.upsertMessage({
+      conversationId: id,
+      message: {
+        eventId: 'turn-discarded:retry-notice:0',
+        turnId: 'turn-discarded',
+        turnSeq: 1,
+        ts: 100,
+        eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+        role: 'assistant',
+        contentBlocks: [{ type: 'text', text: 'Retrying automatically…' }],
+        metadata: {
+          visibleInTranscript: visible,
+          purpose: 'progress',
+          inferenceRetryNotice: true,
+          inferenceRetryActive: true,
+        },
+        payload: { purpose: 'progress' },
+        source: 'web',
+      },
+    });
+
+    await settleDiscardedFastAgentTurns(id);
+
+    const [notice] = await db
+      .select()
+      .from(fastAgentMessages)
+      .where(eq(fastAgentMessages.conversationId, id));
+    expect(notice).toMatchObject({
+      contentBlocks: visible
+        ? [{ type: 'text', text: INTERRUPTED_INFERENCE_RETRY_MESSAGE }]
+        : [],
+      metadata: {
+        visibleInTranscript: visible,
+        purpose: 'closeout',
+        inferenceRetryActive: false,
+      },
+      payload: { purpose: 'closeout' },
+    });
+  });
+
   it('renews only a live responding lease', async () => {
     const user = await createUser();
     const session = await fastAgentConversationRepository.getOrCreate({
