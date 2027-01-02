@@ -1,4 +1,0 @@
-interface:
-  display_name: 'Changeset Release PR'
-  short_description: 'Prepare the final version and changelog PR for Roomote'
-  default_prompt: 'Use $changeset-release-pr to review what merged to develop, confirm the bump when unspecified, fill missing release notes, generate the version and changelog, and open the final release PR.'
