@@ -40,11 +40,13 @@ vi.mock('./enqueue-session-attention-notification', () => ({
 import {
   acknowledgeSessionBrowserAttention,
   findSessionAttentionNotificationReply,
+  findTaskAttentionMessage,
   hasTaskRunAttentionNotification,
   notifyDirectWebTaskAttention,
   notifyFastWebSessionAttention,
   listSessionBrowserAttentionEvents,
 } from './session-attention-notification';
+import { getPersistedConflictResolutionCompletion } from './task-runs/conflict-resolution-comments';
 
 async function createDirectWebRun(payload: Record<string, unknown> = {}) {
   const user = await userFactory.create();
@@ -372,6 +374,41 @@ describe('session attention notifications', () => {
     expect(mocks.send).not.toHaveBeenCalledWith(
       expect.objectContaining({ text: expect.stringContaining(task.title) }),
     );
+  });
+
+  it('skips a newer failed subagent row when choosing the response', async () => {
+    const { run, task } = await createDirectWebRun();
+    const row = (
+      ts: number,
+      text: string,
+      payload: Record<string, unknown> = {},
+    ) => ({
+      runId: run.id,
+      taskId: task.id,
+      ts,
+      eventType: 'roomote_runtime.assistant_message' as const,
+      role: 'assistant' as const,
+      protocol: 'roomote_runtime' as const,
+      contentBlocks: [{ type: 'text' as const, text }],
+      payload,
+    });
+    await db.insert(taskMessages).values([
+      row(1_000, 'The build completed successfully.'),
+      row(2_000, 'The explore subagent failed. Models tried: a/a, b/b.', {
+        subagentModelsFailed: {
+          agentType: 'explore',
+          errorSummary: 'Invalid API key',
+          modelsTried: ['a/a', 'b/b'],
+        },
+      }),
+    ]);
+
+    await expect(
+      findTaskAttentionMessage(run.id, 'result_ready', 'completion'),
+    ).resolves.toBe('The build completed successfully.');
+    await expect(
+      getPersistedConflictResolutionCompletion(run.id),
+    ).resolves.toBe('The build completed successfully.');
   });
 
   it('uses the recipient task-starting chat preference for a new route', async () => {

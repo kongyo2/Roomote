@@ -2,6 +2,7 @@ import {
   type TaskMessageContentBlock,
   formatConflictResolutionFailureComment,
   formatConflictResolutionSuccessComment,
+  getSubagentModelsFailedFromMessageData,
   getTextFromContentBlocks,
   readConflictResolutionSummary,
   ACP_ENVELOPE_EVENT_TYPES,
@@ -21,6 +22,7 @@ export async function getPersistedConflictResolutionCompletion(
     .select({
       eventType: taskMessages.eventType,
       contentBlocks: taskMessages.contentBlocks,
+      payload: taskMessages.payload,
     })
     .from(taskMessages)
     .where(eq(taskMessages.runId, runId))
@@ -28,7 +30,13 @@ export async function getPersistedConflictResolutionCompletion(
     .limit(20);
 
   for (const message of messages) {
-    if (message.eventType !== ACP_ENVELOPE_EVENT_TYPES.AssistantMessage) {
+    if (
+      message.eventType !== ACP_ENVELOPE_EVENT_TYPES.AssistantMessage ||
+      // A notice about a failed subagent, not the task's completion text.
+      getSubagentModelsFailedFromMessageData(
+        message.payload as Record<string, unknown> | null,
+      )
+    ) {
       continue;
     }
 

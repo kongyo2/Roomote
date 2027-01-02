@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { MAX_MODEL_FALLBACKS_PER_ROLE } from '../model-fallbacks';
 import {
   getModelFallbackNoticeFromMessageData,
+  getSubagentModelsFailedFromMessageData,
   PROVIDER_RETRY_NOTICE_PAYLOAD_KEY,
+  SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
   TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY,
   getProviderRetryNoticeFromMessageData,
   getTerminalProviderErrorFromMessageData,
@@ -26,6 +28,41 @@ it('parses a model fallback notice', () => {
       },
     }),
   ).toMatchObject({ role: 'coding', toReasoningEffort: 'high' });
+});
+
+describe('getSubagentModelsFailedFromMessageData', () => {
+  const failure = {
+    agentType: 'explore',
+    errorSummary: 'Invalid API key',
+    modelsTried: ['openai/a', 'anthropic/b'],
+  };
+
+  it('reads a failed subagent and the models it tried', () => {
+    expect(
+      getSubagentModelsFailedFromMessageData({
+        [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: {
+          ...failure,
+          agentType: ' explore ',
+          modelsTried: ['openai/a', 7, ' ', ' anthropic/b '],
+        },
+      }),
+    ).toEqual(failure);
+  });
+
+  it.each([
+    ['no data', null],
+    ['no failure', {}],
+    ['no agent', { ...failure, agentType: ' ' }],
+    ['no error', { ...failure, errorSummary: undefined }],
+    ['no models', { ...failure, modelsTried: undefined }],
+    ['one model', { ...failure, modelsTried: ['openai/a', ''] }],
+  ])('rejects %s', (_case, value) => {
+    expect(
+      getSubagentModelsFailedFromMessageData(
+        value && { [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: value },
+      ),
+    ).toBeNull();
+  });
 });
 
 describe('parseProviderRetryNotice', () => {

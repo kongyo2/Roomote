@@ -719,6 +719,59 @@ describe('subscribeHarnessCallbacks', () => {
     await unsubscribe();
   });
 
+  it('persists failed subagent rows without forwarding them to chat', async () => {
+    const { harness, emitEnvelope } = createRuntimeHarness();
+    const onMessage = vi.fn().mockResolvedValue(undefined);
+    const unsubscribe = subscribeHarnessCallbacks({
+      harness: harness as never,
+      taskRun: { id: 45, taskId: 'task_123' } as never,
+      callbacks: { onMessage },
+      context: {} as never,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
+    });
+    const assistantMessage = (
+      ts: number,
+      text: string,
+      payload: Record<string, unknown> = {},
+    ): AcpPersistedEnvelope => ({
+      ts,
+      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      role: 'assistant',
+      contentBlocks: [{ type: 'text', text }],
+      metadata: { sessionId: 'task_123' },
+      payload: { sessionId: 'task_123', text, ...payload },
+      protocol: 'roomote_runtime',
+    });
+
+    emitEnvelope(assistantMessage(100, 'Looking into it.'));
+    emitEnvelope(
+      assistantMessage(
+        200,
+        'The explore subagent failed. Models tried: a/a, b/b.',
+        {
+          subagentModelsFailed: {
+            agentType: 'explore',
+            errorSummary: 'Invalid API key',
+            modelsTried: ['a/a', 'b/b'],
+          },
+        },
+      ),
+    );
+    await unsubscribe.flushPendingCompletionEvents();
+    await unsubscribe();
+
+    expect(recordMessageEnvelopeMock).toHaveBeenCalledTimes(2);
+    expect(onMessage.mock.calls.map(([, , event]) => event)).toEqual([
+      { type: 'text', text: 'Looking into it.', ts: 100 },
+      {
+        type: 'completion',
+        text: 'Looking into it.',
+        ts: 100,
+        provisional: true,
+      },
+    ]);
+  });
+
   it('stamps firstAssistantOutputAt from the first live assistant runtime event', async () => {
     const { harness, emitOutput } = createRuntimeHarness();
 

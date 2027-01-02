@@ -10,6 +10,8 @@ export const PROVIDER_RETRY_NOTICE_PAYLOAD_KEY = 'providerRetryNotice' as const;
 export const TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY =
   'terminalProviderError' as const;
 export const MODEL_FALLBACK_NOTICE_PAYLOAD_KEY = 'modelFallbackNotice' as const;
+export const SUBAGENT_MODELS_FAILED_PAYLOAD_KEY =
+  'subagentModelsFailed' as const;
 
 export type ModelFallbackNotice = {
   role: TaskModelRole;
@@ -197,4 +199,35 @@ export function getTerminalProviderErrorFromMessageData(
   }
 
   return parseTerminalProviderError(data[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]);
+}
+
+/** A delegation that failed after its role had switched models. */
+export type SubagentModelsFailed = {
+  agentType: string;
+  errorSummary: string;
+  /** Models used in order, ending with the failed one. At least two. */
+  modelsTried: string[];
+};
+
+export function parseSubagentModelsFailed(
+  value: unknown,
+): SubagentModelsFailed | null {
+  const record = asRecord(value);
+  const agentType = asString(record?.agentType)?.trim();
+  const errorSummary = asString(record?.errorSummary)?.trim();
+  const modelsTried = parseModelsTried(record?.modelsTried);
+
+  if (!agentType || !errorSummary || modelsTried.length < 2) {
+    return null;
+  }
+
+  return { agentType, errorSummary, modelsTried };
+}
+
+export function getSubagentModelsFailedFromMessageData(
+  data: Record<string, unknown> | null | undefined,
+): SubagentModelsFailed | null {
+  return data
+    ? parseSubagentModelsFailed(data[SUBAGENT_MODELS_FAILED_PAYLOAD_KEY])
+    : null;
 }

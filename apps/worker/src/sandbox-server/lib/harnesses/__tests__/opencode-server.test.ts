@@ -7953,6 +7953,7 @@ describe('OpenCodeServerHarness model fallback', () => {
           typeof OpenCodeServerHarness
         >[0]['resolveNextFallback']
       >,
+      triedModels: string[] = [],
     ) {
       const { client, harness } = createHarness(undefined, {
         fallback: {
@@ -7960,10 +7961,15 @@ describe('OpenCodeServerHarness model fallback', () => {
             explore: { role: 'explore', activeModelId: MODEL_A },
           },
           resolveNextFallback,
+          getTriedModels: (role) => (role === 'explore' ? triedModels : []),
         },
       });
       const requests: unknown[] = [];
       const taskEvents: TaskEvent[] = [];
+      const envelopes: AcpPersistedEnvelope[] = [];
+      harness.subscribeRuntimePersistedEnvelope((envelope) =>
+        envelopes.push(envelope),
+      );
       harness.on('modelFallbackRequested', (request) => requests.push(request));
       harness.subscribe((event) => taskEvents.push(event));
       await connectHarness(harness, client);
@@ -7997,9 +8003,13 @@ describe('OpenCodeServerHarness model fallback', () => {
         },
       });
 
-      return { client, harness, requests, taskEvents };
+      const failureRows = () =>
+        envelopes.filter(({ payload }) => 'subagentModelsFailed' in payload);
+
+      return { client, harness, requests, taskEvents, envelopes, failureRows };
     }
 
+    const SECRET_KEY = `sk-proj-${'a1B2c3D4'.repeat(6)}`;
     const childFailure = {
       type: 'session.error',
       properties: { sessionID: 'ses_child_1', error: REJECTED_KEY_ERROR },
@@ -8060,6 +8070,168 @@ describe('OpenCodeServerHarness model fallback', () => {
         ).toBe(true);
       } finally {
         harness.dispose();
+      }
+    });
+
+    it('names the tried models once when a subagent has no fallback left', async () => {
+      const { client, harness, taskEvents, envelopes, failureRows } =
+        await startExploreSubagent(() => null, [MODEL_B, MODEL_A]);
+
+      try {
+        await client.emit(childFailure);
+        await client.emit(childFailure);
+
+        const failure = {
+          agentType: 'explore',
+          errorSummary: 'Invalid API key',
+          modelsTried: [MODEL_B, MODEL_A],
+        };
+        expect(failureRows()).toEqual([
+          expect.objectContaining({
+            eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+            role: 'assistant',
+            metadata: expect.objectContaining({
+              sessionId: 'ses_1',
+              subagentModelsFailed: failure,
+            }),
+            payload: expect.objectContaining({
+              text: `The explore subagent failed. Models tried: ${MODEL_B}, ${MODEL_A}.`,
+              subagentModelsFailed: failure,
+            }),
+          }),
+        ]);
+        // That key would notify the source thread and end the task.
+        expect(
+          envelopes.some(
+            ({ payload }) => TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY in payload,
+          ),
+        ).toBe(false);
+        expect(client.abort).not.toHaveBeenCalled();
+        expect(
+          taskEvents.some(
+            (event) =>
+              event.eventName === TaskEventName.TaskAborted ||
+              event.eventName === TaskEventName.Message,
+          ),
+        ).toBe(false);
+
+        client.message.mockResolvedValue(createFinalAssistantMessage());
+        client.messages.mockResolvedValue([createFinalAssistantMessage()]);
+        await client.emit({
+          type: 'session.idle',
+          properties: { sessionID: 'ses_1' },
+        });
+        expect(
+          taskEvents.some(
+            (event) => event.eventName === TaskEventName.TaskCompleted,
+          ),
+        ).toBe(true);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it.each([
+      {
+        name: 'redacts a credential',
+        message: `Invalid API key ${SECRET_KEY}`,
+        expected: /^Invalid API key (?!.*sk-proj-)/,
+      },
+      {
+        name: 'replaces a message with an internal URL',
+        message: `Invalid key ${SECRET_KEY} for https://u:p@internal.test/v1`,
+        expected: /^The provider returned an error\.$/,
+      },
+    ])('$name in the failed subagent row', async ({ message, expected }) => {
+      const { client, harness, envelopes, failureRows } =
+        await startExploreSubagent(() => null, [MODEL_B, MODEL_A]);
+
+      try {
+        await client.emit({
+          type: 'session.error',
+          properties: {
+            sessionID: 'ses_child_1',
+            error: { name: 'APIError', data: { message, statusCode: 401 } },
+          },
+        });
+
+        expect(failureRows()).toHaveLength(1);
+        expect(failureRows()[0]!.payload).toMatchObject({
+          subagentModelsFailed: {
+            errorSummary: expect.stringMatching(expected),
+          },
+        });
+        expect(JSON.stringify(envelopes)).not.toContain(SECRET_KEY);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it.each([
+      {
+        name: 'only one model was tried',
+        tried: [MODEL_A],
+        error: REJECTED_KEY_ERROR,
+      },
+      {
+        name: 'the subagent was aborted',
+        tried: [MODEL_B, MODEL_A],
+        error: { name: 'MessageAbortedError', data: { message: 'Aborted' } },
+      },
+      {
+        name: 'the subagent can continue after compaction',
+        tried: [MODEL_B, MODEL_A],
+        error: {
+          name: 'ContextOverflowError',
+          data: { message: 'Input exceeds the context window.' },
+        },
+      },
+    ])('adds no failure row when $name', async ({ tried, error }) => {
+      const { client, harness, failureRows } = await startExploreSubagent(
+        () => null,
+        tried,
+      );
+
+      try {
+        await client.emit({
+          type: 'session.error',
+          properties: { sessionID: 'ses_child_1', error },
+        });
+
+        expect(failureRows()).toEqual([]);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it('adds no failure row while a switch is pending or a retry is running', async () => {
+      const next = { modelId: MODEL_B, reasoningEffort: null };
+      const switching = await startExploreSubagent(
+        () => next,
+        [MODEL_B, MODEL_A],
+      );
+      const retrying = await startExploreSubagent(
+        () => null,
+        [MODEL_B, MODEL_A],
+      );
+
+      try {
+        await switching.client.emit(childFailure);
+        await switching.client.emit(childFailure);
+        expect(switching.requests).toHaveLength(1);
+        expect(switching.failureRows()).toEqual([]);
+
+        await retrying.client.emit({
+          type: 'session.status',
+          properties: {
+            sessionID: 'ses_child_1',
+            status: { type: 'retry', attempt: 3, message: 'Overloaded' },
+          },
+        });
+        expect(retrying.failureRows()).toEqual([]);
+      } finally {
+        switching.harness.dispose();
+        retrying.harness.dispose();
       }
     });
   });

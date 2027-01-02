@@ -249,6 +249,12 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       payload: { providerRetryNotice: { attempt: 1 } },
     });
     await taskMessage({
+      ts: 5_200,
+      text: 'The explore subagent failed. Models tried: a/a, b/b.',
+      eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+      payload: { subagentModelsFailed: { agentType: 'explore' } },
+    });
+    await taskMessage({
       ts: 6_000,
       text: 'yes, that one too',
       metadata: { userId: owner, source: 'web' },

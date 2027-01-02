@@ -1,6 +1,7 @@
 import {
   getModelFallbackNoticeFromMessageData,
   getProviderRetryNoticeFromMessageData,
+  getSubagentModelsFailedFromMessageData,
 } from '@roomote/types';
 
 import type { TaskArtifact } from '@/types';
@@ -71,6 +72,9 @@ function isProviderRetryNoticeMessage(msg: AcpUiMessage): boolean {
       msg.data as Record<string, unknown>,
     ) !== null ||
     getModelFallbackNoticeFromMessageData(
+      msg.data as Record<string, unknown>,
+    ) !== null ||
+    getSubagentModelsFailedFromMessageData(
       msg.data as Record<string, unknown>,
     ) !== null
   );

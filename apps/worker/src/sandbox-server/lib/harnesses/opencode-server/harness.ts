@@ -32,8 +32,11 @@ import {
   TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY,
   TaskEventName,
   classifyModelFallbackTrigger,
+  formatTriedModelsText,
+  SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
   type ModelFallbackEntry,
   type ModelFallbackTrigger,
+  type SubagentModelsFailed,
   type TaskModelRole,
   type TerminalProviderError,
 } from '@roomote/types';
@@ -1681,6 +1684,7 @@ export class OpenCodeServerHarness
     OpenCodeServerHarnessOptions['agentFallbacks']
   >;
   private readonly agentFallbackRolesRequested = new Set<TaskModelRole>();
+  private readonly reportedFailedChildSessions = new Set<string>();
   private readonly resolveNextFallback: NonNullable<
     OpenCodeServerHarnessOptions['resolveNextFallback']
   >;
@@ -4270,6 +4274,7 @@ export class OpenCodeServerHarness
         ) {
           return;
         }
+        this.reportSubagentModelsFailed(sessionId, relationship, error);
         this.handleChildSessionTerminal(sessionId);
         return;
       }
@@ -4711,6 +4716,52 @@ export class OpenCodeServerHarness
       agentType: relationship.agentType ?? undefined,
     });
     return true;
+  }
+
+  /**
+   * Adds a transcript row naming the models a failed delegation used. The
+   * parent agent continues, so this is not a terminal provider error.
+   */
+  private reportSubagentModelsFailed(
+    childSessionId: string,
+    { agentType }: OpenCodeChildSessionRelationship,
+    error: unknown,
+  ): void {
+    const fallback = agentType ? this.agentFallbacks[agentType] : undefined;
+    if (
+      !agentType ||
+      !fallback ||
+      !this.sessionId ||
+      this.agentFallbackRolesRequested.has(fallback.role) ||
+      this.reportedFailedChildSessions.has(childSessionId) ||
+      isOpenCodeMessageAbortedError(error) ||
+      // OpenCode reports an overflow before compacting and continuing.
+      isOpenCodeContextOverflowError(error)
+    ) {
+      return;
+    }
+
+    const modelsTried = this.getTriedModels(
+      fallback.role,
+      fallback.activeModelId,
+    );
+    if (modelsTried.length < 2) return;
+
+    this.reportedFailedChildSessions.add(childSessionId);
+    const failure: SubagentModelsFailed = {
+      agentType,
+      errorSummary:
+        getSafeProviderErrorSummary(summarizeOpenCodeProviderError(error)) ??
+        'The provider returned an error.',
+      modelsTried,
+    };
+    this.runtimeEvents.assistantMessage({
+      sessionId: this.sessionId,
+      messageId: `subagent-models-failed-${childSessionId}-${Date.now()}`,
+      text: `The ${agentType} subagent failed. ${formatTriedModelsText(modelsTried)}`,
+      metadata: { [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: failure },
+      payload: { [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: failure },
+    });
   }
 
   private async terminateOpenCodeProviderRetry(

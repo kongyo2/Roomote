@@ -5,6 +5,7 @@ import {
   type AcpRequestUserInputPayload,
   getProviderRetryNoticeFromMessageData,
   getModelFallbackNoticeFromMessageData,
+  getSubagentModelsFailedFromMessageData,
   getTerminalProviderErrorFromMessageData,
   parseLinkedReviewResults,
   parsePrReviewActionOffer,
@@ -45,6 +46,7 @@ import type { AcpUiMessage } from './types';
 import { ProviderRetryNoticeMessage } from './ProviderRetryNoticeMessage';
 import { TerminalProviderErrorMessage } from './TerminalProviderErrorMessage';
 import { ModelFallbackNoticeMessage } from './ModelFallbackNoticeMessage';
+import { SubagentModelsFailedMessage } from './SubagentModelsFailedMessage';
 import { AcpDataVisualizations } from './AcpDataVisualizations';
 import { PrReviewActionOffer } from '@/components/ai-elements/pr-review-action-offer';
 import { useMessageUiOptions } from '@/components/ai-elements/message-ui-options';
@@ -230,6 +232,12 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
           msg.data as Record<string, unknown>,
         )
       : null;
+  const subagentModelsFailed =
+    !isUser && msg.kind === 'text'
+      ? getSubagentModelsFailedFromMessageData(
+          msg.data as Record<string, unknown>,
+        )
+      : null;
   const requestUserInputResponse =
     isUser &&
     msg.updateType === ACP_ENVELOPE_EVENT_TYPES.RequestUserInputResponse
@@ -252,6 +260,7 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
       msg.isTurnCompletion === true &&
       !providerRetryNotice &&
       !modelFallbackNotice &&
+      !subagentModelsFailed &&
       !terminalProviderError;
   const messageContentClassName = cn(
     'min-w-0 flex-1',
@@ -399,6 +408,10 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
             />
           ) : modelFallbackNotice ? (
             <ModelFallbackNoticeMessage
+              data={msg.data as Record<string, unknown>}
+            />
+          ) : subagentModelsFailed ? (
+            <SubagentModelsFailedMessage
               data={msg.data as Record<string, unknown>}
             />
           ) : terminalProviderError ? (

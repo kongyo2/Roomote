@@ -2,6 +2,7 @@ import { ACP_ENVELOPE_EVENT_TYPES, type AcpMessage } from '@roomote/types';
 
 import type { TaskMessageEnvelope } from '@/types';
 
+import type { AcpUiMessage } from '../../../types';
 import { AcpProtocolService } from '../acp-protocol-service';
 
 function assistantChunk(text: string, sequence: number): AcpMessage {
@@ -515,5 +516,63 @@ describe('AcpProtocolService', () => {
         },
       },
     });
+  });
+
+  it('keeps the turn completion on the answer when a subagent fails after it', () => {
+    const assistantMessage = (
+      id: string,
+      ts: number,
+      text: string,
+      payload: Record<string, unknown> = {},
+    ) =>
+      ({
+        id,
+        ts,
+        eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+        role: 'assistant',
+        kind: 'text',
+        text,
+        contentBlocks: [{ type: 'text', text }],
+        metadata: { sessionId: 'session-opencode' },
+        payload: { sessionId: 'session-opencode', text, ...payload },
+      }) as unknown as TaskMessageEnvelope;
+    const envelopes = [
+      assistantMessage('answer', 1_000, 'All done.'),
+      assistantMessage('subagent', 2_000, 'The explore subagent failed.', {
+        subagentModelsFailed: {
+          agentType: 'explore',
+          errorSummary: 'Invalid API key',
+          modelsTried: ['a/a', 'b/b'],
+        },
+      }),
+    ];
+    const completions = (messages: AcpUiMessage[]) =>
+      messages.map(({ text, isTurnCompletion }) => [
+        text,
+        isTurnCompletion === true,
+      ]);
+    const expected = [
+      ['All done.', true],
+      ['The explore subagent failed.', false],
+    ];
+
+    expect(
+      completions(
+        new AcpProtocolService().loadAcpEnvelopes(envelopes).acpMessages,
+      ),
+    ).toEqual(expected);
+
+    const live = new AcpProtocolService();
+    const { acpMessages } = live.loadAcpEnvelopes(envelopes, {
+      markTrailingAssistantCompletion: false,
+    });
+    expect(
+      completions(
+        live.markLastAssistantMessageAsTurnCompletion(
+          acpMessages,
+          'session-opencode',
+        ),
+      ),
+    ).toEqual(expected);
   });
 });

@@ -19,6 +19,7 @@ import {
   exitedRunStatuses,
   extractAcpMessageText,
   getFastAgentParentFromPayload,
+  getSubagentModelsFailedFromMessageData,
   isPrReviewRun,
   RunStatus,
   type FastAgentParent,
@@ -211,8 +212,13 @@ export function buildTaskActivityDigest(
     switch (row.eventType) {
       case ACP_ENVELOPE_EVENT_TYPES.AssistantMessage: {
         const text = extractAcpMessageText(row.contentBlocks, payload);
-        // Provider retry notices are machinery, not the task's narration.
-        if (text?.trim() && !text.trimStart().startsWith('Provider error:')) {
+        // Provider retry and failed subagent notices are machinery, not the
+        // task's narration.
+        if (
+          text?.trim() &&
+          !text.trimStart().startsWith('Provider error:') &&
+          !getSubagentModelsFailedFromMessageData(payload)
+        ) {
           messages.push(truncate(text, MAX_ITEM_CHARS));
         }
         break;
