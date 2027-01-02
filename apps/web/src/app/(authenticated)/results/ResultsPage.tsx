@@ -429,7 +429,12 @@ export function ResultsPage() {
             </EmptyDescription>
           </Empty>
         ) : (
-          <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
+          <div
+            className={cn(
+              'flex min-h-0 flex-1 overflow-hidden bg-background',
+              selectedSummary && 'rounded-xl border border-border',
+            )}
+          >
             <ResponsiveWorkspacePanels
               isPanelOpen={selectedSummary !== null}
               mainSize={40}
