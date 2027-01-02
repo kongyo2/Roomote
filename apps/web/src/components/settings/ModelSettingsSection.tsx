@@ -2383,8 +2383,9 @@ export function ModelSettingsSection({
       <Section
         icon={ArrowRightLeft}
         title="Model mapping"
+        stackActionOnMobile
         action={
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 max-sm:justify-between">
             <div className="flex items-center gap-2">
               <Switch
                 aria-label="Fallback config"
