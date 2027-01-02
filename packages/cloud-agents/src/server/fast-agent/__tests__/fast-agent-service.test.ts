@@ -17597,6 +17597,10 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
           it('ignores a retry report that finishes after its prompt failed', async () => {
             let finishNotice: (() => void) | undefined;
+            let noticeStarted = () => {};
+            const noticePending = new Promise<void>((resolve) => {
+              noticeStarted = resolve;
+            });
             const store = mocks.upsertMessage.getMockImplementation();
             mocks.upsertMessage.mockImplementation(async (input) => {
               if (
@@ -17605,6 +17609,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
               ) {
                 await new Promise<void>((resolve) => {
                   finishNotice = resolve;
+                  noticeStarted();
                 });
               }
               return store?.(input);
@@ -17617,7 +17622,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
                   attempts: [1],
                   waitMs: 20 * 60_000,
                 }).catch(() => undefined);
-                await vi.waitFor(() => expect(finishNotice).toBeDefined());
+                await noticePending;
                 throw new Error(rateLimit);
               }
               finishNotice?.();
