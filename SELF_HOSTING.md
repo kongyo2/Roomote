@@ -15,9 +15,11 @@ affiliated with or endorsed by Roo Code, Inc.
 Most of this guide is shared with upstream. For this fork, read it with these
 differences:
 
-- **Every `get.roomote.dev` command in this file installs upstream Roomote**, not
-  this fork. Use one of the two routes below instead. The installer options are
-  the same.
+- The installer and migration commands in this file come from this fork's GitHub
+  Pages site, <https://kongyo2.github.io/Roomote/>. They work only after the
+  **Publish GHCR Images** and **Pages** workflows of this repository have
+  succeeded; until then the addresses answer 404. `https://get.roomote.dev` is
+  upstream's counterpart and installs upstream Roomote, not this fork.
 - The Railway, Render, Fly.io, and Coolify templates also deploy upstream images.
 - Where this file or `.env.production.example` shows
   `ghcr.io/roocodeinc/roomote-app`, `-worker`, `-gbrain`, or `-judgment`, images
@@ -25,10 +27,82 @@ differences:
   `ghcr.io/roocodeinc/roomote-minio` image is the exception: this fork
   intentionally keeps using upstream's republished MinIO.
 
-### Build from a checkout (recommended)
+If upstream Roomote already runs on your server, go to
+[Move from upstream](#move-from-upstream) instead of installing.
 
-This route needs no published application images. Clone this fork on the host,
-prepare `.env.production` as described in
+### Use published images
+
+This is the recommended route. On a new server:
+
+```sh
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --domain roomote.example.com
+```
+
+The address must end in `/install.sh`; the site's root is a web page. The
+options, and a way to read the script first, are described in
+[One-Command Install](#one-command-install).
+
+Update later with:
+
+```sh
+sudo roomote upgrade
+```
+
+Without a version, the installer and `roomote upgrade` use the newest build that
+the site names, and the Compose file and Caddyfile of exactly that build. To
+choose a build yourself, pass its tag: `--version develop-<sha8>` to the
+installer, or `sudo roomote upgrade develop-<sha8>`. `<sha8>` is the first eight
+characters of the commit. `sudo roomote rollback` returns to the build before the
+last upgrade.
+
+`roomote upgrade` does not update the `roomote` command itself. To do that, run
+the installer again after an upgrade. It keeps the secrets and the domain, but it
+takes no backup and replaces the Compose file and Caddyfile, including your own
+edits:
+
+```sh
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --no-setup-url
+```
+
+A push to `develop` starts the **Publish GHCR Images** workflow, which publishes
+an immutable `develop-<sha8>` tag and moves the `develop` tag. Runs are queued
+one at a time and GitHub keeps only the newest waiting run, so a commit in
+between can end up without images. After each successful run, the **Pages**
+workflow points the site at the newest commit whose images can all be pulled. The
+site carries the deployment files of the newest five such builds. For an older
+build they come from GitHub, and if they are not available there either, the
+current ones are used with a warning.
+
+Repository owner checklist:
+
+1. Before the first publish, enable GitHub Actions. Also enable GitHub Issues and
+   private vulnerability reporting, which links in this repository use.
+2. Open **Settings > Pages** and, under **Build and deployment**, set **Source**
+   to **GitHub Actions**. Otherwise the **Pages** workflow stops with an error
+   that names this setting.
+3. After the first publish, check the visibility of the `roomote-app`, `roomote-worker`,
+   `roomote-gbrain`, and `roomote-judgment` packages. If they are private, make
+   them public: the **Pages** workflow publishes only builds that anyone can
+   pull. To keep them private instead, run `sudo docker login ghcr.io` on the
+   host with a token that has the `read:packages` scope, and use a copy of the
+   scripts from a checkout with an explicit `--version`.
+4. Check that the **Pages** workflow succeeded. It runs by itself after each
+   successful publish of `develop`. After you correct a setting, run it again from
+   the **Actions** tab. Give out the commands above only once it is green.
+5. After the second publish, check its **Deployment acceptance** job for an upgrade
+   baseline warning annotation ("skipping upgrade validation"). It is expected
+   on the first publish, when there is no earlier image to upgrade from. If it
+   appears again, the upgrade check is still being skipped: give this repository
+   read access to the image that the warning names, in that package's settings.
+
+### Build from a checkout
+
+This route needs no published application images, but the host has to build them.
+The build needs about 4 GB of memory for Node.js alone. If this host already runs
+upstream Roomote from a checkout, follow
+[Move a source checkout](#move-a-source-checkout) instead.
+
+Clone this fork on the host, prepare `.env.production` as described in
 [Production Compose With Caddy](#production-compose-with-caddy), then build and
 start the stack:
 
@@ -49,52 +123,216 @@ upstream into this fork if wanted, then run `git pull --ff-only` and the same
 Compose command on the host. The `roomote` host CLI manages only the published
 image route.
 
-### Use published images
+### Move from upstream
 
-A push to `develop` starts the **Publish GHCR Images** workflow, which
-publishes an immutable `develop-<sha8>` tag, where `<sha8>` is the first eight
-characters of the commit, and moves the `develop` tag. Runs are queued one at a
-time and GitHub keeps only the newest waiting run, so when pushes arrive in
-quick succession, a commit in between can end up without an image. Use the tag
-of the newest commit, or re-run the canceled workflow run of the commit you
-want; the re-run also moves the `develop` tag to that commit.
-
-After the workflow has succeeded once, download and inspect this fork's
-installer, then run it with that tag:
+This moves a server that runs upstream Roomote, for example v1.25.3, to this fork
+and keeps its database, files, secrets, domain, and integrations. First find out
+how Roomote was installed:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh -o install.sh
-less install.sh
-sudo bash install.sh --version develop-<sha8> --domain roomote.example.com
+sudo test -f /opt/roomote/.env && echo installer || sudo docker compose ls -a
 ```
 
-Pass `--version` on every run, including reruns, until this fork has published
-its own GitHub Release. Without it, the installer looks for a release or `v*`
-tag and cannot find a `develop` build. Upgrade with an explicit tag for the same
-reason:
+- `installer`: upstream's one-command installer was used. Continue here.
+- A project named `roomote` with files in a git checkout: follow
+  [Move a source checkout](#move-a-source-checkout).
+
+#### Before you switch
+
+- Let running tasks finish, or push their work. The backup stops the task
+  containers on this host, they are not started again, and work that was not
+  pushed can be lost. The script counts only tasks on this host; check tasks in
+  hosted sandboxes yourself.
+- Use `tmux` or `screen`, so that a dropped connection does not end the switch.
+- Plan for downtime: Roomote is offline while the backup runs, a few minutes or
+  more depending on the amount of data, and during a short restart.
+- Hand edits to `/opt/roomote/docker-compose.prod.yml` and
+  `/opt/roomote/caddy/Caddyfile` are not carried over. The script warns about
+  them and keeps copies, so you can repeat them afterwards.
+
+#### Check, then switch
 
 ```sh
-sudo roomote upgrade develop-<sha8>
+curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash -s -- --check
 ```
 
-Use the immutable tag rather than `develop`: `roomote rollback` needs a distinct
-previous version. For any `develop-<sha8>` tag, the Compose file and Caddyfile
-come from the current `develop` branch, so install or upgrade to its newest
-published build.
+`--check` changes nothing. It shows the current and the target version, the
+domain, the disk space, the number of running tasks, and settings that need your
+attention. It stops with a reason when the switch could not work, for example
+when a service is unhealthy, an image is not available, the database is newer than
+the target, or the disk is too full. The disk figures are an estimate for your
+server: the backup part is calculated from the measured data, while the image part
+is a fixed assumption and leaves out the optional service images that the line
+names.
 
-Repository owner checklist:
+When the plan looks right:
 
-1. Before the first publish, enable GitHub Actions. Also enable GitHub Issues and
-   private vulnerability reporting, which links in this repository use.
-2. After the first publish, check the visibility of the `roomote-app`, `roomote-worker`,
-   `roomote-gbrain`, and `roomote-judgment` packages. If they are private, make
-   them public, or run `sudo docker login ghcr.io` on the host with a token that
-   has the `read:packages` scope.
-3. After the second publish, check its **Deployment acceptance** job for an upgrade
-   baseline warning annotation ("skipping upgrade validation"). It is expected
-   on the first publish, when there is no earlier image to upgrade from. If it
-   appears again, the upgrade check is still being skipped: give this repository
-   read access to the image that the warning names, in that package's settings.
+```sh
+curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash
+```
+
+The script shows the plan again and asks before it starts. It downloads the new
+images while Roomote keeps running, saves the configuration, takes an encrypted
+backup that includes Redis, replaces the release, and waits until the new services
+are healthy. It replaces the application images, the Compose file, the Caddyfile,
+and the `roomote` command.
+
+If a step fails, the script puts the old files back and starts the old release
+again. Let it finish; this can take ten minutes. If the script or the server was
+stopped in the middle, run the same command again: it finds the unfinished switch
+and offers to restore the old release before it does anything else.
+
+To test a particular build, add `-s -- --version develop-<sha8>` after
+`sudo bash`. `-s -- --help` lists all options.
+
+#### After the switch
+
+- At the end, the script prints the paths of the backup and of its passphrase file
+  in `/opt/roomote/backups`. Copy both off the host. Anyone who has both can read
+  the database and all secrets.
+- Sign in, send one message through each connected service, and run one task.
+- Run `systemctl is-enabled roomote-compose`. It should print `enabled`, which
+  means that Roomote starts again after a reboot.
+- An **Update available** notice for an upstream release that was stored before
+  the switch can remain until the next daily version check replaces or clears it.
+- From now on, update with `sudo roomote upgrade`. `sudo roomote rollback` returns
+  to the previous build of this fork, never to upstream.
+- Do not run upstream's `get.roomote.dev` command on this host again. It would put
+  upstream's newest release back without a backup or any of these checks.
+
+The old images stay on disk. Keep them while you may want to go back. To list
+them:
+
+```sh
+sudo docker image ls "ghcr.io/roocodeinc/roomote-*"
+```
+
+Later, remove the old `roomote-app`, `roomote-worker`, `roomote-gbrain`, and
+`roomote-judgment` images with `sudo docker image rm <image>:<tag>`, but keep
+`roomote-minio`, which this fork also uses. Once you are satisfied, also delete
+the `switch-*` and `before-switch-*` entries in `/opt/roomote/backups`; they
+contain secrets.
+
+#### Go back
+
+To return to the exact upstream version you came from, with everything that was
+written since the switch:
+
+```sh
+curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash -s -- --back
+```
+
+This makes the same checks, takes a backup first, and restores this fork if a step
+fails. Add `--check` to see only the plan. It works once per switch. If the
+database has been migrated by a later build of this fork, the script refuses,
+because the old release does not know the newer schema.
+
+After going back to v1.25.3:
+
+- GPT, Claude, Gemini, and Grok models of OpenCode Zen that were selected on this
+  fork fail in tasks. Select another model.
+- If several fallback models were saved in a list, v1.25.3 uses only the first
+  one, and its next save of the model settings drops the others.
+- Upstream's Ping service is on again, because v1.25.3 uses it by default.
+- `sudo roomote upgrade` follows upstream's releases again. To move to this fork
+  once more, use the same command as the first time.
+
+A deployment that was installed from this fork has no upstream version to return
+to. Name one instead; the same schema check applies:
+
+```sh
+curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash -s -- --repo RooCodeInc/Roomote --version v1.25.3
+```
+
+The last resort is the backup from the switch. It returns the server to that
+moment and **loses everything written since then**. Because the backup includes
+Redis, work that was queued at that moment is queued again. The script prints
+these two lines with the real paths at the end of the switch:
+
+```sh
+sudo install -m 755 /opt/roomote/backups/switch-<time>/roomote /usr/local/bin/roomote
+sudo roomote restore /opt/roomote/backups/before-switch-<time>.roomote --yes --passphrase-file /opt/roomote/backups/before-switch-<time>.roomote.passphrase
+```
+
+The first line is needed because `restore` does not replace the `roomote` command.
+`restore` needs the bundle, its passphrase file, and access to the image registry.
+
+### Move a source checkout
+
+This is for a host that builds upstream Roomote from a git checkout. Do not run
+the one-command installer or `migrate.sh` there; both stop without changing
+anything. The `roomote` command does not manage this setup either, so the steps
+are manual.
+
+Finish running tasks first. Then run this inside the checkout, in the shell
+account that you normally use for it. If you start Roomote with other `-f` files
+than the ones below, change the first line in both blocks.
+
+```sh
+compose() { docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.self-host.yml -f docker-compose.compute-docker.yml -f docker-compose.production.yml "$@"; }
+switch_to() { git reset -q && git switch -m "$@" && test -z "$(git ls-files -u)"; }
+worker="$(compose config --images worker-image)"
+(umask 077 &&
+  compose exec -T postgres pg_dumpall -U postgres </dev/null >../roomote-before-fork.sql &&
+  tail -n 20 ../roomote-before-fork.sql | grep -q 'cluster dump complete' &&
+  cp .env.production ../roomote-before-fork.env &&
+  git diff HEAD >../roomote-before-fork.patch) &&
+git branch before-fork &&
+docker tag roomote-app:self-host roomote-app:before-fork &&
+docker tag "$worker" roomote-worker:before-fork &&
+git remote add fork https://github.com/kongyo2/Roomote.git &&
+git fetch --no-tags fork develop &&
+switch_to -c fork-develop --track fork/develop &&
+compose up -d --build
+```
+
+The chain stops at the first error, and the running site is not touched before the
+last line. After an error later than `git branch before-fork`, fix the cause and
+continue from the line that failed; the lines before it are done.
+
+- The dump, the `.env` copy, and the patch are written next to the checkout. They
+  contain secrets. Copy them off the host, and delete them once you are satisfied.
+  MinIO files are not part of the dump; the switch does not touch them.
+- Uncommitted edits move along to the new branch. If one of them conflicts, the
+  chain stops before the build: fix the named files, run `git add` on them, then
+  run `compose up -d --build`.
+- Your own commits stay on `before-fork`. If you have any, leave out the last
+  line, run `git cherry-pick` for them on `fork-develop`, then run
+  `compose up -d --build`. Do not merge: the v1.25.3 tag is not part of this
+  fork's history.
+- If `DOCKER_WORKER_IMAGE` in `.env.production` names
+  `ghcr.io/roocodeinc/roomote-worker`, the local build would get upstream's image
+  name. After the move, change it to `roomote-worker:local` and run
+  `compose up -d --build` again.
+
+Update later, in a shell with the same `compose` function:
+
+```sh
+git pull --ff-only --autostash && test -z "$(git ls-files -u)" && compose up -d --build
+```
+
+To go back, first check that this fork has not changed the database schema since
+the version you came from. Nothing checks that for you on this route:
+
+```sh
+git diff --quiet before-fork fork-develop -- packages/db/drizzle && echo 'same schema'
+```
+
+If it prints `same schema`, run the following, also in a new shell. It uses the
+saved images and does not build anything:
+
+```sh
+compose() { docker compose --env-file .env.production -f docker-compose.yml -f docker-compose.self-host.yml -f docker-compose.compute-docker.yml -f docker-compose.production.yml "$@"; }
+switch_to() { git reset -q && git switch -m "$@" && test -z "$(git ls-files -u)"; }
+worker="$(compose config --images worker-image)"
+switch_to before-fork &&
+docker tag roomote-app:before-fork roomote-app:self-host &&
+docker tag roomote-worker:before-fork "$worker" &&
+compose up -d --no-build
+```
+
+If it prints nothing, the old release does not know the newer schema. Then only
+the saved dump leads back, without the data written since.
 
 ### Releases and upstream tags
 
@@ -112,26 +350,10 @@ the tag. Before you push a tag that sorts above it, such as `v1.25.4` or
 `v1.25.4-kongyo2.1` while `package.json` says `1.25.3`, commit the tag's version
 without the leading `v` to `package.json` and tag that commit. Otherwise,
 upgraded deployments keep showing an update notice for the release they run.
+The Pages site keeps naming the newest `develop` build after you publish a
+release, so pass the release's tag explicitly to install or upgrade to it.
 Builds from a checkout compare the newest release in `CHANGELOG.md` instead, so
 add a `## <version>` section for that release there in the same commit.
-
-### Switch from upstream
-
-Running this fork's installer on a host that runs upstream's published images
-switches it to this fork and keeps its secrets, domain, and data. Before you
-switch:
-
-- Run `sudo roomote backup` and keep the bundle and its passphrase off the host.
-  `roomote rollback` does not undo the switch; `roomote restore` with this bundle
-  returns the host to its state at backup time.
-- Choose a build of this fork that already contains the upstream release you
-  run. An older build may not work with the newer database schema.
-
-An **Update available** notice for an upstream release that was stored before the
-switch can remain until the next daily version check replaces or clears it.
-
-To switch back to upstream's files and images together, run the installer with
-`--repo RooCodeInc/Roomote`. The same schema rule applies.
 
 ### Connections to upstream services
 
@@ -146,21 +368,20 @@ and run the Compose command again:
   notice instead of this fork's. On deployments that run published images, it also
   makes `roomote upgrade` take versions, the Compose file, and the Caddyfile from
   upstream while images still come from `IMAGE_NAMESPACE`, and the next installer
-  run resets it. Use the installer's `--repo` option instead when you want to run
-  upstream.
+  run resets it. To run upstream instead, follow [Go back](#go-back).
 
 On both routes, admins see an update notice once the daily version check finds
 that the repository's latest GitHub Release is newer than the running version.
 Published images take the running version from `package.json`, and
 builds from a checkout take it from the newest release in `CHANGELOG.md`. With
 the default repository, no notice appears until this fork publishes a newer
-release of its own.
+release of its own. New `develop` builds give no notice.
 
 ## Deployment Modes
 
 | Mode                       | Command                            | Use case                                                                                                     |
 | -------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| One-command install        | `curl get.roomote.dev \| sudo bash` | Fresh server, guided browser setup, published images (start here)                                            |
+| One-command install        | `curl .../install.sh \| sudo bash`  | Fresh server, guided browser setup, published images (start here)                                            |
 | Local development          | `pnpm dev`                         | Fast source edits with PM2-managed local services                                                            |
 | Single-host production     | `docker compose ... up -d --build` | Put web, API, controller, queues, preview proxy, and Caddy on one host                                       |
 | Railway (PaaS)             | Railway template                   | Managed platform deploy with hosted sandboxes; see [deploy/railway](deploy/railway/README.md)                |
@@ -178,14 +399,14 @@ SSH into a fresh Ubuntu or Debian server (x86_64 or arm64, 4 GB+ RAM recommended
 run:
 
 ```sh
-curl -fsSL https://get.roomote.dev | sudo bash
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash
 ```
 
 Prefer to read what you are about to run as root? Download, inspect, then run
 the same script:
 
 ```sh
-curl -fsSL https://get.roomote.dev -o install.sh
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh -o install.sh
 less install.sh
 sudo bash install.sh
 ```
@@ -214,7 +435,7 @@ For production, bring your own domain instead of the sslip.io default (sslip
 domains share public Let's Encrypt rate limits and are tied to the host IP):
 
 ```sh
-curl -fsSL https://get.roomote.dev | sudo bash -s -- --domain roomote.example.com
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --domain roomote.example.com
 ```
 
 Point `<domain>` and `*.<domain>` A records at the server first; the installer
@@ -286,7 +507,7 @@ reaches Roomote, use Caddy's internal certificates instead of requesting
 Let's Encrypt certificates:
 
 ```sh
-curl -fsSL https://get.roomote.dev | sudo bash -s -- \
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- \
   --domain roomote.internal \
   --tls-mode internal
 ```
@@ -1120,7 +1341,7 @@ docker compose --env-file .env.production \
 
 Backups should include at minimum:
 
-- The Postgres database or `postgres_data` volume.
+- The Postgres database or `pg_data` volume.
 - The Redis volume if you need queue/session recovery across host loss.
 - The MinIO `minio_data` volume, or the external object store bucket if you
   replace bundled MinIO.
