@@ -149,7 +149,7 @@ case "$*" in
       if [ -t 1 ] && [ ! -t 0 ]; then echo 'the input device is not a TTY' >&2; exit 1; fi ;;
     esac
     if [ -n "\${KILL_MIGRATE:-}" ]; then
-      kill -9 $(pgrep -f "deploy/host/roomote upgrade") "$(cat "$PID_FILE")"
+      kill -9 $(pgrep -f "$ROOMOTE_INSTALL_ROOT/.*/deploy/host/roomote upgrade") "$(cat "$PID_FILE")"
       exit 1
     fi
     [ -z "\${FAIL_MIGRATE:-}" ] ;;
