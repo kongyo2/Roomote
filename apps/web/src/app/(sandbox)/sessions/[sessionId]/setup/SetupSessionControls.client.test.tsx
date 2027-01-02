@@ -6,6 +6,8 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 
 const SESSION_ID = '6a1f8f1e-0000-4000-8000-000000000001';
 
@@ -112,6 +114,37 @@ describe('SetupSessionControls', () => {
     expect(button('Continue setup')).toBeInTheDocument();
     expect(button('Manual setup')).toBeInTheDocument();
     expect(button('Finish setup')).toBeInTheDocument();
+  });
+
+  it('hydrates without an error when the status is already cached', async () => {
+    const controls = (queryClient: QueryClient) => (
+      <QueryClientProvider client={queryClient}>
+        <SetupSessionControls sessionId={SESSION_ID} />
+      </QueryClientProvider>
+    );
+    const container = document.createElement('div');
+    container.innerHTML = renderToString(controls(new QueryClient()));
+    document.body.append(container);
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['setup.status'], { setupCompletedAt: null });
+    queryClient.setQueryData(['setup.sessionStatus'], {
+      ready: true,
+      sessionId: SESSION_ID,
+      completed: false,
+    });
+    const onRecoverableError = vi.fn();
+    const root = await act(async () =>
+      hydrateRoot(container, controls(queryClient), { onRecoverableError }),
+    );
+    try {
+      expect(onRecoverableError).not.toHaveBeenCalled();
+      expect(button('Continue setup')).toBeInTheDocument();
+      expect(button('Finish setup')).toBeInTheDocument();
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
   });
 
   it('lets another administrator leave guided setup but not continue it', async () => {

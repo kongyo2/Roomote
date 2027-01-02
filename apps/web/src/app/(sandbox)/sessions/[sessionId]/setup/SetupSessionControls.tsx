@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -93,6 +93,8 @@ function ManualSetupButton({
   );
 }
 
+const subscribeToNothing = () => () => {};
+
 /**
  * Lets administrators move on from the setup session without a reply from
  * Roomote. Shown only in that session, and only until setup is complete.
@@ -102,6 +104,13 @@ export function SetupSessionControls({ sessionId }: { sessionId: string }) {
   const queryClient = useQueryClient();
   const { user } = useUser();
   const isAdmin = user?.isAdmin === true;
+  // The shell can cache the status before this part of the page hydrates, and
+  // the server never has it. The first render must match the server's.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
   const { data: setupStatus } = useQuery(
     trpc.setup.status.queryOptions(undefined, {
       enabled: isAdmin,
@@ -149,6 +158,7 @@ export function SetupSessionControls({ sessionId }: { sessionId: string }) {
   );
 
   if (
+    !hydrated ||
     !setupIncomplete ||
     !sessionStatus ||
     sessionStatus.completed ||
