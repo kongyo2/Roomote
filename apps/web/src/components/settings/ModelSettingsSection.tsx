@@ -1311,12 +1311,16 @@ export function ModelSettingsSection({
         queryKey: trpc.taskModels.get.queryKey(),
       });
     } catch (error) {
-      setModelFallbacks(previous);
+      // A newer stored list may have arrived during the save; keep it.
+      setModelFallbacks((current) => (current === next ? previous : current));
       toast.error(
         error instanceof Error
           ? error.message
           : 'Failed to save fallback models.',
       );
+      await queryClient.invalidateQueries({
+        queryKey: trpc.taskModels.get.queryKey(),
+      });
     } finally {
       setIsSavingFallbacks(false);
     }

@@ -851,7 +851,7 @@ describe('ModelSettingsSection', () => {
         ...data,
         modelFallbacks: { enabled: true, roles },
       };
-      renderModelSettingsSection();
+      return renderModelSettingsSection();
     }
 
     function button(name: string) {
@@ -962,7 +962,44 @@ describe('ModelSettingsSection', () => {
       expect(
         button('Coding model fallback 1 model and reasoning'),
       ).toHaveTextContent('GLM 5.2');
-      expect(button('Move Coding model fallback 2 up')).toBeEnabled();
+      await waitFor(() =>
+        expect(button('Move Coding model fallback 2 up')).toBeEnabled(),
+      );
+      expect(invalidateQueriesMock).toHaveBeenCalledWith({
+        queryKey: ['taskModels', 'get'],
+      });
+    });
+
+    it('keeps a newer stored list that arrives during a failed save', async () => {
+      let failSave = (_error: Error) => {};
+      updateMutateAsyncMock.mockReturnValue(
+        new Promise<void>((_resolve, reject) => {
+          failSave = reject;
+        }),
+      );
+      const { rerender } = renderFallbacks({ coding: [glm, gemini] });
+      fireEvent.click(button('Move Coding model fallback 2 up'));
+
+      settingsData.current = {
+        ...settingsData.current,
+        modelFallbacks: { enabled: true, roles: { coding: [gemini] } },
+      };
+      rerender(
+        <ModelSettingsSection
+          connectedProviders={[]}
+          providerSetupPending={false}
+        />,
+      );
+      await act(async () => failSave(new Error('Save failed.')));
+
+      expect(
+        button('Coding model fallback 1 model and reasoning'),
+      ).toHaveTextContent('Gemini 3.8 Flash');
+      expect(
+        screen.queryByRole('button', {
+          name: 'Coding model fallback 2 model and reasoning',
+        }),
+      ).toBeNull();
     });
   });
 
