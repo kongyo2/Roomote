@@ -11,6 +11,7 @@ import {
 } from '@roomote/db/server';
 
 import type { UserAuthSuccess } from '@/types';
+import { registerExclusiveAutomationSettingsDatabaseLock } from '@/testing/exclusive-automation-settings-database-lock';
 
 import {
   deleteJudgmentTypeSafeKeyCommand,
@@ -18,6 +19,8 @@ import {
   saveJudgmentTypeSafeKeyCommand,
   setJudgmentModelSelectionCommand,
 } from './judgment-model';
+
+registerExclusiveAutomationSettingsDatabaseLock();
 
 const MANAGED_ENV_VAR_NAMES = [
   'R_TYPESAFE_API_KEY',
