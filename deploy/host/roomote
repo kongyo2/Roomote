@@ -539,7 +539,7 @@ cmd_upgrade() {
   local backup_passphrase_arg=''
   local repo image_registry image_namespace previous_worker_image worker_image
   local modal_base_image_ref fetch_ref app_domain previous_version
-  local version_given='true' caddyfile_changed='false'
+  local version_given='true'
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -625,8 +625,10 @@ cmd_upgrade() {
   log "Refreshing deployment files for $version"
   fetch_deploy_file "$repo" "$fetch_ref" deploy/compose/docker-compose.prod.yml "$compose_file"
   fetch_deploy_file "$repo" "$fetch_ref" deploy/caddy/Caddyfile "$install_root/caddy/Caddyfile"
+  # A file, so that a later run restarts Caddy when this one fails before it does.
   [ ! -f "$upgrade_rollback_dir/Caddyfile" ] ||
-    cmp -s "$upgrade_rollback_dir/Caddyfile" "$install_root/caddy/Caddyfile" || caddyfile_changed='true'
+    cmp -s "$upgrade_rollback_dir/Caddyfile" "$install_root/caddy/Caddyfile" ||
+    : >"$install_root/caddy/.restart-needed"
 
   set_env_value ROOMOTE_VERSION "$version"
   # Recorded for `roomote rollback`; skipped for same-version re-runs so a
@@ -680,7 +682,10 @@ cmd_upgrade() {
   log "Starting Roomote $version"
   compose up -d --wait --wait-timeout 600
   # Compose does not notice a changed Caddyfile; Caddy reads it only on start.
-  [ "$caddyfile_changed" = 'false' ] || compose restart caddy
+  if [ -f "$install_root/caddy/.restart-needed" ]; then
+    compose restart caddy
+    rm -f "$install_root/caddy/.restart-needed"
+  fi
   systemctl enable roomote-compose.service >/dev/null 2>&1 || true
   log "Pruning old Roomote images"
   if ! prune_roomote_images; then

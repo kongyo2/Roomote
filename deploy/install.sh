@@ -568,6 +568,10 @@ fetch_file deploy/compose/docker-compose.prod.yml "$install_root/docker-compose.
 caddyfile_before=''
 [ ! -f "$install_root/caddy/Caddyfile" ] || caddyfile_before="$(sha256sum "$install_root/caddy/Caddyfile")"
 fetch_file deploy/caddy/Caddyfile "$install_root/caddy/Caddyfile"
+# A file, so that a later run restarts Caddy when this one fails before it does.
+if [ -n "$caddyfile_before" ] && [ "$caddyfile_before" != "$(sha256sum "$install_root/caddy/Caddyfile")" ]; then
+  : >"$install_root/caddy/.restart-needed"
+fi
 fetch_file deploy/host/roomote /usr/local/bin/roomote
 chmod 0755 /usr/local/bin/roomote
 
@@ -768,8 +772,9 @@ docker compose --env-file .env -f docker-compose.prod.yml pull
 log "Starting Roomote"
 docker compose --env-file .env -f docker-compose.prod.yml up -d --wait --wait-timeout 600
 # Compose does not notice a changed Caddyfile; Caddy reads it only on start.
-if [ -n "$caddyfile_before" ] && [ "$caddyfile_before" != "$(sha256sum "$install_root/caddy/Caddyfile")" ]; then
+if [ -f "$install_root/caddy/.restart-needed" ]; then
   docker compose --env-file .env -f docker-compose.prod.yml restart caddy
+  rm -f "$install_root/caddy/.restart-needed"
 fi
 
 # The worker image is only needed once the first task runs, so it downloads

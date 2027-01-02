@@ -963,34 +963,44 @@ test('an installer rerun loads a changed Caddyfile', (t) => {
   const host = fakeHost(t);
   const installer = readDeployFile('install.sh');
   const fetchCaddyfile = installer.match(
-    /^caddyfile_before=''\n[\s\S]*?^fetch_file deploy\/caddy\/Caddyfile [^\n]*$/m,
+    /^caddyfile_before=''\n[\s\S]*?^fi$/m,
   )?.[0];
   const start = installer.match(/^log "Starting Roomote"\n[\s\S]*?^fi$/m)?.[0];
   assert.ok(fetchCaddyfile && start, 'install.sh must compare the Caddyfile');
   const installRoot = resolve(host.workDir, 'install');
   const target = resolve(installRoot, 'caddy/Caddyfile');
   mkdirSync(resolve(installRoot, 'caddy'), { recursive: true });
-  host.addCommand('docker', '#!/bin/sh\necho "docker $*"\n');
+  host.addCommand(
+    'docker',
+    '#!/bin/sh\necho "docker $*"\ncase "$*" in *" up -d "*) exit "${UP_STATUS:-0}" ;; esac\n',
+  );
 
-  for (const [before, restarted] of [
+  for (const [before, restarted, upStatus] of [
     [null, false],
     ['new\n', false],
     ['old\n', true],
+    // The run that brings the new file fails, and the next one finds it there.
+    ['old\n', false, 1],
+    [undefined, true],
+    [undefined, false],
   ]) {
-    rmSync(target, { force: true });
-    if (before !== null) writeFileSync(target, before);
-    const result = host.run([
-      '-c',
-      `set -euo pipefail
+    if (before !== undefined) rmSync(target, { force: true });
+    if (before) writeFileSync(target, before);
+    const result = host.run(
+      [
+        '-c',
+        `set -euo pipefail
 log() { :; }
 fetch_file() { echo new >"$2"; }
 install_root="$1"
 ${fetchCaddyfile}
 ${start}`,
-      'test',
-      installRoot,
-    ]);
-    assert.equal(result.status, 0, result.stderr);
+        'test',
+        installRoot,
+      ],
+      { UP_STATUS: `${upStatus ?? 0}` },
+    );
+    assert.equal(result.status, upStatus ?? 0, result.stderr);
     assert.equal(
       / up -d [^\n]*\ndocker [^\n]* restart caddy\n$/.test(result.stdout),
       restarted,
@@ -1060,7 +1070,10 @@ test('downloads do not follow a redirect to http', () => {
 test('upgrade and rollback of the host CLI follow the published builds', (t) => {
   const host = fakeHost(t);
   const dockerLog = resolve(host.workDir, 'docker.log');
-  host.addCommand('docker', `#!/bin/sh\necho "$*" >>'${dockerLog}'\n`);
+  host.addCommand(
+    'docker',
+    `#!/bin/sh\necho "$*" >>'${dockerLog}'\ncase "$*" in *" up -d "*) exit "\${UP_STATUS:-0}" ;; esac\n`,
+  );
   host.addCommand('systemctl', '#!/bin/sh\nexit 0\n');
   const installRoot = resolve(host.workDir, 'install');
   mkdirSync(resolve(installRoot, 'caddy'), { recursive: true });
@@ -1130,14 +1143,29 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
   assert.match(saved, /^ROOMOTE_VERSION=develop-11111111$/m);
 
   // The same version again brings the same Caddyfile.
-  const repeated = roomote(['upgrade', 'develop-11111111', '--skip-backup'], {
-    available: paths.map(
-      (path) =>
-        `https://raw.githubusercontent.com/${distributionRepository}/develop/${path}`,
-    ),
-  });
+  const repeat = (env) =>
+    roomote(['upgrade', 'develop-11111111', '--skip-backup'], {
+      available: paths.map(
+        (path) =>
+          `https://raw.githubusercontent.com/${distributionRepository}/develop/${path}`,
+      ),
+      ...env,
+    });
+  const repeated = repeat();
   assert.equal(repeated.status, 0, repeated.stderr);
   assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
+
+  // A run that fails to start leaves the new file to the next one.
+  writeFileSync(resolve(installRoot, 'caddy/Caddyfile'), 'old\n');
+  assert.equal(repeat({ UP_STATUS: '1' }).status, 1);
+  assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
+  for (const restarted of [true, false]) {
+    assert.equal(repeat().status, 0);
+    assert.equal(
+      / restart caddy\n/.test(readFileSync(dockerLog, 'utf8')),
+      restarted,
+    );
+  }
 
   for (const [record, hint] of [
     ['', false],
