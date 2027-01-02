@@ -65,31 +65,39 @@ set -euo pipefail
 
 printf '%s\n' "$*" >>"$MOCK_DOCKER_LOG"
 if [ "${1:-}" = 'pull' ]; then
-  exit 1
+  [ "$MOCK_PULL" != fail ] || exit 1
+  kill -s "$MOCK_PULL" "$PPID"
 fi
 EOF
 
 chmod +x "$fake_bin/curl" "$fake_bin/docker"
 
-set +e
-env PATH="$fake_bin:$PATH" \
-  MOCK_DOCKER_LOG="$docker_log" \
-  ROOMOTE_FETCH_BASE='https://example.invalid' \
-  ROOMOTE_INSTALL_ROOT="$install_root" \
-  ROOMOTE_TEST_MODE=true \
-  "$roomote_cli" upgrade missing-tag --skip-backup >"$output_log" 2>&1
-status=$?
-set -e
+# A closed terminal or a shutdown during the long download ends the command with
+# a signal instead of a failed step.
+for pull in fail HUP TERM; do
+  : >"$docker_log"
+  set +e
+  # The group hides the shell's own report of a signal.
+  { env PATH="$fake_bin:$PATH" \
+    MOCK_DOCKER_LOG="$docker_log" \
+    MOCK_PULL="$pull" \
+    ROOMOTE_FETCH_BASE='https://example.invalid' \
+    ROOMOTE_INSTALL_ROOT="$install_root" \
+    ROOMOTE_TEST_MODE=true \
+    "$roomote_cli" upgrade missing-tag --skip-backup >"$output_log" 2>&1; } 2>/dev/null
+  status=$?
+  set -e
 
-[ "$status" -ne 0 ]
-cmp "$work_dir/original.env" "$install_root/.env"
-cmp "$work_dir/original-compose.yml" "$install_root/docker-compose.prod.yml"
-cmp "$work_dir/original-Caddyfile" "$install_root/caddy/Caddyfile"
-grep -q '^compose .* start controller$' "$docker_log"
-grep -q 'Upgrade failed; restoring the previous deployment configuration' "$output_log"
-if compgen -G "$install_root/backups/.upgrade-staging.*" >/dev/null; then
-  printf 'upgrade staging directory was not cleaned up\n' >&2
-  exit 1
-fi
+  [ "$status" -ne 0 ]
+  cmp "$work_dir/original.env" "$install_root/.env"
+  cmp "$work_dir/original-compose.yml" "$install_root/docker-compose.prod.yml"
+  cmp "$work_dir/original-Caddyfile" "$install_root/caddy/Caddyfile"
+  grep -q '^compose .* start controller$' "$docker_log"
+  grep -q 'Upgrade failed; restoring the previous deployment configuration' "$output_log"
+  if compgen -G "$install_root/backups/.upgrade-staging.*" >/dev/null; then
+    printf 'upgrade staging directory was not cleaned up\n' >&2
+    exit 1
+  fi
+done
 
-printf 'Failed image pull preserved the deployed release metadata.\n'
+printf 'Failed or interrupted image pull preserved the deployed release metadata.\n'

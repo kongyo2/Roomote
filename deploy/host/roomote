@@ -57,6 +57,16 @@ compose() {
   docker compose --env-file "$env_file" -f "$compose_file" "$@"
 }
 
+# For the restart after an interrupted command. Compose has signal handlers of
+# its own, so a second Ctrl-C would end it even while this script ignores the
+# signal. In a session of its own it does not receive it.
+compose_uninterrupted() {
+  local session=''
+  ! command -v setsid >/dev/null 2>&1 || session='setsid -w'
+  # shellcheck disable=SC2086 # two words, or none
+  $session docker compose --env-file "$env_file" -f "$compose_file" "$@"
+}
+
 backup_usage() {
   cat <<'EOF'
 usage: roomote backup [options]
@@ -484,20 +494,30 @@ pre_upgrade_backup() {
 }
 
 cleanup_upgrade() {
+  # 0 when a signal ended the script, for example after a lost SSH session.
   local status="$?"
+  local restored='true'
 
+  set +e
+  trap '' HUP INT TERM PIPE
   trap - EXIT
-  if [ "$status" -ne 0 ] && [ -n "${upgrade_rollback_dir:-}" ] && [ -d "$upgrade_rollback_dir" ]; then
+  if [ "${upgrade_files_saved:-false}" = 'true' ]; then
+    [ "$status" -ne 0 ] || status=1
     log "Upgrade failed; restoring the previous deployment configuration"
-    install -m 600 "$upgrade_rollback_dir/.env" "$env_file"
-    install -m 600 "$upgrade_rollback_dir/docker-compose.prod.yml" "$compose_file"
+    install -m 600 "$upgrade_rollback_dir/.env" "$env_file" || restored='false'
+    install -m 600 "$upgrade_rollback_dir/docker-compose.prod.yml" "$compose_file" || restored='false'
     if [ -f "$upgrade_rollback_dir/Caddyfile" ]; then
-      install -m 600 "$upgrade_rollback_dir/Caddyfile" "$install_root/caddy/Caddyfile"
+      install -m 600 "$upgrade_rollback_dir/Caddyfile" "$install_root/caddy/Caddyfile" || restored='false'
     else
       rm -f "$install_root/caddy/Caddyfile"
     fi
     if [ "${upgrade_controller_stopped:-false}" = 'true' ]; then
-      compose start controller || true
+      compose_uninterrupted start controller ||
+        warn 'the controller is stopped, so no task starts; run: sudo roomote up'
+    fi
+    if [ "$restored" = 'false' ]; then
+      warn "the previous files could not be put back; they are in $upgrade_rollback_dir"
+      exit "$status"
     fi
   fi
   rm -rf "${upgrade_rollback_dir:-}"
@@ -560,6 +580,7 @@ cmd_upgrade() {
   mkdir -p "$install_root/backups"
   upgrade_rollback_dir="$(mktemp -d "$install_root/backups/.upgrade-staging.XXXXXX")"
   upgrade_controller_stopped='false'
+  upgrade_files_saved='false'
   chmod 700 "$upgrade_rollback_dir"
   trap cleanup_upgrade EXIT
   install -m 600 "$env_file" "$upgrade_rollback_dir/.env"
@@ -567,6 +588,7 @@ cmd_upgrade() {
   if [ -f "$install_root/caddy/Caddyfile" ]; then
     install -m 600 "$install_root/caddy/Caddyfile" "$upgrade_rollback_dir/Caddyfile"
   fi
+  upgrade_files_saved='true'
 
   image_registry="$(read_env_value IMAGE_REGISTRY)"
   image_namespace="$(read_env_value IMAGE_NAMESPACE)"
@@ -618,8 +640,8 @@ cmd_upgrade() {
 
   compose config >/dev/null
   log "Stopping the controller so new tasks stay queued during the rollout"
-  compose stop controller || true
   upgrade_controller_stopped='true'
+  compose stop controller || true
   log "Pulling images for $version"
   docker pull "$worker_image"
   compose pull
@@ -630,6 +652,7 @@ cmd_upgrade() {
   if ! compose run --rm -T db-migrate; then
     die "database migrations for $version failed and were rolled back; the previous release${previous_version:+ ($previous_version)} is still running"
   fi
+  upgrade_files_saved='false'
   rm -rf "$upgrade_rollback_dir"
   trap - EXIT
   log "Starting Roomote $version"
@@ -766,15 +789,16 @@ cmd_backup() {
   chmod 700 "$staging_dir"
 
   cleanup_backup() {
-    # A closed terminal must not prevent the restart, and a disk that the
-    # backup filled must be freed before it.
+    # A closed terminal or an impatient Ctrl-C must not prevent the restart, and
+    # a disk that the backup filled must be freed before it.
     set +e
-    trap '' HUP PIPE
+    trap '' HUP INT TERM PIPE
     rm -rf "$staging_dir"
     [ -z "$incomplete_bundle" ] || rm -f "$incomplete_bundle"
     if [ "$services_stopped" = 'true' ]; then
       log "Restarting Roomote after interrupted backup"
-      compose up -d --wait --wait-timeout 600 || true
+      compose_uninterrupted up -d --wait --wait-timeout 600 ||
+        warn 'Roomote did not start completely; run: sudo roomote up'
     fi
     if [ "$generated_passphrase" = 'true' ]; then
       rm -f "$passphrase_file"

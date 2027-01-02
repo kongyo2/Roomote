@@ -39,6 +39,16 @@ if [ "${1:-}" = compose ]; then
         printf 'started with staging data on disk\n' >>"$MOCK_DOCKER_LOG"
       fi
       [ "$MOCK_FAIL" != hangup ] || kill -HUP "$PPID"
+      if [ "$MOCK_FAIL" = interrupt ]; then
+        # Like Compose: a handler of its own replaces the ignored signal.
+        "$MOCK_NODE" -e '
+          process.on("SIGINT", () => process.exit(130));
+          process.kill(-Number(process.argv[1]), "SIGINT");
+          setTimeout(() => process.exit(0), 300);
+        ' "$(cat "$MOCK_GROUP")" || exit
+        printf 'start finished\n' >>"$MOCK_DOCKER_LOG"
+      fi
+      [ "$MOCK_FAIL" != start ] || exit 1
       ;;
   esac
   exit 0
@@ -61,7 +71,8 @@ case "${1:-} ${2:-}" in
     case "${*: -1}" in
       *'pg_dump --clean'*)
         printf 'plain database rows\n'
-        [ "$MOCK_FAIL" != dump ] || exit 1
+        [ "$MOCK_FAIL" != dump ] && [ "$MOCK_FAIL" != start ] || exit 1
+        [ "$MOCK_FAIL" != interrupt ] || kill -INT -- "-$(cat "$MOCK_GROUP")"
         [ "$MOCK_FAIL" != hangup ] || kill -HUP "$PPID"
         ;;
       *'tar -C /source -cf'*)
@@ -98,20 +109,26 @@ fail() {
 
 # Runs the host CLI with one failing step and reports its exit code in $status.
 run_cli() { # <failing step> <arguments...>
-  local failing_step="$1"
+  local failing_step="$1" terminal=()
   shift
+  # A process group of its own, like a terminal's, that can be interrupted.
+  # shellcheck disable=SC2016
+  [ "$failing_step" != interrupt ] ||
+    terminal=(setsid -w bash -c 'echo "$$" >"$MOCK_GROUP"; exec "$@"' terminal)
   : >"$docker_log"
   set +e
   # The group hides the shell's own report of the hangup case.
   { env PATH="$fake_bin:$PATH" \
     MOCK_FAIL="$failing_step" \
     MOCK_DOCKER_LOG="$docker_log" \
+    MOCK_GROUP="$work_dir/group" \
+    MOCK_NODE="$(command -v node)" \
     REAL_OPENSSL="$(command -v openssl)" \
     TMPDIR="$install_root/tmp" \
     ROOMOTE_BACKUP_PASSPHRASE='correct horse battery staple' \
     ROOMOTE_TEST_MODE=true \
     ROOMOTE_INSTALL_ROOT="$install_root" \
-    "$roomote_cli" "$@" >"$output_log" 2>&1; } 2>/dev/null
+    ${terminal[@]+"${terminal[@]}"} "$roomote_cli" "$@" >"$output_log" 2>&1; } 2>/dev/null
   status=$?
   set -e
 }
@@ -165,7 +182,26 @@ run_cli none backup --output "$bundle"
 [ "$status" -eq 0 ] || fail 'a healthy backup failed'
 [ -s "$bundle" ] || fail 'no bundle was written'
 grep -qx 'stop -t 30 cid-task' "$docker_log" || fail 'the running task was not stopped'
+grep -q '^compose .* up -d --wait ' "$docker_log" ||
+  fail 'the services were not started again'
 assert_nothing_left
+
+# Ctrl-C reaches every process of the terminal: once during the dump, and again
+# while the services are being started.
+if command -v setsid >/dev/null 2>&1; then
+  new_deployment backup-two-interrupts
+  run_cli interrupt backup --output "$install_root/backups/new.roomote"
+  [ "$status" -ne 0 ] || fail 'the interruption was not reported'
+  tail -n 1 "$docker_log" | grep -qx 'start finished' ||
+    fail 'the second interrupt ended the start of the services'
+  assert_nothing_left
+fi
+
+new_deployment backup-start-fails
+run_cli start backup --output "$install_root/backups/new.roomote"
+[ "$status" -ne 0 ] || fail 'the failure was not reported'
+grep -q 'did not start completely; run: sudo roomote up' "$output_log" ||
+  fail 'the stopped services were not pointed out'
 
 # Nothing was stopped yet at this point of a restore, so nothing is started.
 new_deployment restore-pull
