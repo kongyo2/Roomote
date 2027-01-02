@@ -580,7 +580,8 @@ describe('CommandExecutor timeouts', () => {
     return {
       name: 'Timeout Test',
       run,
-      timeout: 1,
+      // Leaves test processes time to start and record their pids.
+      timeout: 2,
       continue_on_error: false,
       ...overrides,
     } satisfies Command;
@@ -614,7 +615,7 @@ describe('CommandExecutor timeouts', () => {
     expect(error).toBeInstanceOf(ExecutionError);
     const executionError = error as ExecutionError;
     expect(executionError.message).toContain('timed out');
-    expect(executionError.result.duration).toBeGreaterThanOrEqual(990);
+    expect(executionError.result.duration).toBeGreaterThanOrEqual(1_990);
     expect(executionError.result.duration).toBeLessThan(10_000);
 
     return executionError;
@@ -629,7 +630,7 @@ describe('CommandExecutor timeouts', () => {
       const error = await expectTimeout('echo part; sleep 30; true');
 
       expect(error.result.stdout).toBe('part');
-      expect(error.result.duration).toBeLessThan(4_000);
+      expect(error.result.duration).toBeLessThan(5_000);
     },
     TEST_TIMEOUT_MS,
   );
@@ -645,7 +646,7 @@ describe('CommandExecutor timeouts', () => {
       const error = await expectTimeout(run);
 
       expect(error.result.success).toBe(false);
-      expect(error.result.duration).toBeLessThan(4_000);
+      expect(error.result.duration).toBeLessThan(5_000);
     },
     TEST_TIMEOUT_MS,
   );
@@ -752,7 +753,7 @@ describe('CommandExecutor timeouts', () => {
           `rm -rf -- repo && git clone http://127.0.0.1:${port}/acme/api.git repo`,
         );
 
-        expect(error.result.duration).toBeLessThan(4_000);
+        expect(error.result.duration).toBeLessThan(5_000);
         expect(sockets.length).toBeGreaterThan(0);
       } finally {
         sockets.forEach((socket) => socket.destroy());
@@ -775,7 +776,7 @@ describe('CommandExecutor timeouts', () => {
       expect(result.stdout).toBe('started');
 
       // Wait past the command timeout, so a leftover timer would be noticed.
-      await new Promise((resolve) => setTimeout(resolve, 2_500));
+      await new Promise((resolve) => setTimeout(resolve, 3_500));
 
       expect(readPids()).toHaveLength(1);
       expect(readPids().filter(isProcessAlive)).toEqual(readPids());
