@@ -102,8 +102,8 @@ current ones are used with a warning.
 
 Repository owner checklist:
 
-1. Before the first publish, enable GitHub Actions. Also enable GitHub Issues and
-   private vulnerability reporting, which links in this repository use.
+1. Before the first publish, enable GitHub Actions. Also enable GitHub Issues,
+   which links in the app use.
 2. Open **Settings > Pages** and, under **Build and deployment**, set **Source**
    to **GitHub Actions**. Otherwise the **Pages** workflow stops with an error
    that names this setting.

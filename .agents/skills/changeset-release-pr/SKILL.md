@@ -49,8 +49,6 @@ blocking requirement if that path cannot proceed.
   opens the Promote PR to `main`. Merging the Promote PR tags and publishes the
   release.
 
-Full details: `.changeset/README.md` and `CONTRIBUTING.md#product-releases`.
-
 ## Workflow
 
 ### 1. Establish the last release reference point
@@ -276,7 +274,7 @@ Then verify:
 - the new top `CHANGELOG.md` section contains every intended note under the
   correct bump-level heading, plus an edited summary paragraph and a
   `### Highlights` list suitable for in-app display
-- every pending changeset was consumed and `.changeset/README.md` remains
+- every pending changeset was consumed
 - workspace package versions did not change
 - every meaningful user-facing feature has an accurate public docs destination,
   with any required `apps/docs` updates, navigation changes, source-backed
