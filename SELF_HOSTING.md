@@ -238,7 +238,10 @@ sudo docker image ls "ghcr.io/roocodeinc/roomote-*"
 
 Later, remove the old `roomote-app`, `roomote-worker`, `roomote-gbrain`, and
 `roomote-judgment` images with `sudo docker image rm <image>:<tag>`, but keep
-`roomote-minio`, which this fork also uses. Once you are satisfied, also delete
+`roomote-minio`, which this fork also uses. Docker refuses to remove the worker
+image while a stopped task container still uses it; once its work is copied, remove
+that container first with `sudo docker rm <container>`. If you need the backup
+later, `restore` downloads these images again. Once you are satisfied, also delete
 the `switch-*`, `before-switch-*`, and `replaced-*` entries in
 `/opt/roomote/backups`; they contain secrets.
 
