@@ -79,7 +79,11 @@ function fixture(t) {
   writeFileSync(join(root, 'private'), '');
   writeFileSync(join(root, 'published'), '');
 
+  // Every call gets a later second: commits with equal dates have no order.
+  let clock = Date.parse('2026-01-01T00:00:00Z') / 1000;
   const git = (...args) => {
+    clock += 1;
+    const date = `${clock} +0000`;
     const result = spawnSync(
       'git',
       [
@@ -91,7 +95,15 @@ function fixture(t) {
         'commit.gpgsign=false',
         ...args,
       ],
-      { cwd: repository, encoding: 'utf8' },
+      {
+        cwd: repository,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          GIT_AUTHOR_DATE: date,
+          GIT_COMMITTER_DATE: date,
+        },
+      },
     );
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
@@ -212,7 +224,7 @@ test('keeps the files of the five newest published builds', (t) => {
 });
 
 test('follows only the first parent of a merge', (t) => {
-  const { git, commit, publish, build, site } = fixture(t);
+  const { git, commit, publish, build, site, output } = fixture(t);
   const base = commit('base');
   publish(base);
   git('switch', '--quiet', '--create', 'topic');
@@ -222,6 +234,7 @@ test('follows only the first parent of a merge', (t) => {
   const result = build();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(site('latest-version'), `${tagOf(base)}\n`);
+  assert.deepEqual(readdirSync(join(output, 'raw')), [tagOf(base)]);
 });
 
 test('names the package that is not public and builds nothing', (t) => {
