@@ -69,10 +69,7 @@ function buildManagerMcpSetupNotificationBlocks(params: {
 
 export async function handleManagerMcpSetupConfigure(
   _payload: SlackInteractivePayload,
-): Promise<void> {
-  // Slack may send an interaction payload for URL buttons. The browser handoff
-  // is handled by Slack, so acknowledging the action is enough.
-}
+): Promise<void> {}
 
 export async function handleManagerMcpSetupNoThanks(
   payload: SlackInteractivePayload,

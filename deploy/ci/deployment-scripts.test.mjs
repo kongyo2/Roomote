@@ -19,9 +19,6 @@ const validationRunner = resolve(
 );
 
 function validateDomain(domain) {
-  // Pass the runner script and the candidate domain as explicit positional
-  // arguments to `bash` rather than interpolating either into a `-c` shell
-  // string, so no value here is parsed as shell command text.
   return spawnSync('bash', [validationRunner, domain], { encoding: 'utf8' });
 }
 
@@ -109,8 +106,6 @@ test('the app entrypoint re-execs under an init when it runs as PID 1', (t) => {
   assert.equal(asPid1.status, 0, asPid1.stderr);
   assert.equal(asPid1.stdout.trim(), `init: -- ${entrypoint} api`);
 
-  // Not PID 1 (already under an init): no re-exec, so the fake init is
-  // never reached and the script proceeds to its own dispatch.
   const notPid1 = spawnSync('sh', [entrypoint, 'no-such-service'], {
     encoding: 'utf8',
     env: { ...process.env, ROOMOTE_INIT_BIN: fakeInit },
@@ -125,7 +120,6 @@ const readDeployFile = (path) =>
   readFileSync(resolve(deployRoot, path), 'utf8');
 
 test('the installer defaults to this distribution', (t) => {
-  // An unsupported kernel makes the installer stop before it touches the host.
   const fakeBin = mkdtempSync(resolve(tmpdir(), 'roomote-installer-'));
   t.after(() => rmSync(fakeBin, { recursive: true, force: true }));
   const fakeUname = resolve(fakeBin, 'uname');
@@ -214,8 +208,6 @@ test('the deployer requires an image tag before it changes anything', (t) => {
   const envFile = resolve(workDir, 'customer.env');
   writeFileSync(envFile, '');
 
-  // Without a token the script can never reach Terraform, even if the version
-  // check regresses.
   const env = { ...process.env, ROOMOTE_DEPLOY_STATE_DIR: workDir };
   delete env.ROOMOTE_VERSION;
   delete env.DIGITALOCEAN_TOKEN;
@@ -253,8 +245,6 @@ test('the deployer requires an image tag before it changes anything', (t) => {
 });
 
 test('every Compose file passes the upstream service opt-ins to the app', () => {
-  // These files use no env_file, so a variable without a line here never
-  // reaches the containers.
   for (const path of [
     'compose/docker-compose.prod.yml',
     'coolify/docker-compose.yaml',
@@ -270,8 +260,6 @@ test('every Compose file passes the upstream service opt-ins to the app', () => 
     }
   }
 
-  // Only these files can run a development or preview app environment, where
-  // the Ping endpoint also needs the force flag.
   for (const path of [
     'compose/docker-compose.prod.yml',
     '../docker-compose.self-host.yml',
@@ -459,7 +447,6 @@ esac
   assert.equal(published.stdout, 'develop\n');
   assert.equal(published.stderr, '');
 
-  // No candidate baseline at all needs neither a lookup nor a warning.
   const none = resolveBaseline('', 'ghcr.io/example/roomote-app:', 'denied');
   assert.equal(none.status, 0, none.stderr);
   assert.equal(none.stdout, '\n');
@@ -474,8 +461,6 @@ esac
     /^::warning::ghcr\.io\/example\/roomote-worker:develop is not published/m,
   );
 
-  // GHCR answers "denied" both for a package that does not exist yet and for
-  // one this token may not read, so the warning must name both causes.
   for (const error of [
     'Get "https://ghcr.io/v2/example/roomote-worker/manifests/develop": denied',
     'unauthorized: authentication required',
@@ -499,7 +484,6 @@ esac
   assert.match(outage.stderr, /503 Service Unavailable/);
 });
 
-// The same rules live in the installer and in the host CLI, which ships alone.
 const scriptFunction = (path, name) => {
   const source = readDeployFile(path).match(
     new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$`, 'm'),
@@ -510,8 +494,6 @@ const scriptFunction = (path, name) => {
 
 const distributionSite = 'https://kongyo2.github.io/Roomote';
 
-// Logs every URL and answers only the ones listed in AVAILABLE_URLS with the
-// URL itself, or with LATEST_VERSION for a version pointer.
 const fakeCurl = `#!/usr/bin/env bash
 set -euo pipefail
 output=/dev/stdout
@@ -592,7 +574,6 @@ fetch_base_for_repo "$1"`,
       ['Some-Org/My.Fork', '', 'https://some-org.github.io/My.Fork'],
       [distributionRepository, 'https://mirror.test', 'https://mirror.test'],
       ['RooCodeInc/Roomote', 'https://mirror.test', 'https://mirror.test'],
-      // Not an owner/name pair: no site, so only GitHub is asked.
       ['example.com/x/../y', '', ''],
       ['no-slash', '', ''],
     ]) {
@@ -699,7 +680,6 @@ fetch_deploy_file '${distributionRepository}' "$fetch_ref" deploy/caddy/Caddyfil
       ['develop-xyz', [site('develop'), github('develop')]],
       ['missing-tag', [site('develop'), github('develop')]],
     ]) {
-      // Each place answers in turn; the ones before it answer 404.
       for (const [index, url] of urls.entries()) {
         const result = host.run(['-c', script, 'test', version, target], {
           available: [url],
@@ -730,7 +710,6 @@ fetch_deploy_file '${distributionRepository}' "$fetch_ref" deploy/caddy/Caddyfil
   }
 });
 
-// "Nothing was changed" is true only for a guard that runs before any write.
 const assertBeforeFirstWrite = (guard) => {
   const source = readDeployFile('install.sh');
   const firstWrite = source.indexOf('log "Writing deployment files to');
@@ -789,10 +768,8 @@ echo passed`,
   assert.equal(port.status, 1);
   assert.match(port.stderr, /port 80 is already in use/);
 
-  // A running source checkout also holds the ports; its message must win.
   for (const env of [
     { VOLUME: '1' },
-    // An external database, and a stack that was taken down.
     { OTHER_VOLUMES: 'roomote_minio_data' },
     { CONTAINERS: 'abc', PORT_IN_USE: '1' },
   ]) {
@@ -855,7 +832,6 @@ echo passed`,
     ['', distributionRepository, distributionNamespace],
     [forkEnv, distributionRepository, distributionNamespace],
     [upstreamEnv, 'RooCodeInc/Roomote', 'roocodeinc'],
-    // The same namespace to Compose, after an edit by hand.
     ...['"kongyo2"', "'kongyo2'", 'kongyo2\r', ' "kongyo2" \r'].map((value) => [
       `IMAGE_NAMESPACE=${value}\n`,
       distributionRepository,
@@ -866,7 +842,6 @@ echo passed`,
     assert.equal(result.status, 0, result.stderr);
   }
 
-  // Following the hint must change neither the release nor the registry.
   for (const [extraEnv, options] of [
     ['', ''],
     ['ROOMOTE_VERSION=v1.25.3\nIMAGE_REGISTRY=ghcr.io\n', ' --version v1.25.3'],
@@ -909,7 +884,6 @@ echo passed`,
     ),
   );
 
-  // A named version must not silently become the newest one.
   const toUpstream = check(
     forkEnv,
     'RooCodeInc/Roomote',
@@ -967,7 +941,6 @@ test('an installer rerun loads a changed Caddyfile', (t) => {
   )?.[0];
   const start = installer.match(/^log "Starting Roomote"\n[\s\S]*?^fi$/m)?.[0];
   assert.ok(fetchCaddyfile && start, 'install.sh must compare the Caddyfile');
-  // Run below for real, so it must not reach the lines that install the command.
   assert.doesNotMatch(fetchCaddyfile, /\/usr\/local/);
   const installRoot = resolve(host.workDir, 'install');
   const target = resolve(installRoot, 'caddy/Caddyfile');
@@ -981,7 +954,6 @@ test('an installer rerun loads a changed Caddyfile', (t) => {
     [null, false],
     ['new\n', false],
     ['old\n', true],
-    // The run that brings the new file fails, and the next one finds it there.
     ['old\n', false, 1],
     [undefined, true],
     [undefined, false],
@@ -1060,7 +1032,6 @@ test('downloads do not follow a redirect to http', () => {
       '\ncurl() { command curl --proto-redir =https "$@"; }\n',
     );
     assert.notEqual(wrapper, -1, `${path} must restrict redirects`);
-    // `command -v curl` would find the function instead of the program.
     assert.ok(
       source.lastIndexOf('command -v curl') < wrapper &&
         source.lastIndexOf('for command in docker curl') < wrapper,
@@ -1120,13 +1091,11 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
     upgrade.stdout,
     /Moving from develop-11111111 to develop-22222222, which is named/,
   );
-  // There was no Caddyfile before, so Caddy has just read this one.
   assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
   let saved = readFileSync(envFile, 'utf8');
   assert.match(saved, /^ROOMOTE_VERSION=develop-22222222$/m);
   assert.match(saved, /^ROOMOTE_PREVIOUS_VERSION=develop-11111111$/m);
 
-  // The older build has left the site and its short commit id is not served.
   const rollback = roomote(['rollback'], {
     available: paths.map(
       (path) =>
@@ -1144,7 +1113,6 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
   saved = readFileSync(envFile, 'utf8');
   assert.match(saved, /^ROOMOTE_VERSION=develop-11111111$/m);
 
-  // The same version again brings the same Caddyfile.
   const repeat = (env) =>
     roomote(['upgrade', 'develop-11111111', '--skip-backup'], {
       available: paths.map(
@@ -1157,7 +1125,6 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
   assert.equal(repeated.status, 0, repeated.stderr);
   assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
 
-  // A run that fails to start leaves the new file to the next one.
   writeFileSync(resolve(installRoot, 'caddy/Caddyfile'), 'old\n');
   assert.equal(repeat({ UP_STATUS: '1' }).status, 1);
   assert.doesNotMatch(readFileSync(dockerLog, 'utf8'), /restart/);
@@ -1209,7 +1176,6 @@ test('an upgrade looks for its images before the backup stops anything', (t) => 
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(resolve(installRoot, name), content);
   }
-  // The backup's first step fails, which is enough to see that it began.
   host.addCommand(
     'docker',
     `#!/bin/sh
@@ -1257,7 +1223,6 @@ exit 1
     assert.equal(existsSync(resolve(installRoot, 'backups')), false);
   }
 
-  // No answer is not a missing image: the daemon can have another connection.
   const offline = upgrade(
     'develop-22222222',
     'roomote-app:develop-22222222',

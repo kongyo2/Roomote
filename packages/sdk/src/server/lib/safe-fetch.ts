@@ -889,7 +889,6 @@ export async function fetchPublicUrl(
   return fetchPublicUrlInternal(target, options);
 }
 
-/** @internal Controlled-fixture hook; product callers must use fetchPublicUrl. */
 export async function fetchPublicUrlForTesting(
   target: string | URL,
   options: PublicUrlFetchInternalOptions,

@@ -10,7 +10,6 @@ const destination = new URL(
   import.meta.url,
 );
 const prepared = await prepareExamples({ cwd });
-// Shared questions occur in every packet; store each distinct question once.
 const questionSets = [];
 const indexes = new Map();
 const examples = prepared.examples.map((example) => ({

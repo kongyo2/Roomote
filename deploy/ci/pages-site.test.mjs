@@ -13,9 +13,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 
-// Runs the real build-site.sh against a temporary git repository. Only the
-// registry, asked through curl, is replaced.
-
 const deployRoot = resolve(import.meta.dirname, '..');
 const buildScript = join(deployRoot, 'pages/build-site.sh');
 const landingPage = readFileSync(join(deployRoot, 'pages/index.html'), 'utf8');
@@ -79,7 +76,6 @@ function fixture(t) {
   writeFileSync(join(root, 'private'), '');
   writeFileSync(join(root, 'published'), '');
 
-  // Every call gets a later second: commits with equal dates have no order.
   let clock = Date.parse('2026-01-01T00:00:00Z') / 1000;
   const git = (...args) => {
     clock += 1;
@@ -114,7 +110,6 @@ function fixture(t) {
     mkdirSync(dirname(join(repository, path)), { recursive: true });
     writeFileSync(join(repository, path), content);
   };
-  // Every file names the commit it belongs to.
   const commit = (label, { installerSite = true } = {}) => {
     for (const path of mirrored) write(path, `${path} of ${label}\n`);
     write('deploy/install.sh', `install of ${label}\n`);
@@ -286,7 +281,6 @@ test('waits for a build that contains the installer site', (t) => {
   );
   assert.equal(existsSync(output), false);
 
-  // A rehearsal serves unmerged files under the published tag.
   const rehearsal = build({ env: { SITE_FILES_REF: after } });
   assert.equal(rehearsal.status, 0, rehearsal.stderr);
   assert.equal(site('latest-version'), `${tagOf(before)}\n`);
@@ -320,7 +314,6 @@ test('refuses unsafe arguments and an output directory with files', (t) => {
   assert.match(result.stderr, /::error::.* is not empty/);
   assert.deepEqual(readdirSync(output), ['keep']);
 
-  // mktemp -d and a local server are enough to try the site.
   const empty = join(root, 'empty');
   mkdirSync(empty);
   const local = build({

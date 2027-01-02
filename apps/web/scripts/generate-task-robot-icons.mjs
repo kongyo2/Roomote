@@ -1,13 +1,3 @@
-// Writes public/task-robots/robot-NNN.png from task-robot-avatars/agent-NN.svg.
-// Run by hand with `pnpm --filter @roomote/web task-robot:icons`.
-//
-// The animated versions in public/task-robots/animated/ are committed as built,
-// and this script leaves them alone. Each robot-NNN.webp was made from the
-// 512px animated original of the same agent with:
-//   sharp(original, { animated: true })
-//     .resize(96, 96)
-//     .webp({ quality: 80 })
-//     .toFile(output)
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

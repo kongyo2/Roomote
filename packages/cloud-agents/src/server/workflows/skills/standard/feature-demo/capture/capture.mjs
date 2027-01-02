@@ -1,21 +1,3 @@
-// Capture runner: drives agent-browser through a demo script, records a
-// cursorless video, and emits the timeline the Remotion renderer consumes.
-// Runs inside the worker sandbox (agent-browser + ffmpeg present).
-//
-// Two ideas make the output polished:
-// 1. The runner performs the real interactions AND logs, for the same clock,
-//    where the (synthetic) cursor is and when clicks land.
-// 2. The NARRATIVE drives the visuals: each captioned beat holds for as long
-//    as its line takes to speak (the real clip duration when narration was
-//    synthesized before capture; an estimated speaking time for the caption
-//    text otherwise), and the runner stamps each clip's start as its visual
-//    settles. Nothing needs retiming afterwards.
-//
-// Usage: SCRIPT=/path/to/demo-script.json OUT_DIR=/tmp/feature-demo/work \
-//          node capture.mjs
-// Reads narration.json (written by build-narration.mjs before capture) from
-// the script's directory when present. See SKILL.md for the schema.
-
 import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -56,7 +38,6 @@ if (unsupportedBeat) {
 
 const VIEWPORT = script.viewport || { w: 1280, h: 800 };
 const FPS = script.fps === undefined ? 30 : script.fps;
-// VP8 can backpressure high-rate capture; native H.264 keeps the pipe moving.
 const RAW_PATH = `${OUT_DIR}/raw.${FPS > 30 ? 'mp4' : 'webm'}`;
 
 if (!Number.isInteger(FPS) || FPS < 1 || FPS > 60) {
@@ -64,8 +45,6 @@ if (!Number.isInteger(FPS) || FPS < 1 || FPS > 60) {
   process.exit(1);
 }
 
-// Narration manifest (pre-capture synthesis). Optional: without it the demo
-// is captions-only and lines are paced by estimated speaking time.
 const NARRATION_PATH =
   process.env.NARRATION || `${dirname(SCRIPT_PATH)}/narration.json`;
 const narration = existsSync(NARRATION_PATH)
@@ -82,11 +61,8 @@ if (narration && narration.clips.length !== captionedBeatCount) {
   process.exit(1);
 }
 
-// Breathing room after a line ends before the next beat's motion begins.
 const LINE_GAP = 0.35;
 
-// Estimated speaking time for captions-only pacing: ~2.8 words/second,
-// clamped so terse lines still get a beat and very long ones don't stall.
 function estimateSpokenSeconds(text) {
   const words = String(text).trim().split(/\s+/).length;
   return Math.min(10, Math.max(1.8, words / 2.8));
@@ -101,12 +77,9 @@ const ab = (...args) =>
 const sleep = (ms) => execFileSync('sleep', [String(ms / 1000)]);
 
 let t0 = 0;
-const now = () => (Date.now() - t0) / 1000; // seconds since record start
+const now = () => (Date.now() - t0) / 1000;
 
 function rect(sel) {
-  // The selector travels into the page-eval as base64 so no selector bytes
-  // are ever interpolated into code; the alphabet check makes that a hard
-  // guarantee rather than an encoding assumption.
   const selB64 = Buffer.from(String(sel), 'utf8').toString('base64');
   if (!/^[A-Za-z0-9+/=]*$/.test(selB64)) {
     throw new Error(`unencodable selector: ${sel}`);
@@ -133,19 +106,11 @@ const timeline = {
   cursorKeys: [{ t: 0, v: { x: 0.5, y: 1.1 } }],
   clicks: [],
   captions: [],
-  // Optional declarative caption styling from the demo script (position,
-  // accent, pill, sizeScale); the renderer merges it over preset defaults.
   ...(script.captionStyle ? { captionStyle: script.captionStyle } : {}),
 };
 
-// Narrative pacing state: which line is next, and when the previous one
-// finishes, so consecutive lines never overlap even if beats land early.
 let lineIndex = 0;
 let prevLineEnd = 0;
-// Track the cursor so motion can be bracketed by a hold key: the renderer
-// eases between consecutive keys, so without a hold at motion start the
-// synthetic cursor would drift toward the next target through every wait,
-// hold, and scroll in between while the real mouse is stationary.
 let curCursor = { x: 0.5, y: 1.1 };
 const pushCursorMove = (startT, endT, target) => {
   timeline.cursorKeys.push({ t: startT, v: curCursor });
@@ -155,17 +120,10 @@ const pushCursorMove = (startT, endT, target) => {
 
 async function run() {
   mkdirSync(OUT_DIR, { recursive: true });
-  // Fully stop any existing agent-browser daemon before recording. `close`
-  // (alias quit/exit) tears the daemon down; `close --all` alone only clears
-  // sessions. This gives `record start` a clean slate so the beats and the
-  // recorder share one page.
   try {
     ab('close');
   } catch {
-    // no active daemon is fine
   }
-  // Native recording attaches to the active page and preserves wall-clock
-  // holds without injecting animation into the product.
   let recording = false;
   try {
     ab('open', script.url);
@@ -174,7 +132,7 @@ async function run() {
     recording = true;
 
     t0 = Date.now();
-    sleep(300); // let the first frames settle
+    sleep(300);
 
     for (const beat of script.beats) {
       if (beat.a === 'hold' || beat.a === 'wait') {
@@ -184,16 +142,13 @@ async function run() {
 
       if (beat.a === 'scrollTo') {
         ab('scrollintoview', beat.sel);
-        sleep(beat.ms ?? 650); // let the scroll settle (shows in the recording)
+        sleep(beat.ms ?? 650);
         continue;
       }
 
       if (beat.a === 'show') {
-        // The default narrated move: scroll the subject into view and speak
-        // over it with the camera wide. No cursor glide is needed for a
-        // non-interactive beat.
         ab('scrollintoview', beat.sel);
-        sleep(beat.settleMs ?? 600); // scroll settles on screen
+        sleep(beat.settleMs ?? 600);
         const settled = now();
 
         if (beat.caption) {
@@ -229,8 +184,6 @@ async function run() {
         const c = centerNorm(rect(beat.sel));
         const t = now();
         timeline.clicks.push({ t, at: c });
-        // Give the pointer a short bracketed hop when it is not already on the
-        // target while preserving the interaction cue.
         if (curCursor.x !== c.x || curCursor.y !== c.y) {
           pushCursorMove(Math.max(0, t - 0.25), t, c);
         }
@@ -275,19 +228,14 @@ async function run() {
       try {
         ab('record', 'stop');
       } catch {
-        // Preserve the capture error; still attempt to close the browser.
       }
     }
     try {
       ab('close');
     } catch {
-      // Preserve the capture error if browser cleanup also fails.
     }
   }
 
-  // Honest-state gate: a recording much shorter than the interaction means
-  // the screencast stalled and
-  // the demo would be garbage. Fail loudly instead of shipping it.
   const recordedSeconds = parseFloat(
     execFileSync('ffprobe', [
       '-v',
@@ -318,7 +266,6 @@ async function run() {
     );
   }
 
-  // Convert ordinary WebM; remux native high-FPS H.264 without resampling.
   execFileSync(
     'ffmpeg',
     [
@@ -337,9 +284,6 @@ async function run() {
 
   writeFileSync(`${OUT_DIR}/timeline.json`, JSON.stringify(timeline, null, 2));
   if (narration) {
-    // Clip start times are now stamped at the moments their visuals settled;
-    // this manifest plus the vo/ mp3s next to the script is everything the
-    // renderer needs.
     writeFileSync(
       `${OUT_DIR}/narration.json`,
       JSON.stringify(narration, null, 2),

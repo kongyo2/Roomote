@@ -39,7 +39,6 @@ describe('brand assets', () => {
     expect((await image.stats()).isOpaque).toBe(true);
   });
 
-  // Consumers mask or invert these files, so a fixed colour would break them.
   it.each(['logos/r.svg', 'logos/roomote-wordmark.svg'])(
     '%s has one colour, taken from its context',
     async (file) => {

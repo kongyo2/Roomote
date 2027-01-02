@@ -19,10 +19,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 
-// Runs the real migrate.sh, the real host CLI of this repository and an
-// unmodified copy of upstream's v1.25.3 host CLI (fixtures/roomote-v1.25.3)
-// against a temporary root. Only docker, curl, df and systemctl are replaced.
-
 const deployRoot = resolve(import.meta.dirname, '..');
 const migrateScript = resolve(deployRoot, 'migrate.sh');
 const readDeployFile = (path) =>
@@ -102,8 +98,6 @@ case "$url" in
 esac
 `;
 
-// What Compose does: its own handlers replace the ignored signals it inherits.
-// The signal goes to the whole process group, as from a terminal.
 const signalDuringStart = `
 for (const name of ['SIGINT', 'SIGTERM']) process.on(name, () => process.exit(130));
 process.kill(-process.argv[1], 'SIG' + process.argv[2]);
@@ -272,7 +266,6 @@ function createHost(t, { env = upstreamEnv } = {}) {
       const result = spawnSync(file, rest, {
         encoding: 'utf8',
         timeout: 60_000,
-        // No controlling terminal, also when a developer runs the tests.
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
@@ -292,7 +285,6 @@ function createHost(t, { env = upstreamEnv } = {}) {
       });
       return { ...result, output: `${result.stdout}${result.stderr}` };
     },
-    // The documented form: the script on standard input, output on a terminal.
     runOnTerminal: (args, env) =>
       host.run([], env, [
         'script',
@@ -304,7 +296,6 @@ function createHost(t, { env = upstreamEnv } = {}) {
   return host;
 }
 
-// The deployment was never touched: no service stopped or started.
 function assertUntouched(host, before, result) {
   assert.notEqual(result.status, 0, result.output);
   assert.equal(host.snapshot(), before);
@@ -323,7 +314,6 @@ const forkRelease = {
   version: forkVersion,
 };
 
-// Last of all, and with Caddy restarted so that it reads the restored file.
 function assertOldReleaseStarted(
   host,
   { namespace, version } = upstreamRelease,
@@ -437,7 +427,6 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   assert.equal(host.read('docker-compose.prod.yml'), forkFiles[composeFile]);
   assert.match(host.snapshot(), /^\.env 600 /);
 
-  // Saved before anything changed, in an order that never risks data.
   const log = host.log();
   const order = [
     'roomote-worker:develop-4db204e6',
@@ -451,7 +440,6 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
     'docker stop -t 30 roomote-worker-1 roomote-worker-1-docker\n',
   );
   assert.ok(taskStop > firstStop && taskStop < order[1], log);
-  // Roomote removes the stopped container of a dead task by its name.
   const taskRename = log.search(
     /^docker rename roomote-worker-1 roomote-worker-1-stopped-\d+$/m,
   );
@@ -480,14 +468,11 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   for (const name of names.slice(0, 2)) {
     assert.equal(statSync(resolve(host.backups, name)).mode & 0o777, 0o600);
   }
-  // The CLI of the old release names the file under its temporary name.
   assert.ok(
     result.stdout.includes(`Backup complete: ${host.backups}/${names[0]}\n`),
   );
   assert.match(result.stdout, /Delete switch-\*.*they contain secrets/);
-  // The printed last-resort lines name files that exist.
   assert.ok(result.stdout.includes(`${saved}/roomote`));
-  // v1.25.3's restore leaves running tasks alone, so they are stopped first.
   assert.match(
     result.stdout,
     /service=controller \| xargs -r sudo docker stop\n.*name=roomote-worker- \| xargs -r sudo docker stop -t 30\n.*sudo install .*\n.*roomote restore /,
@@ -502,7 +487,6 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   assert.equal(again.status, 0);
   assert.match(again.stdout, /Nothing to do/);
 
-  // The pointer of the old distribution must not matter on the way back.
   const back = host.run(['--back', '--yes'], { POINTER: 'v9.9.9' });
   assert.equal(back.status, 0, back.output);
   assert.match(back.stdout, /Roomote now runs RooCodeInc\/Roomote v1\.25\.3/);
@@ -550,8 +534,6 @@ test('a target that migrates the database says that --back will be refused', (t)
     /v1\.25\.3 is running again[^]*may already have applied its new database/,
   );
 
-  // The failed attempt has migrated the database already. Its backup leads
-  // back, and the one of the next attempt does not.
   const env = { APPLIED: added };
   const bundles = () =>
     readdirSync(host.backups)
@@ -590,7 +572,6 @@ test('a target that migrates the database says that --back will be refused', (t)
   const back = host.run(['--back', '--yes', '--allow-newer-schema'], env);
   assert.equal(back.status, 0, back.output);
 
-  // Without the backup of the first attempt, no restore is offered.
   rmSync(first);
   const without = host.run(['--yes'], env);
   assert.equal(without.status, 0, without.output);
@@ -599,7 +580,6 @@ test('a target that migrates the database says that --back will be refused', (t)
 });
 
 test('the documented pipe works on a terminal with an old Compose', (t) => {
-  // Negative control: this setup does show the problem.
   const control = createHost(t);
   const direct = control.run([], {}, [
     'script',
@@ -668,7 +648,6 @@ for (const [name, env] of [
     const failed = host.run(['--back', '--yes'], env);
     assertRestored(host, before, failed, forkRelease);
 
-    // The record is still there, so that the way back can be tried again.
     const again = host.run(['--back', '--yes']);
     assert.equal(again.status, 0, again.output);
     assert.match(host.read('.env'), /^IMAGE_NAMESPACE=roocodeinc$/m);
@@ -716,7 +695,6 @@ test('the logs of a target that did not start are kept', (t) => {
   );
   assert.equal(statSync(savedLog()).mode & 0o777, 0o600);
 
-  // A failed backup does not replace any container.
   rmSync(host.backups, { recursive: true });
   const early = host.run(['--yes'], { FAIL_DUMP: '1' });
   assert.doesNotMatch(early.output, /failed-release/);
@@ -740,7 +718,6 @@ test('a finished backup is named after a failed switch', (t) => {
   const stoppedTasks =
     /is running again[^]*were not started again: roomote-worker-1-stopped-\d+ roomote-worker-1-docker-stopped-\d+\. /;
   assert.match(early.stderr, stoppedTasks);
-  // The copy of .env is there, even without a backup.
   assert.match(
     early.stderr,
     /files in \S+\/backups\/switch-[\d-]+ contain secrets\. Delete them/,
@@ -767,12 +744,10 @@ test('a finished backup is named after a failed switch', (t) => {
   assert.ok(existsSync(`${saved}/roomote`));
   assert.ok(broken.stderr.includes(`sudo install -m 755 ${saved}/roomote `));
 
-  // The next run knows it, too.
   const again = host.run(['--yes'], { FAIL_ALL_UP: '1' });
   assert.ok(again.stderr.includes(restore), again.stderr);
 });
 
-// Ctrl-C ends the tee of `migrate.sh 2>&1 | tee log` as well.
 for (const [name, terminal] of [
   ['with a terminal', true],
   ['without a terminal', false],
@@ -800,7 +775,6 @@ for (const [name, terminal] of [
       readdirSync(host.backups).find((entry) => entry.startsWith('switch-')),
     );
     const recovery = resolve(saved, 'recovery.log');
-    // What nobody could read on the terminal any more is kept there, too.
     assert.match(
       readFileSync(recovery, 'utf8'),
       /web-1 Starting[^]*v1\.25\.3 is running again[^]*contain secrets/,
@@ -815,7 +789,6 @@ for (const [name, terminal] of [
 
 test('a changed Caddyfile is loaded, and restored after a failure', (t) => {
   const host = createHost(t);
-  // Two switches within the same second need different directories.
   write(
     resolve(host.work, 'bin/date'),
     '#!/bin/sh\necho 2027-01-02-000000\n',
@@ -874,7 +847,6 @@ test('edits made after a killed switch are kept in a copy', (t) => {
     readdirSync(host.backups).filter((name) => name.startsWith('replaced-'));
   assert.deepEqual(copies(), []);
 
-  // Recovering is protected against signals, too.
   const result = host.run(['--yes', '--version', 'develop-12345678'], {
     SIGNAL_START: 'TERM',
   });
@@ -932,7 +904,6 @@ test('an unhealthy deployment is not switched unless asked to', (t) => {
   }
   const missing = host.run(['--yes'], { NO_CONTAINERS: '1' });
   assertUntouched(host, before, missing);
-  // minio-init runs once; its container may have been pruned.
   assert.match(missing.stderr, /not healthy: web \(no container\)\. Nothing/);
 
   const forced = host.run(['--check', '--skip-backup'], {
@@ -1001,7 +972,6 @@ test('a killed switch is put back by the next run', (t) => {
   assert.match(changed.stderr, /was changed afterwards \(now v1\.26\.0\)/);
   assert.doesNotMatch(host.log(), /up -d/);
 
-  // Half switched, and then stopped again before the next attempt.
   host.write(
     '.env',
     envBefore.replace(/^IMAGE_NAMESPACE=.*/m, 'IMAGE_NAMESPACE=kongyo2'),
@@ -1036,7 +1006,6 @@ test('tasks stopped by a killed switch are renamed before the old release starts
     assert.match(restored.stderr, /is running again/);
     const log = host.log();
     const names = [...log.matchAll(/^docker rename \S+ (\S+)$/gm)];
-    // A task that was not stopped after all keeps its name and keeps running.
     assert.equal(names.length, stopped ? 2 : 0, log);
     assert.equal(
       /These task containers were stopped/.test(restored.stderr),
@@ -1059,7 +1028,6 @@ test('the installed command does not finish a killed switch', (t) => {
   assert.equal(killed.signal, 'SIGKILL');
   assert.match(host.read('.env'), /^ROOMOTE_VERSION=v1\.25\.3$/m);
 
-  // A way back was interrupted, so this fork's command is still installed.
   const interrupted = host.snapshot();
   for (const args of [
     ['upgrade', forkVersion, '--skip-backup'],
@@ -1136,7 +1104,6 @@ test('an image that the backup cannot record is refused early', (t) => {
 test('a roomote command that cannot be replaced is refused early', (t) => {
   const host = createHost(t);
   const file = resolve(host.root, 'bin/roomote');
-  // Root ignores file modes, but not the immutable flag.
   if (process.getuid() === 0) {
     if (spawnSync('chattr', ['+i', file]).status !== 0) {
       t.skip('this file system has no immutable flag');
@@ -1152,7 +1119,6 @@ test('a roomote command that cannot be replaced is refused early', (t) => {
     assert.match(result.stderr, /bin\/roomote cannot be replaced/);
     assert.doesNotMatch(host.log(), / pull/);
   } finally {
-    // The temporary directory has to be removable again.
     if (process.getuid() === 0) spawnSync('chattr', ['-i', file]);
     else chmodSync(resolve(host.root, 'bin'), 0o755);
   }
@@ -1169,7 +1135,6 @@ test('nothing is started when an old file cannot be put back', (t) => {
     0o755,
   );
   for (const [env, started] of [
-    // The start after the backup, and the one that failed.
     [{ FAIL_UP: 'kongyo2' }, ['roocodeinc', 'kongyo2']],
     [{}, []],
   ]) {
@@ -1368,13 +1333,11 @@ for (const [name, args, env, message] of [
 test('the disk check counts only what is still needed', (t) => {
   const host = createHost(t);
   for (const [args, env] of [
-    // Two disks: each part has to fit on its own.
     [['--check'], { ...otherDisk, FREE_DOCKER_MB: '12900', FREE_MB: '2000' }],
     [
       ['--check', '--skip-backup'],
       { FREE_MB: '12900', MISSING_IMAGES: forkImages },
     ],
-    // Images that are already here, as on the way back.
     [['--check'], { FREE_MB: '2000' }],
     [['--check', '--skip-disk-check'], { FREE_MB: '1' }],
     [['--check', '--allow-newer-schema'], { APPLIED: '1999999999999' }],
@@ -1385,12 +1348,10 @@ test('the disk check counts only what is still needed', (t) => {
   const skipped = host.run(['--check', '--skip-backup']);
   assert.match(skipped.stdout, /Backup +SKIPPED/);
   assert.match(skipped.stdout, /Offline +a short restart\n/);
-  // A pruned old worker image has to be downloaded again for the backup.
   const worker = host.run(['--check'], {
     MISSING_IMAGES: `ghcr.io/roocodeinc/roomote-worker:${oldVersion}`,
   });
   assert.match(worker.stdout, /images need about 9600 MB/);
-  // Measured: the app image takes 2630 MB, so its share must not be smaller.
   const app = host.run(['--check'], {
     MISSING_IMAGES: `ghcr.io/kongyo2/roomote-app:${forkVersion}`,
   });
@@ -1406,7 +1367,6 @@ test('files come from GitHub when the site does not have them', (t) => {
     '--version',
     oldVersion,
   ]);
-  // Already there: nothing is fetched.
   assert.match(result.stdout, /Nothing to do/);
 
   assert.equal(host.run(['--yes']).status, 0);
@@ -1539,7 +1499,6 @@ test('hosts without an installer deployment are left alone', (t) => {
   assert.equal(lostEnv.status, 1);
   assert.match(lostEnv.stderr, /Put the file back from a backup/);
 
-  // A checkout can be in the installer's directory, too.
   host.write('docker-compose.self-host.yml', 'name: roomote\n');
   const inRoot = host.run(['--yes'], { CHECKOUT: host.root });
   assert.equal(inRoot.status, 1);

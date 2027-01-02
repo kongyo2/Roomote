@@ -395,10 +395,8 @@ export function compileTaskIntegrationToolApprovals(input: {
         ? 'deny'
         : mode === 'ask' || policyMode === 'ask'
           ? 'ask'
-          :
-            input.autoOn
-            ?
-              'allow'
+          : input.autoOn
+            ? 'allow'
             : undefined;
     if (!action) continue;
     const key = openCodeMcpToolKey(integrationId, toolName);

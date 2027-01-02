@@ -491,9 +491,7 @@ export class AzureClient implements ComputeProviderClient {
         signal: input.signal,
         abortMessage: `Purging detached logs before snapshotting Azure sandbox ${input.instanceId} was aborted`,
       },
-    ).catch(() => {
-      // Continue; stale logs are a hygiene issue, not a correctness one.
-    });
+    ).catch(() => {});
 
     const snapshot = (await this.request(
       'POST',

@@ -38,8 +38,6 @@ describe('illustration assets', () => {
     },
   );
 
-  // The character leans on the composer's edge, so a transparent last row
-  // would show as a gap.
   it('draws the Home picture down to its bottom edge', async () => {
     const { data, info } = await sharp(
       join(ASSET_DIRECTORY, 'welcome-peek.png'),

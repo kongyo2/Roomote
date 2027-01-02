@@ -280,7 +280,6 @@ function validateComposeShape(shape) {
           composeEnv.R_DISCORD_BOT_TOKEN,
         `${shape.name}: bullmq must receive R_DISCORD_BOT_TOKEN`,
       );
-      // Coolify uses platform magic vars that compose does not interpolate here.
       if (
         !shape.coolify &&
         'R_DISCORD_GATEWAY_SECRET' in (config.services.bullmq.environment ?? {})
@@ -686,8 +685,6 @@ assert(
 );
 
 const imageLocations = {
-  // List only files that directly declare or run each image. The remote
-  // backup/restore scripts delegate datastore operations to deploy/host/roomote.
   postgres: [
     'docker-compose.yml',
     'deploy/compose/docker-compose.prod.yml',
@@ -723,11 +720,6 @@ for (const [imageName, locations] of Object.entries(imageLocations)) {
   }
 }
 
-// The substring check above only proves the catalog image appears somewhere
-// in each file. The compose stacks also run minio-init, which bootstraps the
-// artifact bucket with the mc bundled in the minio image; pin both services
-// to exactly the catalog image so an edit cannot leave minio-init on a
-// different or unpinned client.
 for (const location of [
   'docker-compose.yml',
   'deploy/compose/docker-compose.prod.yml',
@@ -784,10 +776,6 @@ for (const directory of ['.github/workflows', '.github/actions']) {
   }
 }
 
-// The published roomote-minio image and the sandbox MinIO bootstrap must build
-// the same binary: one set of upstream pins (release, module version, Go
-// checksum-database sums, per-arch binary SHA-256), read from both files and
-// compared literally.
 {
   const dockerfile = read('.docker/minio/Dockerfile');
   const sandbox = read('apps/api/scripts/setup-sandbox-minio.ts');
@@ -825,7 +813,6 @@ for (const directory of ['.github/workflows', '.github/actions']) {
       `.docker/minio/Dockerfile: ${arg} must match apps/api/scripts/setup-sandbox-minio.ts (${value})`,
     );
   }
-  // The Go toolchain the sandbox script asserts is the one the image builds with.
   const goVersion = sandbox.match(/go version go([0-9.]+) linux/)?.[1];
   assert(goVersion, 'setup-sandbox-minio.ts: missing pinned Go version');
   assert(

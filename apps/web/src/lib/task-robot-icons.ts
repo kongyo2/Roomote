@@ -61,8 +61,7 @@ export function resolveTaskRobotIconId({
   const slot =
     orderedIndex >= 0
       ? orderedIndex % TASK_ROBOT_ICON_COUNT
-      :
-        hashString(`${canonicalSessionId}:${taskId}`) % TASK_ROBOT_ICON_COUNT;
+      : hashString(`${canonicalSessionId}:${taskId}`) % TASK_ROBOT_ICON_COUNT;
 
   return formatIconId(permutation[slot]!);
 }

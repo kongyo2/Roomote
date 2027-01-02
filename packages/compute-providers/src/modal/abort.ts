@@ -91,9 +91,7 @@ export async function raceWithAbort<T>(options: {
     promise.then(
       (value) => {
         if (settled || signal.aborted) {
-          Promise.resolve(onLateResolve?.(value)).catch(() => {
-            // Callers log late cleanup failures.
-          });
+          Promise.resolve(onLateResolve?.(value)).catch(() => {});
           return;
         }
 
@@ -103,9 +101,7 @@ export async function raceWithAbort<T>(options: {
       },
       (error) => {
         if (settled || signal.aborted) {
-          Promise.resolve(onLateReject?.(error)).catch(() => {
-            // Callers log late cleanup failures.
-          });
+          Promise.resolve(onLateReject?.(error)).catch(() => {});
           return;
         }
 

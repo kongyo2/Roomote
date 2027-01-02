@@ -1,16 +1,8 @@
-// Post-capture trim. With narration synthesized BEFORE capture, the runner
-// paces every beat to its line and stamps clip starts as they land, so no
-// retiming is needed here — the only remaining job is cutting the dead
-// opening hold (page-load settle) so the demo starts immediately. Cursor,
-// caption, click, and clip times shift together with the video's startFrom.
-//
-// Usage: WORK_DIR=/tmp/feature-demo/work node fit-timing.mjs
-
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const WORK_DIR = process.env.WORK_DIR || '/tmp/feature-demo/work';
 
-const INTRO_SECONDS = 1.2; // what survives of the opening hold
+const INTRO_SECONDS = 1.2;
 
 const timelinePath = `${WORK_DIR}/timeline.json`;
 const narrationPath = `${WORK_DIR}/narration.json`;
@@ -19,8 +11,6 @@ const narration = existsSync(narrationPath)
   ? JSON.parse(readFileSync(narrationPath, 'utf8'))
   : null;
 
-// The first visible action is the earlier of the first caption/line start
-// and the first cursor motion key after t=0.
 const firstMotion = Math.min(
   ...timeline.captions.map((c) => c.start),
   ...timeline.cursorKeys.filter((k) => k.t > 0).map((k) => k.t),
@@ -36,7 +26,6 @@ function shiftKeys(keys) {
   for (const key of keys) {
     const t = key.t - trim;
     if (t < 0) {
-      // keep at most one pre-zero key as the t=0 anchor
       const anchored = { ...key, t: 0 };
       if (out.length > 0 && out[out.length - 1].t === 0) {
         out[out.length - 1] = anchored;

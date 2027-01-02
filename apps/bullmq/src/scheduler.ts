@@ -113,30 +113,25 @@ async function createJobs(queue: Queue): Promise<void> {
     );
   }
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.Heartbeat,
-    { every: 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.Heartbeat, {
+    every: 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.SleepCheck,
-    { every: 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.SleepCheck, {
+    every: 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.StandbyRetention,
-    { every: 5 * 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.StandbyRetention, {
+    every: 5 * 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.RefreshSnapshots,
-    { every: 24 * 60 * 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.RefreshSnapshots, {
+    every: 24 * 60 * 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.RebuildRetiredSnapshots,
-    { every: 5 * 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.RebuildRetiredSnapshots, {
+    every: 5 * 60 * 1000,
+  });
 
   await queue.upsertJobScheduler(
     'vulnerability_watch' satisfies ScheduledAutomationJobName,
@@ -192,45 +187,38 @@ async function createJobs(queue: Queue): Promise<void> {
     { every: 60 * 60 * 1000 },
   );
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.CustomAutomations,
-    { every: 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.CustomAutomations, {
+    every: 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.PullRequestAnalyticsSync,
-    { every: 15 * 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.PullRequestAnalyticsSync, {
+    every: 15 * 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.InstancePing,
-    { every: 24 * 60 * 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.InstancePing, {
+    every: 24 * 60 * 60 * 1000,
+  });
 
   await queue.upsertJobScheduler(
     ScheduledJobName.PrReviewNotificationDispatch,
     { every: 60 * 1000 },
   );
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.WebhookCleanup,
-    { every: 24 * 60 * 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.WebhookCleanup, {
+    every: 24 * 60 * 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.BrainOutboxDrain,
-    { every: 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.BrainOutboxDrain, {
+    every: 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.BrainCollectors,
-    { every: 15 * 60 * 1000 },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.BrainCollectors, {
+    every: 15 * 60 * 1000,
+  });
 
-  await queue.upsertJobScheduler(
-    ScheduledJobName.BrainMaintenance,
-    { pattern: '0 7 * * *' },
-  );
+  await queue.upsertJobScheduler(ScheduledJobName.BrainMaintenance, {
+    pattern: '0 7 * * *',
+  });
 
   await queue.upsertJobScheduler(ScheduledJobName.SessionsReconcile, {
     every: 60 * 1000,

@@ -86,7 +86,6 @@ test('the built directory is the one that is deployed', () => {
     step.uses?.startsWith('actions/checkout@'),
   );
   assert.equal(checkout.with.ref, 'develop');
-  // build-site.sh looks at the newest 50 commits.
   assert.ok(checkout.with['fetch-depth'] >= 50);
 
   const upload = job.steps.find((step) =>
@@ -102,7 +101,6 @@ test('the built directory is the one that is deployed', () => {
 });
 
 test('a wrong Pages source stops the run and names the setting', (t) => {
-  // The fake applies the real filter to a canned API answer.
   const check = (answer) =>
     runStep(t, 'Check the Pages source', {
       fakes: {
@@ -139,7 +137,6 @@ test('the run succeeds only when the live site serves every built file', (t) => 
     runStep(t, 'Verify the live site', {
       fakes: {
         sleep: 'echo >>sleeps\n',
-        // Serves live/, or _site/ after FAKE_DELAY waits.
         curl: `url="\${!#}"
 root=live
 [ "$(wc -l <sleeps)" -lt "$FAKE_DELAY" ] || root=_site

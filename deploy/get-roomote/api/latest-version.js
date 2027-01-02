@@ -1,8 +1,5 @@
 const { REPO, fetchGitHub } = require('./_github');
 
-// Newest-first by numeric version parts; a plain release outranks a
-// pre-release suffix on the same version (v1.2.3 > v1.2.3-rc1). GitHub's
-// /tags listing is not guaranteed newest-first, so the fallback sorts.
 function compareTagsDesc(a, b) {
   const parse = (name) =>
     name.replace(/^v/, '').split('-')[0].split('.').map(Number);
@@ -15,9 +12,6 @@ function compareTagsDesc(a, b) {
   return (a.includes('-') ? 1 : 0) - (b.includes('-') ? 1 : 0);
 }
 
-// Returns the newest release tag as plain text (e.g. "v0.3.0"), mirroring the
-// resolve_latest_version fallback order in deploy/install.sh: the latest
-// GitHub release first, then the newest v* tag.
 module.exports = async (req, res) => {
   const headers = { accept: 'application/vnd.github+json' };
   let tag = '';

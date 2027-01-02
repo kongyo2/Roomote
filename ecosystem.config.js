@@ -61,22 +61,14 @@ const defaultEnv = {
   DEFAULT_COMPUTE_PROVIDER: process.env.DEFAULT_COMPUTE_PROVIDER || 'docker',
   DOCKER_WORKER_IMAGE:
     process.env.DOCKER_WORKER_IMAGE || 'roomote-worker:local',
-  // Host arch, so Apple Silicon dev machines run the worker natively.
   DOCKER_WORKER_PLATFORM:
     process.env.DOCKER_WORKER_PLATFORM ||
     (process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64'),
   R_PUBLIC_URL: publicUrl,
   R_APP_URL: publicUrl,
-  // Hosted workers cannot reach the host-local MinIO port. The local Caddy
-  // edge proxies signed bucket paths, so use the public edge for presigned
-  // artifact URLs unless the operator configured a separate reachable store.
   S3_PRESIGN_ENDPOINT: s3PresignEndpoint,
-  // Set by `pnpm dev` to `<public-url>/_roomote-api` so workers on hosted
-  // compute providers reach the API through the Caddy dev edge, matching
-  // the deployed TRPC_URL contract.
   TRPC_URL: process.env.TRPC_URL,
 
-  // GitHub app credentials:
   R_GITHUB_APP_SLUG: process.env.R_GITHUB_APP_SLUG,
   R_GITHUB_APP_ID: process.env.R_GITHUB_APP_ID,
   R_GITHUB_APP_PRIVATE_KEY: process.env.R_GITHUB_APP_PRIVATE_KEY,
@@ -84,7 +76,6 @@ const defaultEnv = {
   R_GITHUB_CLIENT_SECRET: process.env.R_GITHUB_CLIENT_SECRET,
   R_GITHUB_WEBHOOK_SECRET: process.env.R_GITHUB_WEBHOOK_SECRET,
 
-  // Slack app credentials:
   SLACK_APP_ID: process.env.SLACK_APP_ID,
   R_SLACK_CLIENT_ID: process.env.R_SLACK_CLIENT_ID,
   R_SLACK_CLIENT_SECRET: process.env.R_SLACK_CLIENT_SECRET,
@@ -92,11 +83,9 @@ const defaultEnv = {
   SLACK_AUTH_URI: publicUrl ? `${publicUrl}/api/slack/auth` : undefined,
   R_SLACK_SIGNING_SECRET: process.env.R_SLACK_SIGNING_SECRET,
 
-  // Discord bot credentials and the gateway-to-API authentication secret:
   R_DISCORD_BOT_TOKEN: process.env.R_DISCORD_BOT_TOKEN,
   R_DISCORD_GATEWAY_SECRET: process.env.R_DISCORD_GATEWAY_SECRET,
 
-  // Linear app credentials:
   R_LINEAR_CLIENT_ID: process.env.R_LINEAR_CLIENT_ID,
   R_LINEAR_CLIENT_SECRET: process.env.R_LINEAR_CLIENT_SECRET,
   R_LINEAR_REDIRECT_URI: publicUrl
@@ -140,9 +129,6 @@ const apps = [
     env: {
       ...env,
       PORT: String(localPorts.web),
-      // Dev login requires an explicit opt-in on top of the development app
-      // env. `pnpm dev` is the intended local flow, so enable it here unless
-      // the operator overrides it.
       WEB_DEV_LOGIN_ENABLED: process.env.WEB_DEV_LOGIN_ENABLED || 'true',
     },
   }),

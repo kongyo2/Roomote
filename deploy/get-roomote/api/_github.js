@@ -1,5 +1,3 @@
-// Shared GitHub fetch helpers for the get.roomote.dev installer proxy.
-
 const REPO = process.env.ROOMOTE_REPO || 'RooCodeInc/Roomote';
 const DEFAULT_REF = process.env.ROOMOTE_DEFAULT_REF || 'develop';
 

@@ -86,7 +86,6 @@ function fixture(t, { clean = false, pending = false, resolved = {} } = {}) {
   for (const [path, text] of Object.entries(resolved)) write(path, text);
   const resolution = commit('reviewed resolution');
   git('push', 'origin', 'main', 'release/v1.1.0', 'reconcile/v1.1.0');
-  // Tooling stays on trusted checkout; reconciliation must never checkout a pinned tree.
   git('checkout', '-b', 'develop', base);
   const pr = (number, branch, baseBranch, head, baseSha) => ({
     number,

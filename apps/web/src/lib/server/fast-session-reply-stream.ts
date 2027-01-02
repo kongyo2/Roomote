@@ -49,10 +49,7 @@ function getSubscriber(): Redis {
     if (!event) return;
     for (const listener of listeners) listener(event);
   });
-  connection.on('error', () => {
-    // ioredis reconnects and resubscribes on its own; chunks missed
-    // meanwhile are covered by the persisted rows.
-  });
+  connection.on('error', () => {});
   subscriber = connection;
   return connection;
 }

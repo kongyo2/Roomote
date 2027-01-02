@@ -114,10 +114,7 @@ const config: KnipConfig = {
     },
   },
 
-  ignoreDependencies: [
-    'tailwindcss',
-    'tw-animate-css',
-  ],
+  ignoreDependencies: ['tailwindcss', 'tw-animate-css'],
 };
 
 export default config;

@@ -293,9 +293,7 @@ export async function docker(
         }
         resolve(stdout);
       });
-      child.stdin?.on('error', () => {
-        // The exit callback reports the real failure.
-      });
+      child.stdin?.on('error', () => {});
       child.stdin?.end(input);
     });
   } catch (error) {

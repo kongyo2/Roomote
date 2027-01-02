@@ -215,9 +215,7 @@ export class RoomoteController extends BaseController {
                 );
               }
             })
-            .catch(() => {
-              // Best-effort cancel observation; do not fail spawn on poll errors.
-            });
+            .catch(() => {});
         }, 2_000);
 
         try {

@@ -13,7 +13,6 @@ const outputDirectory = path.resolve(
   '../public/automation-icons',
 );
 
-// Each name is a file in kit-icons/.
 const kitIcons = [
   'battery-warning',
   'bell-electric',

@@ -1,8 +1,3 @@
-/**
- * Shared helpers for the Roomote single-product Changesets release scripts.
- * Root package name is `roomote`; workspace packages use `@roomote/*`.
- */
-
 import { execFileSync } from 'node:child_process';
 import {
   readdirSync,
@@ -31,10 +26,6 @@ export function listWorkspacePackageJsons(repoRoot) {
   return paths;
 }
 
-/**
- * Bump a semver string by the maximum of bump levels in entries.
- * Supports major|minor|patch only (no prerelease).
- */
 export function computeNextVersion(current, bumpLevels) {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-.*)?$/.exec(current);
   if (!match) {
@@ -60,10 +51,6 @@ export function computeNextVersion(current, bumpLevels) {
   return `${major}.${minor}.${patch}`;
 }
 
-/**
- * Parse pending Changeset markdown files (not README).
- * Returns [{ file, summary, audience, bumps: { [pkg]: 'major'|'minor'|'patch' } }]
- */
 export function parsePendingChangesets(repoRoot) {
   const dir = join(repoRoot, '.changeset');
   if (!existsSync(dir)) return [];
@@ -90,10 +77,6 @@ export function parsePendingChangesets(repoRoot) {
   return entries;
 }
 
-/**
- * Read the current product version: the root package.json version, falling
- * back to the first workspace package that carries one.
- */
 export function readCurrentProductVersion(repoRoot) {
   const rootPkg = readJson(join(repoRoot, 'package.json'));
   if (typeof rootPkg.version === 'string' && rootPkg.version) {
@@ -150,10 +133,6 @@ export function insertChangelogSection(existingChangelogMarkdown, newSection) {
   return next;
 }
 
-/**
- * Extract the markdown body for a given version heading from CHANGELOG.md.
- * Matches headings like `## 0.1.1` or `## v0.1.1`.
- */
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -449,10 +428,6 @@ export function buildChangelogSection(pending, nextVersion, date) {
   return lines.join('\n').trimEnd() + '\n';
 }
 
-/**
- * Add pending changeset summaries to an existing release section without
- * changing its summary or highlights.
- */
 export function amendChangelogSection(existing, pending, version) {
   pending = pending.filter((entry) => entry.audience !== 'internal-nightly');
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -571,10 +546,6 @@ export function applyProductVersion(repoRoot, options = {}) {
   return { previous, next, changesets: pending.map((entry) => entry.file) };
 }
 
-/**
- * Fold pending changesets into the current release section without changing
- * the product version. Used only before that version is promoted to main.
- */
 export function amendProductVersion(repoRoot) {
   const pending = parsePendingChangesets(repoRoot);
   if (pending.length === 0) return null;
@@ -597,10 +568,6 @@ export function amendProductVersion(repoRoot) {
   return { version, changesets: pending.map((entry) => entry.file) };
 }
 
-/**
- * Replace an unshipped current release with a new version while preserving its
- * release notes and folding in any newly pending changesets.
- */
 export function supersedeProductVersion(repoRoot, level, options = {}) {
   if (!['major', 'minor', 'patch'].includes(level)) {
     throw new Error(`Unsupported supersede level: ${level}`);

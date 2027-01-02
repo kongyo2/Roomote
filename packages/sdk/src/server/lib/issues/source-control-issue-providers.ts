@@ -221,9 +221,7 @@ const gitLabOperations: IssueProviderOperations = {
     });
   },
 
-  async assertPlainIssue() {
-    // GitLab issues and merge requests use separate number spaces.
-  },
+  async assertPlainIssue() {},
 };
 
 const giteaOperations: IssueProviderOperations = {

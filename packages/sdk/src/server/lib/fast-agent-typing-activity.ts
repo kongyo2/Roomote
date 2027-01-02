@@ -31,9 +31,7 @@ export function createFastAgentTypingActivity({
       .then(() => {
         if (!stopped && !paused) return sendTyping();
       })
-      .catch(() => {
-        // Typing is best effort; a provider failure must not fail the turn.
-      })
+      .catch(() => {})
       .finally(() => {
         inFlight = undefined;
         if (stopped || paused) return;

@@ -766,14 +766,13 @@ describe('WorkspaceManager git synchronization', () => {
 
   it('preserves local commits when the remote is empty in a reused workspace', async () => {
     mockEmptyRemoteResolution(executor.execute);
-    executor.execute
-      .mockResolvedValueOnce({
-        command: GIT_CHECK_LOCAL_COMMITS_COMMAND,
-        success: true,
-        duration: 5,
-        stdout: '0123456789abcdef0123456789abcdef01234567\n',
-        stderr: '',
-      });
+    executor.execute.mockResolvedValueOnce({
+      command: GIT_CHECK_LOCAL_COMMITS_COMMAND,
+      success: true,
+      duration: 5,
+      stdout: '0123456789abcdef0123456789abcdef01234567\n',
+      stderr: '',
+    });
 
     await syncRepositoryGitState({
       executor,

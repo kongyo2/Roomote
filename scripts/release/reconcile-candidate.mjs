@@ -31,7 +31,6 @@ export function reconciliationBody(
   return result;
 }
 
-// The injected runner is for deterministic tests; the CLI never accepts executable paths.
 export function reconcileCandidate(
   input,
   { cwd = process.cwd(), env = process.env, run = spawnSync } = {},
@@ -116,7 +115,6 @@ export function reconcileCandidate(
       if (git('rev-parse', `refs/remotes/origin/${branch}`) !== sha)
         throw new Error(`Remote pin drift: ${branch}`);
     }
-    // A tag is a shipment guard even when it points outside main's ancestry.
     if (
       git('tag', '--list', `v${version}`) ||
       git('ls-remote', '--tags', 'origin', `refs/tags/v${version}`).length
@@ -142,8 +140,6 @@ export function reconcileCandidate(
     if (!Number.isSafeInteger(number) || number <= 0)
       throw new Error('Invalid PR number');
     const pr = api(`repos/${repository}/pulls/${number}`);
-    // GitHub can retain the PR's creation-time base SHA; pins() verifies the
-    // live base branch independently before this check and again before push.
     if (
       pr.number !== number ||
       pr.state !== 'open' ||
@@ -177,7 +173,6 @@ export function reconcileCandidate(
       ) {
         throw new Error('Incomplete review data');
       }
-      // REST returns reviews in chronological order. Comments do not clear a vote.
       if (!['COMMENTED', 'PENDING'].includes(review.state))
         latest.set(review.user.login.toLowerCase(), review);
     }
@@ -195,7 +190,6 @@ export function reconcileCandidate(
           review.commit_id === resolution &&
           review.user.login.toLowerCase() !== pr.user.login.toLowerCase() &&
           review.user.type === 'User' &&
-          // Review association is not repository authority (admins can be CONTRIBUTOR).
           ['admin', 'maintain', 'write'].includes(
             api(
               `repos/${repository}/collaborators/${encodeURIComponent(review.user.login)}/permission`,
@@ -242,7 +236,6 @@ export function reconcileCandidate(
   const promote = pullRequest(releaseBranch, 'main', candidate);
   const review = pullRequest(reviewBranch, releaseBranch, resolution);
   reviewed(review);
-  // Exact parents exclude newer develop ancestry as well as ungrounded resolution diffs.
   if (git('show', '-s', '--format=%P', resolution) !== `${candidate} ${main}`) {
     throw new Error('Resolution parents must be exactly candidate then main');
   }
@@ -354,7 +347,6 @@ export function reconcileCandidate(
   };
   reconciliationBody(promote.body, metadata);
 
-  // Re-read review state and PR identities, then pins immediately before the ordinary FF push.
   reviewed(pullRequest(reviewBranch, releaseBranch, resolution, review.number));
   const currentPromote = pullRequest(
     releaseBranch,
@@ -373,7 +365,6 @@ export function reconcileCandidate(
       head,
       promote.number,
     );
-    // JSON travels over stdin, never through a shell or a candidate-owned file.
     command(
       'gh',
       [

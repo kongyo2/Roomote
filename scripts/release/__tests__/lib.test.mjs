@@ -189,11 +189,8 @@ This file tracks product releases for Roomote (single monorepo version). Automat
       writeFileSync(join(root, 'other.txt'), 'rider feature\n');
       commit('rider feature after the bump');
 
-      // The bump commit, not the tip or the later package.json touch.
       assert.equal(findVersionCommit({ cwd: root, version: '0.0.2' }), bumpSha);
-      // A superseded version is no longer contiguous from the tip.
       assert.equal(findVersionCommit({ cwd: root, version: '0.0.1' }), null);
-      // Unknown versions resolve to nothing.
       assert.equal(findVersionCommit({ cwd: root, version: '9.9.9' }), null);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -311,16 +308,13 @@ This file tracks product releases for Roomote (single monorepo version). Automat
         readFileSync(join(root, 'package.json'), 'utf8'),
       );
       assert.equal(rootPkg.version, '1.0.0');
-      // Workspace package versions are frozen.
       const webPkg = JSON.parse(
         readFileSync(join(root, 'apps', 'web', 'package.json'), 'utf8'),
       );
       assert.equal(webPkg.version, '0.0.3');
-      // Changeset consumed; README kept.
       assert.equal(existsSync(join(changesetDir, 'brave-otter.md')), false);
       assert.equal(existsSync(join(changesetDir, 'quiet-otter.md')), false);
       assert.equal(existsSync(join(changesetDir, 'README.md')), true);
-      // Changelog created with the release section.
       const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
       assert.match(changelog, /## 1\.0\.0 \(2026-07-11\)/);
       assert.match(changelog, /- Add a new capability/);
@@ -329,7 +323,6 @@ This file tracks product releases for Roomote (single monorepo version). Automat
       assert.match(releaseNotes, /Add a new capability/);
       assert.equal(releaseNotes.includes('Private rollout detail'), false);
 
-      // Idempotent: nothing pending means nothing to do.
       assert.equal(applyProductVersion(root), null);
     } finally {
       rmSync(root, { recursive: true, force: true });

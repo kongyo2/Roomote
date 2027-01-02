@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Extract the CHANGELOG.md section for a product version (for GitHub Releases).
- * Usage: node scripts/release/extract-changelog-section.mjs [version]
- * Prints the section markdown to stdout, or empty if missing.
- */
 
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';

@@ -1,5 +1,3 @@
-// Runs against the deployed candidate, not a component fixture. Authentication
-// uses a short-lived synthetic session seeded only in the disposable CI DB.
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -48,8 +46,6 @@ function browser(...args) {
 }
 
 async function waitForServer(predicate, description) {
-  // agent-browser's wait --fn treats a Promise as truthy before it resolves;
-  // evaluate (which awaits it) and poll in Node to require a persisted save.
   for (let attempt = 0; attempt < 60; attempt++) {
     const response = JSON.parse(
       browser(
@@ -106,7 +102,6 @@ try {
   const applyRef = preview.match(/button "Apply" \[ref=(e\d+)\]/)?.[1];
   assert(applyRef, 'The legacy preset must have an enabled Apply button');
   browser('click', `@${applyRef}`);
-  // Observe real server state after autosave, not just an optimistic toast.
   await waitForServer(
     `s.defaultModelId === 'openrouter/openai/gpt-5.4'
     && s.runtimeModels.audioVideoModel.persistedModelId === 'openrouter/openai/gpt-5.4'

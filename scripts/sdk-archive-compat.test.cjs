@@ -20,8 +20,6 @@ const { buffer } = require('node:stream/consumers');
 const { test } = require('node:test');
 const { pathToFileURL } = require('node:url');
 
-// Load the installed SDKs, including pnpm patches, rather than mocking tar or
-// reproducing SDK implementation details. Both published module formats matter.
 const requireSdk = createRequire(
   path.resolve(__dirname, '../packages/compute-providers/package.json'),
 );
@@ -73,7 +71,6 @@ async function sink(t, handler) {
 async function extract(root, archive, gzip) {
   assert.equal(archive[0] === 0x1f && archive[1] === 0x8b, gzip);
   const destination = await mkdtemp(path.join(root, 'extracted-'));
-  // Independent reader: proves what the remote build service would receive.
   execFileSync('tar', [gzip ? '-xzf' : '-xf', '-', '-C', destination], {
     input: archive,
   });
@@ -291,7 +288,6 @@ async function extract(root, archive, gzip) {
               }),
             );
           } else if (req.url.startsWith('/templates/fixture/files/')) {
-            // Leave a dangling symlink that glob includes but tar cannot follow.
             await rm(path.join(root, 'context', 'hello.txt'));
             res.end(
               JSON.stringify({ present: false, url: `${apiUrl}/upload` }),

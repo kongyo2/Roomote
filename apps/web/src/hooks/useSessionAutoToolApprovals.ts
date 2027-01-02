@@ -23,9 +23,7 @@ export function useNewSessionAutoToolApprovals() {
   };
 }
 
-export function useSessionAutoToolApprovals(
-  sessionId: string,
-) {
+export function useSessionAutoToolApprovals(sessionId: string) {
   const { enabled: experimentEnabled } =
     useIntegrationToolAutoApprovalsExperiment();
   const trpc = useTRPC();

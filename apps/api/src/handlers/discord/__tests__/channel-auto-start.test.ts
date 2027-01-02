@@ -301,9 +301,7 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
   });
 
   it('fast-rejects via the empty cache sentinel without loading settings', async () => {
-    mocks.redis.sismember
-      .mockResolvedValueOnce(0)
-      .mockResolvedValueOnce(1);
+    mocks.redis.sismember.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
 
     await expect(runHandler({})).resolves.toBe(false);
     expect(mocks.getBackgroundAgentSettings).not.toHaveBeenCalled();
