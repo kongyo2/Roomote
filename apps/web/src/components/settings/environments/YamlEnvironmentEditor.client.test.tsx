@@ -144,6 +144,37 @@ describe('YamlEnvironmentEditor', () => {
       expect(onSave).toHaveBeenCalledWith(historicalConfig);
     });
   });
+
+  it('marks the YAML field invalid when the configuration does not parse', async () => {
+    render(
+      <YamlEnvironmentEditor
+        mode="create"
+        initialConfig={initialConfig}
+        onSave={vi.fn().mockResolvedValue({ success: true })}
+        onCancel={() => {}}
+      />,
+    );
+
+    const textarea = screen.getByPlaceholderText(
+      /Enter environment configuration in YAML format/i,
+    );
+    expect(textarea).not.toHaveAttribute('aria-invalid');
+
+    fireEvent.change(textarea, {
+      target: { value: 'name: App\nrepositories:\n  - a\n  ports: 3000\n' },
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: /Create Environment/i }),
+    );
+
+    await waitFor(() => {
+      expect(textarea).toHaveAttribute('aria-invalid', 'true');
+    });
+    expect(screen.getByText('Invalid')).toBeInTheDocument();
+
+    fireEvent.change(textarea, { target: { value: 'name: App\n' } });
+    expect(textarea).not.toHaveAttribute('aria-invalid');
+  });
 });
 
 describe('VisualEnvironmentEditor', () => {

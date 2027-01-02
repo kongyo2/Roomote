@@ -43,6 +43,9 @@ import { useRepositories } from '@/hooks/source-control';
 import { configToYaml } from './yaml-utils';
 import { VisualEnvironmentEditor } from './VisualEnvironmentEditor';
 
+// On phones the labels stand alone so that all tabs fit the page width.
+const TAB_TRIGGER_CLASS_NAME = 'max-sm:px-2.5 max-sm:[&_svg]:hidden';
+
 function getDefaultYamlTemplate(repositoryNames: string[] = []) {
   const repositoryYaml =
     repositoryNames.length > 0
@@ -376,32 +379,32 @@ export const YamlEnvironmentEditor = forwardRef<
     <div className="space-y-4">
       <Tabs value={activeTab} onValueChange={handleTabChange}>
         {/* Tabs Header */}
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             {mode === 'edit' ? (
-              <TabsTrigger value="editor">
+              <TabsTrigger value="editor" className={TAB_TRIGGER_CLASS_NAME}>
                 <Settings2 className="size-4" />
                 Editor
               </TabsTrigger>
             ) : null}
-            <TabsTrigger value="yaml">
+            <TabsTrigger value="yaml" className={TAB_TRIGGER_CLASS_NAME}>
               <FileCode className="size-4" />
               Yaml
             </TabsTrigger>
             {mode === 'edit' ? (
-              <TabsTrigger value="diff">
+              <TabsTrigger value="diff" className={TAB_TRIGGER_CLASS_NAME}>
                 <FileDiffIcon className="size-4" />
                 Diff
               </TabsTrigger>
             ) : null}
-            <TabsTrigger value="preview">
+            <TabsTrigger value="preview" className={TAB_TRIGGER_CLASS_NAME}>
               <Eye className="size-4" />
               Preview
             </TabsTrigger>
           </TabsList>
 
           {validation && (
-            <Badge variant={validation.success ? 'default' : 'destructive'}>
+            <Badge variant={validation.success ? 'success' : 'destructive'}>
               {validation.success ? (
                 <span className="flex items-center gap-1">
                   <Check className="size-3" /> Valid
@@ -439,20 +442,21 @@ export const YamlEnvironmentEditor = forwardRef<
               )}
               placeholder="Enter environment configuration in YAML format..."
               spellCheck={false}
+              aria-invalid={validation ? !validation.success : undefined}
             />
           </div>
 
           {/* Validation Errors */}
           {validation && !validation.success && (
-            <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 space-y-2">
-              <div className="flex items-center gap-2 text-destructive font-medium text-sm">
-                <AlertCircle className="size-4" />
+            <div className="callout-destructive rounded-lg px-3.5 py-2.5 space-y-2">
+              <div className="flex items-center gap-2 text-destructive font-semibold text-sm">
+                <AlertCircle className="size-4 shrink-0" />
                 {validation.errors && validation.errors.length === 1
                   ? validation.errors[0]
                   : 'Validation failed'}
               </div>
               {validation.errors && validation.errors.length > 1 && (
-                <ul className="text-sm space-y-1 text-destructive/90 list-disc list-inside ml-2">
+                <ul className="text-sm space-y-1 text-foreground list-disc list-inside ml-2">
                   {validation.errors.map((err, i) => (
                     <li key={i}>{err}</li>
                   ))}
@@ -460,7 +464,7 @@ export const YamlEnvironmentEditor = forwardRef<
               )}
               {validation.fieldErrors &&
                 Object.keys(validation.fieldErrors).length > 0 && (
-                  <ul className="text-sm space-y-1 text-destructive/90 list-disc list-inside ml-2">
+                  <ul className="text-sm space-y-1 text-foreground list-disc list-inside ml-2">
                     {Object.entries(validation.fieldErrors).map(
                       ([field, errors]) => (
                         <li key={field}>
@@ -508,9 +512,9 @@ export const YamlEnvironmentEditor = forwardRef<
 
       {/* Save Error */}
       {saveError && (
-        <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20">
-          <div className="flex items-center gap-2 text-destructive font-medium text-sm">
-            <AlertCircle className="size-4" />
+        <div className="callout-destructive rounded-lg px-3.5 py-2.5">
+          <div className="flex items-center gap-2 text-destructive font-semibold text-sm">
+            <AlertCircle className="size-4 shrink-0" />
             {saveError}
           </div>
         </div>
