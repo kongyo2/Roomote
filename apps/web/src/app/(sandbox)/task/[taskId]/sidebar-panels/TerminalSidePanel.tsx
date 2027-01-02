@@ -221,7 +221,7 @@ export function TerminalSidePanel({ active, onClose }: TerminalSidePanelProps) {
             >
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <button className="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap px-4 py-2 text-secondary-foreground hover:bg-secondary/50">
+                  <button className="flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap px-4 py-2 text-foreground hover:bg-accent">
                     <Terminal className="size-3" />
                     <span>{activeTabLabel}</span>
                     <ChevronDown className="size-3" />
@@ -333,7 +333,7 @@ export function TerminalSidePanel({ active, onClose }: TerminalSidePanelProps) {
             }}
             className="h-full"
           >
-            <TerminalTab ref={terminalRef} backgroundColor="#27272a" />
+            <TerminalTab ref={terminalRef} backgroundColor="#282623" />
           </div>
 
           {extraTerminalTabs.map((tab) => (
@@ -348,7 +348,7 @@ export function TerminalSidePanel({ active, onClose }: TerminalSidePanelProps) {
                 ref={setExtraTerminalRef(tab.id)}
                 sessionId={tab.sessionId}
                 initialCommand={tab.initialCommand}
-                backgroundColor="#27272a"
+                backgroundColor="#282623"
                 onClose={() => closeExtraTerminalTab(tab.id)}
               />
             </div>
@@ -404,8 +404,8 @@ function TerminalPanelTrigger({
       value={value}
       onClick={handleClick}
       className={cn(
-        'flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap px-4 py-2 hover:bg-secondary/50 active:opacity-80',
-        active && 'bg-secondary/50 text-secondary-foreground',
+        'flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap px-4 py-2 active:opacity-80',
+        active ? 'selected-tab! font-semibold' : 'hover:bg-accent',
         className,
       )}
     >

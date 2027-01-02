@@ -10,7 +10,8 @@ describe('show widget host theme', () => {
     host.style.setProperty('--background', '#101010');
     host.style.setProperty('--card', '#080808');
     host.style.setProperty('--foreground', '#fefefe');
-    host.style.setProperty('--accent-foreground', '#d8fb2b');
+    host.style.setProperty('--primary', '#e39c86');
+    host.style.setProperty('--success', '#9dc08f');
     document.body.append(host);
 
     const theme = readShowWidgetHostTheme(host);
@@ -20,7 +21,8 @@ describe('show widget host theme', () => {
       background: '#101010',
       surface: '#080808',
       text: '#fefefe',
-      accent: '#d8fb2b',
+      accent: '#e39c86',
+      success: '#9dc08f',
     });
 
     host.remove();

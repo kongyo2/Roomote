@@ -52,12 +52,7 @@ describe('DiffButton', () => {
     const badge = screen.getByText('3');
 
     expect(trigger).toHaveAttribute('data-tooltip', 'Inspect changes');
-    expect(badge).toHaveClass(
-      'bg-card',
-      'text-foreground',
-      'dark:bg-background',
-      'dark:text-foreground',
-    );
+    expect(badge).toHaveClass('bg-primary', 'text-primary-foreground');
   });
 
   it('shows no pending changes when the button is inactive and empty', () => {

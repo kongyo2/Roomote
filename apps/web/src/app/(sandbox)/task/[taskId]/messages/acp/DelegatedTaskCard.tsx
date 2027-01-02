@@ -11,7 +11,7 @@ import {
   Skeleton,
   SquareIcon,
 } from '@/components/system';
-import { TaskStatusIndicator } from '@/components/sandbox';
+import { isTaskWorking, TaskStatusIndicator } from '@/components/sandbox';
 import { TaskRobotIcon } from '@/components/tasks/TaskRobotIcon';
 import { useTRPC } from '@/trpc/client';
 import { useCancelTaskRun } from '@/hooks/task-runs/useCancelTaskRun';
@@ -67,37 +67,47 @@ export function DelegatedTaskCard({
     !!data?.taskRun &&
     runningRunStatuses.some((status) => status === data.taskRun.status);
 
+  const runStatus = data?.taskRun?.status ?? null;
+  const runPhase = isExitedRunStatus(data?.taskRun?.status)
+    ? null
+    : (data?.taskRun?.taskPhase ?? null);
+  const runError = data?.taskRun?.error ?? null;
+
   return (
     <div className="my-2">
       <div className="relative">
         <button
           type="button"
-          className="group flex w-full cursor-pointer items-center gap-3 rounded-xl bg-card px-4 py-3 text-left hover:bg-card/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="group flex w-full cursor-pointer items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-accent"
           onClick={() => onOpen(taskId)}
           aria-label={`View ${agentDescription}: ${title}`}
         >
           <span className="relative shrink-0">
-            <TaskRobotIcon taskId={taskId} size="sm" />
+            <TaskRobotIcon
+              taskId={taskId}
+              size="md"
+              live={isTaskWorking({
+                status: runStatus,
+                phase: runPhase,
+                lastErrorMessage: runError,
+              })}
+            />
             <TaskStatusIndicator
               compact
-              status={data?.taskRun?.status ?? null}
-              phase={
-                isExitedRunStatus(data?.taskRun?.status)
-                  ? null
-                  : (data?.taskRun?.taskPhase ?? null)
-              }
-              lastErrorMessage={data?.taskRun?.error ?? null}
-              className="absolute top-0 right-0 rounded-full ring-2 ring-card"
+              status={runStatus}
+              phase={runPhase}
+              lastErrorMessage={runError}
+              className="absolute -right-1 -bottom-1"
             />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-xs text-muted-foreground group-hover:text-accent-foreground">
+            <span className="block text-xs text-muted-foreground">
               {taskLabel}
             </span>
             {isPending ? (
               <Skeleton className="mt-1 h-4 w-2/3" />
             ) : (
-              <span className="ph-no-capture block truncate text-sm font-medium group-hover:text-accent-foreground">
+              <span className="ph-no-capture block truncate text-sm font-medium">
                 {title}
               </span>
             )}
@@ -117,7 +127,7 @@ export function DelegatedTaskCard({
               aria-label={`Stop ${agentDescription}`}
               aria-busy={cancel.isPending}
               disabled={cancel.isPending}
-              className="absolute top-1/2 right-10 flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-chart-4 hover:text-chart-4/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-50"
+              className="absolute top-1/2 right-10 flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-selected text-primary hover:bg-accent disabled:cursor-default disabled:opacity-50"
               onClick={(event) => {
                 event.preventDefault();
                 event.stopPropagation();

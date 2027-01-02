@@ -4536,6 +4536,30 @@ describe('FastSessionTranscript', () => {
     };
     const retryButton = () => screen.queryByRole('button', { name: 'Retry' });
 
+    it('marks only the failed reply as an error', () => {
+      render(
+        <FastSessionTranscript
+          sessionId={sessionId}
+          initialMessages={[
+            textMessage({
+              id: 'ordinary-reply',
+              role: 'assistant',
+              text: 'Setup can start.',
+              ts: 1,
+            }),
+            failedSetupMessage(),
+          ]}
+          canReply
+        />,
+      );
+
+      const callout = screen.getByTestId('failed-reply');
+      expect(callout).toHaveTextContent(
+        'The inference provider rejected the request.',
+      );
+      expect(callout).not.toHaveTextContent('Setup can start.');
+    });
+
     it('retries once on the stored model with a stable id', async () => {
       replyMutate.mockResolvedValue({ success: true, admission: 'turn' });
       render(

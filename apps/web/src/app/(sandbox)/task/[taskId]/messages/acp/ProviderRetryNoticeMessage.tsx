@@ -102,21 +102,21 @@ export function ProviderRetryNoticeMessage({
       data-testid="provider-retry-notice"
       role="status"
     >
-      <div className="flex min-w-0 items-center gap-2 py-1">
+      <div className="flex min-w-0 items-center gap-2 py-1 text-warning">
         <span className="relative flex size-3 shrink-0 items-center justify-center">
           <RefreshCw
             className={cn('size-3', isCountingDown && 'animate-spin')}
           />
         </span>
         <span
-          className="min-w-0 truncate font-light"
+          className="min-w-0 truncate font-medium"
           data-testid="provider-retry-notice-title"
         >
           {getRetryTitle(notice)}
         </span>
       </div>
       {hasDetails ? (
-        <div className="space-y-1 border-l border-border px-4 ml-1.5 mb-1 mt-1 text-sm font-light">
+        <div className="border-l border-warning px-4 ml-1.5 mb-1 mt-1 text-sm [&_p]:my-1!">
           {errorText ? (
             <p
               className="whitespace-pre-wrap break-words"

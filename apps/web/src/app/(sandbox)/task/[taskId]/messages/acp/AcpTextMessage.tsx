@@ -23,6 +23,7 @@ import {
   ChevronDownIcon,
   MediaViewerDialog,
   MediaViewerImage,
+  OctagonAlert,
 } from '@/components/system';
 import {
   type CollapsibleToggleRenderProps,
@@ -72,7 +73,7 @@ const UserMessageToggle = ({
     >
       <ChevronDownIcon
         className={cn(
-          'size-3.5 transition-transform hover:text-accent-foreground dark:hover:text-foreground',
+          'size-3.5 transition-transform',
           isExpanded && 'rotate-180',
         )}
       />
@@ -453,6 +454,19 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
                 )}
               </MessagePlainText>
             </CollapsibleContent>
+          ) : msg.kind === 'text' && msg.data.failedReply === true ? (
+            <div
+              className="callout-destructive my-1 flex min-w-0 items-start gap-2 rounded-lg px-3.5 py-2.5"
+              data-testid="failed-reply"
+            >
+              <OctagonAlert
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0 text-destructive"
+              />
+              <div className="min-w-0 flex-1 [&_p:first-child]:mt-0! [&_p:last-child]:mb-0!">
+                <SlackMessageResponse text={content} />
+              </div>
+            </div>
           ) : (
             <SlackMessageResponse text={content} />
           )}

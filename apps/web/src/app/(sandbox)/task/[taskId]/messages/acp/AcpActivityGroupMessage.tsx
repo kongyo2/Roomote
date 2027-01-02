@@ -5,11 +5,11 @@ import type { ReactNode } from 'react';
 import { Message, MessageContent, ToolHeader } from '@/components/ai-elements';
 import {
   AlertCircle,
+  AnimatedIcon,
   ChevronRight,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-  Spinner,
 } from '@/components/system';
 import { sanitizeSandboxPathString } from '@/lib';
 import { cn } from '@/lib/utils';
@@ -79,11 +79,13 @@ export function AcpActivityGroupMessage({
         ) : (
           <CollapsibleTrigger
             className={cn(
-              'flex cursor-default items-center gap-2 py-1 text-sm font-light text-muted-foreground transition-opacity hover:opacity-50',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+              'flex cursor-default items-center gap-2 py-1 text-sm font-light text-muted-foreground transition-colors hover:text-foreground',
             )}
           >
-            <Spinner size="sm" />
+            <AnimatedIcon
+              name="thinking"
+              className="size-5 translate-y-px text-info"
+            />
             <span>Working</span>
           </CollapsibleTrigger>
         )
@@ -91,8 +93,7 @@ export function AcpActivityGroupMessage({
         <div className="flex items-center gap-3">
           <CollapsibleTrigger
             className={cn(
-              'flex shrink-0 cursor-pointer items-center gap-1.5 text-sm font-light text-muted-foreground/50 transition-colors hover:text-foreground',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
+              'flex shrink-0 cursor-pointer items-center gap-1.5 text-sm font-light text-muted-foreground transition-colors hover:text-foreground',
             )}
           >
             <ChevronRight className="size-4 transition-transform group-data-[state=open]/acp-activity:rotate-90" />
@@ -101,7 +102,7 @@ export function AcpActivityGroupMessage({
             </span>
           </CollapsibleTrigger>
           <div
-            className="h-px min-w-8 flex-1 border-t border-border/20 relative top-px"
+            className="h-px min-w-8 flex-1 border-t border-border relative top-px"
             aria-hidden="true"
           />
         </div>
@@ -171,7 +172,10 @@ export function AcpWorkingMessage() {
     <Message from="assistant" className="chat-reasoning-message">
       <MessageContent>
         <div className="flex cursor-default items-center gap-2 text-sm font-light text-muted-foreground">
-          <Spinner size="sm" />
+          <AnimatedIcon
+            name="thinking"
+            className="size-5 translate-y-px text-info"
+          />
           <span>Working</span>
         </div>
       </MessageContent>

@@ -239,6 +239,9 @@ describe('NestedTaskSidePanel', () => {
     expect(
       screen.getByTestId('live-provider').closest('[data-session-task-panel]'),
     ).toHaveAttribute('data-session-task-panel', 'child-1');
+    expect(
+      screen.getByTestId('task-input-stack').closest('.composer-frame'),
+    ).toHaveClass('empty:hidden');
     expect(screen.getByText('Queued task messages')).toBeInTheDocument();
     expect(screen.getByText('Pending task requests')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to task' })).toHaveAttribute(

@@ -46,13 +46,10 @@ export const Suggestion = ({
         aria-disabled={disabled || undefined}
         aria-pressed={selected || undefined}
         className={cn(
-          'inline-flex items-start gap-2 rounded-lg px-4 py-2 text-sm bg-card transition-colors',
-          !disabled &&
-            !selected &&
-            'cursor-pointer hover:text-accent-foreground',
+          'inline-flex items-start gap-2 rounded-lg border border-input bg-card px-4 py-2 text-sm transition-colors',
+          !disabled && !selected && 'cursor-pointer hover:bg-accent',
           disabled && !selected && 'cursor-default opacity-50',
-          selected &&
-            'cursor-default text-accent-foreground bg-foreground dark:bg-card',
+          selected && 'cursor-default border-primary bg-selected text-primary',
           className,
         )}
         onClick={handleClick}
@@ -65,7 +62,7 @@ export const Suggestion = ({
         {...props}
       >
         {children || suggestion}
-        {selected && <Check className="size-4 text-accent-foreground" />}
+        {selected && <Check className="size-4" />}
       </div>
       <CopyIconButton
         content={suggestion}

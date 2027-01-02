@@ -100,6 +100,7 @@ import {
   findPendingSessionInputRequest,
   SessionUserInputCard,
 } from './SessionUserInputCard';
+import { isFailedFastReply } from './failed-fast-reply';
 import { SetupStarterTasksCard } from './setup/SetupStarterTasksCard';
 import { SetupIntegrationsCard } from './setup/SetupIntegrationsCard';
 import { SESSION_HEADER_CONTENT_CLASS_NAME } from './session-header-layout';
@@ -1394,7 +1395,9 @@ export function FastSessionTranscript({
         kind: inferAcpMessageKind(message.eventType),
         contentBlocks: message.contentBlocks,
         metadata: message.metadata,
-        payload: message.payload,
+        payload: isFailedFastReply(message, getTranscriptMessageText(message))
+          ? { ...message.payload, failedReply: true }
+          : message.payload,
         text: getTranscriptMessageText(message),
         userName: message.userName,
         userEmail: message.userEmail,
@@ -2504,7 +2507,7 @@ export function FastSessionTranscript({
           <ConversationScrollButton />
         </Conversation>
         {canReply && !pendingInputRequest?.preset ? (
-          <div className="mx-auto w-full shrink-0 overflow-clip rounded-t-md rounded-b-3xl border-2 border-background bg-card outline-0 outline-offset-[-2px] outline-accent-foreground transition-[background-color,border-color,outline-width] has-[textarea:focus]:outline-2 @[56rem]:rounded-t-lg">
+          <div className="composer-frame mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[58rem] shrink-0">
             <SessionPromptInput
               sessionId={sessionId}
               isBusy={isSending}
@@ -2568,7 +2571,7 @@ export function FastSessionTranscript({
             />
           </div>
         ) : queuedMessages.length > 0 ? (
-          <div className="mx-auto w-full max-w-4xl shrink-0 overflow-clip rounded-t-md rounded-b-3xl border-2 border-background bg-card @[56rem]:rounded-t-lg">
+          <div className="composer-frame mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[58rem] shrink-0">
             <SessionQueuedMessageList
               queuedMessages={queuedMessages}
               currentUserId={currentUser?.userId ?? null}

@@ -59,7 +59,7 @@ export function ArtifactList({ session }: ArtifactListProps) {
                           group.latest.version,
                         )
                       }
-                      className="group relative overflow-hidden rounded-lg border bg-card hover:opacity-70 cursor-pointer transition-opacity"
+                      className="group relative overflow-hidden rounded-lg border bg-card hover:bg-accent cursor-pointer transition-colors"
                     >
                       {group.latest.thumbnailUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -104,7 +104,7 @@ export function ArtifactList({ session }: ArtifactListProps) {
                           group.latest.version,
                         )
                       }
-                      className="group relative overflow-hidden rounded-lg border bg-card hover:opacity-70 cursor-pointer transition-opacity"
+                      className="group relative overflow-hidden rounded-lg border bg-card hover:bg-accent cursor-pointer transition-colors"
                     >
                       {group.latest.previewUrl ? (
                         <div className="relative">
@@ -157,7 +157,7 @@ export function ArtifactList({ session }: ArtifactListProps) {
                             group.latest.version,
                           )
                         }
-                        className="group block min-w-0 cursor-pointer overflow-hidden rounded-lg border bg-card text-left transition-opacity hover:opacity-70"
+                        className="group block min-w-0 cursor-pointer overflow-hidden rounded-lg border bg-card text-left transition-colors hover:bg-accent"
                       >
                         {isMarkdownArtifact(
                           group.latest.contentType,
@@ -200,7 +200,7 @@ export function ArtifactList({ session }: ArtifactListProps) {
                         group.latest.version,
                       )
                     }
-                    className="flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:opacity-70 transition-opacity cursor-pointer"
+                    className="flex w-full items-start gap-3 rounded-lg px-3 py-3 text-left hover:bg-accent transition-colors cursor-pointer"
                   >
                     <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                     <span className="flex min-w-0 flex-1 flex-col">

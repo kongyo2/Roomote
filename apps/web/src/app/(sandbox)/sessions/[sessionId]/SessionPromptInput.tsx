@@ -448,7 +448,7 @@ export function SessionPromptInput({
                       aria-label="Insert suggested message"
                       onPointerDown={handleSuggestionPointerDown}
                       onClick={acceptGhostSuggestion}
-                      className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/70 transition-colors hover:bg-muted hover:text-muted-foreground"
+                      className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-muted-foreground"
                     >
                       <span className="md:hidden">Accept</span>
                       <span className="hidden md:inline">Tab to accept</span>

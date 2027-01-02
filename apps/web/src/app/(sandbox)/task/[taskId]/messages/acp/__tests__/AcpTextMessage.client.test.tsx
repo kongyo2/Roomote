@@ -234,6 +234,20 @@ describe('AcpTextMessage', () => {
     expect(rows[1]).toHaveTextContent('Switched to: c/model');
   });
 
+  it('shows a failed fast-session reply as an error', () => {
+    const { rerender } = render(
+      <AcpTextMessage msg={noticeMessage('failed', { failedReply: true })} />,
+    );
+
+    const callout = screen.getByTestId('failed-reply');
+    expect(callout).toHaveClass('callout-destructive');
+    expect(callout).toHaveTextContent('Plain text for older releases.');
+
+    rerender(<AcpTextMessage msg={noticeMessage('normal', {})} />);
+    expect(screen.queryByTestId('failed-reply')).not.toBeInTheDocument();
+    expect(screen.getByTestId('message-response')).toBeInTheDocument();
+  });
+
   it('names the models a failed subagent tried', () => {
     render(
       <AcpTextMessage

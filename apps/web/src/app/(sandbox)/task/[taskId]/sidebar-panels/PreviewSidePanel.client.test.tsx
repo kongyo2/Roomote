@@ -33,6 +33,14 @@ let previewPaneServiceNameState = 'WEB';
 let previewPathState = '/dashboard';
 
 vi.mock('@/components/system', () => ({
+  CircleCheck: () => <svg aria-hidden="true" />,
+  CircleSlash: () => <svg aria-hidden="true" />,
+  CircleStop: () => <svg aria-hidden="true" />,
+  CircleX: () => <svg aria-hidden="true" />,
+  Hourglass: () => <svg aria-hidden="true" />,
+  LoaderCircle: () => <svg aria-hidden="true" />,
+  MessageCircleQuestionMark: () => <svg aria-hidden="true" />,
+  OctagonAlert: () => <svg aria-hidden="true" />,
   Button: ({
     children,
     asChild,
@@ -215,8 +223,8 @@ describe('PreviewSidePanel', () => {
     const toolbar = screen
       .getByRole('button', { name: 'Go back' })
       .closest('div');
-    expect(toolbar).toHaveClass('border-b-2');
-    expect(toolbar).toHaveClass('border-card');
+    expect(toolbar).toHaveClass('border-b');
+    expect(toolbar).toHaveClass('border-border');
     expect(toolbar).not.toHaveClass('border');
     expect(toolbar).not.toHaveClass('border-background');
 

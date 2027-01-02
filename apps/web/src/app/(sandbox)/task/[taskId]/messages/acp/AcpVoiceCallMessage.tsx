@@ -1,5 +1,6 @@
-import { Phone, PhoneOff } from 'lucide-react';
 import { parseAcpVoiceCallPayload } from '@roomote/types';
+
+import { Phone, PhoneOff } from '@/components/system';
 
 import type { AcpUiMessage } from './types';
 

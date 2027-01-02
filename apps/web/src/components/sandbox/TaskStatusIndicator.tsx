@@ -8,23 +8,51 @@ import {
   type TaskPhase,
 } from '@roomote/types';
 
-import { BasicTooltip } from '@/components/system';
+import {
+  BasicTooltip,
+  CircleCheck,
+  CircleSlash,
+  CircleStop,
+  CircleX,
+  Hourglass,
+  LoaderCircle,
+  type LucideIcon,
+  MessageCircleQuestionMark,
+  OctagonAlert,
+} from '@/components/system';
 import { cn } from '@/lib/utils';
 
-const phaseConfig: Record<TaskPhase, { label: string; color: string }> = {
-  idle: { label: 'Idle', color: 'text-muted-foreground' },
+const phaseConfig: Record<
+  TaskPhase,
+  { label: string; color: string; Icon: LucideIcon }
+> = {
+  idle: { label: 'Idle', color: 'text-muted-foreground', Icon: CircleSlash },
   waiting_for_sandbox_provider: {
     label: 'Waiting for sandbox provider',
-    color: 'text-yellow-500',
+    color: 'text-muted-foreground',
+    Icon: Hourglass,
   },
-  waiting_for_prompt: { label: 'Ready', color: 'text-emerald-500' },
+  waiting_for_prompt: {
+    label: 'Ready',
+    color: 'text-success',
+    Icon: CircleCheck,
+  },
   waiting_for_user_input: {
     label: 'Needs input',
-    color: 'text-accent-foreground',
+    color: 'text-warning',
+    Icon: MessageCircleQuestionMark,
   },
-  running: { label: 'Working', color: 'text-emerald-500' },
-  stopped: { label: 'Stopped', color: 'text-yellow-500' },
-  shutting_down: { label: 'Terminating', color: 'text-red-500' },
+  running: { label: 'Working', color: 'text-info', Icon: LoaderCircle },
+  stopped: {
+    label: 'Stopped',
+    color: 'text-muted-foreground',
+    Icon: CircleStop,
+  },
+  shutting_down: {
+    label: 'Terminating',
+    color: 'text-destructive',
+    Icon: CircleX,
+  },
 };
 
 function toTaskPhase(phase?: string | null): TaskPhase | null {
@@ -66,13 +94,25 @@ function resolveTaskPhase({
   return 'idle';
 }
 
+/** True while a run is working, not while it waits, has failed or has ended. */
+export function isTaskWorking({
+  phase,
+  status,
+  lastErrorMessage,
+}: {
+  phase?: string | null;
+  status?: RunStatusType | null;
+  lastErrorMessage?: string | null;
+}): boolean {
+  return !lastErrorMessage && resolveTaskPhase({ phase, status }) === 'running';
+}
+
 type TaskStatusIndicatorProps = {
   phase?: string | null;
   status?: RunStatusType | null;
   lastErrorMessage?: string | null;
   compact?: boolean;
   className?: string;
-  dotClassName?: string;
   labelClassName?: string;
 };
 
@@ -82,7 +122,6 @@ export function TaskStatusIndicator({
   lastErrorMessage,
   compact = false,
   className,
-  dotClassName,
   labelClassName,
 }: TaskStatusIndicatorProps) {
   const resolvedPhaseStatus = resolveTaskPhase({ phase, status });
@@ -92,18 +131,18 @@ export function TaskStatusIndicator({
   }
 
   const hasError = Boolean(lastErrorMessage);
-  const { label, color } = phaseConfig[resolvedPhaseStatus];
+  const { label, color, Icon } = phaseConfig[resolvedPhaseStatus];
   const statusLabel = hasError ? 'Error' : label;
-  const statusColor = hasError ? 'text-red-500' : color;
-  const isRunning = !hasError && resolvedPhaseStatus === 'running';
-
-  const dot = (
-    <span className={cn('relative flex size-2', dotClassName)}>
-      {isRunning && (
-        <span className="absolute inline-flex size-full animate-ping rounded-full bg-current opacity-75" />
+  const statusColor = hasError ? 'text-destructive' : color;
+  const StatusIcon = hasError ? OctagonAlert : Icon;
+  const icon = (
+    <StatusIcon
+      aria-hidden="true"
+      className={cn(
+        'size-3.5 shrink-0',
+        isTaskWorking({ phase, status, lastErrorMessage }) && 'animate-spin',
       )}
-      <span className="relative inline-flex size-2 rounded-full bg-current" />
-    </span>
+    />
   );
 
   if (compact) {
@@ -116,10 +155,15 @@ export function TaskStatusIndicator({
         }
       >
         <span
+          role="img"
           aria-label={statusLabel}
-          className={cn('inline-flex items-center', statusColor, className)}
+          className={cn(
+            'inline-flex items-center rounded-full bg-card ring-2 ring-card',
+            statusColor,
+            className,
+          )}
         >
-          {dot}
+          {icon}
         </span>
       </BasicTooltip>
     );
@@ -133,7 +177,7 @@ export function TaskStatusIndicator({
         className,
       )}
     >
-      {dot}
+      {icon}
       {hasError && lastErrorMessage ? (
         <BasicTooltip content={lastErrorMessage}>
           <span className={cn('truncate max-w-64 text-xs', labelClassName)}>
@@ -142,7 +186,10 @@ export function TaskStatusIndicator({
         </BasicTooltip>
       ) : (
         <span
-          className={cn('text-xs hidden @min-[430px]:inline', labelClassName)}
+          className={cn(
+            'text-xs sr-only @min-[430px]:not-sr-only',
+            labelClassName,
+          )}
         >
           {statusLabel}
         </span>

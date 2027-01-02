@@ -3,62 +3,80 @@ import type { ReactNode } from 'react';
 
 import { RunStatus } from '@roomote/types';
 
-import { TaskStatusIndicator } from './TaskStatusIndicator';
+import { isTaskWorking, TaskStatusIndicator } from './TaskStatusIndicator';
 
-vi.mock('@/components/system', () => ({
+vi.mock('@/components/system', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/system')>()),
   BasicTooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
 describe('TaskStatusIndicator', () => {
-  it('falls back idle status to idle color/label when phase is missing', () => {
+  it('falls back to the idle state when the phase is missing', () => {
     render(<TaskStatusIndicator status={RunStatus.Idle} />);
 
-    const label = screen.getByText('Idle');
-    expect(label.parentElement).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Idle').parentElement).toHaveClass(
+      'text-muted-foreground',
+    );
   });
 
-  it('prefers phase mapping when phase is available', () => {
+  it.each([
+    ['waiting_for_prompt', 'Ready', 'text-success', 'lucide-circle-check'],
+    ['running', 'Working', 'text-info', 'lucide-loader-circle'],
+    [
+      'waiting_for_user_input',
+      'Needs input',
+      'text-warning',
+      'lucide-message-circle-question-mark',
+    ],
+    [
+      'waiting_for_sandbox_provider',
+      'Waiting for sandbox provider',
+      'text-muted-foreground',
+      'lucide-hourglass',
+    ],
+    ['stopped', 'Stopped', 'text-muted-foreground', 'lucide-circle-stop'],
+    ['shutting_down', 'Terminating', 'text-destructive', 'lucide-circle-x'],
+  ])('gives %s its own word, colour and icon', (phase, label, color, icon) => {
+    render(<TaskStatusIndicator status={RunStatus.Idle} phase={phase} />);
+
+    const root = screen.getByText(label).parentElement;
+    expect(root).toHaveClass(color);
+    expect(root?.querySelector('svg')).toHaveClass(icon);
+  });
+
+  it('shows an error in place of the phase', () => {
     render(
-      <TaskStatusIndicator
-        status={RunStatus.Idle}
-        phase="waiting_for_prompt"
-      />,
+      <TaskStatusIndicator phase="running" lastErrorMessage="Out of memory" />,
     );
 
-    const label = screen.getByText('Ready');
-    expect(label.parentElement).toHaveClass('text-emerald-500');
+    const root = screen.getByText('Error').parentElement;
+    expect(root).toHaveClass('text-destructive');
+    expect(root?.querySelector('svg')).toHaveClass('lucide-octagon-alert');
+    expect(root?.querySelector('svg')).not.toHaveClass('animate-spin');
   });
 
-  it('renders waiting_for_user_input as needs input', () => {
-    render(
-      <TaskStatusIndicator
-        status={RunStatus.Running}
-        phase="waiting_for_user_input"
-      />,
-    );
-
-    const label = screen.getByText('Needs input');
-    expect(label.parentElement).toHaveClass('text-accent-foreground');
-  });
-
-  it('renders the pre-dispatch sandbox provider wait state', () => {
-    render(
-      <TaskStatusIndicator
-        status={RunStatus.Pending}
-        phase="waiting_for_sandbox_provider"
-      />,
-    );
-
-    const label = screen.getByText('Waiting for sandbox provider');
-    expect(label.parentElement).toHaveClass('text-yellow-500');
-  });
-
-  it('renders compact dot-only mode without text', () => {
-    const { container } = render(
-      <TaskStatusIndicator compact status={RunStatus.Running} />,
-    );
+  it('names the compact icon without showing text', () => {
+    render(<TaskStatusIndicator compact status={RunStatus.Running} />);
 
     expect(screen.queryByText('Working')).not.toBeInTheDocument();
-    expect(container.firstChild).toHaveClass('text-emerald-500');
+    const indicator = screen.getByRole('img', { name: 'Working' });
+    expect(indicator).toHaveClass('text-info');
+    expect(indicator.querySelector('svg')).toHaveClass('animate-spin');
+  });
+});
+
+describe('isTaskWorking', () => {
+  it('is true only while the run works', () => {
+    expect(isTaskWorking({ status: RunStatus.Running })).toBe(true);
+    expect(
+      isTaskWorking({
+        status: RunStatus.Running,
+        phase: 'waiting_for_user_input',
+      }),
+    ).toBe(false);
+    expect(
+      isTaskWorking({ status: RunStatus.Running, lastErrorMessage: 'Failed' }),
+    ).toBe(false);
+    expect(isTaskWorking({ status: RunStatus.Completed })).toBe(false);
   });
 });

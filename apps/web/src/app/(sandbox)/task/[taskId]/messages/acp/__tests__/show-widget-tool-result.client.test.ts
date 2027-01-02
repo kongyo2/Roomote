@@ -226,7 +226,7 @@ describe('buildShowWidgetSrcDoc', () => {
     expect(doc).toContain('p{font-weight:700}');
     expect(doc).toContain('<p>Hello</p>');
     expect(doc).toContain('color-scheme: light');
-    expect(doc).toContain('--rw-surface: #fafaf9');
+    expect(doc).toContain('--rw-surface: #fffdf9');
     expect(doc).toContain('.rw-card');
     expect(doc).toContain('data-theme="light"');
   });

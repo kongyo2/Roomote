@@ -5,22 +5,22 @@
  */
 export const SHOW_WIDGET_DEFAULT_CSS = `
 :root {
-  --rw-background: #ffffff;
-  --rw-surface: #fafaf9;
-  --rw-surface-muted: #f5f5f4;
-  --rw-text: #1c1917;
-  --rw-text-muted: #57534e;
-  --rw-border: #e7e5e4;
-  --rw-primary: #1c1917;
-  --rw-primary-foreground: #ffffff;
-  --rw-accent: #0f766e;
-  --rw-success: #0f766e;
-  --rw-warning: #b45309;
-  --rw-danger: #dc2626;
-  --rw-code-background: #f5f5f4;
-  --rw-radius-sm: 0.2rem;
-  --rw-radius-md: 0.3rem;
-  --rw-radius-lg: 0.55rem;
+  --rw-background: #f8f3ea;
+  --rw-surface: #fffdf9;
+  --rw-surface-muted: #f1e9dc;
+  --rw-text: #2a2724;
+  --rw-text-muted: #625a50;
+  --rw-border: #e2d8c6;
+  --rw-primary: #964a35;
+  --rw-primary-foreground: #fffaf3;
+  --rw-accent: #964a35;
+  --rw-success: #3a643c;
+  --rw-warning: #7a530e;
+  --rw-danger: #a92b3f;
+  --rw-code-background: #f1e9dc;
+  --rw-radius-sm: 0.5rem;
+  --rw-radius-md: 0.625rem;
+  --rw-radius-lg: 0.875rem;
   --rw-font-sans: ui-sans-serif, system-ui, sans-serif;
   --rw-font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   --rw-space-1: 0.25rem;

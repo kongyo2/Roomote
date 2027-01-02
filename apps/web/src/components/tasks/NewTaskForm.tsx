@@ -278,7 +278,7 @@ export function NewTaskForm({
                 size="icon"
                 className={`size-8 rounded-full ${
                   privateSession
-                    ? 'bg-accent-foreground/10 text-accent-foreground hover:bg-accent-foreground/20 hover:text-accent-foreground'
+                    ? 'border border-primary bg-selected text-primary hover:bg-accent hover:text-primary'
                     : 'text-muted-foreground'
                 }`}
                 aria-label="Private session"

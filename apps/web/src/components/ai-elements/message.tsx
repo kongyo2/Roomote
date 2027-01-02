@@ -182,9 +182,8 @@ export const MessageContent = ({
       className={cn(
         // User messages
         'group-[.is-user]:w-auto group-[.is-user]:px-5 group-[.is-user]:py-3 group-[.is-user]:mb-1',
-        'group-[.is-user]:rounded-lg group-[.is-user]:border-none',
-        'group-[.is-user]:bg-foreground/10 group-[.is-user]:text-zinc-800',
-        'dark:group-[.is-user]:bg-zinc-700 dark:group-[.is-user]:text-zinc-100',
+        'group-[.is-user]:rounded-xl group-[.is-user]:border-none',
+        'group-[.is-user]:bg-info-soft group-[.is-user]:text-foreground',
       )}
     >
       {children}

@@ -86,7 +86,7 @@ export const TerminalTab = forwardRef<TerminalTabHandle, TerminalTabProps>(
     return (
       <div className="flex flex-col relative h-full w-full pt-2 pl-2">
         {disconnected || connecting ? (
-          <div className="absolute top-2 right-2 z-10 flex items-center gap-2">
+          <div className="dark absolute top-2 right-2 z-10 flex text-foreground items-center gap-2">
             {connecting ? (
               <Loader2 className="size-5 animate-spin text-white/60" />
             ) : (

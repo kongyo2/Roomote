@@ -47,11 +47,7 @@ function DiffButtonBase({
       {hasPendingChanges && (
         <Badge
           variant="default"
-          className={
-            active
-              ? 'absolute -top-1 -right-1 h-5 min-w-5 justify-center bg-card px-1 text-[10px] leading-none text-foreground dark:bg-background dark:text-foreground'
-              : 'absolute -top-1 -right-1 h-5 min-w-5 justify-center px-1 text-[10px] leading-none'
-          }
+          className="absolute -top-1 -right-1 h-5 min-w-5 justify-center px-1 text-[11px] leading-none"
         >
           {changedFileCount}
         </Badge>

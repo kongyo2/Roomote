@@ -498,8 +498,7 @@ function PickerContent({
         disabled={optionsDisabled}
         className={cn(
           'flex h-10 w-full cursor-pointer items-center rounded-md px-3 text-left text-sm transition-colors motion-reduce:transition-none',
-          'hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          selected && '',
+          selected ? 'bg-selected font-medium text-primary' : 'hover:bg-accent',
         )}
         onClick={(event) => {
           scrollModelOptionIntoView(event.currentTarget);
@@ -556,7 +555,7 @@ function PickerContent({
           aria-hidden="true"
           data-visible={canScrollUp}
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 h-12 bg-linear-to-b from-background md:from-popover to-transparent transition-transform motion-reduce:transition-none rounded-tl-2xl',
+            'pointer-events-none absolute inset-x-0 top-0 h-12 bg-linear-to-b from-popover to-transparent transition-transform motion-reduce:transition-none rounded-tl-2xl',
             canScrollUp ? 'opacity-80' : 'opacity-0',
           )}
         />
@@ -564,7 +563,7 @@ function PickerContent({
           aria-hidden="true"
           data-visible={canScrollDown}
           className={cn(
-            'pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-background md:from-popover to-transparent transition-transform motion-reduce:transition-none rounded-bl-2xl',
+            'pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-popover to-transparent transition-transform motion-reduce:transition-none rounded-bl-2xl',
             canScrollDown ? 'opacity-80' : 'opacity-0',
           )}
         />
@@ -636,7 +635,7 @@ function PickerContent({
                 'h-full min-h-0 data-[orientation=vertical]:min-h-0 [&>span:not([data-slot])]:transition-[bottom] [&>span:not([data-slot])]:duration-300 [&>span:not([data-slot])]:ease-out motion-reduce:[&>span:not([data-slot])]:transition-none [&_[data-slot=slider-track]]:w-4 [&_[data-slot=slider-track]]:border [&_[data-slot=slider-track]]:border-input [&_[data-slot=slider-track]]:bg-input [&_[data-slot=slider-thumb]]:size-7 [&_[data-slot=slider-thumb]]:border-2',
                 reasoningUnavailable
                   ? '[&_[data-slot=slider-range]]:bg-transparent [&_[data-slot=slider-thumb]]:border-input [&_[data-slot=slider-thumb]]:hover:ring-0'
-                  : '[&_[data-slot=slider-range]]:bg-accent-foreground [&_[data-slot=slider-thumb]]:border-accent-foreground',
+                  : '[&_[data-slot=slider-range]]:bg-primary [&_[data-slot=slider-thumb]]:border-primary',
               )}
               onValueChange={([index]) => setEffortIndex(index ?? 0)}
             />
@@ -847,7 +846,7 @@ export const ModelReasoningPickerTrigger = forwardRef<
               size === 'compact' ? 'h-8 px-1! text-xs' : 'h-10 px-2! text-base',
             ],
         'transition-colors duration-500 motion-reduce:transition-none',
-        selectionFlash && 'text-accent-foreground duration-0',
+        selectionFlash && 'text-primary duration-0',
         className,
       )}
     >
@@ -855,8 +854,8 @@ export const ModelReasoningPickerTrigger = forwardRef<
       {reasoningEffort ? (
         <span
           className={cn(
-            'text-muted-foreground/70 transition-colors duration-500 motion-reduce:transition-none',
-            selectionFlash && 'text-accent-foreground duration-0',
+            'text-muted-foreground transition-colors duration-500 motion-reduce:transition-none',
+            selectionFlash && 'text-primary duration-0',
           )}
         >
           {getPickerReasoningEffortLabel(reasoningEffort)}

@@ -22,6 +22,7 @@ describe('TerminalProviderErrorMessage', () => {
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent('Provider error');
+    expect(screen.getByRole('alert')).toHaveClass('callout-destructive');
     expect(
       screen.getByTestId('terminal-provider-error-summary'),
     ).toHaveTextContent('The provider returned an error: API key is invalid.');

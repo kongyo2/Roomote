@@ -17,15 +17,15 @@ function FileNavEntry({
       type="button"
       onClick={() => onSelect(repoName, file.path)}
       title={file.path}
-      className="flex w-full items-baseline cursor-pointer hover:opacity-50 gap-1 rounded py-1 text-left hover:bg-accent transition-colors"
+      className="flex w-full items-baseline cursor-pointer gap-1 rounded px-2 py-1 text-left hover:bg-accent transition-colors"
     >
       <span className="grow truncate">
         <span className="shrink-0 font-medium">{name}</span>
         <span className="text-muted-foreground"> {dir}</span>
       </span>
       <span className="shrink-0 tabular-nums text-muted-foreground">
-        <span className="text-green-600">+{file.additions}</span>{' '}
-        <span className="text-red-500">-{file.deletions}</span>
+        <span className="text-success">+{file.additions}</span>{' '}
+        <span className="text-destructive">-{file.deletions}</span>
       </span>
     </button>
   );
@@ -45,7 +45,7 @@ export function FileNav({
       {repos.map((repo) => (
         <div key={repo.repoName}>
           {hasMultipleRepos && (
-            <p className="pb-1 pt-4 text-sm font-semibold">
+            <p className="px-2 pb-1 pt-4 text-sm font-semibold">
               <span>{repo.repoName}</span>
               <span> repo</span>
             </p>

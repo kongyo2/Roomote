@@ -90,7 +90,7 @@ export const ToolHeader = ({
         <button
           type="button"
           aria-label={iconAction.label}
-          className="cursor-pointer rounded-full transition-opacity hover:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="cursor-pointer rounded-[30%] transition-opacity hover:opacity-60"
           onClick={iconAction.onClick}
         >
           {iconElement}
@@ -129,10 +129,10 @@ export const ToolHeader = ({
       {hasDiffStats && (
         <span className="flex gap-1.5 text-xs ml-auto shrink-0 tabular-nums mt-0.5">
           {additions !== undefined && additions > 0 && (
-            <span className="text-green-700/80">+{additions}</span>
+            <span className="text-success">+{additions}</span>
           )}
           {deletions !== undefined && deletions > 0 && (
-            <span className="text-red-700/80">-{deletions}</span>
+            <span className="text-destructive">-{deletions}</span>
           )}
         </span>
       )}
@@ -183,7 +183,7 @@ export const ToolHeader = ({
       >
         {customIcon}
         <CollapsibleTrigger
-          className="flex min-w-0 flex-1 cursor-pointer items-center justify-between transition-opacity hover:opacity-50"
+          className="flex min-w-0 flex-1 cursor-pointer items-center justify-between transition-colors hover:text-foreground"
           {...props}
         >
           <div className="flex min-w-0 flex-1 items-center gap-2 py-1">
@@ -197,7 +197,7 @@ export const ToolHeader = ({
   return (
     <CollapsibleTrigger
       className={cn(
-        'group/collapsible-icon-trigger flex w-full items-center justify-between cursor-pointer transition-opacity hover:opacity-50 text-muted-foreground',
+        'group/collapsible-icon-trigger flex w-full items-center justify-between cursor-pointer transition-colors hover:text-foreground text-muted-foreground',
         className,
       )}
       {...props}

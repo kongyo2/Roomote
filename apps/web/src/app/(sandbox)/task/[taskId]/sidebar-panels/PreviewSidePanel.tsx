@@ -752,7 +752,7 @@ export function PreviewSidePanel({
       />
 
       {iframeSrc ? (
-        <div className="flex h-11 items-center gap-2 border-b-2 border-card bg-background px-3">
+        <div className="flex h-11 items-center gap-2 border-b border-border bg-background px-3">
           <Button
             variant="ghost"
             size="icon"

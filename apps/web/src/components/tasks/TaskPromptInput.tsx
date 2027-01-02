@@ -192,8 +192,7 @@ export function TaskPromptInput({
     <div
       className={cn(
         'flex flex-col gap-2',
-        surface === 'default' &&
-          'border rounded-lg p-2 bg-card border-input outline-0 outline-offset-[-2px] outline-accent-foreground transition-[outline-width] has-[textarea:focus]:outline-2',
+        surface === 'default' && 'composer-frame p-2',
         animateContainer &&
           surface === 'default' &&
           'animate-[enter-down_1s_1_200ms_backwards]',
@@ -248,7 +247,7 @@ export function TaskPromptInput({
                     aria-label="Insert suggested task"
                     onPointerDown={handleSuggestionPointerDown}
                     onClick={acceptGhostSuggestion}
-                    className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/70 transition-colors hover:bg-muted hover:text-muted-foreground"
+                    className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-muted-foreground"
                   >
                     Tab to accept
                   </button>
