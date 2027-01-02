@@ -32,7 +32,9 @@ export function SetupIntegrationList({
   );
 
   return (
-    <div>
+    // Integrations is empty until it explains that the operator turned
+    // integrations off, so only that notice takes up space below the list.
+    <div className="flex flex-col gap-4 [&>:empty]:hidden">
       <ul className="divide-y divide-border">
         {integrations.map((integration) => {
           const definition = MCP_INTEGRATIONS.find(

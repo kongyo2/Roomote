@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import type { FastAgentCapabilityOfferPayload } from '@roomote/types';
 
 import { CapabilityOfferCard } from './CapabilityOfferCard';
@@ -11,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   sourceControlCard: vi.fn(),
   effectiveIntegrations: [] as Array<{
     id: string;
-    status: 'connected' | 'needs_connection' | 'not_enabled';
+    status: 'connected' | 'needs_connection' | 'not_enabled' | 'unavailable';
   }>,
   status: {
     sourceControlSetup: {
@@ -81,6 +87,9 @@ vi.mock('@/components/settings/Integrations', () => ({
     configurationRequest?: { integrationId: string; sequence: number } | null;
   }) => {
     mocks.integrationsProps(props);
+    if (mocks.effectiveIntegrations.some((i) => i.status === 'unavailable')) {
+      return <div role="alert">Integrations disabled</div>;
+    }
     return props.configurationRequest ? (
       <div role="dialog">
         Configure {props.configurationRequest.integrationId}
@@ -170,6 +179,26 @@ describe('CapabilityOfferCard', () => {
         showCatalog: false,
       }),
     );
+  });
+
+  it('explains inside the card that the operator turned integrations off', () => {
+    mocks.effectiveIntegrations = [{ id: 'notion', status: 'unavailable' }];
+
+    render(
+      <CapabilityOfferCard
+        sessionId="session-1"
+        offer={{ ...offer('integrations'), integrationIds: ['notion'] }}
+      />,
+    );
+
+    const card = screen
+      .getByText("Bring your team's tools along")
+      .closest('section')!;
+    expect(within(card).getByRole('alert')).toBeVisible();
+    expect(
+      within(card).getByRole('button', { name: 'Keep going' }),
+    ).toBeEnabled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
   it('keeps an enabled integration visible until it is authenticated', () => {
