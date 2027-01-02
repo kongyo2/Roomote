@@ -12,7 +12,7 @@ and assets all live in this directory and do not depend on `@roomote/web`.
 - `*.mdx` — the documentation pages. Each page is referenced by its file name
   (without extension) in the `docs.json` navigation. Add `icon` frontmatter
   with a Lucide icon name to show an icon for the page in the sidebar.
-- `roomote.css` — Roomote brand styling (Monaspace Neon code font, lime CTA,
+- `roomote.css` — Roomote brand styling (Monaspace Neon code font, clay accent,
   rounded surfaces). Mintlify auto-loads CSS placed at the workspace root.
 - `logo/` — light and dark Roomote wordmark logos used in the navbar.
 - `favicon.png` — the Roomote mark used as the site favicon.

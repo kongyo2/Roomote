@@ -70,6 +70,9 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 
 vi.mock('@/components/system', () => ({
+  BrandIcon: ({ icon, className }: { icon: string; className?: string }) => (
+    <span data-testid={`brand-${icon}`} className={className} />
+  ),
   Button: ({
     children,
     className,
@@ -636,4 +639,15 @@ describe('SideNav recent sessions', () => {
       screen.getByRole('img', { name: 'Roomote' }).closest('a'),
     ).toHaveAttribute('href', '/');
   });
+
+  it.each([true, false])(
+    'shows the mark in the accent colour when expanded is %s',
+    (expanded) => {
+      state.isSideNavExpanded = expanded;
+
+      render(<SideNav />);
+
+      expect(screen.getByTestId('brand-roomote')).toHaveClass('text-primary');
+    },
+  );
 });

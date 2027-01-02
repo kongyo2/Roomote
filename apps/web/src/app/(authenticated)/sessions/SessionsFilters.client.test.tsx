@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -74,6 +75,31 @@ const baseProps = {
   timePeriod: 'all' as const,
   sourceOptions: ['slack', 'web'],
 };
+
+function mockNarrowViewport() {
+  const originalMatchMedia = window.matchMedia;
+  const listeners = new Set<() => void>();
+  let matches = true;
+  window.matchMedia = ((media: string) => ({
+    media,
+    get matches() {
+      return matches;
+    },
+    addEventListener: (_type: string, listener: () => void) =>
+      listeners.add(listener),
+    removeEventListener: (_type: string, listener: () => void) =>
+      listeners.delete(listener),
+  })) as unknown as typeof window.matchMedia;
+  return {
+    widen: () => {
+      matches = false;
+      listeners.forEach((listener) => listener());
+    },
+    restore: () => {
+      window.matchMedia = originalMatchMedia;
+    },
+  };
+}
 
 describe('SessionsFilters', () => {
   beforeEach(() => {
@@ -321,6 +347,32 @@ describe('SessionsFilters', () => {
       screen.getByRole('button', { name: 'Submit session search' }),
     );
     expect(replaceMock).toHaveBeenCalledWith('/sessions?q=release+notes');
+  });
+
+  it('puts search after the buttons on narrow screens and keeps its focus when the screen widens', () => {
+    const narrowViewport = mockNarrowViewport();
+    try {
+      render(<SessionsFilters {...baseProps} />);
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Toggle session search' }),
+      );
+      const searchInput = screen.getByPlaceholderText('Search...');
+      const boardButton = screen.getByRole('button', { name: 'Board view' });
+      expect(searchInput).toHaveFocus();
+      expect(searchInput.compareDocumentPosition(boardButton)).toBe(
+        Node.DOCUMENT_POSITION_PRECEDING,
+      );
+
+      act(() => narrowViewport.widen());
+
+      expect(screen.getByPlaceholderText('Search...')).toBe(searchInput);
+      expect(searchInput).toHaveFocus();
+      expect(searchInput.compareDocumentPosition(boardButton)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    } finally {
+      narrowViewport.restore();
+    }
   });
 
   it('clears the search query from the URL when search is closed', () => {

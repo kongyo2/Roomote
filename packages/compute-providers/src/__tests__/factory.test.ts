@@ -1,3 +1,4 @@
+import { DEFAULT_WORKER_IMAGE_REPOSITORY } from '@roomote/types';
 import { createComputeProviderClient } from '../factory';
 import type { DaytonaConfig, E2bConfig, ModalConfig } from '../types';
 
@@ -317,7 +318,7 @@ describe('createComputeProviderClient', () => {
 
       expect(modalClientMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          baseImageRef: 'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+          baseImageRef: `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
         }),
       );
 
@@ -335,7 +336,7 @@ describe('createComputeProviderClient', () => {
 
       expect(modalClientMock).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          baseImageRef: 'ghcr.io/roocodeinc/roomote-worker:develop',
+          baseImageRef: `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop`,
         }),
       );
 

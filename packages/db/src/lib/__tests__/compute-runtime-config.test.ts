@@ -6,6 +6,7 @@ vi.mock('../../encryption', () => ({
   decryptSecrets: (...args: unknown[]) => mockDecryptSecrets(...args),
 }));
 
+import { DEFAULT_WORKER_IMAGE_REPOSITORY } from '@roomote/types';
 import {
   listConfiguredComputeProviders,
   resolveComputeProviderEnvValues,
@@ -89,7 +90,7 @@ describe('resolveComputeProviderEnvValues', () => {
     });
 
     expect(values.MODAL_BASE_IMAGE_REF).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
     );
   });
 
@@ -136,7 +137,7 @@ describe('resolveComputeProviderEnvValues', () => {
     });
 
     expect(values.MODAL_BASE_IMAGE_REF).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
     );
   });
 
@@ -156,7 +157,7 @@ describe('resolveComputeProviderEnvValues', () => {
     });
 
     expect(values.MODAL_BASE_IMAGE_REF).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
     );
   });
 
@@ -172,7 +173,7 @@ describe('resolveComputeProviderEnvValues', () => {
     });
 
     expect(values.MODAL_BASE_IMAGE_REF).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:develop',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop`,
     );
   });
 

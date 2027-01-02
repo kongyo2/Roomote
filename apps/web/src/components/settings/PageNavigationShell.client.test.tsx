@@ -24,7 +24,11 @@ vi.mock('next/link', () => ({
 }));
 
 vi.mock('@/components/system', () => ({
-  Select: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  Select: ({ children, value }: { children: ReactNode; value?: string }) => (
+    <div data-testid="switcher" data-value={value}>
+      {children}
+    </div>
+  ),
   SelectContent: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
@@ -74,5 +78,40 @@ describe('PageNavigationShell', () => {
       'overflow-y-auto',
     );
     expect(screen.getByText('content')).toBeInTheDocument();
+
+    const current = screen.getByRole('link', { name: 'Personal' });
+    expect(current).toHaveAttribute('aria-current', 'page');
+    expect(current).toHaveClass('selected-surface', 'font-semibold');
+    expect(
+      screen.getByRole('link', { name: 'Integrations' }),
+    ).not.toHaveAttribute('aria-current');
+    expect(screen.getByTestId('switcher')).toHaveAttribute(
+      'data-value',
+      'personal',
+    );
+  });
+
+  it('marks nothing and empties the switcher when the page is not listed', () => {
+    const { container } = render(
+      <PageNavigationShell<string>
+        items={[
+          {
+            id: 'personal',
+            label: 'Personal',
+            icon: mockIcon,
+            href: '/settings',
+          },
+        ]}
+        activeItemId="memory"
+        title="Memory"
+        mobileLabel="Settings page"
+        onItemSelect={() => undefined}
+      >
+        <div>content</div>
+      </PageNavigationShell>,
+    );
+
+    expect(container.querySelector('[aria-current]')).toBeNull();
+    expect(screen.getByTestId('switcher')).toHaveAttribute('data-value', '');
   });
 });

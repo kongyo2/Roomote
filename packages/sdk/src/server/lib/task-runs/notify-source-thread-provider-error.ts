@@ -5,6 +5,7 @@ import {
 import { redactSecrets } from '@roomote/communication/redact-secrets';
 import {
   type AcpPersistedEnvelope,
+  type TerminalProviderError,
   asRecord,
   isAgentSafetyStop,
   getCommunicationChannelFromTaskPayload,
@@ -34,7 +35,9 @@ import { createDiscordCommunicationProviderFromRuntimeCredentials } from '../dis
 import { createTeamsCommunicationProviderFromRuntimeCredentials } from '../teams-communication';
 import { createTelegramCommunicationProviderFromRuntimeCredentials } from '../telegram-communication';
 import {
+  appendTriedModels,
   escapeSlackMrkdwnText,
+  formatChannelModelFallbackNotice,
   formatChannelProviderError,
 } from './channel-provider-error-text';
 import { resolveSlackTaskRunRouting } from './slack-task-run-routing';
@@ -51,18 +54,10 @@ type NotifiedRun = TaskRun & { task: Task };
  */
 function getEnvelopeTerminalProviderError(
   envelope: AcpPersistedEnvelope,
-): string | null {
-  const fromMetadata = getTerminalProviderErrorFromMessageData(
-    asRecord(envelope.metadata),
-  );
-
-  if (fromMetadata) {
-    return fromMetadata.errorSummary;
-  }
-
+): TerminalProviderError | null {
   return (
+    getTerminalProviderErrorFromMessageData(asRecord(envelope.metadata)) ??
     getTerminalProviderErrorFromMessageData(asRecord(envelope.payload))
-      ?.errorSummary ?? null
   );
 }
 
@@ -296,6 +291,7 @@ async function notifySourceThreadOfTerminalProviderError(input: {
   taskId: string;
   ts: number;
   errorSummary: string;
+  modelsTried?: string[];
   preformatted?: boolean;
 }): Promise<void> {
   const run = await db.query.taskRuns.findFirst({
@@ -323,7 +319,7 @@ async function notifySourceThreadOfTerminalProviderError(input: {
         taskId: run.taskId,
         runId: run.id,
         messageTs: input.ts,
-        error,
+        error: appendTriedModels(error, input.modelsTried),
         taskUrl: getTaskUrl({
           taskId: run.taskId,
           utm: {
@@ -339,16 +335,17 @@ async function notifySourceThreadOfTerminalProviderError(input: {
     return;
   }
 
-  const error = input.preformatted
+  const safeError = input.preformatted
     ? redactSecrets(input.errorSummary).trim()
     : formatChannelProviderError(input.errorSummary);
 
-  if (!error) {
+  if (!safeError) {
     // Unrecognized or unsafe-to-echo error text. The full detail stays in the
     // task transcript rather than being pasted into a customer channel.
     return;
   }
 
+  const error = appendTriedModels(safeError, input.modelsTried);
   const provider = run.task.slackThreadTs
     ? 'slack'
     : getCommunicationProviderFromTaskPayload(run.payload);
@@ -433,10 +430,10 @@ export async function maybeNotifySourceThreadOfModelFallback(input: {
     errorSummary: redactSecrets(notice.errorSummary).trim(),
   };
   // Provider prose stays in the task transcript and the redacted owning-session
-  // event. Direct customer channels receive only Roomote-controlled text so a
-  // provider cannot inject Markdown, mentions, or links into the conversation.
-  const text =
-    'Switching to a fallback model after the active provider failed. Continuing the task.';
+  // event. Direct customer channels receive only Roomote-controlled text and the
+  // configured model ID so a provider cannot inject Markdown, mentions, or links
+  // into the conversation.
+  const text = formatChannelModelFallbackNotice(notice);
   try {
     const run = await db.query.taskRuns.findFirst({
       where: eq(taskRuns.id, input.runId),
@@ -490,9 +487,9 @@ export async function maybeNotifySourceThreadOfTerminalProviderError(input: {
   taskId: string;
   envelope: AcpPersistedEnvelope;
 }): Promise<void> {
-  const errorSummary = getEnvelopeTerminalProviderError(input.envelope);
+  const terminalError = getEnvelopeTerminalProviderError(input.envelope);
 
-  if (!errorSummary) {
+  if (!terminalError) {
     return;
   }
 
@@ -501,7 +498,7 @@ export async function maybeNotifySourceThreadOfTerminalProviderError(input: {
       runId: input.runId,
       taskId: input.taskId,
       ts: input.envelope.ts,
-      errorSummary,
+      ...terminalError,
     });
   } catch (error) {
     console.warn(

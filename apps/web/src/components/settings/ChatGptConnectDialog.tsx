@@ -1,7 +1,5 @@
 'use client';
 
-import { ExternalLink, Loader2 } from 'lucide-react';
-
 import { useTRPC } from '@/trpc/client';
 import { useDeviceCodeFlow } from '@/hooks/useDeviceCodeFlow';
 import {
@@ -13,7 +11,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  ExternalLink,
   Input,
+  Loader2,
   Spinner,
 } from '@/components/system';
 
@@ -135,7 +135,7 @@ export function ChatGptConnectDialog({
                   href={deviceAuth.verificationUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-sm underline underline-offset-4"
+                  className="inline-flex items-center gap-1 text-sm text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                 >
                   Open verification page
                   <ExternalLink className="size-4" />

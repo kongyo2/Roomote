@@ -163,4 +163,13 @@ describe('ComputeProviders status recovery', () => {
       screen.queryByText('Failed to load sandbox provider status.'),
     ).not.toBeInTheDocument();
   });
+
+  it('asks for a provider when the default is a switched-off Local Docker', async () => {
+    state.status = { ...healthyStatus, excludedProviders: ['docker'] };
+    renderProviders();
+
+    expect(await screen.findByRole('combobox')).toHaveTextContent(
+      'Select a sandbox provider',
+    );
+  });
 });

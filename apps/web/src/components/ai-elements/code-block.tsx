@@ -41,6 +41,8 @@ import {
   SelectValue,
 } from '@/components/system';
 
+import { CODE_THEMES, makeCommentsReadable } from './code-themes';
+
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline.
 
 const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1;
@@ -98,7 +100,7 @@ const LINE_NUMBER_CLASSES = cn(
   'before:w-4',
   'before:mr-4',
   'before:text-right',
-  'before:text-muted-foreground/50',
+  'before:text-muted-foreground',
   'before:font-mono',
   'before:select-none',
 );
@@ -223,7 +225,7 @@ const getHighlighter = (
 
   const createForLanguage = (lang: BundledLanguage) =>
     createHighlighter({
-      themes: ['github-light', 'github-dark'],
+      themes: Object.values(CODE_THEMES),
       langs: [lang],
     });
 
@@ -308,10 +310,12 @@ function highlightCode(
       const availableLangs = highlighter.getLoadedLanguages();
       const langToUse = availableLangs.includes(language) ? language : 'text';
 
-      const result = highlighter.codeToTokens(code, {
-        lang: langToUse,
-        themes: { light: 'github-light', dark: 'github-dark' },
-      });
+      const result = makeCommentsReadable(
+        highlighter.codeToTokens(code, {
+          lang: langToUse,
+          themes: CODE_THEMES,
+        }),
+      );
 
       const tokenized: TokenizedCode = {
         tokens: result.tokens,
@@ -474,7 +478,12 @@ const CodeBlockHeaderContent = ({
       className={cn(
         'group/collapsible-icon-trigger flex gap-2 justify-between text-xs',
         isCompact ? 'p-0' : 'bg-muted/80 p-1 border-b text-muted-foreground',
-        collapsible && 'cursor-pointer select-none',
+        // The container clips at its rounded corners; the focus outline has to
+        // follow them from the inside.
+        collapsible && 'focus-inset cursor-pointer select-none',
+        collapsible &&
+          !isCompact &&
+          (isCollapsed ? 'rounded-xl' : 'rounded-t-xl'),
         className,
       )}
       onClick={collapsible ? toggleCollapsed : undefined}
@@ -669,7 +678,7 @@ const CodeBlockContent = ({
   }, [code, language, rawTokens, highlight]);
 
   return (
-    <div className="relative overflow-auto">
+    <div className="focus-inset overflow-auto rounded-[inherit]">
       <CodeBlockBody
         showLineNumbers={showLineNumbers}
         highlight={highlight}
@@ -745,7 +754,8 @@ export const CodeBlock = ({
         {renderContent && !isCollapsed && (
           <div
             className={cn(
-              'relative',
+              'focus-inset relative',
+              children ? 'rounded-b-xl' : 'rounded-xl',
               forceDark && variant === 'compact' && 'dark',
               variant === 'compact' && 'bg-zinc-800 rounded-xl overflow-hidden',
               maxHeight && '[&>div]:overflow-visible',
@@ -988,7 +998,7 @@ export const CodeBlockDiffContent = ({
   }, [keyedLines, lines.length]);
 
   return (
-    <div className="relative overflow-auto">
+    <div className="focus-inset relative overflow-auto rounded-b-xl">
       <pre
         className={cn(
           'dark:bg-(--shiki-dark-bg)! dark:text-(--shiki-dark)! m-0 min-w-fit px-3 py-2',

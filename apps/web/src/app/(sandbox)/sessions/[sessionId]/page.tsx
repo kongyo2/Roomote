@@ -38,6 +38,7 @@ import {
   SESSION_HEADER_TITLE_CLASS_NAME,
 } from './session-header-layout';
 import { LiveSessionTitle } from './LiveSessionTitle';
+import { SetupSessionControls } from './setup/SetupSessionControls';
 
 const getSessionPageData = cache(async (sessionId: string) => {
   const authorizedUser = await authorize();
@@ -164,6 +165,7 @@ export default async function SessionDetailPage({
           {session ? (
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <SetupSessionControls sessionId={unifiedSession.id} />
                 <FastSessionTranscript
                   key={session.id}
                   sessionId={session.id}
@@ -176,6 +178,7 @@ export default async function SessionDetailPage({
                   initialQueuedMessages={session.queuedMessages}
                   initialMessagesCursor={session.messagesCursor}
                   initialStreamCursor={session.initialStreamCursor}
+                  initialPendingTurnSince={session.pendingTurnSince}
                   canReply
                   initialTitle={unifiedSession.title}
                   fallbackTitle={unifiedSession.title}
@@ -213,7 +216,7 @@ export default async function SessionDetailPage({
           ) : (
             <>
               <WorkspaceHeader
-                className="py-4"
+                className="py-3.25"
                 contentClassName={`${SESSION_HEADER_CONTENT_CLASS_NAME} !flex-nowrap`}
                 actions={
                   <>
@@ -302,6 +305,7 @@ export default async function SessionDetailPage({
           initialQueuedMessages={session.queuedMessages}
           initialMessagesCursor={session.messagesCursor}
           initialStreamCursor={session.initialStreamCursor}
+          initialPendingTurnSince={session.pendingTurnSince}
           canReply
           initialTitle={session.title}
           fallbackTitle={fallbackTitle}

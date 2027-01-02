@@ -83,7 +83,7 @@ export function TelegramLinkAccountStep({
             {Math.round(linkCode.expiresInSeconds / 60)} minutes to link your
             Telegram account:
           </p>
-          <div className="flex h-10 w-full items-center gap-2 rounded-md border border-black px-3">
+          <div className="flex h-10 w-full items-center gap-2 rounded-md border border-input px-3">
             <code className="min-w-0 grow truncate font-mono text-sm select-all ph-no-capture">
               {linkCode.code}
             </code>

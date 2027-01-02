@@ -30,25 +30,25 @@ const COLUMN_CONFIG: Array<{
     id: 'active',
     label: 'Active',
     description: 'In progress now',
-    dotClassName: 'bg-emerald-500',
+    dotClassName: 'bg-info',
   },
   {
     id: 'needs-input',
     label: 'Needs input',
     description: 'Waiting for a response',
-    dotClassName: 'bg-amber-500',
+    dotClassName: 'bg-warning',
   },
   {
     id: 'blocked',
     label: 'Blocked / failed',
     description: 'Needs follow-up',
-    dotClassName: 'bg-red-500',
+    dotClassName: 'bg-destructive',
   },
   {
     id: 'done',
     label: 'Done',
     description: 'Recently completed',
-    dotClassName: 'bg-slate-400',
+    dotClassName: 'bg-muted-foreground',
   },
 ];
 
@@ -68,13 +68,13 @@ function BoardTaskCard({ task }: { task: Task }) {
   const hiddenPeopleCount = Math.max(people.length - visiblePeople.length, 0);
 
   return (
-    <div className="ph-no-capture relative cursor-pointer space-y-1.5 bg-card p-4 transition-colors hover:bg-muted/50">
+    <div className="ph-no-capture relative cursor-pointer space-y-1.5 bg-card p-4 transition-colors hover:bg-accent/60">
       <Link
         href={`/task/${task.id}`}
         aria-label={`Open task: ${stripMarkdown(stripHtmlTags(task.title))}`}
-        className="absolute inset-0 z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+        className="focus-inset absolute inset-0 z-10"
       />
-      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground/75">
+      <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="truncate">Started by {actorName}</span>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -121,7 +121,7 @@ function BoardTaskCard({ task }: { task: Task }) {
           {isAutomation ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <span className="flex size-6 items-center justify-center overflow-clip rounded-full border border-border bg-white ring-2 ring-card dark:bg-muted">
+                <span className="flex size-6 items-center justify-center overflow-clip rounded-[30%] border border-border bg-white ring-2 ring-card dark:bg-muted">
                   <TaskAutomationIcon
                     automationKey={task.initiatorAutomation}
                     className="size-5"
@@ -161,7 +161,7 @@ function BoardTaskCard({ task }: { task: Task }) {
             </Tooltip>
           )}
           {hiddenPeopleCount > 0 && (
-            <span className="flex size-6 items-center justify-center rounded-full border border-border bg-muted text-[10px] font-medium ring-2 ring-card">
+            <span className="flex size-6 items-center justify-center rounded-full border border-border bg-muted text-[11px] font-medium ring-2 ring-card">
               +{hiddenPeopleCount}
             </span>
           )}
@@ -221,7 +221,7 @@ export function TaskBoard({ tasks }: { tasks: Task[] }) {
               <span className="rounded-full text-xs text-muted-foreground"></span>
             </header>
 
-            <div className="divide-y-2 divide-background px-1 [&>div]:first:rounded-t-xl [&>div]:last:rounded-b-xl">
+            <div className="divide-y-2 divide-background px-1 *:first:rounded-t-xl *:last:rounded-b-xl">
               {visibleTasks.length > 0 ? (
                 visibleTasks.map((task) => (
                   <BoardTaskCard key={task.id} task={task} />

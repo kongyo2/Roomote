@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { ComponentType, ReactNode } from 'react';
 import type { ScheduleOnlyBackgroundAutomationFrequency } from '@roomote/types';
-import { GitMergeIcon } from '@primer/octicons-react';
 
 import {
   Select,
@@ -11,6 +10,7 @@ import {
   SelectValue,
   Calendar,
   Button,
+  GitMerge,
   SquarePen,
   Switch,
   TriangleAlert,
@@ -100,7 +100,7 @@ export const SCHEDULE_ONLY_AUTOMATION_UI_DEFINITIONS = {
       'Runs immediately from provider-deduplicated push webhooks, not on a daily or weekly batch schedule.',
       'Uses the helper model for a brief commit summary and posts through the configured automation destination or normal manager-channel fallback.',
     ],
-    icon: GitMergeIcon,
+    icon: GitMerge,
     control: {
       kind: 'toggle',
       enabledFrequency: 'daily',

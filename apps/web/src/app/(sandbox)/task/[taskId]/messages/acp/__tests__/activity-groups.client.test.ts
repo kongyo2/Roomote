@@ -1,6 +1,8 @@
 import {
   ACP_ENVELOPE_EVENT_TYPES,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
   PROVIDER_RETRY_NOTICE_PAYLOAD_KEY,
+  SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
 } from '@roomote/types';
 
 import type { TaskArtifact } from '@/types';
@@ -539,6 +541,66 @@ describe('buildAcpActivityRenderBlocks', () => {
         block.kind === 'message' ? block.msg.id : block.id,
       ),
     ).toEqual(['reasoning-1', 'retry-1', 'group-1']);
+  });
+
+  it('keeps model switches and failed subagents in order inside one group', () => {
+    const noticeBlock = (
+      id: string,
+      ts: number,
+      data: Record<string, unknown>,
+    ): AcpRenderBlock => {
+      const block = textBlock(id, ts);
+      if (block.kind !== 'message') throw new Error('Expected message block');
+      return { ...block, msg: { ...block.msg, data } } as AcpRenderBlock;
+    };
+    const fallbackBlock = (ts: number, from: string, to: string) =>
+      noticeBlock(`${from}-${to}`, ts, {
+        [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: {
+          role: 'explore',
+          trigger: 'immediate',
+          fromProvider: from,
+          fromModelId: `${from}/model`,
+          errorSummary: 'Invalid API key',
+          toProvider: to,
+          toModelId: `${to}/model`,
+          toReasoningEffort: null,
+        },
+      });
+    const entries = buildAcpActivityRenderBlocks([
+      textBlock('text-1', 1_000),
+      toolResultBlock({ id: 'tool-1', ts: 2_000 }),
+      fallbackBlock(3_000, 'a', 'b'),
+      fallbackBlock(4_000, 'b', 'c'),
+      noticeBlock('subagent-failed', 5_000, {
+        [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: {
+          agentType: 'explore',
+          errorSummary: 'Invalid API key',
+          modelsTried: ['a/model', 'b/model', 'c/model'],
+        },
+      }),
+      toolResultBlock({ id: 'tool-2', ts: 6_000, toolName: 'search' }),
+      textBlock('text-2', 7_000),
+    ]);
+
+    expect(entries).toHaveLength(3);
+    expect(entries[1]).toMatchObject({
+      kind: 'activity_group',
+      blocks: [
+        { msg: { id: 'tool-1' } },
+        {
+          msg: {
+            data: { modelFallbackNotice: { toModelId: 'b/model' } },
+          },
+        },
+        {
+          msg: {
+            data: { modelFallbackNotice: { toModelId: 'c/model' } },
+          },
+        },
+        { msg: { id: 'subagent-failed' } },
+        { msg: { id: 'tool-2' } },
+      ],
+    });
   });
 
   it('keeps trailing provider retry notices expanded until a later text boundary', () => {

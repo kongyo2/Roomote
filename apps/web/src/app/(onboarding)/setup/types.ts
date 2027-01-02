@@ -47,3 +47,23 @@ export function getSetupPath(params: URLSearchParams): string {
   const query = params.toString();
   return query ? `/setup?${query}` : '/setup';
 }
+
+/**
+ * The setup query without what the inference steps and the OpenRouter result
+ * left in it, or null when there is nothing to remove. Results of other
+ * connections stay, including their `reason`.
+ */
+export function withoutInferenceSetupParams(
+  current: URLSearchParams,
+): URLSearchParams | null {
+  const params = new URLSearchParams(current);
+  params.delete('modelProvider');
+  if (SETUP_STEPS.includes(params.get('step') as SetupStep)) {
+    params.delete('step');
+  }
+  if (params.has('openrouter')) {
+    params.delete('openrouter');
+    params.delete('reason');
+  }
+  return params.toString() === current.toString() ? null : params;
+}

@@ -58,12 +58,10 @@ describe('Unauthenticated layout', () => {
     expect(framedSurfaceMock).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: 'bold',
-        frameClassName: expect.stringContaining(
-          'h-[calc(var(--effective-viewport-height)-0.25rem)]',
-        ),
-        surfaceClassName: expect.stringContaining(
-          'light flex flex-col !overflow-y-auto !overflow-x-hidden text-foreground md:items-center',
-        ),
+        frameClassName:
+          'h-[calc(var(--effective-viewport-height)-0.25rem)] w-full scroll-minimal overflow-hidden',
+        surfaceClassName:
+          'flex flex-col !overflow-y-auto !overflow-x-hidden text-foreground md:items-center',
         style: expect.objectContaining({
           height: 'var(--effective-viewport-height)',
           minHeight: 'var(--effective-viewport-height)',
@@ -90,7 +88,7 @@ describe('Unauthenticated layout', () => {
     );
     expect(screen.getByText('RoomoteWordmark')).toHaveAttribute(
       'data-wordmark-class-name',
-      expect.stringContaining('mb-8'),
+      'mb-8 h-7 w-fit shrink-0',
     );
   });
 });

@@ -694,6 +694,20 @@ describe('Integrations settings', () => {
     expect(screen.queryByText('Add custom server')).not.toBeInTheDocument();
   });
 
+  it('renders nothing without its catalog unless the operator turned integrations off', () => {
+    const { container, unmount } = render(
+      <Integrations integrationIds={['notion']} showCatalog={false} />,
+    );
+    expect(container.firstElementChild).toBeEmptyDOMElement();
+    unmount();
+
+    state.integrationsEnabled = false;
+    render(<Integrations integrationIds={['notion']} showCatalog={false} />);
+    expect(
+      screen.getByText('Integrations disabled by deployment operator'),
+    ).toBeInTheDocument();
+  });
+
   it('preserves the embedded pathname for Linear and MCP OAuth', () => {
     state.pathname = '/sessions/setup-session';
     state.linearInstallation = null;
@@ -1179,9 +1193,10 @@ describe('Integrations settings', () => {
       screen.getByRole('heading', { name: 'Add from the catalog' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Asana')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Add Asana' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Asana' })).toHaveAttribute(
+      'variant',
+      'outline',
+    );
     expect(
       screen.queryByRole('button', { name: 'Add' }),
     ).not.toBeInTheDocument();

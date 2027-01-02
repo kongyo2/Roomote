@@ -64,7 +64,10 @@ export function IntegrationToolAutoModeSetting() {
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">
         {COPY.description}
-        <Link href="/integrations" className="text-foreground underline">
+        <Link
+          href="/integrations"
+          className="text-secondary-foreground underline underline-offset-4 hover:text-foreground"
+        >
           Integrations page
         </Link>
         .

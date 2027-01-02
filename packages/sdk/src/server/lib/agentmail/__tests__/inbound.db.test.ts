@@ -1355,12 +1355,17 @@ describe('agentmail inbound turn drain (real database)', () => {
         'first',
         'second',
       ]);
-      respondUntilAborted(() => void stop(conversation));
+      let stopping: ReturnType<typeof stop> | undefined;
+      respondUntilAborted(() => {
+        stopping = stop(conversation);
+      });
 
       await expect(
         drainAgentMailInboundTurns(conversation.id),
       ).rejects.toBeInstanceOf(AgentMailConversationBusyError);
 
+      // Settle the stop's Redis polling before the suite closes the client.
+      await expect(stopping).resolves.toBe('stopped');
       expect(mocks.continueWithLock).toHaveBeenCalledOnce();
       expect(await loadTurns(conversation.id)).toMatchObject([
         { state: 'consumed' },

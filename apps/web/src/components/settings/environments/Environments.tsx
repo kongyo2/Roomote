@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import {
@@ -177,10 +178,18 @@ export function Environments() {
             onRetry={() => void environments.refetch()}
           />
         ) : !environments.data || environments.data.length === 0 ? (
-          <p>
-            <TriangleAlert className="inline size-4 mr-2" />
-            Environments help Roomote verify its work. Add your first now.
-          </p>
+          <div className="flex flex-col items-center gap-3 py-4 text-center">
+            <Image
+              src="/elements/sandboxes.png"
+              alt=""
+              width={160}
+              height={160}
+            />
+            <p>
+              <TriangleAlert className="inline size-4 mr-2" />
+              Environments help Roomote verify its work. Add your first now.
+            </p>
+          </div>
         ) : (
           <div className="space-y-4 divide-y -mb-2">
             {environments.data.map((env) => {
@@ -295,7 +304,7 @@ export function Environments() {
                                   )}
                                 </Button>
                               </PopoverTrigger>
-                              <PopoverContent className="w-64">
+                              <PopoverContent align="end" className="w-64">
                                 <p className="mb-2 text-sm font-medium">
                                   Delete environment?
                                 </p>

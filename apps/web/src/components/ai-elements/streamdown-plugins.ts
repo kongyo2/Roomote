@@ -1,8 +1,26 @@
 import { cjk } from '@streamdown/cjk';
-import { code } from '@streamdown/code';
+import { type CodeHighlighterPlugin, createCodePlugin } from '@streamdown/code';
 import { math } from '@streamdown/math';
 import { mermaid } from '@streamdown/mermaid';
 import type { PluginConfig } from 'streamdown';
+
+import { CODE_THEMES, makeCommentsReadable } from './code-themes';
+
+const baseCode = createCodePlugin({
+  themes: [CODE_THEMES.light, CODE_THEMES.dark],
+});
+
+const code: CodeHighlighterPlugin = {
+  ...baseCode,
+  highlight: (options, callback) => {
+    const cached = baseCode.highlight(
+      options,
+      callback && ((result) => callback(makeCommentsReadable(result))),
+    );
+
+    return cached && makeCommentsReadable(cached);
+  },
+};
 
 export const streamdownPlugins: PluginConfig = {
   code,

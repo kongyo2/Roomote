@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, MoreHorizontalIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, MoreHorizontalIcon } from './icons';
 
 import { cn } from '@/lib/utils';
 import { buttonVariants, type ButtonAsButtonProps } from './button';

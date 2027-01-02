@@ -1,9 +1,11 @@
 import { cn } from '@/lib/utils';
 
+import { LoaderCircle } from './icons';
+
 const spinnerSizes = {
-  sm: 'size-3 border-[1.5px]',
-  default: 'size-4 border-2',
-  lg: 'size-6 border-2',
+  sm: 'size-3',
+  default: 'size-4',
+  lg: 'size-6',
 } as const;
 
 interface SpinnerProps {
@@ -12,11 +14,7 @@ interface SpinnerProps {
 }
 
 export const Spinner = ({ size = 'default', className }: SpinnerProps) => (
-  <div
-    className={cn(
-      'rounded-full border-muted-foreground/30 border-t-muted-foreground animate-spin',
-      spinnerSizes[size],
-      className,
-    )}
+  <LoaderCircle
+    className={cn('shrink-0 animate-spin', spinnerSizes[size], className)}
   />
 );

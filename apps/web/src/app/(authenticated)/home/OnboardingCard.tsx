@@ -534,7 +534,7 @@ export function OnboardingCard() {
                 )}
               </span>
               <Button
-                variant="default"
+                variant="outline"
                 size="xs"
                 type="button"
                 onClick={activeCard.onClick}

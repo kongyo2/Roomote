@@ -7,6 +7,7 @@ import {
   resolveTaskRobotIconId,
 } from '@/lib/task-robot-icons';
 import { Avatar } from '@/components/system';
+import { cn } from '@/lib/utils';
 
 type TaskRobotIconContextValue = {
   sessionId?: string | null;
@@ -14,6 +15,13 @@ type TaskRobotIconContextValue = {
   currentTaskId?: string;
   onOpenTask?: (taskId: string) => void;
 };
+
+// The sizes of Avatar, for the animated picture that Avatar cannot hold.
+const LIVE_SIZES = {
+  xs: 'size-5',
+  sm: 'size-6',
+  md: 'size-8',
+} as const;
 
 const TaskRobotIconContext = createContext<TaskRobotIconContextValue | null>(
   null,
@@ -47,11 +55,14 @@ export function TaskRobotIcon({
   sessionId,
   orderedTaskIds,
   size = 'xs',
+  live = false,
 }: {
   taskId?: string | null;
   sessionId?: string | null;
   orderedTaskIds?: readonly string[];
-  size?: 'xs' | 'sm';
+  size?: 'xs' | 'sm' | 'md';
+  /** Animates the character. Set it only while the task's run is active. */
+  live?: boolean;
 }) {
   const context = useTaskRobotIconContext();
   const iconId = taskId
@@ -62,10 +73,38 @@ export function TaskRobotIcon({
       })
     : 'robot-001';
 
+  if (live) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          'block shrink-0 overflow-clip rounded-[30%]',
+          LIVE_SIZES[size],
+        )}
+        data-task-robot-icon={iconId}
+      >
+        <picture>
+          {/* An animated image cannot be paused, so it is not loaded here. */}
+          <source
+            media="(prefers-reduced-motion: reduce)"
+            srcSet={getTaskRobotIconPath(iconId)}
+          />
+          <img
+            src={`/task-robots/animated/${iconId}.webp`}
+            alt=""
+            className="size-full object-cover"
+            decoding="async"
+          />
+        </picture>
+      </span>
+    );
+  }
+
   return (
     <Avatar
       imageUrl={getTaskRobotIconPath(iconId)}
       size={size}
+      className="rounded-[30%] border-0"
       alt=""
       data-task-robot-icon={iconId}
     />

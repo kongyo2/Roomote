@@ -71,7 +71,7 @@ export function ChatWidgetButton({
       size={expanded ? 'default' : 'icon'}
       aria-label="Contact support"
       className={cn(
-        'text-foreground hover:text-accent-foreground hover:bg-transparent',
+        'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
         expanded
           ? 'w-full justify-start rounded-xl px-2.5'
           : 'size-9 rounded-full',
@@ -124,7 +124,7 @@ export function ChatWidgetSideNavItem({
       expanded={expanded}
       active={false}
       onClick={chatWidgetButton.show}
-      className="relative -left-0.5"
+      className={cn('relative', expanded && '-left-0.5')}
     />
   );
 }

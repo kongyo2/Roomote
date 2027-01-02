@@ -13,7 +13,7 @@ const meta: Meta<typeof SideNavItem> = {
   tags: ['autodocs'],
   decorators: [
     (Story) => (
-      <div className="flex flex-col items-center gap-2 bg-zinc-100 dark:bg-zinc-800 p-4 rounded-lg">
+      <div className="flex flex-col items-center gap-2 bg-sidebar p-4 rounded-lg">
         <Story />
       </div>
     ),

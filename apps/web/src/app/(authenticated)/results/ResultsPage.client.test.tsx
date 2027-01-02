@@ -261,6 +261,24 @@ describe('ResultsPage', () => {
     ).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('marks the selected result and keeps its priority color', async () => {
+    renderPage();
+    const first = await screen.findByRole('option', {
+      name: /Three dependency risks need review/,
+    });
+    fireEvent.click(first);
+    await screen.findByText('Full report');
+
+    expect(first).toHaveClass('selected-surface');
+    expect(first.innerHTML).not.toContain('text-black');
+    expect(within(first).getByLabelText('Critical priority')).toHaveClass(
+      'text-destructive',
+    );
+    expect(
+      screen.getByRole('option', { name: /Simplify the worker/ }),
+    ).not.toHaveClass('selected-surface');
+  });
+
   it('closes the selected detail panel without selecting another result', async () => {
     renderPage();
     const first = await screen.findByRole('option', {

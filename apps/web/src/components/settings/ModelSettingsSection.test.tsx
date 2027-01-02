@@ -828,22 +828,179 @@ describe('ModelSettingsSection', () => {
     expect(within(modelMappingSection).getAllByText('Low')).toHaveLength(5);
   });
 
-  it('omits each role default from its fallback choices', () => {
-    settingsData.current = {
-      ...buildSettingsData(),
-      modelFallbacks: { enabled: true, roles: {} },
+  describe('fallback lists', () => {
+    const glm = {
+      modelId: 'openrouter/z-ai/glm-5.2',
+      reasoningEffort: 'medium' as const,
+    };
+    const gemini = {
+      modelId: 'openrouter/google/gemini-3.8-flash',
+      reasoningEffort: 'medium' as const,
     };
 
-    renderModelSettingsSection();
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Coding model fallback model and reasoning',
-      }),
-    );
+    function renderFallbacks(
+      roles: Partial<
+        Record<
+          TaskModelRole,
+          Array<{ modelId: string; reasoningEffort: string | null }>
+        >
+      >,
+      data: Record<string, unknown> = buildSettingsData(),
+    ) {
+      settingsData.current = {
+        ...data,
+        modelFallbacks: { enabled: true, roles },
+      };
+      return renderModelSettingsSection();
+    }
 
-    expect(screen.getByRole('option', { name: 'None' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'GLM 5.2' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'GPT 5.4' })).toBeNull();
+    function button(name: string) {
+      return screen.getByRole('button', { name });
+    }
+
+    it('offers enabled models other than the role default', () => {
+      const data = buildSettingsData();
+      const disabledModel = {
+        ...data.models[1]!,
+        id: 'openrouter/test/disabled',
+        displayName: 'Disabled Model',
+        enabled: false,
+      };
+      renderFallbacks(
+        {},
+        {
+          ...data,
+          models: [...data.models, disabledModel],
+          helperModelOptions: [...data.models, disabledModel],
+        },
+      );
+
+      fireEvent.click(button('Add Helper model fallback'));
+
+      expect(
+        screen.getAllByRole('option').map((option) => option.textContent),
+      ).toEqual(['GLM 5.2', 'Gemini 3.8 Flash']);
+    });
+
+    it('appends a fallback and keeps the other roles', async () => {
+      renderFallbacks({ coding: [glm], helper: [glm] });
+
+      fireEvent.click(button('Add Coding model fallback'));
+      fireEvent.click(screen.getByRole('option', { name: 'Gemini 3.8 Flash' }));
+
+      await waitFor(() =>
+        expect(updateMutateAsyncMock).toHaveBeenCalledExactlyOnceWith({
+          enabled: true,
+          roles: { coding: [glm, gemini], helper: [glm] },
+        }),
+      );
+      expect(
+        button('Coding model fallback 2 model and reasoning'),
+      ).toHaveTextContent('Gemini 3.8 Flash');
+    });
+
+    it('drops the role after its last fallback is removed', async () => {
+      renderFallbacks({ coding: [glm], helper: [glm] });
+
+      fireEvent.click(button('Remove Coding model fallback 1'));
+
+      await waitFor(() =>
+        expect(updateMutateAsyncMock).toHaveBeenCalledExactlyOnceWith({
+          enabled: true,
+          roles: { helper: [glm] },
+        }),
+      );
+    });
+
+    it('pauses fallback edits of every role until a save is read back', async () => {
+      let finishSave = () => {};
+      updateMutateAsyncMock.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+      );
+      let finishRefetch = () => {};
+      invalidateQueriesMock.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishRefetch = resolve;
+        }),
+      );
+      renderFallbacks({ coding: [glm, gemini], helper: [glm] });
+      const expectPaused = () => {
+        expect(button('Remove Helper model fallback 1')).toBeDisabled();
+        expect(button('Add Vision model fallback')).toBeDisabled();
+        expect(
+          screen.getByRole('switch', { name: 'Fallback config' }),
+        ).toBeDisabled();
+      };
+
+      fireEvent.click(button('Move Coding model fallback 2 up'));
+      expectPaused();
+      await act(async () => finishSave());
+      expectPaused();
+      await act(async () => finishRefetch());
+
+      expect(button('Remove Helper model fallback 1')).toBeEnabled();
+    });
+
+    it('restores the saved list and reports a failed save', async () => {
+      updateMutateAsyncMock.mockRejectedValue(
+        new Error('Choose an enabled fallback model for coding.'),
+      );
+      renderFallbacks({ coding: [glm, gemini] });
+
+      fireEvent.click(button('Move Coding model fallback 2 up'));
+      expect(
+        button('Coding model fallback 1 model and reasoning'),
+      ).toHaveTextContent('Gemini 3.8 Flash');
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          'Choose an enabled fallback model for coding.',
+        ),
+      );
+      expect(
+        button('Coding model fallback 1 model and reasoning'),
+      ).toHaveTextContent('GLM 5.2');
+      await waitFor(() =>
+        expect(button('Move Coding model fallback 2 up')).toBeEnabled(),
+      );
+      expect(invalidateQueriesMock).toHaveBeenCalledWith({
+        queryKey: ['taskModels', 'get'],
+      });
+    });
+
+    it('keeps a newer stored list that arrives during a failed save', async () => {
+      let failSave = (_error: Error) => {};
+      updateMutateAsyncMock.mockReturnValue(
+        new Promise<void>((_resolve, reject) => {
+          failSave = reject;
+        }),
+      );
+      const { rerender } = renderFallbacks({ coding: [glm, gemini] });
+      fireEvent.click(button('Move Coding model fallback 2 up'));
+
+      settingsData.current = {
+        ...settingsData.current,
+        modelFallbacks: { enabled: true, roles: { coding: [gemini] } },
+      };
+      rerender(
+        <ModelSettingsSection
+          connectedProviders={[]}
+          providerSetupPending={false}
+        />,
+      );
+      await act(async () => failSave(new Error('Save failed.')));
+
+      expect(
+        button('Coding model fallback 1 model and reasoning'),
+      ).toHaveTextContent('Gemini 3.8 Flash');
+      expect(
+        screen.queryByRole('button', {
+          name: 'Coding model fallback 2 model and reasoning',
+        }),
+      ).toBeNull();
+    });
   });
 
   it('adds, saves, edits, and removes coding-model routing rules', async () => {
@@ -2183,10 +2340,12 @@ describe('ModelSettingsSection', () => {
       data.modelFallbacks = {
         enabled,
         roles: {
-          coding: {
-            modelId: 'openrouter/z-ai/glm-5.2',
-            reasoningEffort: 'low',
-          },
+          coding: [
+            {
+              modelId: 'openrouter/z-ai/glm-5.2',
+              reasoningEffort: 'low',
+            },
+          ],
         },
       };
       settingsData.current = data;
@@ -2232,7 +2391,7 @@ describe('ModelSettingsSection', () => {
       if (enabled)
         expect(
           screen.getByRole('button', {
-            name: 'Coding model fallback model and reasoning',
+            name: 'Coding model fallback 1 model and reasoning',
           }),
         ).toHaveTextContent('GLM 5.2');
     },

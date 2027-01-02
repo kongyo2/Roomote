@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { DISTRIBUTION_GITHUB_REPOSITORY } from './constants';
 import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
   buildSetupComputeStatus,
   DEVELOPMENT_MODAL_BASE_IMAGE_REF,
   deriveModalBaseImageRefDefault,
@@ -781,15 +783,26 @@ describe('getComputeFieldValidationError', () => {
 });
 
 describe('deriveWorkerImageFromReleaseVersion', () => {
+  it("defaults to this distribution's published worker images", () => {
+    const owner = DISTRIBUTION_GITHUB_REPOSITORY.split('/')[0]!.toLowerCase();
+
+    expect(deriveWorkerImageFromReleaseVersion({ RELEASE_VERSION: 'v1' })).toBe(
+      `ghcr.io/${owner}/roomote-worker:v1`,
+    );
+    expect(DEVELOPMENT_MODAL_BASE_IMAGE_REF).toBe(
+      `ghcr.io/${owner}/roomote-worker:develop`,
+    );
+  });
+
   it('derives, overrides, and rejects worker image release inputs', () => {
     for (const [env, expected] of [
       [
         { RELEASE_VERSION: 'v1.2.3' },
-        'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+        `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
       ],
       [
         { RELEASE_VERSION: 'develop-abc12345' },
-        'ghcr.io/roocodeinc/roomote-worker:develop-abc12345',
+        `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop-abc12345`,
       ],
       [
         {
@@ -800,7 +813,7 @@ describe('deriveWorkerImageFromReleaseVersion', () => {
       ],
       [
         { RELEASE_VERSION: 'v1.2.3', ROOMOTE_WORKER_IMAGE_REPO: '   ' },
-        'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+        `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
       ],
     ] as const) {
       expect(deriveWorkerImageFromReleaseVersion(env)).toBe(expected);
@@ -828,13 +841,13 @@ describe('resolveEffectiveDockerWorkerImage', () => {
     ).toBe('registry.example.com/custom/worker:pinned');
     expect(
       resolveEffectiveDockerWorkerImage({ RELEASE_VERSION: 'v1.2.3' }),
-    ).toBe('ghcr.io/roocodeinc/roomote-worker:v1.2.3');
+    ).toBe(`${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`);
     expect(
       resolveEffectiveDockerWorkerImage({
         DOCKER_WORKER_IMAGE: '   ',
         RELEASE_VERSION: 'v1.2.3',
       }),
-    ).toBe('ghcr.io/roocodeinc/roomote-worker:v1.2.3');
+    ).toBe(`${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`);
     expect(resolveEffectiveDockerWorkerImage({})).toBeNull();
   });
 });
@@ -862,7 +875,7 @@ describe('deriveModalBaseImageRefDefault', () => {
 describe('resolveDerivedModalBaseImageRef', () => {
   it('derives the Modal base image from hosted, local, and pinned inputs', () => {
     expect(resolveDerivedModalBaseImageRef({ RELEASE_VERSION: 'v1.2.3' })).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
     );
     expect(
       resolveDerivedModalBaseImageRef({
@@ -871,7 +884,7 @@ describe('resolveDerivedModalBaseImageRef', () => {
       }),
     ).toBe('registry.example.com/custom/worker:tag');
     expect(resolveDerivedModalBaseImageRef({ NODE_ENV: 'development' })).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:develop',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop`,
     );
     expect(
       resolveDerivedModalBaseImageRef({

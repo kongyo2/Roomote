@@ -116,7 +116,7 @@ export const TaskFilters = ({
   const isTimePeriodActive = timePeriod !== 'all';
 
   const activeFilterStyle =
-    'text-accent-foreground font-medium border-b-2 border-accent-foreground focus-visible:border-accent-foreground rounded-none';
+    'text-primary font-semibold border-b-2 border-primary rounded-none';
   const defaultFilterStyle =
     'text-muted-foreground hover:text-accent-foreground';
 

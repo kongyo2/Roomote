@@ -32,6 +32,7 @@ import {
 } from '@roomote/redis';
 import {
   ACP_ENVELOPE_EVENT_TYPES,
+  SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
   extractAcpMessageText,
   extractVisibleAcpPromptText,
   getFastAgentParentFromPayload,
@@ -608,7 +609,10 @@ export async function findTaskAttentionMessage(
       ),
       ...(kind === 'input_needed'
         ? [sql`${taskMessages.payload} ->> 'requestId' = ${eventId}`]
-        : []),
+        : [
+            // A failed subagent row is a notice, not the task's response.
+            sql`not (${taskMessages.payload} ? ${SUBAGENT_MODELS_FAILED_PAYLOAD_KEY})`,
+          ]),
     ),
     columns: { contentBlocks: true, payload: true },
     orderBy: [desc(taskMessages.ts), desc(taskMessages.createdAt)],

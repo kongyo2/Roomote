@@ -13,6 +13,7 @@ import {
   advanceSessionNotifiedCursor,
   attachFastConversationToSession,
   advanceSessionReadCursor,
+  getDeploymentTaskModelOptions,
   getSessionForFastConversation,
   gt,
   inArray,
@@ -30,6 +31,10 @@ import {
 import {
   ACP_ENVELOPE_EVENT_TYPES,
   fastAgentConversationSchema,
+  getModelFallbackNoticeFromMessageData,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
+  normalizeOptionalReasoningEffort,
+  resolveTaskModelIdAlias,
   type FastAgentConversationOwner,
   type ReasoningEffort,
 } from '@roomote/types';
@@ -74,6 +79,32 @@ export type FastAgentMessageUpsertResult = {
   initialHumanTurn: boolean;
   /** True only for the transaction that created this canonical event row. */
   inserted?: boolean;
+};
+
+export type FastAgentModelSelection = {
+  /** Null runs on the deployment's orchestration model. */
+  model: string | null;
+  reasoningEffort: ReasoningEffort | null;
+};
+
+/** Session fallback state kept in the metadata of each switch's notice row. */
+const MODEL_FALLBACK_STATE_METADATA_KEY = 'modelFallbackState';
+
+type FastAgentModelFallbackState = {
+  /** What the session used before its first switch in a row. */
+  origin: FastAgentModelSelection;
+  /** Durable retries the turn had used when it switched. */
+  parksConsumed: number;
+};
+
+/** Kept in the metadata of an active inference retry notice. */
+export const INFERENCE_RETRY_STATE_METADATA_KEY = 'inferenceRetryState';
+
+export type FastAgentInferenceRetryState = {
+  /** The model the turn is retrying. */
+  modelId: string;
+  /** Durable retries of the turn that do not count against that model. */
+  settledParks: number;
 };
 
 export const INTERRUPTED_INFERENCE_RETRY_MESSAGE =
@@ -121,12 +152,20 @@ function activeInferenceRetryNoticeWhere() {
   );
 }
 
+function notModelFallbackNoticeWhere() {
+  return sql`${fastAgentMessages.metadata}->${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY}::text is null`;
+}
+
 async function reconcileInferenceRetryNotices(
   database: DatabaseOrTransaction,
   conversationId: string,
   requireExpiredLease: boolean,
   reason: FastAgentInterruptionReason,
-  options: { excludeEventId?: string } = {},
+  options: {
+    excludeEventId?: string;
+    /** Close a notice that nobody has seen without revealing it. */
+    keepHidden?: boolean;
+  } = {},
 ): Promise<number> {
   await database.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
@@ -185,15 +224,19 @@ async function reconcileInferenceRetryNotices(
   // interrupted owner commits concurrently (e.g. lock_lost) cannot be
   // overwritten by a stale snapshot; the reconciler's own reason only fills
   // in when nobody recorded one.
+  const interruptedContent = JSON.stringify([
+    { type: 'text', text: INTERRUPTED_INFERENCE_RETRY_MESSAGE },
+  ]);
+  const staysHidden = options.keepHidden
+    ? sql`coalesce(${fastAgentMessages.metadata}->>'visibleInTranscript', 'true') = 'false'`
+    : sql`false`;
   const reconciled = await database
     .update(fastAgentMessages)
     .set({
-      contentBlocks: [
-        { type: 'text', text: INTERRUPTED_INFERENCE_RETRY_MESSAGE },
-      ],
+      contentBlocks: sql`case when ${staysHidden} then '[]'::jsonb else ${interruptedContent}::jsonb end`,
       metadata: sql`coalesce(${fastAgentMessages.metadata}, '{}'::jsonb)
+        || jsonb_build_object('visibleInTranscript', not (${staysHidden}))
         || ${JSON.stringify({
-          visibleInTranscript: true,
           purpose: 'closeout',
           inferenceRetryNotice: true,
           inferenceRetryActive: false,
@@ -229,11 +272,71 @@ export async function reconcileFastAgentInferenceRetryNotices(
     /** The calling turn's own durable row, which must not count as a pending
      * turn that owns the notices. */
     excludeEventId?: string;
+    /** Close a notice that nobody has seen without revealing it. */
+    keepHidden?: boolean;
   } = {},
 ): Promise<number> {
   return db.transaction((tx) =>
     reconcileInferenceRetryNotices(tx, conversationId, false, reason, options),
   );
+}
+
+/**
+ * Close what discarded turns left open in the session. A parked turn keeps its
+ * retry notice and the responding lease for the run that resumes it, and
+ * nothing else ends them soon once that run is off. A pending turn that may be
+ * running, or an inline one that is itself parked, still needs them.
+ *
+ * The turns were discarded on purpose, so a notice that was still hidden is
+ * closed without asking anyone to send the request again.
+ */
+export async function settleDiscardedFastAgentTurns(
+  conversationId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await reconcileInferenceRetryNotices(
+      tx,
+      conversationId,
+      false,
+      'turn_settled_reconcile',
+      { keepHidden: true },
+    );
+
+    const now = new Date();
+    const [leaseOwner] = await tx
+      .select({ id: fastAgentParentEvents.id })
+      .from(fastAgentParentEvents)
+      .where(
+        and(
+          eq(fastAgentParentEvents.conversationId, conversationId),
+          isNull(fastAgentParentEvents.deliveredAt),
+          isNull(fastAgentParentEvents.discardedAt),
+          or(
+            eq(fastAgentParentEvents.admission, 'inline'),
+            gt(fastAgentParentEvents.claimedUntil, now),
+            // The queue worker delivers its rows without a claim.
+            and(
+              gt(fastAgentParentEvents.attempts, 0),
+              or(
+                isNull(fastAgentParentEvents.retryAt),
+                lte(fastAgentParentEvents.retryAt, now),
+              ),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    if (leaseOwner) return;
+
+    const session = await getSessionForFastConversation(tx, conversationId);
+    if (!session?.respondingUntil) return;
+    await touchSessionActivity(
+      tx,
+      session.id,
+      Math.floor(now.getTime() / 1000),
+      { respondingUntil: null },
+    );
+  });
 }
 
 /**
@@ -323,9 +426,24 @@ export type FastAgentTurnAttemptSummary = {
   };
   /** The attempt's prompt row, so the resumed run keeps its place and time. */
   prompt: { ts: number; turnSeq: number } | null;
+  /** Session models this turn already switched away from, oldest first. */
+  failedOrchestrationModelIds: string[];
+  /**
+   * Durable retries the turn had used when it last switched models, so that
+   * they do not count against the model it switched to. Null when it has not
+   * switched or an earlier release stored the switch.
+   */
+  parksConsumedAtLastSwitch: number | null;
 };
 
 const TURN_ATTEMPT_RESULT_MAX_CHARS = 1_200;
+
+/**
+ * Releases that did not number model fallback notices with the rest of the
+ * turn stored them under this sequence. It says nothing about how far the
+ * turn got, so a resumed run must not continue from it.
+ */
+const LEGACY_MODEL_FALLBACK_NOTICE_TURN_SEQ = 1_999_999_999;
 
 /**
  * What an earlier attempt at this turn already did, for the run that resumes
@@ -382,6 +500,11 @@ export async function loadFastAgentTurnAttemptSummary(
     turnSeq: 0,
   };
   let prompt: FastAgentTurnAttemptSummary['prompt'] = null;
+  const orchestrationSwitches: Array<{
+    ts: number;
+    fromModelId: string;
+    parksConsumed: number | null;
+  }> = [];
   const ordinalOf = (slot: string, eventId: string) => {
     const match = new RegExp(`:${slot}:(\\d+)$`, 'u').exec(eventId);
     return match ? Number(match[1]) + 1 : 0;
@@ -393,7 +516,9 @@ export async function loadFastAgentTurnAttemptSummary(
     ) {
       prompt = { ts: Number(row.ts), turnSeq: row.turnSeq };
     }
-    next.turnSeq = Math.max(next.turnSeq, row.turnSeq + 1);
+    if (row.turnSeq !== LEGACY_MODEL_FALLBACK_NOTICE_TURN_SEQ) {
+      next.turnSeq = Math.max(next.turnSeq, row.turnSeq + 1);
+    }
     next.assistantOrdinal = Math.max(
       next.assistantOrdinal,
       ordinalOf('assistant', row.eventId),
@@ -408,6 +533,24 @@ export async function loadFastAgentTurnAttemptSummary(
     );
     const payload = (row.payload ?? {}) as Record<string, unknown>;
     const metadata = (row.metadata ?? {}) as Record<string, unknown>;
+    // The system wrote this row, not the model: it is neither a reply to
+    // repeat to the model nor the event that ended the attempt.
+    const fallbackNotice = getModelFallbackNoticeFromMessageData(metadata);
+    if (fallbackNotice) {
+      if (fallbackNotice.role === 'orchestration') {
+        orchestrationSwitches.push({
+          ts: Number(row.ts),
+          fromModelId: fallbackNotice.fromModelId,
+          parksConsumed:
+            (
+              metadata[MODEL_FALLBACK_STATE_METADATA_KEY] as
+                | Partial<FastAgentModelFallbackState>
+                | undefined
+            )?.parksConsumed ?? null,
+        });
+      }
+      continue;
+    }
     if (
       row.eventType === ACP_ENVELOPE_EVENT_TYPES.ToolCall ||
       row.eventType === ACP_ENVELOPE_EVENT_TYPES.ToolResult
@@ -475,7 +618,18 @@ export async function loadFastAgentTurnAttemptSummary(
       });
     }
   }
-  return { events, next, prompt };
+  // Notices from earlier releases have no place in the turn's numbering.
+  orchestrationSwitches.sort((a, b) => a.ts - b.ts);
+  return {
+    events,
+    next,
+    prompt,
+    failedOrchestrationModelIds: [
+      ...new Set(orchestrationSwitches.map(({ fromModelId }) => fromModelId)),
+    ],
+    parksConsumedAtLastSwitch:
+      orchestrationSwitches.at(-1)?.parksConsumed ?? null,
+  };
 }
 
 export type FastAgentUnresolvedRequest = {
@@ -660,6 +814,7 @@ export async function listFastAgentModelRequestDialogue(input: {
             eq(fastAgentMessages.role, 'assistant'),
             sql`${fastAgentMessages.turnId} is distinct from ${input.currentTurnId}`,
             sql`coalesce(${fastAgentMessages.metadata}->>'inferenceRetryNotice', 'false') <> 'true'`,
+            notModelFallbackNoticeWhere(),
           ),
         ),
       ),
@@ -690,8 +845,8 @@ export async function listFastAgentModelRequestDialogue(input: {
 /**
  * What the agent said to the owner between their previous message and the
  * current one: its visible replies, oldest first. Auto reads it to learn what
- * a short answer such as "yes, go ahead" agreed to. Retry notices and hidden
- * rows are skipped.
+ * a short answer such as "yes, go ahead" agreed to. Retry notices, model
+ * fallback notices, and hidden rows are skipped.
  */
 export async function findFastAgentRepliesBeforeHumanPrompt(input: {
   conversationId: string;
@@ -735,6 +890,7 @@ export async function findFastAgentRepliesBeforeHumanPrompt(input: {
           : undefined,
         sql`coalesce(${fastAgentMessages.metadata}->>'visibleInTranscript', 'true') <> 'false'`,
         sql`coalesce(${fastAgentMessages.metadata}->>'inferenceRetryNotice', 'false') <> 'true'`,
+        notModelFallbackNoticeWhere(),
       ),
     )
     .orderBy(desc(fastAgentMessages.ts), desc(fastAgentMessages.turnSeq))
@@ -1075,6 +1231,10 @@ export type FastAgentActiveInferenceRetryNotice = {
   ts: number;
   text: string;
   platformMessageId: string | null;
+  /** Whether the transcript shows it. Not every surface returns a message id. */
+  visibleInTranscript: boolean;
+  /** Null for a notice that an earlier release stored. */
+  retryState: FastAgentInferenceRetryState | null;
 };
 
 /**
@@ -1105,6 +1265,9 @@ export async function findFastAgentActiveInferenceRetryNotice(
     .limit(1);
   if (!notice) return null;
   const platformMessageId = notice.metadata?.platformMessageId;
+  const retryState = notice.metadata?.[INFERENCE_RETRY_STATE_METADATA_KEY] as
+    | FastAgentInferenceRetryState
+    | undefined;
   return {
     eventId: notice.eventId,
     ts: notice.ts,
@@ -1113,6 +1276,8 @@ export async function findFastAgentActiveInferenceRetryNotice(
       .join('\n'),
     platformMessageId:
       typeof platformMessageId === 'string' ? platformMessageId : null,
+    visibleInTranscript: notice.metadata?.visibleInTranscript !== false,
+    retryState: retryState ?? null,
   };
 }
 
@@ -1374,6 +1539,402 @@ async function loadConversationRecord(
     compatibilityMessages: record.compatibilityMessages as ModelMessage[],
     openCodeSessionId: record.openCodeSessionId,
   };
+}
+
+/** The caller holds the conversation's advisory lock in this transaction. */
+async function upsertMessageInTransaction(
+  tx: DatabaseOrTransaction,
+  {
+    conversationId,
+    message,
+    insertOnly,
+  }: {
+    conversationId: string;
+    message: FastAgentMessageWrite;
+    insertOnly?: boolean;
+  },
+): Promise<FastAgentMessageUpsertResult> {
+  const [conversation] = await tx
+    .select({
+      id: fastAgentConversations.id,
+      compatibilityMessages: fastAgentConversations.compatibilityMessages,
+    })
+    .from(fastAgentConversations)
+    .where(eq(fastAgentConversations.id, conversationId))
+    .limit(1);
+  if (!conversation) {
+    throw new Error('Fast conversation was not found.');
+  }
+
+  const [existingEvent] = await tx
+    .select({ id: fastAgentMessages.id })
+    .from(fastAgentMessages)
+    .where(
+      and(
+        eq(fastAgentMessages.conversationId, conversationId),
+        eq(fastAgentMessages.eventId, message.eventId),
+      ),
+    )
+    .limit(1);
+
+  const isSubstantiveHumanPrompt =
+    message.eventType === ACP_ENVELOPE_EVENT_TYPES.UserPrompt &&
+    message.role === 'user' &&
+    message.metadata?.turnSource === 'human' &&
+    message.metadata?.inputKind !== FAST_AGENT_REACTION_INPUT_TYPE;
+  let initialHumanTurn = false;
+  if (isSubstantiveHumanPrompt) {
+    const [currentHumanPrompt] = await tx
+      .select({ id: fastAgentMessages.id })
+      .from(fastAgentMessages)
+      .where(
+        and(
+          eq(fastAgentMessages.conversationId, conversationId),
+          eq(fastAgentMessages.eventId, message.eventId),
+          eq(fastAgentMessages.eventType, ACP_ENVELOPE_EVENT_TYPES.UserPrompt),
+          eq(fastAgentMessages.role, 'user'),
+          sql`${fastAgentMessages.metadata}->>'turnSource' = 'human'`,
+          sql`coalesce(${fastAgentMessages.metadata}->>'inputKind', 'message') <> ${FAST_AGENT_REACTION_INPUT_TYPE}`,
+        ),
+      )
+      .limit(1);
+    const [priorHumanPrompt] = await tx
+      .select({ id: fastAgentMessages.id })
+      .from(fastAgentMessages)
+      .where(
+        and(
+          eq(fastAgentMessages.conversationId, conversationId),
+          eq(fastAgentMessages.eventType, ACP_ENVELOPE_EVENT_TYPES.UserPrompt),
+          eq(fastAgentMessages.role, 'user'),
+          sql`${fastAgentMessages.metadata}->>'turnSource' = 'human'`,
+          sql`coalesce(${fastAgentMessages.metadata}->>'inputKind', 'message') <> ${FAST_AGENT_REACTION_INPUT_TYPE}`,
+          sql`${fastAgentMessages.eventId} <> ${message.eventId}`,
+        ),
+      )
+      .limit(1);
+    const hasCompatibilityHumanPrompt = (
+      conversation.compatibilityMessages as ModelMessage[]
+    ).some(
+      (compatibilityMessage) =>
+        compatibilityMessage.role === 'user' &&
+        !isLegacyPlatformEventMessage(compatibilityMessage),
+    );
+    initialHumanTurn =
+      !priorHumanPrompt &&
+      (Boolean(currentHumanPrompt) || !hasCompatibilityHumanPrompt);
+  }
+
+  const metadata = message.metadata ? { ...message.metadata } : null;
+  if (metadata) delete metadata.modelAuthorizationSnapshot;
+  const insert = tx
+    .insert(fastAgentMessages)
+    .values({ conversationId, ...message, metadata });
+  if (insertOnly) {
+    await insert.onConflictDoNothing({
+      target: [fastAgentMessages.conversationId, fastAgentMessages.eventId],
+    });
+  } else {
+    await insert.onConflictDoUpdate({
+      target: [fastAgentMessages.conversationId, fastAgentMessages.eventId],
+      set: {
+        turnId: message.turnId,
+        turnSeq: message.turnSeq,
+        ts: message.ts,
+        eventType: message.eventType,
+        role: message.role ?? null,
+        contentBlocks: message.contentBlocks ?? [],
+        // The cache belongs to its dedicated writer. A replay upsert
+        // must preserve the newest stored value atomically, not reload
+        // and overwrite it with a possibly stale in-memory snapshot.
+        metadata: sql`case when ${fastAgentMessages.metadata} ? 'modelAuthorizationSnapshot'
+          then coalesce(${metadata ? JSON.stringify(metadata) : null}::jsonb, '{}'::jsonb) || jsonb_build_object('modelAuthorizationSnapshot', ${fastAgentMessages.metadata}->'modelAuthorizationSnapshot')
+          else ${metadata ? JSON.stringify(metadata) : null}::jsonb end`,
+        payload: message.payload ?? {},
+        source: message.source ?? null,
+        nativeSessionId: message.nativeSessionId ?? null,
+        nativeMessageId: message.nativeMessageId ?? null,
+        updatedAt: sql`now()`,
+      },
+    });
+  }
+  await tx
+    .update(fastAgentConversations)
+    .set({ updatedAt: sql`now()` })
+    .where(eq(fastAgentConversations.id, conversationId));
+  const session = await getSessionForFastConversation(tx, conversationId);
+  if (session) {
+    await touchSessionActivity(tx, session.id, Math.floor(message.ts / 1000), {
+      recomputeStatus: false,
+      // An assistant message means the agent is still producing
+      // output; re-extend the responding lease so long turns do not
+      // expire it mid-stream.
+      ...(message.role === 'assistant'
+        ? {
+            respondingUntil: new Date(Date.now() + FAST_RESPONDING_LEASE_MS),
+          }
+        : {}),
+    });
+    const messageUserId = message.metadata?.userId;
+    if (message.role === 'user' && typeof messageUserId === 'string') {
+      await advanceSessionReadCursor(tx, {
+        sessionId: session.id,
+        userId: messageUserId,
+        eventAt: message.ts,
+        eventId: message.eventId,
+      });
+    } else if (message.role === 'assistant') {
+      await advanceSessionNotifiedCursor(tx, {
+        sessionId: session.id,
+        eventAt: message.ts,
+        eventId: message.eventId,
+      });
+    }
+  }
+
+  return { initialHumanTurn, inserted: !existingEvent };
+}
+
+function newestOrchestrationSwitch(
+  database: DatabaseOrTransaction,
+  conversationId: string,
+) {
+  return database
+    .select({ id: fastAgentMessages.id, metadata: fastAgentMessages.metadata })
+    .from(fastAgentMessages)
+    .where(
+      and(
+        eq(fastAgentMessages.conversationId, conversationId),
+        sql`${fastAgentMessages.metadata}->${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY}::text->>'role' = 'orchestration'`,
+      ),
+    )
+    .orderBy(desc(fastAgentMessages.ts), desc(fastAgentMessages.turnSeq))
+    .limit(1);
+}
+
+async function readModelFallbackOrigin(
+  database: DatabaseOrTransaction,
+  conversationId: string,
+  activeModelId: string,
+): Promise<FastAgentModelSelection | null> {
+  const [newestSwitch] = await newestOrchestrationSwitch(
+    database,
+    conversationId,
+  );
+  const notice = getModelFallbackNoticeFromMessageData(newestSwitch?.metadata);
+  if (!notice || notice.toModelId !== activeModelId) return null;
+
+  const state = newestSwitch?.metadata?.[MODEL_FALLBACK_STATE_METADATA_KEY] as
+    | (Partial<FastAgentModelFallbackState> & { superseded?: boolean })
+    | undefined;
+  if (state?.superseded) return null;
+  // Switches stored by earlier releases name only the model they left.
+  return state?.origin
+    ? {
+        model: state.origin.model ?? null,
+        reasoningEffort: normalizeOptionalReasoningEffort(
+          state.origin.reasoningEffort,
+        ),
+      }
+    : { model: notice.fromModelId, reasoningEffort: null };
+}
+
+/**
+ * The model settings a session had before a fallback moved it to
+ * `activeModelId`. Null when that model is not the result of a fallback:
+ * nothing switched to it, or someone has chosen a model since.
+ */
+export async function loadFastAgentModelFallbackOrigin(input: {
+  conversationId: string;
+  activeModelId: string;
+}): Promise<FastAgentModelSelection | null> {
+  return readModelFallbackOrigin(
+    db,
+    await resolveCanonicalId(db, input.conversationId),
+    input.activeModelId,
+  );
+}
+
+/**
+ * Return a conversation from its fallback to the given model settings. False
+ * when someone chose a model in the meantime, even the fallback itself: their
+ * choice stays. Takes the same lock as a choice, so the two are ordered.
+ */
+export async function restoreFastAgentConversationModel(
+  input: {
+    conversationId: string;
+    expectedModel: string;
+  } & FastAgentModelSelection,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const conversationId = await resolveCanonicalId(tx, input.conversationId);
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
+    );
+    if (
+      !(await readModelFallbackOrigin(tx, conversationId, input.expectedModel))
+    ) {
+      return false;
+    }
+    const restored = await tx
+      .update(fastAgentConversations)
+      .set({
+        model: input.model,
+        reasoningEffort: input.reasoningEffort,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(fastAgentConversations.id, conversationId),
+          eq(fastAgentConversations.model, input.expectedModel),
+        ),
+      )
+      .returning({ id: fastAgentConversations.id });
+    return restored.length > 0;
+  });
+}
+
+/**
+ * Return a conversation that is on a fallback to the model it started with,
+ * for a turn that was discarded before it could do so itself. Changes nothing
+ * when the stored model is not the result of a fallback.
+ */
+export async function returnFastAgentConversationToStartingModel(
+  requestedId: string,
+): Promise<boolean> {
+  const conversationId = await resolveCanonicalId(db, requestedId);
+  const conversation = await db.query.fastAgentConversations.findFirst({
+    where: eq(fastAgentConversations.id, conversationId),
+    columns: { model: true },
+  });
+  if (!conversation?.model) return false;
+  const origin = await loadFastAgentModelFallbackOrigin({
+    conversationId,
+    activeModelId: conversation.model,
+  });
+  if (!origin || origin.model === conversation.model) return false;
+
+  // A model an admin has removed since would fail every later turn. An
+  // unavailable catalog says nothing about the model.
+  let removed = false;
+  if (origin.model !== null) {
+    const originModelId = resolveTaskModelIdAlias(origin.model);
+    const options = await getDeploymentTaskModelOptions().catch(() => null);
+    removed =
+      options !== null &&
+      !options.models.some(({ id }) => id === originModelId);
+  }
+  return restoreFastAgentConversationModel({
+    conversationId,
+    expectedModel: conversation.model,
+    ...(removed ? { model: null, reasoningEffort: null } : origin),
+  });
+}
+
+/**
+ * Move a conversation to a fallback model and record the notice for it in one
+ * transaction, so neither exists without the other. The notice also keeps
+ * `fallbackState`, so that a later turn can undo the switch. False when the
+ * stored model is no longer `expectedModel`: someone changed it, and their
+ * choice stays.
+ */
+export async function switchFastAgentConversationModel(input: {
+  conversationId: string;
+  expectedModel: string | null;
+  model: string;
+  reasoningEffort: ReasoningEffort | null;
+  notice: FastAgentMessageWrite;
+  fallbackState: FastAgentModelFallbackState;
+}): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const conversationId = await resolveCanonicalId(tx, input.conversationId);
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
+    );
+    const [current] = await tx
+      .select({ reasoningEffort: fastAgentConversations.reasoningEffort })
+      .from(fastAgentConversations)
+      .where(eq(fastAgentConversations.id, conversationId))
+      .limit(1);
+    const [updated] = await tx
+      .update(fastAgentConversations)
+      .set({
+        model: input.model,
+        reasoningEffort: input.reasoningEffort,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(fastAgentConversations.id, conversationId),
+          sql`${fastAgentConversations.model} is not distinct from ${input.expectedModel}`,
+        ),
+      )
+      .returning({ id: fastAgentConversations.id });
+    if (!updated) return false;
+    // A turn knows only the reasoning level it started with. When it leaves
+    // the model to return to, keep a level someone has chosen since.
+    const { origin } = input.fallbackState;
+    const fallbackState: FastAgentModelFallbackState =
+      current && origin.model === input.expectedModel
+        ? {
+            ...input.fallbackState,
+            origin: { ...origin, reasoningEffort: current.reasoningEffort },
+          }
+        : input.fallbackState;
+    await upsertMessageInTransaction(tx, {
+      conversationId,
+      message: {
+        ...input.notice,
+        metadata: {
+          ...input.notice.metadata,
+          [MODEL_FALLBACK_STATE_METADATA_KEY]: fallbackState,
+        },
+      },
+      insertOnly: true,
+    });
+    return true;
+  });
+}
+
+/**
+ * Store a session's model settings. A model someone chose also marks the
+ * newest fallback switch as superseded, because the stored model alone cannot
+ * tell a choice from a fallback. Takes the same lock as the switch, so a
+ * choice either comes first and stops it, or comes later and marks it.
+ */
+export async function saveFastAgentModelSelection(input: {
+  conversationId: string;
+  changes: {
+    model?: string | null;
+    reasoningEffort?: ReasoningEffort | null;
+  };
+  manualChoice: boolean;
+}): Promise<void> {
+  await db.transaction(async (tx) => {
+    const conversationId = await resolveCanonicalId(tx, input.conversationId);
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
+    );
+    if (Object.keys(input.changes).length > 0) {
+      await tx
+        .update(fastAgentConversations)
+        .set(input.changes)
+        .where(eq(fastAgentConversations.id, conversationId));
+    }
+    if (!input.manualChoice) return;
+
+    const [newestSwitch] = await newestOrchestrationSwitch(tx, conversationId);
+    if (!newestSwitch) return;
+    await tx
+      .update(fastAgentMessages)
+      .set({
+        metadata: sql`${fastAgentMessages.metadata} || jsonb_build_object(
+          ${MODEL_FALLBACK_STATE_METADATA_KEY}::text,
+          coalesce(${fastAgentMessages.metadata}->${MODEL_FALLBACK_STATE_METADATA_KEY}::text, '{}'::jsonb) || '{"superseded": true}'::jsonb
+        )`,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(fastAgentMessages.id, newestSwitch.id));
+  });
 }
 
 export const fastAgentConversationRepository: FastAgentConversationRepository =
@@ -1701,163 +2262,11 @@ export const fastAgentConversationRepository: FastAgentConversationRepository =
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
         );
-        const [conversation] = await tx
-          .select({
-            id: fastAgentConversations.id,
-            compatibilityMessages: fastAgentConversations.compatibilityMessages,
-          })
-          .from(fastAgentConversations)
-          .where(eq(fastAgentConversations.id, conversationId))
-          .limit(1);
-        if (!conversation) {
-          throw new Error('Fast conversation was not found.');
-        }
-
-        const [existingEvent] = await tx
-          .select({ id: fastAgentMessages.id })
-          .from(fastAgentMessages)
-          .where(
-            and(
-              eq(fastAgentMessages.conversationId, conversationId),
-              eq(fastAgentMessages.eventId, message.eventId),
-            ),
-          )
-          .limit(1);
-
-        const isSubstantiveHumanPrompt =
-          message.eventType === ACP_ENVELOPE_EVENT_TYPES.UserPrompt &&
-          message.role === 'user' &&
-          message.metadata?.turnSource === 'human' &&
-          message.metadata?.inputKind !== FAST_AGENT_REACTION_INPUT_TYPE;
-        let initialHumanTurn = false;
-        if (isSubstantiveHumanPrompt) {
-          const [currentHumanPrompt] = await tx
-            .select({ id: fastAgentMessages.id })
-            .from(fastAgentMessages)
-            .where(
-              and(
-                eq(fastAgentMessages.conversationId, conversationId),
-                eq(fastAgentMessages.eventId, message.eventId),
-                eq(
-                  fastAgentMessages.eventType,
-                  ACP_ENVELOPE_EVENT_TYPES.UserPrompt,
-                ),
-                eq(fastAgentMessages.role, 'user'),
-                sql`${fastAgentMessages.metadata}->>'turnSource' = 'human'`,
-                sql`coalesce(${fastAgentMessages.metadata}->>'inputKind', 'message') <> ${FAST_AGENT_REACTION_INPUT_TYPE}`,
-              ),
-            )
-            .limit(1);
-          const [priorHumanPrompt] = await tx
-            .select({ id: fastAgentMessages.id })
-            .from(fastAgentMessages)
-            .where(
-              and(
-                eq(fastAgentMessages.conversationId, conversationId),
-                eq(
-                  fastAgentMessages.eventType,
-                  ACP_ENVELOPE_EVENT_TYPES.UserPrompt,
-                ),
-                eq(fastAgentMessages.role, 'user'),
-                sql`${fastAgentMessages.metadata}->>'turnSource' = 'human'`,
-                sql`coalesce(${fastAgentMessages.metadata}->>'inputKind', 'message') <> ${FAST_AGENT_REACTION_INPUT_TYPE}`,
-                sql`${fastAgentMessages.eventId} <> ${message.eventId}`,
-              ),
-            )
-            .limit(1);
-          const hasCompatibilityHumanPrompt = (
-            conversation.compatibilityMessages as ModelMessage[]
-          ).some(
-            (compatibilityMessage) =>
-              compatibilityMessage.role === 'user' &&
-              !isLegacyPlatformEventMessage(compatibilityMessage),
-          );
-          initialHumanTurn =
-            !priorHumanPrompt &&
-            (Boolean(currentHumanPrompt) || !hasCompatibilityHumanPrompt);
-        }
-
-        const metadata = message.metadata ? { ...message.metadata } : null;
-        if (metadata) delete metadata.modelAuthorizationSnapshot;
-        const insert = tx
-          .insert(fastAgentMessages)
-          .values({ conversationId, ...message, metadata });
-        if (insertOnly) {
-          await insert.onConflictDoNothing({
-            target: [
-              fastAgentMessages.conversationId,
-              fastAgentMessages.eventId,
-            ],
-          });
-        } else {
-          await insert.onConflictDoUpdate({
-            target: [
-              fastAgentMessages.conversationId,
-              fastAgentMessages.eventId,
-            ],
-            set: {
-              turnId: message.turnId,
-              turnSeq: message.turnSeq,
-              ts: message.ts,
-              eventType: message.eventType,
-              role: message.role ?? null,
-              contentBlocks: message.contentBlocks ?? [],
-              // The cache belongs to its dedicated writer. A replay upsert
-              // must preserve the newest stored value atomically, not reload
-              // and overwrite it with a possibly stale in-memory snapshot.
-              metadata: sql`case when ${fastAgentMessages.metadata} ? 'modelAuthorizationSnapshot'
-                then coalesce(${metadata ? JSON.stringify(metadata) : null}::jsonb, '{}'::jsonb) || jsonb_build_object('modelAuthorizationSnapshot', ${fastAgentMessages.metadata}->'modelAuthorizationSnapshot')
-                else ${metadata ? JSON.stringify(metadata) : null}::jsonb end`,
-              payload: message.payload ?? {},
-              source: message.source ?? null,
-              nativeSessionId: message.nativeSessionId ?? null,
-              nativeMessageId: message.nativeMessageId ?? null,
-              updatedAt: sql`now()`,
-            },
-          });
-        }
-        await tx
-          .update(fastAgentConversations)
-          .set({ updatedAt: sql`now()` })
-          .where(eq(fastAgentConversations.id, conversationId));
-        const session = await getSessionForFastConversation(tx, conversationId);
-        if (session) {
-          await touchSessionActivity(
-            tx,
-            session.id,
-            Math.floor(message.ts / 1000),
-            {
-              recomputeStatus: false,
-              // An assistant message means the agent is still producing
-              // output; re-extend the responding lease so long turns do not
-              // expire it mid-stream.
-              ...(message.role === 'assistant'
-                ? {
-                    respondingUntil: new Date(
-                      Date.now() + FAST_RESPONDING_LEASE_MS,
-                    ),
-                  }
-                : {}),
-            },
-          );
-          const messageUserId = message.metadata?.userId;
-          if (message.role === 'user' && typeof messageUserId === 'string') {
-            await advanceSessionReadCursor(tx, {
-              sessionId: session.id,
-              userId: messageUserId,
-              eventAt: message.ts,
-              eventId: message.eventId,
-            });
-          } else if (message.role === 'assistant') {
-            await advanceSessionNotifiedCursor(tx, {
-              sessionId: session.id,
-              eventAt: message.ts,
-              eventId: message.eventId,
-            });
-          }
-        }
-
-        return { initialHumanTurn, inserted: !existingEvent };
+        return upsertMessageInTransaction(tx, {
+          conversationId,
+          message,
+          insertOnly,
+        });
       });
     },
 

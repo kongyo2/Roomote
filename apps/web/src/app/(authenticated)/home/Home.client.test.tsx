@@ -447,6 +447,23 @@ describe('Home', () => {
     );
   });
 
+  it('keeps the heading clear of the decorative picture', () => {
+    const condition = '[@media(min-width:48rem)_and_(min-height:44rem)]:';
+    render(<Home initialHeading="Let's cook!" initialPlaceholderIndex={0} />);
+
+    const heading = screen.getByRole('heading', { name: "Let's cook!" });
+    const picture = heading.parentElement?.querySelector('img');
+
+    // Without an accessible name the picture is not announced.
+    expect(picture).toHaveAttribute('alt', '');
+    expect(picture).toHaveAttribute(
+      'src',
+      expect.stringContaining('welcome-peek.png'),
+    );
+    expect(picture).toHaveClass('hidden', `${condition}block`);
+    expect(heading).toHaveClass(`${condition}pr-48`);
+  });
+
   it('offers the tool approvals mode in the composer, starting in Run', async () => {
     const { unmount } = render(<NewTaskForm initialPrompt="First prompt" />);
     // Not offered outside the experiment.

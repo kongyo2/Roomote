@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   startPinnedLaunch: vi.fn(),
   getOrCreateSession: vi.fn(),
   getUnifiedSession: vi.fn(),
+  getSetupTurnsClosedAt: vi.fn().mockResolvedValue(null),
   privateSessionsEnabled: vi.fn(),
   autoExperimentEnabled: vi.fn(),
   autoCanAssess: vi.fn(),
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   resolveSetupContext: vi.fn().mockResolvedValue(null),
   submitSetupInput: vi.fn(),
   upsertMessage: vi.fn(),
+  saveModelSelection: vi.fn(),
   sql: vi.fn(),
 }));
 
@@ -54,6 +56,7 @@ vi.mock('@roomote/cloud-agents/server', () => ({
   getOrCreateFastAgentSession: mocks.getOrCreateSession,
   requestFastAgentTurnStop: mocks.requestTurnStop,
   resolveApiBaseUrl: vi.fn(),
+  saveFastAgentModelSelection: mocks.saveModelSelection,
   upsertFastAgentMessage: mocks.upsertMessage,
 }));
 
@@ -81,11 +84,13 @@ vi.mock('@roomote/db/server', () => ({
   retireCanonicalPrReviewActionsForDestinationKey: mocks.retireReviewActions,
   and: vi.fn(),
   eq: vi.fn(),
+  isNull: vi.fn(),
   sql: vi.fn(),
   fastAgentConversations: {},
   fastAgentMessages: {},
   sessions: {},
   getSessionForFastConversation: mocks.getUnifiedSession,
+  getSetupTurnsClosedAt: mocks.getSetupTurnsClosedAt,
   ensureSessionForFastConversation: mocks.getUnifiedSession,
   isPrivateSessionsExperimentEnabled: mocks.privateSessionsEnabled,
   setIntegrationToolAutoForSession: mocks.setSessionAuto,
@@ -555,8 +560,10 @@ describe('setup context on ordinary session input', () => {
   });
 
   it('recovers a saved response when the original process died before scheduling', async () => {
+    const savedAt = Date.parse('2026-01-02T03:04:05.000Z');
     const saved = {
       eventId: 'response-event',
+      ts: savedAt,
       payload: {
         requestId: 'request-1',
         sessionId: 'session-1',
@@ -623,6 +630,16 @@ describe('setup context on ordinary session input', () => {
         setupSnapshot: freshSnapshot,
       }),
     );
+    // The replay answers at the original time, not that of the second submit.
+    const { admitFastAgentInlineHumanTurn } =
+      await import('@roomote/sdk/server');
+    expect(vi.mocked(admitFastAgentInlineHumanTurn)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: expect.objectContaining({
+          userActionAt: new Date(savedAt).toISOString(),
+        }),
+      }),
+    );
   });
 
   it('collapses contending response claimants to one completed turn', async () => {
@@ -633,6 +650,7 @@ describe('setup context on ordinary session input', () => {
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
+          ts: Date.now(),
           payload: {
             requestId: input.requestId,
             sessionId: session.id,
@@ -736,9 +754,13 @@ describe('setup context on ordinary session input', () => {
         ],
       },
     };
-    mocks.dbSelectLimit
-      .mockResolvedValueOnce([final])
-      .mockResolvedValueOnce([{ eventId: 'response-event', payload: {} }]);
+    mocks.dbSelectLimit.mockResolvedValueOnce([final]).mockResolvedValueOnce([
+      {
+        eventId: 'response-event',
+        ts: Date.parse('2026-01-02T03:04:05.000Z'),
+        payload: {},
+      },
+    ]);
 
     await expect(
       submitFastSessionUserInputCommand(auth, {
@@ -748,7 +770,9 @@ describe('setup context on ordinary session input', () => {
     ).resolves.toEqual({ success: true });
 
     expect(mocks.reconcileSetupEvents).toHaveBeenCalledOnce();
-    expect(mocks.reconcileSetupEvents).toHaveBeenCalledWith(auth);
+    expect(mocks.reconcileSetupEvents).toHaveBeenCalledWith(auth, {
+      userActionAt: '2026-01-02T03:04:05.000Z',
+    });
     expect(mocks.submitSetupInput).not.toHaveBeenCalled();
     expect(mocks.upsertMessage).not.toHaveBeenCalled();
   });
@@ -891,11 +915,127 @@ describe('scheduleWebFastAgentTurn', () => {
       }),
     ).resolves.toEqual({ success: true });
 
-    expect(mocks.dbSet).toHaveBeenCalledWith({
-      model: 'openrouter/z-ai/glm-5.2',
-      reasoningEffort: 'high',
+    expect(mocks.saveModelSelection).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'fast-session-1',
+      changes: { model: 'openrouter/z-ai/glm-5.2', reasoningEffort: 'high' },
+      manualChoice: true,
     });
   });
+
+  it.each([
+    {
+      name: 'the model the session already uses',
+      input: { model: 'provider-b/model' },
+      saved: { changes: { model: 'provider-b/model' }, manualChoice: true },
+    },
+    {
+      name: 'the default model',
+      input: { model: null },
+      saved: { changes: { model: null }, manualChoice: true },
+    },
+    {
+      name: 'only another reasoning effort',
+      input: { reasoningEffort: 'low' as const },
+      saved: { changes: { reasoningEffort: 'low' }, manualChoice: false },
+    },
+  ])('records picking $name', async ({ input, saved }) => {
+    mocks.findAccessibleSession.mockResolvedValue({
+      id: 'fast-session-1',
+      model: 'provider-b/model',
+      reasoningEffort: 'high',
+    });
+
+    await updateFastSessionModelSelectionCommand(auth, {
+      sessionId: 'fast-session-1',
+      ...input,
+    });
+
+    expect(mocks.saveModelSelection).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'fast-session-1',
+      ...saved,
+    });
+  });
+});
+
+describe('model of a reply', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.after.mockReset();
+    mocks.resolveSetupContext.mockResolvedValue(null);
+    mocks.retireReviewActions.mockResolvedValue([]);
+    mocks.answerQuestion.mockResolvedValue('');
+    mocks.findConversation.mockResolvedValue({ id: 'conversation-1' });
+    mocks.findAccessibleSession.mockResolvedValue({
+      ...session,
+      model: 'provider-b/model',
+      reasoningEffort: 'high',
+    });
+    mocks.buildReplyDelivery.mockResolvedValue({
+      conversation: {
+        surface: 'web',
+        workspaceId: 'user-1',
+        conversationId: 'session-1',
+      },
+      adapter: { launchTask: vi.fn(), postReply: vi.fn() },
+    });
+    mocks.admitHumanFollowUp.mockResolvedValue({
+      kind: 'turn',
+      turnLock: Object.assign(vi.fn().mockResolvedValue(undefined), {
+        signal: new AbortController().signal,
+      }),
+      durable: null,
+    });
+  });
+
+  it.each([
+    { name: 'sends no model', input: {}, saved: null },
+    {
+      name: 'repeats the stored model',
+      input: { model: 'provider-b/model', reasoningEffort: 'high' as const },
+      saved: null,
+    },
+    {
+      name: 'changes the model',
+      input: { model: 'provider-d/model', reasoningEffort: null },
+      saved: {
+        changes: { model: 'provider-d/model', reasoningEffort: null },
+        manualChoice: true,
+      },
+    },
+    {
+      name: 'changes only the reasoning effort',
+      input: { model: 'provider-b/model', reasoningEffort: 'low' as const },
+      saved: { changes: { reasoningEffort: 'low' }, manualChoice: false },
+    },
+  ])(
+    'runs on what the session stores when a reply $name',
+    async ({ input, saved }) => {
+      await replyToFastSessionCommand(auth, {
+        sessionId: session.id,
+        text: 'Continue.',
+        ...input,
+      });
+
+      if (saved) {
+        expect(mocks.saveModelSelection).toHaveBeenCalledExactlyOnceWith({
+          conversationId: session.id,
+          ...saved,
+        });
+        // The turn reads the stored value, so the choice is saved first.
+        expect(
+          mocks.saveModelSelection.mock.invocationCallOrder[0],
+        ).toBeLessThan(mocks.admitHumanFollowUp.mock.invocationCallOrder[0]!);
+      } else {
+        expect(mocks.saveModelSelection).not.toHaveBeenCalled();
+      }
+
+      await mocks.after.mock.calls[0]![0]();
+      expect(mocks.answerQuestion).toHaveBeenCalledOnce();
+      const turn = mocks.answerQuestion.mock.calls[0]![0];
+      expect(turn.model).toBeUndefined();
+      expect(turn.reasoningEffort).toBeUndefined();
+    },
+  );
 });
 
 describe('startFastSessionCommand', () => {

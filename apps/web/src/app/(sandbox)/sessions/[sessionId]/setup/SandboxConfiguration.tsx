@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
   deriveModalBaseImageRefDefault,
   getSetupNewComputeProvisioningState,
   isComputeCredentialField,
@@ -319,7 +320,7 @@ export function SandboxConfiguration({
     <div className="space-y-4">
       <div className="space-y-5">
         <div className="flex gap-2 items-start">
-          <span className="rounded-full bg-foreground text-background font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
+          <span className="rounded-full border border-primary/40 bg-selected text-primary font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
             1
           </span>
           <div className="min-w-0 flex-1 space-y-2 mt-2">
@@ -337,7 +338,7 @@ export function SandboxConfiguration({
                       ) : (
                         <a
                           key={index}
-                          className="underline underline-offset-4 hover:text-foreground"
+                          className="text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                           href={segment.href}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -364,7 +365,7 @@ export function SandboxConfiguration({
 
         {selectedProvider && credentialFields.length > 0 ? (
           <div className="flex gap-2 items-start">
-            <span className="rounded-full bg-foreground text-background font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
+            <span className="rounded-full border border-primary/40 bg-selected text-primary font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
               2
             </span>
             <div className="min-w-0 flex-1 space-y-2 mt-2">
@@ -390,7 +391,7 @@ export function SandboxConfiguration({
 
         {shouldRenderAdvancedSettings ? (
           <div className="flex gap-2 items-start">
-            <span className="rounded-full bg-foreground text-background font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
+            <span className="rounded-full border border-primary/40 bg-selected text-primary font-bold size-8 inline-flex items-center justify-center shrink-0 mt-1">
               3
             </span>
             <div className="min-w-0 flex-1 space-y-2">
@@ -418,7 +419,7 @@ export function SandboxConfiguration({
                           [SHARED_WORKER_IMAGE_ENV_VAR]: event.target.value,
                         }))
                       }
-                      placeholder="ghcr.io/roocodeinc/roomote-worker:tag"
+                      placeholder={`${DEFAULT_WORKER_IMAGE_REPOSITORY}:tag`}
                       disabled={saveComputeConfig.isPending}
                       data-1p-ignore
                     />
@@ -451,7 +452,7 @@ export function SandboxConfiguration({
                     Hosted providers need a registry-qualified worker image (for
                     example{' '}
                     <code className="font-mono text-xs">
-                      ghcr.io/roocodeinc/roomote-worker:tag
+                      {`${DEFAULT_WORKER_IMAGE_REPOSITORY}:tag`}
                     </code>
                     ). A local tag such as{' '}
                     <code className="font-mono text-xs">

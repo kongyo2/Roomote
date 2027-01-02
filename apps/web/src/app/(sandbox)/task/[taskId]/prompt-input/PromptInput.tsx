@@ -827,7 +827,7 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
                       aria-label="Insert suggested message"
                       onPointerDown={handleSuggestionPointerDown}
                       onClick={acceptGhostSuggestion}
-                      className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground/70 transition-colors hover:bg-muted hover:text-muted-foreground"
+                      className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-muted-foreground"
                     >
                       <span className="md:hidden">Accept</span>
                       <span className="hidden md:inline">Tab to accept</span>
@@ -838,7 +838,7 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
             </div>
           </PromptInputBody>
           <PromptInputFooter className="pt-0 pb-4 px-4">
-            <PromptInputTools>
+            <PromptInputTools className="min-w-0">
               {showInputMenu && (
                 <PromptInputActionMenu>
                   <BasicTooltip content="Add to task">
@@ -867,7 +867,7 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
                 <TaskModelSwitcher taskRun={taskRun} disabled={readOnly} />
               )}
             </PromptInputTools>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {showConnectingStatus && (
                 <div
                   role="status"

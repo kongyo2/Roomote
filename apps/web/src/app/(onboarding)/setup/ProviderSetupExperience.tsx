@@ -229,7 +229,7 @@ function InstructionUrlContent({
       <p className="font-semibold text-foreground text-sm w-45 shrink-0">
         {heading}
       </p>
-      <div className="flex items-center gap-2 rounded-md border border-black px-2 py-1 overflow-hidden justify-end">
+      <div className="flex items-center gap-2 rounded-md border border-input px-2 py-1 overflow-hidden justify-end">
         <BasicTooltip content={url}>
           <span className="text-[0.8em] text-foreground truncate">{url}</span>
         </BasicTooltip>
@@ -457,7 +457,7 @@ function SlackConfigTokenCreateExperience({
                 href="https://api.slack.com/apps"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-foreground underline font-semibold"
+                className="text-secondary-foreground underline font-semibold hover:text-foreground"
               >
                 Slack Apps portal
                 <ExternalLink className="inline size-3 -mt-1 ml-1" />
@@ -583,7 +583,7 @@ function SlackSetupExperience(props: ProviderSetupExperienceProps) {
                 href={createdSlackAppSettingsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-foreground underline font-semibold"
+                className="text-secondary-foreground underline font-semibold hover:text-foreground"
               >
                 the app
               </a>{' '}
@@ -597,7 +597,7 @@ function SlackSetupExperience(props: ProviderSetupExperienceProps) {
                 href={createdSlackAppSettingsUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-foreground underline font-semibold"
+                className="text-secondary-foreground underline font-semibold hover:text-foreground"
               >
                 the app
               </a>
@@ -605,7 +605,7 @@ function SlackSetupExperience(props: ProviderSetupExperienceProps) {
               <a
                 href="/api/setup/roomote-logo"
                 download
-                className="text-foreground underline font-semibold"
+                className="text-secondary-foreground underline font-semibold hover:text-foreground"
               >
                 the Roomote logo
               </a>
@@ -687,7 +687,7 @@ function MicrosoftSetupExperience(props: ProviderSetupExperienceProps) {
             <a
               href={providerSetupCopy.creationHref}
               target="_blank"
-              className="text-foreground underline font-semibold"
+              className="text-secondary-foreground underline font-semibold hover:text-foreground"
               rel="noopener noreferrer"
             >
               Azure App registrations{' '}
@@ -742,7 +742,7 @@ function MicrosoftSetupExperience(props: ProviderSetupExperienceProps) {
               href="https://dev.teams.microsoft.com/home"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-foreground underline font-semibold"
+              className="text-secondary-foreground underline font-semibold hover:text-foreground"
             >
               Teams Developer Portal{' '}
               <ExternalLink className="inline size-3 -mt-1 ml-1" />
@@ -837,7 +837,7 @@ function GenericSetupExperience(props: ProviderSetupExperienceProps) {
           <p className="text-sm text-muted-foreground">
             If you need our logo,{' '}
             <Link
-              className="underline underline-offset-4 hover:text-foreground"
+              className="text-secondary-foreground underline underline-offset-4 hover:text-foreground"
               href="/api/setup/roomote-logo"
             >
               download here

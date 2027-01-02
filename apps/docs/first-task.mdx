@@ -58,14 +58,27 @@ defaults; you can change models later in **Settings > Models**. If Roomote
 reports that the account has no credit or quota, resolve that with the
 provider before starting work.
 
-**Check:** Roomote opens a setup conversation and sends an introductory
-message. This conversation is saved, so you can return to it to continue
-setup.
+When you save the provider, Roomote tests the connection with a small request
+or two; see [what Models settings control](/models#what-models-settings-controls).
+
+**Check:** Roomote asks how you want to set up.
+
+Choose one:
+
+- **Guided setup** opens a setup conversation. Roomote sends an introductory
+  message and helps you connect everything there. The conversation uses your
+  inference provider and starts immediately. It is saved, so you can return
+  to it to continue setup.
+- **Manual setup** opens a checklist where you connect source control,
+  integrations, and a sandbox yourself, in any order, and can start suggested
+  tasks. It does not use your inference provider unless you start a task.
+
+You can follow this guide with either one.
 
 ## 3. Connect one repository
 
-In the setup conversation, choose your source-control provider and open its
-configuration dialog. Follow the provider's authorization steps and grant
+In the setup conversation or checklist, choose your source-control provider and
+open its configuration dialog. Follow the provider's authorization steps and grant
 access to your chosen repository. Start with one small, existing repository
 so you can easily inspect the first result.
 
@@ -75,15 +88,15 @@ on the account or organization that owns the repository. Other providers
 have their own guides, including [GitLab](/providers/source-control/gitlab)
 and [Gitea](/providers/source-control/gitea).
 
-**Check:** Return to the setup conversation and wait for Roomote to confirm
-that your repositories are available. If the repository is missing, check
-the provider connection and the app's repository permissions before
-continuing.
+**Check:** In the setup conversation, wait for Roomote to confirm that your
+repositories are available. In the checklist, **Source control** shows
+**Done**. If the repository is missing, check the provider connection and the
+app's repository permissions before continuing.
 
 ## 4. Choose a small first task
 
-Roomote next offers integrations with other tools. Select **Keep going** to
-continue without connecting any for this guide.
+In the setup conversation, Roomote next offers integrations with other tools.
+Select **Keep going** to continue without connecting any for this guide.
 
 When Roomote offers starter tasks, choose **I'll type it myself** to skip
 the suggested tasks. Those tasks can make changes and open pull
@@ -91,8 +104,19 @@ requests; the example below gives you a smaller first result to inspect.
 Automation recommendations are optional and can wait until your first task
 works.
 
-Enter this request in the message box in the same conversation, replacing
-`owner/repository` with the repository you connected:
+In the checklist, integrations and starter tasks are optional. Set up a
+sandbox as described in
+[the next section](#5-confirm-where-the-task-will-run), select **Finish
+setup**, and then open a **New Session**.
+
+The **Starter tasks** in the checklist are the same suggestions. They become
+available when a repository, a sandbox, and an inference provider are ready.
+Select the ones you want and choose **Start selected tasks**; each one runs as
+its own task and uses your inference provider. You can skip them for this
+guide.
+
+Enter this request in the message box of the setup conversation or the new
+session, replacing `owner/repository` with the repository you connected:
 
 ```text
 Run a task in a sandbox for owner/repository. Inspect the repository and
@@ -116,8 +140,8 @@ If a sandbox provider is already configured, Roomote can start the task
 without another setup step. Keep the provider configured by your installer
 or deployment administrator.
 
-If Roomote asks for a sandbox, use its configuration controls to select and
-configure a provider:
+If Roomote asks for a sandbox, or **Sandbox** in the checklist shows **Not set
+up**, select and configure a provider there:
 
 - for a single-host self-hosted deployment, [Docker](/providers/compute/docker)
   runs tasks on your server and needs no separate provider API key
@@ -125,8 +149,8 @@ configure a provider:
   instructions; see [Sandboxes](/compute) for the options
 
 You can also inspect or configure the default provider in **Settings >
-Sandboxes**. Return to the conversation after saving and continue your
-request if it has not started.
+Sandboxes**. Return to the setup conversation or checklist after saving. In a
+conversation, continue your request if it has not started.
 
 For Docker, use **Validate environment** under **Settings > Sandboxes >
 Local Docker** to check the daemon, worker image, and release archive.
@@ -166,7 +190,7 @@ already know where it should run.
 | What you see | What to check |
 | --- | --- |
 | The conversation fails before answering | Check the saved provider in **Settings > Models**, its credentials, and available credit or quota. |
-| The setup conversation reports an error | Correct the provider in **Settings > Models** if the message points to it, then select **Retry** or send a reply. |
+| The setup conversation reports an error | Correct the provider in **Settings > Models** if the message points to it, then select **Retry** or send a reply. An administrator can instead select **Manual setup** to continue from the checklist, or **Finish setup** to complete setup with what is connected. |
 | Roomote cannot find or clone the repository | Check source-control authorization and repository permissions. On a self-hosted deployment, also check that the configured application URL is reachable for provider callbacks. |
 | The task cannot start its sandbox | Check **Settings > Sandboxes**. For Docker, inspect host capacity and the error in the task logs. For a hosted provider, check its credentials and connectivity to your deployment. |
 | A setup command or project check fails | Open the task logs. Add missing tools, services, or setup guidance through an [environment](/environments), then retry with that environment. |
@@ -180,13 +204,48 @@ it again.
 The setup conversation stays available when you leave the page. Its
 configuration cards also leave the message composer available, so you can
 keep talking while deciding what to connect. **Not now** skips an initial
-offer; Roomote can offer that capability again when later work needs it.
+offer; Roomote can offer that capability again when later work needs it. If
+you delete the setup conversation during guided setup, Roomote asks again how
+you want to set up. If you delete it after switching to manual setup, you
+stay in the checklist.
+
+During manual setup, administrators see **Setup is not finished** on the
+other pages. Select **Open checklist** there, or open `/setup` on your deployment
+URL, to return to the checklist. It shows what is already connected and which
+starter tasks you started from it. Select **Use guided setup** there to continue in a
+conversation instead, which uses your inference provider, or **Finish setup**
+when you have connected what you need.
+
+During guided setup, administrators see these actions above the conversation:
+
+- **Continue setup** asks Roomote to take the next step. It uses your
+  inference provider, and is available to the administrator who started the
+  conversation. Select it after you configure a sandbox in **Settings**, or
+  when automation suggestions have not appeared yet.
+- **Manual setup** opens the checklist instead and stops further setup
+  messages. The conversation is kept, and tasks that are already running
+  continue.
+- **Finish setup** completes setup with what is connected and stops further
+  setup messages. Tasks that are already running continue. Starter tasks you
+  selected that still wait for a sandbox will not start. You can add missing
+  providers later in **Settings**.
+
+You can switch between guided and manual setup until setup is complete.
+
+Manual setup stays open until you select **Finish setup**. Until setup is
+complete, anyone with the setup link, which contains the setup token, can join
+as an administrator.
+
+**Finish setup** leaves automatic pull request reviews as they are, so they are
+not turned on by manual setup. To turn them on, open **Review Code** in
+**Automations**.
 
 Only deployment administrators can configure providers through these
 controls. Other members should ask an administrator to connect anything
-their task needs. If you chose a suggested starter task and its launch
-failed, ask Roomote to retry that item after fixing the problem; you do not
-need to repeat setup.
+their task needs. If a suggested starter task could not be started, fix the
+problem first. Then ask Roomote to retry it in the conversation, or select
+**Start selected tasks** again in the checklist; you do not need to repeat
+setup.
 
 ## Add more when you need it
 

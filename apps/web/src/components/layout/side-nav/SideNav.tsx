@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import {
+  BrandIcon,
   Button,
   ListChevronsUpDown,
   Settings,
@@ -41,8 +41,6 @@ import {
 import { SideNavItem } from './SideNavItem';
 import { RecentSessions } from './RecentSessions';
 import { SideNavTaskItem } from './SideNavTaskItem';
-
-const SIDEBAR_LOGO_SRC = '/logos/r.svg';
 
 export function getTaskIdFromPathname(pathname: string): string | null {
   const match = pathname.match(/^\/task\/([^/]+)/);
@@ -169,7 +167,7 @@ export const SideNav = () => {
   return (
     <nav
       className={cn(
-        'hidden md:flex shrink-0 bg-card flex-col md:pt-3 pb-4 h-effective-viewport sticky top-0 z-nav-header overflow-hidden pl-2',
+        'hidden md:flex shrink-0 bg-sidebar flex-col md:pt-3 pb-4 h-effective-viewport sticky top-0 z-nav-header overflow-hidden pl-2',
         hasHydrated ? 'transition-all duration-200' : 'transition-none',
         isSideNavExpanded
           ? 'w-(--sidebar-width) items-stretch'
@@ -179,11 +177,16 @@ export const SideNav = () => {
       {/* Logo */}
       {isSideNavExpanded ? (
         <div className="flex w-full items-center justify-between gap-3 px-2 py-1 shrink-0">
-          <Link href="/" className="min-w-0 flex-1">
-            <RoomoteWordmark
-              className="h-7 transition-all duration-300 hover:opacity-80"
-              aria-label="Roomote"
+          <Link
+            href="/"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg transition-all duration-300 hover:opacity-80"
+          >
+            <BrandIcon
+              icon="roomote"
+              name=""
+              className="size-7 shrink-0 text-primary"
             />
+            <RoomoteWordmark className="h-5" aria-label="Roomote" />
           </Link>
 
           <Button
@@ -191,7 +194,7 @@ export const SideNav = () => {
             variant="ghost"
             size="icon"
             aria-label="Close sidebar"
-            className="size-8 rounded-full text-muted-foreground hover:text-accent-foreground"
+            className="size-8 rounded-full text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
             onClick={() => setSideNavExpanded(false)}
           >
             <PanelLeftClose className="size-4" />
@@ -205,17 +208,13 @@ export const SideNav = () => {
               variant="ghost"
               size="icon"
               aria-label="Open sidebar"
-              className="group relative size-10 rounded-full text-muted-foreground"
+              className="group focus-inset relative my-0.5 size-9 rounded-xl text-muted-foreground hover:bg-sidebar-accent"
               onClick={() => setSideNavExpanded(true)}
             >
-              <Image
-                src={SIDEBAR_LOGO_SRC}
-                alt=""
-                width={28}
-                height={28}
-                priority
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 m-auto h-7 w-7 opacity-100 transition-opacity duration-200 group-hover:opacity-0 dark:invert"
+              <BrandIcon
+                icon="roomote"
+                name=""
+                className="pointer-events-none absolute inset-0 m-auto size-7 text-primary opacity-100 transition-opacity duration-200 group-hover:opacity-0"
               />
               <PanelLeftOpen
                 aria-hidden="true"
@@ -297,8 +296,8 @@ export const SideNav = () => {
 
       <div className="min-h-0 flex-1 overflow-clip">
         {isSideNavExpanded ? (
-          <div className="flex h-full min-h-0 flex-col pt-4 w-(--sidebar-width)">
-            <div className="min-h-0 flex-1 overflow-x-clip overflow-y-auto scroll-thin pr-1 space-y-4">
+          <div className="flex h-full min-h-0 flex-col pt-4 w-[calc(var(--sidebar-width)-0.5rem)]">
+            <div className="min-h-0 flex-1 overflow-x-clip overflow-y-auto scroll-thin space-y-4">
               {pinnedQuickAccessTasks.length > 0 && (
                 <div className="flex flex-col gap-1">
                   <h3 className="text-sm font-semibold pl-2 py-1">
@@ -331,11 +330,23 @@ export const SideNav = () => {
         )}
       </div>
 
-      <div className="relative z-10 w-full shrink-0 bg-card">
-        <div className={cn('mt-2 flex w-full flex-col gap-1 px-1')}>
+      <div className="relative z-10 w-full shrink-0 bg-sidebar">
+        <div
+          className={cn(
+            'mt-2 flex w-full flex-col gap-1',
+            isSideNavExpanded && 'px-1',
+          )}
+        >
           <ChatWidgetSideNavItem expanded={isSideNavExpanded} />
           <ReleaseNoticeSideNavItem expanded={isSideNavExpanded} />
-          <UserMenu expanded={isSideNavExpanded} />
+          <div
+            className={cn(
+              'flex flex-col',
+              !isSideNavExpanded && 'w-9 items-center',
+            )}
+          >
+            <UserMenu expanded={isSideNavExpanded} />
+          </div>
         </div>
       </div>
       <NewTaskDialog

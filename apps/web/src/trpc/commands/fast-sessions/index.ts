@@ -12,8 +12,10 @@ import {
   FastAgentDurableRetryScheduledError,
   getOrCreateFastAgentSession,
   postFastAgentAbandonedSetupTurnNotice,
+  releaseFastAgentDurableTurnClaim,
   requestFastAgentTurnStop,
   resolveApiBaseUrl,
+  saveFastAgentModelSelection,
   type FastAgentPlatformEventKind,
   type FastAgentPlatformEventVisibility,
   type FastAgentTurnSource,
@@ -44,8 +46,10 @@ import {
   fastAgentMessages,
   fastAgentParentEvents,
   getSessionForFastConversation,
+  getSetupTurnsClosedAt,
   gt,
   isNotNull,
+  isNull,
   like,
   retireCanonicalPrReviewActionsForDestinationKey,
   sessions,
@@ -59,6 +63,8 @@ import {
   formatErrorForLog,
   getAcpRequestUserInputValidationError,
   getUserDisplayName,
+  isClosedSetupEvent,
+  isSetupOwnedEvent,
   isSetupIntegrationDiscoveryQuestionId,
   isSetupStarterTaskId,
   parseAcpRequestUserInputAnswers,
@@ -112,7 +118,9 @@ const ARTIFACT_SIGNATURE_CACHE_WINDOW_SECONDS = 60 * 60;
  * Persist the session's model settings when the caller sent an explicit
  * choice, and return the effective settings for this turn. An omitted field
  * falls back to what the session already stores, so the choice sticks across
- * replies and reloads.
+ * replies and reloads. `manualChoice` says that a person picked the model. It
+ * is then saved even when it equals `stored`, because a fallback can move the
+ * session between the read of `stored` and this write.
  */
 async function resolveSessionModelSettings(
   sessionId: string,
@@ -121,25 +129,30 @@ async function resolveSessionModelSettings(
     reasoningEffort?: ReasoningEffort | null;
   },
   stored: { model: string | null; reasoningEffort: ReasoningEffort | null },
+  manualChoice: boolean,
 ): Promise<{ model?: string; reasoningEffort?: ReasoningEffort }> {
   const changes: Partial<{
     model: string | null;
     reasoningEffort: ReasoningEffort | null;
   }> = {};
-  if (input.model !== undefined && input.model !== stored.model) {
+  if (
+    input.model !== undefined &&
+    (manualChoice || input.model !== stored.model)
+  ) {
     changes.model = input.model || null;
   }
   if (
     input.reasoningEffort !== undefined &&
-    input.reasoningEffort !== stored.reasoningEffort
+    (manualChoice || input.reasoningEffort !== stored.reasoningEffort)
   ) {
     changes.reasoningEffort = input.reasoningEffort || null;
   }
   if (Object.keys(changes).length > 0) {
-    await db
-      .update(fastAgentConversations)
-      .set(changes)
-      .where(eq(fastAgentConversations.id, sessionId));
+    await saveFastAgentModelSelection({
+      conversationId: sessionId,
+      changes,
+      manualChoice,
+    });
   }
 
   // An explicit null is a reset: it must yield undefined for this turn too,
@@ -172,6 +185,8 @@ type WebFastAgentTurnInput = {
   turnSource?: FastAgentTurnSource;
   platformEventKind?: FastAgentPlatformEventKind;
   platformEventVisibility?: FastAgentPlatformEventVisibility;
+  /** ISO time of the administrator's submission this platform turn answers. */
+  userActionAt?: string;
   /** Deterministic turn ID override. Canonical event IDs derive from it, so a
    * fixed value lets a turn be claimed idempotently across retries. */
   currentMessageId?: string;
@@ -191,8 +206,8 @@ type WebFastAgentTurnInput = {
   /** Skip an idempotent platform turn only after it has a durable terminal
    * response. The synthetic prompt is deliberately not a completion marker:
    * it is persisted before inference and must remain retryable after failure.
-   * An error closeout is a completion: the user resumes from it, so status
-   * polling does not rerun the same failing inference. */
+   * An error closeout is a completion: the user resumes from it, so a
+   * later setup update does not rerun the same failing inference. */
   skipIfTurnCompleted?: { conversationId: string; turnId: string };
   setupSnapshot?: string;
   setupSession?: boolean;
@@ -279,6 +294,28 @@ async function reportAbandonedSetupTurn(input: {
 }
 
 /**
+ * Retire an admitted setup turn that must not run because the administrator
+ * left guided setup, so the queue does not resume it either.
+ */
+async function discardClosedSetupTurn(eventRowId: string): Promise<void> {
+  const now = new Date();
+  await db
+    .update(fastAgentParentEvents)
+    .set({
+      discardedAt: now,
+      lastError: 'Setup left guided mode.',
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(fastAgentParentEvents.id, eventRowId),
+        isNull(fastAgentParentEvents.deliveredAt),
+        isNull(fastAgentParentEvents.discardedAt),
+      ),
+    );
+}
+
+/**
  * Run one web-initiated Fast turn after the caller's response is ready. The
  * transcript view picks up canonical rows as the turn persists them. The Redis
  * turn lock serializes turns per conversation, so queued replies simply wait
@@ -301,6 +338,7 @@ async function runWebFastAgentTurn({
   turnSource,
   platformEventKind,
   platformEventVisibility,
+  userActionAt,
   setupSnapshot,
   setupSession,
   voiceMode,
@@ -407,6 +445,7 @@ async function runWebFastAgentTurn({
                     ...(platformEventVisibility
                       ? { platformEventVisibility }
                       : {}),
+                    ...(userActionAt ? { userActionAt } : {}),
                   }
                 : {}),
               ...(setupSession ? { setupSession: true } : {}),
@@ -435,6 +474,36 @@ async function runWebFastAgentTurn({
       return;
     }
     const durableTurn = preAdmitted?.durable ?? admission?.turn ?? null;
+    // Checked after admission: leaving guided setup stores the choice before
+    // it looks for pending turns, so one side always sees the other.
+    const setupEvent = { turnSource, platformEventKind, userActionAt };
+    if (durableSessionId && isSetupOwnedEvent(setupEvent)) {
+      const closedAt = await getSetupTurnsClosedAt(durableSessionId).catch(
+        (error) => {
+          console.error(
+            `[Fast Web] Failed to check whether setup left guided mode for turn ${turnMessageId}: ${formatErrorForLog(error)}`,
+          );
+          return undefined;
+        },
+      );
+      if (closedAt === undefined) {
+        if (durableTurn) {
+          // The queue makes the same check. Without the claim, releasing the
+          // turn lock wakes it for this row at once.
+          await releaseFastAgentDurableTurnClaim(durableTurn.id);
+          return;
+        }
+        // Nothing can run this turn later. Only setup turns can be closed, so
+        // an answer in an ordinary session still runs here.
+        if (setupSession) return;
+      } else if (isClosedSetupEvent(setupEvent, closedAt)) {
+        if (durableTurn) await discardClosedSetupTurn(durableTurn.id);
+        console.log(
+          `[Fast Web] Skipping turn ${turnMessageId} for ${conversation.conversationId}: setup left guided mode.`,
+        );
+        return;
+      }
+    }
     if (durableTurn && durableSessionId) {
       release.durableRowId = durableTurn.id;
       release.durableResume = () =>
@@ -619,10 +688,12 @@ export async function startFastSessionCommand(
     ...(input.privacy ? { privacy: input.privacy } : {}),
     userInitiated: { surface: 'web', trigger: 'message' },
   });
-  const settings = await resolveSessionModelSettings(session.id, input, {
-    model: null,
-    reasoningEffort: null,
-  });
+  const settings = await resolveSessionModelSettings(
+    session.id,
+    input,
+    { model: null, reasoningEffort: null },
+    false,
+  );
   const unifiedSession = await ensureSessionForFastConversation(db, session.id);
   // Before the first turn, so its tool calls are already assessed. The
   // owner asked for the check; without it the turn must not run.
@@ -907,10 +978,12 @@ export async function updateFastSessionModelSelectionCommand(
     throw new Error('Session not found');
   }
 
-  await resolveSessionModelSettings(session.id, input, {
-    model: session.model,
-    reasoningEffort: session.reasoningEffort,
-  });
+  await resolveSessionModelSettings(
+    session.id,
+    input,
+    { model: session.model, reasoningEffort: session.reasoningEffort },
+    input.model !== undefined,
+  );
 
   return { success: true };
 }
@@ -943,11 +1016,7 @@ export async function replyToFastSessionCommand(
   const senderDisplayName =
     getUserDisplayName({ name: auth.name, email: auth.primaryEmail }) ?? null;
   const clientMessageId = input.clientMessageId ?? randomUUID();
-  const [settings, delivery] = await Promise.all([
-    resolveSessionModelSettings(session.id, input, {
-      model: session.model,
-      reasoningEffort: session.reasoningEffort,
-    }),
+  const [delivery] = await Promise.all([
     buildFastAgentSurfaceReplyDelivery({
       sessionId: session.id,
       userId: auth.userId,
@@ -956,6 +1025,14 @@ export async function replyToFastSessionCommand(
       currentMessageId: clientMessageId,
       webFollowUp: true,
     }),
+    // A page can repeat the model it loaded with every reply, so only a
+    // different one is a choice.
+    resolveSessionModelSettings(
+      session.id,
+      input,
+      { model: session.model, reasoningEffort: session.reasoningEffort },
+      Boolean(input.model) && input.model !== session.model,
+    ),
   ]);
   if (!delivery) {
     throw new Error(
@@ -1009,8 +1086,8 @@ export async function replyToFastSessionCommand(
         question: input.text,
         images: input.images,
         attachmentTexts: input.attachmentTexts,
-        model: settings.model,
-        reasoningEffort: settings.reasoningEffort,
+        // No model here: the turn reads the stored one under its lock, which
+        // includes a fallback switch that landed after this request's read.
         ...(senderDisplayName ? { senderDisplayName } : {}),
         currentMessageId: clientMessageId,
         durableSessionId: session.id,
@@ -1163,6 +1240,26 @@ export async function handleFastSessionPrReviewActionCommand(
   });
 }
 
+/** Whether only another administrator may continue this setup conversation. */
+async function isSetupSessionOfAnotherAdmin(
+  auth: UserAuthSuccess,
+  fastConversationId: string,
+): Promise<boolean> {
+  const [settings] = await db
+    .select({ setupCompletedAt: deploymentSettings.setupCompletedAt })
+    .from(deploymentSettings)
+    .where(eq(deploymentSettings.id, 'default'))
+    .limit(1);
+  if (settings?.setupCompletedAt) return false;
+  const { findSetupSessionConversationRecord } =
+    await import('../setup/setup-session');
+  const setupConversation = await findSetupSessionConversationRecord();
+  return (
+    setupConversation?.fastConversationId === fastConversationId &&
+    setupConversation.ownerUserId !== auth.userId
+  );
+}
+
 export async function resolveFastSessionCapabilityOfferCommand(
   auth: UserAuthSuccess,
   input: {
@@ -1180,6 +1277,7 @@ export async function resolveFastSessionCapabilityOfferCommand(
   const [offer] = await db
     .select({
       eventId: fastAgentMessages.eventId,
+      ts: fastAgentMessages.ts,
       payload: fastAgentMessages.payload,
     })
     .from(fastAgentMessages)
@@ -1211,8 +1309,29 @@ export async function resolveFastSessionCapabilityOfferCommand(
     throw new Error('A selected starter task was not found.');
   }
   const now = new Date();
+  const userActionAt = now.toISOString();
+  // A page that shows a card from before the administrator left guided setup
+  // completes it by itself once the capability is ready. Record that without
+  // starting a turn; only starter work is always completed by a click.
+  const canCompleteByItself =
+    input.resolution === 'completed' && input.capability !== 'starter_work';
+  const closedAt = canCompleteByItself
+    ? await getSetupTurnsClosedAt(session.id)
+    : null;
+  const answersLeftBehindCard =
+    closedAt !== null && offer.ts < Date.parse(closedAt);
+  // Only the owner's completion can continue setup, so leave the card pending
+  // for their page. An error would make this page retry without end.
+  if (
+    canCompleteByItself &&
+    !answersLeftBehindCard &&
+    (await isSetupSessionOfAnotherAdmin(auth, session.id))
+  ) {
+    return { success: true };
+  }
   let responseCreated = false;
   let advancedInitialSetup = false;
+  let sandboxReadyDuringSetup = false;
   await db.transaction(async (tx) => {
     const insertedResponses = await tx
       .insert(fastAgentMessages)
@@ -1255,7 +1374,10 @@ export async function resolveFastSessionCapabilityOfferCommand(
     if (!responseCreated) return;
 
     const [settings] = await tx
-      .select({ setupNewState: deploymentSettings.setupNewState })
+      .select({
+        setupCompletedAt: deploymentSettings.setupCompletedAt,
+        setupNewState: deploymentSettings.setupNewState,
+      })
       .from(deploymentSettings)
       .where(eq(deploymentSettings.id, 'default'))
       .limit(1);
@@ -1268,6 +1390,10 @@ export async function resolveFastSessionCapabilityOfferCommand(
       .where(eq(sessions.id, setupSession.sessionId))
       .limit(1);
     if (setupSessionRecord?.fastConversationId !== session.id) return;
+    sandboxReadyDuringSetup =
+      input.capability === 'sandbox' &&
+      input.resolution === 'completed' &&
+      !settings?.setupCompletedAt;
     const setupUpdates =
       input.capability === 'source_control' &&
       input.resolution === 'dismissed' &&
@@ -1309,10 +1435,25 @@ export async function resolveFastSessionCapabilityOfferCommand(
     },
   });
 
-  if (advancedInitialSetup) {
+  if (answersLeftBehindCard) return { success: true };
+
+  if (advancedInitialSetup || sandboxReadyDuringSetup) {
     const { reconcileSetupPlatformEvents } =
       await import('../setup/setup-session');
-    await reconcileSetupPlatformEvents(auth);
+    // Provisioning can end long after the sandbox was configured, so a ready
+    // sandbox is what starts the selected starter work. Without an action
+    // time this only happens while guided setup is in progress.
+    await reconcileSetupPlatformEvents(
+      auth,
+      advancedInitialSetup ? { userActionAt } : {},
+    ).catch((error) => {
+      if (!sandboxReadyDuringSetup) throw error;
+      // The response is saved, so a retry would not get here again: the card
+      // must still be answered. Continue setup starts the starter work.
+      console.error(
+        `[Fast Web] Failed to continue setup after the sandbox became ready: ${formatErrorForLog(error)}`,
+      );
+    });
   }
 
   const { resolveSetupSessionTurnContext } =
@@ -1344,6 +1485,7 @@ export async function resolveFastSessionCapabilityOfferCommand(
     turnSource: 'platform_event',
     platformEventKind: 'input_response',
     platformEventVisibility: 'required',
+    userActionAt,
     currentMessageId: responseTurnId,
     durableSessionId: session.id,
     skipIfTurnCompleted: {
@@ -1387,6 +1529,7 @@ export async function submitFastSessionUserInputCommand(
     }) => Promise<unknown>;
   } = {},
 ): Promise<{ success: true }> {
+  const submittedAt = new Date();
   const session = await findAccessibleFastSession(auth, input.sessionId);
   if (!session) {
     throw new Error('Session not found');
@@ -1423,6 +1566,7 @@ export async function submitFastSessionUserInputCommand(
   const [existingResponse] = await db
     .select({
       eventId: fastAgentMessages.eventId,
+      ts: fastAgentMessages.ts,
       payload: fastAgentMessages.payload,
     })
     .from(fastAgentMessages)
@@ -1461,8 +1605,14 @@ export async function submitFastSessionUserInputCommand(
   if (validationError && !skippedOptionalStarterTasks) {
     throw new Error(validationError);
   }
+  // Submitting a saved answer again replays it with its original time.
+  let userActionAt = (
+    existingResponse ? new Date(existingResponse.ts) : submittedAt
+  ).toISOString();
   if (requestPayload.preset && existingResponse) {
-    if (setupContext) await reconcileSetupPlatformEvents(auth);
+    if (setupContext) {
+      await reconcileSetupPlatformEvents(auth, { userActionAt });
+    }
     return { success: true };
   }
   const savedResponse = existingResponse
@@ -1522,6 +1672,7 @@ export async function submitFastSessionUserInputCommand(
       turnSource: 'platform_event',
       platformEventKind: 'input_response',
       platformEventVisibility: 'required',
+      userActionAt,
       currentMessageId: responseTurnId,
       durableSessionId: session.id,
       skipIfTurnCompleted: {
@@ -1567,7 +1718,7 @@ export async function submitFastSessionUserInputCommand(
         eventId: responseEventId,
         turnId: request.turnId,
         turnSeq: 2_000_000_000,
-        ts: Date.now(),
+        ts: submittedAt.getTime(),
         eventType: ACP_ENVELOPE_EVENT_TYPES.RequestUserInputResponse,
         role: 'user',
         contentBlocks: [
@@ -1601,7 +1752,10 @@ export async function submitFastSessionUserInputCommand(
     });
     if (responseClaim?.inserted === false) {
       const [winningResponse] = await db
-        .select({ payload: fastAgentMessages.payload })
+        .select({
+          ts: fastAgentMessages.ts,
+          payload: fastAgentMessages.payload,
+        })
         .from(fastAgentMessages)
         .where(
           and(
@@ -1613,9 +1767,10 @@ export async function submitFastSessionUserInputCommand(
       const winningPayload = parseAcpRequestUserInputResponsePayload(
         winningResponse?.payload ?? null,
       );
-      if (!winningPayload) {
+      if (!winningResponse || !winningPayload) {
         throw new Error('This input response is no longer valid.');
       }
+      userActionAt = new Date(winningResponse.ts).toISOString();
       responseAnswers = winningPayload.answers;
       responseResolution = winningPayload.resolution;
     }

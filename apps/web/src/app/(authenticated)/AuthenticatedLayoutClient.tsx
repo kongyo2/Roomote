@@ -14,6 +14,7 @@ import { isVisiblePrimaryNavPath } from '@/components/layout/navigation-items';
 import { NavbarHeader, SideNav, FramedSurface } from '@/components/layout';
 import { CommandPaletteProvider } from '@/components/layout/CommandPaletteContext';
 import { CommandPalette } from '@/components/layout/CommandPalette';
+import { ManualSetupNotice } from '@/components/layout/ManualSetupNotice';
 import { McpOAuthResultFeedback } from '@/components/layout/McpOAuthResultFeedback';
 import { ManagedAccessBanner } from './ManagedAccessBanner';
 
@@ -62,6 +63,10 @@ function AuthenticatedLayoutShell({ children }: { children: React.ReactNode }) {
     setupSessionStatus?.completed !== true
       ? getSetupRedirectPath(setupStatus)
       : null;
+  const isManualSetupOpen =
+    shouldCheckSetup &&
+    setupStatus?.setupCompletedAt == null &&
+    setupSessionStatus?.mode === 'manual';
   const setupSessionPath = setupSessionStatus?.sessionId
     ? `/sessions/${setupSessionStatus.sessionId}`
     : null;
@@ -134,12 +139,13 @@ function AuthenticatedLayoutShell({ children }: { children: React.ReactNode }) {
   return (
     <CommandPaletteProvider>
       <McpOAuthResultFeedback />
-      <div className="flex h-effective-viewport min-h-0 flex-col bg-card">
+      <div className="flex h-effective-viewport min-h-0 flex-col bg-sidebar">
         <div className="mx-2 rounded-b-2xl overflow-clip">
           <ManagedAccessBanner />
+          {isManualSetupOpen ? <ManualSetupNotice /> : null}
         </div>
         <div
-          className={`md:hidden sticky top-0 ${zIndex('NAV_HEADER')} w-full bg-card`}
+          className={`md:hidden sticky top-0 ${zIndex('NAV_HEADER')} w-full bg-sidebar`}
         >
           <NavbarHeader />
         </div>

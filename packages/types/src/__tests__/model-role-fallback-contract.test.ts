@@ -19,8 +19,13 @@ describe('model role fallback contract', () => {
       }
       expect(fallback.has(descriptor.fallbackModelEnvVar)).toBe(false);
       expect(fallback.has(descriptor.fallbackReasoningEnvVar)).toBe(false);
+      expect(descriptor.fallbackChainEnvVar).toBe(
+        `${descriptor.modelEnvVar}_FALLBACK_CHAIN`,
+      );
+      expect(fallback.has(descriptor.fallbackChainEnvVar)).toBe(false);
       fallback.add(descriptor.fallbackModelEnvVar);
       fallback.add(descriptor.fallbackReasoningEnvVar);
+      fallback.add(descriptor.fallbackChainEnvVar);
     }
     for (const envVar of fallback) expect(primary.has(envVar)).toBe(false);
   });

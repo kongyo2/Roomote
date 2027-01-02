@@ -1,4 +1,4 @@
-import { LoaderCircle } from '@/components/system';
+import { AnimatedIcon, LoaderCircle } from '@/components/system';
 
 import { cn } from '@/lib/utils';
 
@@ -11,6 +11,10 @@ type LoadingProps = Omit<React.HTMLAttributes<HTMLDivElement>, 'children'> & {
     | 'unauthenticated';
 };
 
+/**
+ * With a `layout` it fills a page and shows the Roomote mark. Without one it
+ * stands in for the icon of a button, so it keeps that button's colour.
+ */
 export const Loading = ({ className, layout, ...props }: LoadingProps) => (
   <div
     className={cn(
@@ -23,6 +27,10 @@ export const Loading = ({ className, layout, ...props }: LoadingProps) => (
     )}
     {...props}
   >
-    <LoaderCircle className="animate-spin opacity-25" />
+    {layout ? (
+      <AnimatedIcon name="symbol" className="size-8 text-primary" />
+    ) : (
+      <LoaderCircle className="animate-spin" />
+    )}
   </div>
 );

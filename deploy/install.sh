@@ -2,11 +2,12 @@
 #
 # Roomote one-command installer for a single self-managed host.
 #
-#   curl -fsSL https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh | sudo bash
+#   curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash
 #
-# get.roomote.dev serves the upstream RooCodeInc/Roomote installer, not this
-# one. With --repo RooCodeInc/Roomote it also mirrors the release lookup and
-# deployment-file fetches (see deploy/get-roomote/README.md).
+# That site also names the newest published build and serves its deployment
+# files. get.roomote.dev is the upstream RooCodeInc/Roomote counterpart; it
+# serves upstream's installer, not this one, and is used for the lookups with
+# --repo RooCodeInc/Roomote (see deploy/get-roomote/README.md).
 #
 # With no arguments this installs Docker if needed, generates every secret,
 # derives a zero-DNS sslip.io domain from the host's public IP, starts the
@@ -15,7 +16,7 @@
 #
 # Bring your own domain (recommended for production):
 #
-#   curl -fsSL https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh | sudo bash -s -- --domain roomote.example.com
+#   curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --domain roomote.example.com
 #
 # Re-running is safe: an existing /opt/roomote/.env keeps its secrets and only
 # deployment-owned metadata (image tags, URLs) is refreshed.
@@ -36,7 +37,7 @@ Options:
                              <task>-<port>-preview.<domain> hostnames)
   --tls-mode <acme|internal> TLS certificate mode (default: acme)
   --skip-dns-check           Skip public-DNS verification for --domain
-  --version <tag>            Roomote image tag (default: latest GitHub release)
+  --version <tag>            Roomote image tag (default: newest published build)
   --repo <owner/name>        GitHub repo for compose/Caddyfile fetch
                              (default: kongyo2/Roomote)
   --image-registry <host>    Image registry (default: ghcr.io)
@@ -48,9 +49,10 @@ Options:
 Environment overrides:
   ROOMOTE_VERSION
   ROOMOTE_TLS_MODE            Certificate mode: acme or internal
-  ROOMOTE_FETCH_BASE           Mirror for the release lookup and deployment
-                               file fetches (default https://get.roomote.dev
-                               for RooCodeInc/Roomote; GitHub is the fallback)
+  ROOMOTE_FETCH_BASE           Mirror for the version lookup and deployment
+                               file fetches (default: the GitHub Pages site of
+                               --repo, or https://get.roomote.dev for
+                               RooCodeInc/Roomote; GitHub is the fallback)
   GITHUB_TOKEN                 Token for GitHub API + raw file fetches while
                                the source repo is private
   ROOMOTE_INSTALL_SOURCE_DIR   Copy compose/Caddyfile/CLI from a local checkout
@@ -86,7 +88,8 @@ preview_subdomain_suffix=''
 tls_mode="${ROOMOTE_TLS_MODE:-}"
 skip_dns_check='false'
 roomote_version="${ROOMOTE_VERSION:-}"
-repo='kongyo2/Roomote'
+default_repo='kongyo2/Roomote'
+repo="$default_repo"
 image_registry='ghcr.io'
 image_namespace=''
 source_dir="${ROOMOTE_INSTALL_SOURCE_DIR:-}"
@@ -148,14 +151,21 @@ if [ -z "$image_namespace" ]; then
   image_namespace="$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')"
 fi
 
-# get.roomote.dev mirrors the release lookup and the deployment-file fetches
-# so installs work while the source repo is private (deploy/get-roomote/).
-# It only serves the official repo, so a --repo fork goes straight to GitHub;
-# direct GitHub is always the fallback when the mirror is unreachable.
-fetch_base="${ROOMOTE_FETCH_BASE:-}"
-if [ -z "$fetch_base" ] && [ "$repo" = 'RooCodeInc/Roomote' ]; then
-  fetch_base='https://get.roomote.dev'
-fi
+# The GitHub Pages site of a repository names its newest published build and
+# serves the matching deployment files. get.roomote.dev does the same for the
+# official repo, also while that is private (deploy/get-roomote/). Direct GitHub
+# is always the fallback when the site is missing or unreachable.
+site_for_repo() {
+  if [ "$1" = 'RooCodeInc/Roomote' ]; then
+    printf '%s' 'https://get.roomote.dev'
+  elif [[ "$1" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$ ]]; then
+    printf 'https://%s.github.io/%s' \
+      "$(printf '%s' "${1%%/*}" | tr '[:upper:]' '[:lower:]')" "${1#*/}"
+  fi
+}
+fetch_base="${ROOMOTE_FETCH_BASE:-$(site_for_repo "$repo")}"
+installer_site="$(site_for_repo "$repo")"
+installer_url="${installer_site:-https://raw.githubusercontent.com/$repo/develop/deploy}/install.sh"
 
 # --- Preflight ---------------------------------------------------------------
 
@@ -209,7 +219,7 @@ cannot run on ${host_kernel}.
 SSH into the Ubuntu/Debian server you want to run Roomote on and run the
 installer there:
 
-  curl -fsSL https://raw.githubusercontent.com/$repo/develop/deploy/install.sh | sudo bash
+  curl -fsSL $installer_url | sudo bash
 
 For local development on this machine, clone the repo and use 'pnpm dev'
 instead (see README.md).
@@ -220,11 +230,15 @@ EOF
 fi
 
 if [ "$(id -u)" -ne 0 ]; then
-  die "run as root, e.g.: curl -fsSL https://raw.githubusercontent.com/$repo/develop/deploy/install.sh | sudo bash -s -- [options]"
+  die "run as root, e.g.: curl -fsSL $installer_url | sudo bash -s -- [options]"
 fi
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v openssl >/dev/null 2>&1 || die "openssl is required"
+
+# curl follows a redirect from https to http by default. What is downloaded here
+# runs as root, so a redirect may lead only to https.
+curl() { command curl --proto-redir =https "$@"; }
 
 arch="$(uname -m)"
 case "$arch" in
@@ -267,10 +281,7 @@ resolve_latest_version() {
   if [ -n "$fetch_base" ]; then
     latest="$(curl -fsSL --max-time 15 "$fetch_base/latest-version" 2>/dev/null |
       tr -d '[:space:]')" || true
-    case "$latest" in
-      v[0-9]*) ;;
-      *) latest='' ;;
-    esac
+    [[ "$latest" =~ ^(v[0-9][A-Za-z0-9._-]*|develop-[0-9a-f]{8})$ ]] || latest=''
   fi
 
   if [ -z "$latest" ]; then
@@ -288,6 +299,7 @@ resolve_latest_version() {
   printf '%s' "$latest"
 }
 
+requested_version="$roomote_version"
 if [ -z "$roomote_version" ]; then
   log "Resolving the latest Roomote release"
   roomote_version="$(resolve_latest_version)"
@@ -313,6 +325,12 @@ read_saved_env_value() {
   ' "$file"
 }
 
+# Compose ignores quotes around a value, and so must a comparison with one.
+read_plain_env_value() {
+  read_saved_env_value "$@" |
+    sed -E "s/^[[:space:]]+//; s/[[:space:]]+\$//; s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/"
+}
+
 detect_public_ip() {
   local ip
   for endpoint in 'https://api.ipify.org' 'https://ifconfig.me/ip' 'https://ipinfo.io/ip'; do
@@ -324,6 +342,50 @@ detect_public_ip() {
   done
   return 1
 }
+
+# deploy/migrate.sh leaves this file behind when it is killed. Finishing its
+# switch from here would skip its checks and lose the record of the way back.
+if [ -f "$install_root/backups/.switch-in-progress" ]; then
+  die "$(cat <<EOF
+a switch to another distribution was interrupted on this host. Nothing was
+changed. This command puts the old release back first:
+
+  curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash
+EOF
+)"
+fi
+
+# A rerun must not move a deployment to another distribution: it takes no
+# backup and replaces the old files before the new images are even pulled.
+saved_image_namespace=''
+if [ -f "$install_root/.env" ]; then
+  saved_image_namespace="$(read_plain_env_value "$install_root/.env" IMAGE_NAMESPACE)"
+fi
+if [ -n "$saved_image_namespace" ] && [ "$saved_image_namespace" != "$image_namespace" ]; then
+  saved_repo="$(read_plain_env_value "$install_root/.env" ROOMOTE_REPO)"
+  saved_registry="$(read_plain_env_value "$install_root/.env" IMAGE_REGISTRY)"
+  saved_version="$(read_plain_env_value "$install_root/.env" ROOMOTE_VERSION)"
+  keep_args="--repo ${saved_repo:-$repo} --image-namespace $saved_image_namespace"
+  [ "${saved_registry:-ghcr.io}" = 'ghcr.io' ] || keep_args="$keep_args --image-registry $saved_registry"
+  [ -z "$saved_version" ] || keep_args="$keep_args --version $saved_version"
+  migrate_args=''
+  [ "$repo" = "$default_repo" ] || migrate_args=" --repo $repo"
+  [ -z "${requested_version:-}" ] || migrate_args="$migrate_args --version $requested_version"
+  die "$(cat <<EOF
+this deployment runs the images of $saved_image_namespace, but this installer would
+switch it to $image_namespace. Nothing was changed.
+
+To switch, with a backup and a way back:
+
+  curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash${migrate_args:+ -s --$migrate_args}
+
+To stay with $saved_image_namespace and its current version, run the installer again with
+these options. To update it, use "sudo roomote upgrade", which takes a backup.
+
+  $keep_args
+EOF
+)"
+fi
 
 saved_app_domain=''
 saved_preview_domain=''
@@ -427,6 +489,32 @@ fi
 docker compose version >/dev/null 2>&1 || die "docker compose plugin is required"
 
 if [ ! -f "$install_root/.env" ]; then
+  # Checked before the ports, which a running source checkout also holds.
+  existing_containers="$(docker ps -aq --filter label=com.docker.compose.project=roomote)" ||
+    die "could not ask Docker about existing containers; is the Docker daemon running?"
+  # With an external database and no containers, only other volumes are left.
+  existing_volumes="$(docker volume ls -q --filter label=com.docker.compose.project=roomote)" ||
+    die "could not ask Docker about existing volumes; is the Docker daemon running?"
+  if [ -n "$existing_containers$existing_volumes" ] || docker volume inspect roomote_pg_data >/dev/null 2>&1; then
+    die "$(cat <<EOF
+this host already has Roomote data or containers, but no $install_root/.env.
+New secrets would not match that data, so nothing was installed.
+
+If Roomote runs from a source checkout here, follow "Move a source checkout":
+
+  https://github.com/$default_repo/blob/develop/SELF_HOSTING.md#move-a-source-checkout
+
+If $install_root/.env was lost, put it back before you run this installer.
+
+If this is a leftover that nobody needs any more, remove it first. This deletes
+the old database and files for good:
+
+  docker ps -aq --filter label=com.docker.compose.project=roomote | xargs -r docker rm -f
+  docker volume ls -q --filter label=com.docker.compose.project=roomote | xargs -r docker volume rm
+EOF
+)"
+  fi
+
   for port in 80 443; do
     if command -v ss >/dev/null 2>&1 && ss -ltn "( sport = :$port )" 2>/dev/null | grep -q LISTEN; then
       die "port $port is already in use on this host; Roomote's Caddy needs 80 and 443"
@@ -439,18 +527,16 @@ fi
 log "Writing deployment files to $install_root"
 install -d -m 0700 "$install_root" "$install_root/caddy" "$install_root/backups"
 
-# v* versions are git tags, so deployment files are fetched at the matching
-# tag. develop-<sha> versions are image-only tags; fall back to the develop
-# branch for those.
+# v* versions are git tags and develop-<sha> versions name their commit, so
+# deployment files are fetched for exactly that build. Any other version is an
+# image-only tag; fall back to the develop branch for those.
 fetch_ref="$roomote_version"
-case "$roomote_version" in
-  v[0-9]*) ;;
-  *) fetch_ref='develop' ;;
-esac
+[[ "$roomote_version" =~ ^(v[0-9].*|develop-[0-9a-f]{8})$ ]] || fetch_ref='develop'
 
 fetch_file() {
   local source_path="$1"
   local target_path="$2"
+  local github_ref="${fetch_ref#develop-}"
 
   if [ -n "$source_dir" ]; then
     cp "$source_dir/$source_path" "$target_path"
@@ -462,11 +548,30 @@ fetch_file() {
     return
   fi
 
-  github_curl "https://raw.githubusercontent.com/$repo/$fetch_ref/$source_path" -o "$target_path"
+  if [ "$github_ref" != "$fetch_ref" ]; then
+    # GitHub serves abbreviated commit ids here, but does not document it.
+    if github_curl "https://raw.githubusercontent.com/$repo/$github_ref/$source_path" -o "$target_path" 2>/dev/null; then
+      return
+    fi
+    warn "$source_path of $fetch_ref is not available; using the newest one, which may not match the image"
+    if [ -n "$fetch_base" ] &&
+      curl -fsSL "$fetch_base/raw/develop/$source_path" -o "$target_path" 2>/dev/null; then
+      return
+    fi
+    github_ref='develop'
+  fi
+
+  github_curl "https://raw.githubusercontent.com/$repo/$github_ref/$source_path" -o "$target_path"
 }
 
 fetch_file deploy/compose/docker-compose.prod.yml "$install_root/docker-compose.prod.yml"
+caddyfile_before=''
+[ ! -f "$install_root/caddy/Caddyfile" ] || caddyfile_before="$(sha256sum "$install_root/caddy/Caddyfile")"
 fetch_file deploy/caddy/Caddyfile "$install_root/caddy/Caddyfile"
+# A file, so that a later run restarts Caddy when this one fails before it does.
+if [ -n "$caddyfile_before" ] && [ "$caddyfile_before" != "$(sha256sum "$install_root/caddy/Caddyfile")" ]; then
+  : >"$install_root/caddy/.restart-needed"
+fi
 fetch_file deploy/host/roomote /usr/local/bin/roomote
 chmod 0755 /usr/local/bin/roomote
 
@@ -530,7 +635,9 @@ generate_p256_keypair() {
   rm -rf "$workdir"
 }
 
+existing_deployment='false'
 if [ -f "$env_file" ]; then
+  existing_deployment='true'
   log "Existing $env_file found; keeping secrets and refreshing deployment metadata"
 else
   log "Generating secrets"
@@ -664,13 +771,28 @@ docker compose --env-file .env -f docker-compose.prod.yml pull
 
 log "Starting Roomote"
 docker compose --env-file .env -f docker-compose.prod.yml up -d --wait --wait-timeout 600
+# Compose does not notice a changed Caddyfile; Caddy reads it only on start.
+if [ -f "$install_root/caddy/.restart-needed" ]; then
+  docker compose --env-file .env -f docker-compose.prod.yml restart caddy
+  rm -f "$install_root/caddy/.restart-needed"
+fi
 
 # The worker image is only needed once the first task runs, so it downloads
 # in the background while the operator finishes setup in the browser.
 log "Downloading the task worker image in the background"
 nohup sh -c "docker pull $(printf '%q' "$worker_image") >>/var/log/roomote-worker-pull.log 2>&1" >/dev/null 2>&1 &
 
-if [ "$print_setup_url" = 'true' ]; then
+if [ "$existing_deployment" = 'true' ]; then
+  cat <<EOF
+
+Roomote is up at https://$domain with its existing data and secrets.
+
+Only if nobody has created an admin account yet: run \`sudo roomote setup-url\`
+in a trusted terminal and open the result.
+
+Manage later with the roomote command: roomote status | logs | upgrade | backup
+EOF
+elif [ "$print_setup_url" = 'true' ]; then
   setup_token="$(awk -F= '/^SETUP_TOKEN=/ { print $2; exit }' .env)"
 
   cat <<EOF

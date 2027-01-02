@@ -1,5 +1,3 @@
-import { CircleX } from 'lucide-react';
-
 import { Button } from '../../primitives/button';
 import {
   Empty,
@@ -7,6 +5,7 @@ import {
   EmptyHeader,
   EmptyMedia,
 } from '../../primitives/empty';
+import { CircleX } from '../../primitives/icons';
 
 export function RetryableLoadError({
   message,

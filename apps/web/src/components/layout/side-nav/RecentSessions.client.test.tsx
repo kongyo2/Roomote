@@ -120,15 +120,53 @@ describe('RecentSessions', () => {
     ).toBeVisible();
     const links = screen.getAllByRole('link');
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-      'First session',
-      'Current session',
-      'Unread result',
+      'First session, Needs input',
+      'Current session, Running',
+      'Unread result, Unread',
     ]);
     expect(
-      screen.getByRole('link', { name: 'Current session' }),
+      screen.getByRole('link', { name: 'Current session, Running' }),
     ).toHaveAttribute('aria-current', 'page');
-    expect(screen.getAllByLabelText('Needs attention')).toHaveLength(2);
-    expect(screen.getByLabelText('Running')).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Current session, Running' }),
+    ).toHaveClass('selected-nav', 'font-semibold');
+    expect(screen.getByRole('img', { name: 'Needs input' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Unread' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Running' })).toBeVisible();
+  });
+
+  it('draws a different icon for every session state', () => {
+    sessionsState.value = [
+      { id: 'a', title: 'Blocked', cachedStatus: 'blocked', unread: true },
+      { id: 'b', title: 'Asking', cachedStatus: 'needs_input', unread: true },
+      { id: 'c', title: 'Unread', cachedStatus: 'ready', unread: true },
+      { id: 'd', title: 'Working', cachedStatus: 'active', unread: false },
+      { id: 'e', title: 'Read', cachedStatus: 'ready', unread: false },
+    ];
+
+    render(
+      <SessionNavigationStateProvider>
+        <RecentSessions enabled />
+      </SessionNavigationStateProvider>,
+    );
+
+    const status = (title: string) =>
+      screen
+        .getByRole('link', { name: new RegExp(`^${title}(,|$)`) })
+        .querySelector('[role="img"]');
+
+    expect(
+      status('Blocked')?.querySelector('.lucide-octagon-alert'),
+    ).toHaveClass('text-destructive');
+    expect(
+      status('Asking')?.querySelector('.lucide-message-circle-question-mark'),
+    ).toHaveClass('text-warning');
+    expect(status('Unread')?.querySelector('svg')).toBeNull();
+    expect(status('Unread')?.firstElementChild).toHaveClass('bg-primary');
+    expect(
+      status('Working')?.querySelector('.lucide-loader-circle'),
+    ).toHaveClass('text-info', 'animate-spin');
+    expect(status('Read')).toBeNull();
   });
 
   it('keeps recent sessions available outside a session route', () => {

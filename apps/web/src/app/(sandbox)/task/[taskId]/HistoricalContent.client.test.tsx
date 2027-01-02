@@ -7,6 +7,14 @@ const { isTaskRunAsleepMock, retryFailedStartMutate } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/components/system', () => ({
+  CircleCheck: () => <svg aria-hidden="true" />,
+  CircleSlash: () => <svg aria-hidden="true" />,
+  CircleStop: () => <svg aria-hidden="true" />,
+  CircleX: () => <svg aria-hidden="true" />,
+  Hourglass: () => <svg aria-hidden="true" />,
+  LoaderCircle: () => <svg aria-hidden="true" />,
+  MessageCircleQuestionMark: () => <svg aria-hidden="true" />,
+  OctagonAlert: () => <svg aria-hidden="true" />,
   ArrowUpRightIcon: () => <svg aria-hidden="true" />,
   ArrowRight: () => <svg aria-hidden="true" />,
   Badge: ({ children }: { children: ReactNode }) => <span>{children}</span>,

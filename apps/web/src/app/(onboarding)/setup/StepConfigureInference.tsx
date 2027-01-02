@@ -1,12 +1,10 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Gift, Plug } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useTRPC } from '@/trpc/client';
-import { ArrowRight, Button, Spinner } from '@/components/system';
-import { cn } from '@/lib/utils';
+import { ArrowRight, Button, Gift, Plug, Spinner } from '@/components/system';
 
 import { StepTitle } from './StepTitle';
 import { SetupFooter } from './SetupFooter';
@@ -37,10 +35,7 @@ export function StepConfigureInference({
       onError: (error) => toast.error(error.message),
     }),
   );
-  const choiceButtonClassName = cn(
-    'group flex w-full items-center gap-3 py-5',
-    'hover:text-accent-foreground hover:bg-foreground',
-  );
+  const choiceButtonClassName = 'w-full gap-3 bg-card py-5';
 
   return (
     <div className="relative w-full max-w-2xl space-y-6 py-2 md:py-0">
@@ -57,10 +52,10 @@ export function StepConfigureInference({
         </p>
         <p>The Roomote provider never retains your data.</p>
 
-        <div className="space-y-0.5 max-w-sm">
+        <div className="space-y-2 max-w-sm">
           <Button
             type="button"
-            variant="default"
+            variant="outline"
             className={choiceButtonClassName}
             disabled={chooseTrialInference.isPending}
             onClick={() => chooseTrialInference.mutate()}
@@ -77,7 +72,7 @@ export function StepConfigureInference({
           </Button>
           <Button
             type="button"
-            variant="default"
+            variant="outline"
             className={choiceButtonClassName}
             disabled={chooseTrialInference.isPending}
             onClick={onConfigureProvider}

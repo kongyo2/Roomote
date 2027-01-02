@@ -14,6 +14,7 @@ import {
 } from 'react-hook-form';
 
 import { cn } from '@/lib/utils';
+import { AlertCircle } from './icons';
 import { Label } from './label';
 
 const Form = FormProvider;
@@ -159,9 +160,13 @@ function FormMessage({ className, ...props }: React.ComponentProps<'p'>) {
     <p
       data-slot="form-message"
       id={formMessageId}
-      className={cn('text-destructive text-sm', className)}
+      className={cn(
+        'flex items-start gap-1.5 text-destructive text-sm',
+        className,
+      )}
       {...props}
     >
+      <AlertCircle aria-hidden className="mt-0.75 size-3.5 shrink-0" />
       {body}
     </p>
   );

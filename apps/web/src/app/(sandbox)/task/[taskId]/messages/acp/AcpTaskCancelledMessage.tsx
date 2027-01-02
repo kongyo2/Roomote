@@ -1,5 +1,6 @@
-import { CircleStop } from 'lucide-react';
 import { parseAcpTaskCancelledPayload } from '@roomote/types';
+
+import { CircleStop } from '@/components/system';
 
 import type { AcpUiMessage } from './types';
 

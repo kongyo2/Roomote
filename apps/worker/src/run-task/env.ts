@@ -37,6 +37,7 @@ const MODEL_RUNTIME_ENV_KEYS = [
       descriptor.reasoningEnvVar,
       descriptor.fallbackModelEnvVar,
       descriptor.fallbackReasoningEnvVar,
+      descriptor.fallbackChainEnvVar,
     ];
   }),
   'R_MODEL_ENV_KEYS',

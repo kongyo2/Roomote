@@ -151,6 +151,22 @@ describe('SettingsShell', () => {
     expect(screen.getByRole('link', { name: /personal/i })).toBeInTheDocument();
   });
 
+  it('marks no destination while an unlisted page is open', () => {
+    state.brainConfigured = false;
+
+    const { container } = render(
+      <SettingsShell pageId="memory" adminOnly={true}>
+        <div>content</div>
+      </SettingsShell>,
+    );
+
+    expect(screen.getByRole('heading', { name: 'Memory' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /memory/i }),
+    ).not.toBeInTheDocument();
+    expect(container.querySelector('[aria-current]')).toBeNull();
+  });
+
   it('places agent guidance before skills in the admin settings rail', () => {
     render(
       <SettingsShell pageId="agent-guidance" adminOnly={true}>

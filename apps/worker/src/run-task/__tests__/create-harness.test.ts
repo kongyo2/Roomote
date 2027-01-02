@@ -55,6 +55,14 @@ vi.mock('../subscribe-harness-callbacks', () => ({
   subscribeHarnessCallbacks: subscribeHarnessCallbacksMock,
 }));
 
+import {
+  ACP_ENVELOPE_EVENT_TYPES,
+  TaskEventName,
+  TaskPayloadKind,
+  type ModelFallbackEntry,
+  type TaskModelRole,
+} from '@roomote/types';
+
 import { createHarness } from '../create-harness';
 
 function createPendingSubprocess(stdout = new PassThrough()) {
@@ -116,6 +124,107 @@ function createConnectedHarness() {
     dispose() {}
   })();
 }
+
+interface FallbackStartOptions {
+  activeModelId?: string;
+  fallbackRole?: TaskModelRole;
+  agentFallbacks?: Record<
+    string,
+    { role: TaskModelRole; activeModelId: string }
+  >;
+  resolveNextFallback: (
+    role: TaskModelRole,
+    activeModelId: string,
+  ) => ModelFallbackEntry | null;
+  getTriedModels: (role: TaskModelRole, activeModelId: string) => string[];
+}
+
+/** Runs the real harness factory and plays the worker's part of a switch. */
+async function createFallbackHarness(options: {
+  runtimeEnv: Record<string, string>;
+  taskRun?: Record<string, unknown>;
+}) {
+  const spawned: Array<ReturnType<typeof createConnectedHarness>> = [];
+  startOpenCodeServerHarnessMock.mockImplementation(async () => {
+    const harness = createConnectedHarness();
+    spawned.push(harness);
+    return { harness, subprocess: createPendingSubprocess() };
+  });
+  const taskRun = {
+    id: 9,
+    taskId: 'task-9',
+    payload: {} as Record<string, unknown>,
+    ...options.taskRun,
+  };
+  const logger = createLogger();
+  const result = await createHarness({
+    harnessType: 'opencode-server',
+    workspacePath: '/tmp/workspace',
+    runtimeEnv: options.runtimeEnv,
+    harnessSessionId: undefined,
+    cancelSignal: new AbortController().signal,
+    integrations: {} as never,
+    mcpTaskEnv: {},
+    taskRun: taskRun as never,
+    callbacks: {} as never,
+    context: {} as never,
+    logger,
+  });
+  const start = () =>
+    startOpenCodeServerHarnessMock.mock.lastCall?.[0] as FallbackStartOptions;
+  const current = () => spawned.at(-1)!;
+  const requestFallback = (
+    role: TaskModelRole,
+    fromModelId: string,
+    toModelId: string,
+  ) =>
+    current().emit('modelFallbackRequested', { role, fromModelId, toModelId });
+  const respawn = async () =>
+    await result.harness.requestReconnect?.({ reason: 'test' });
+
+  return {
+    logger,
+    result,
+    start,
+    current,
+    requestFallback,
+    respawn,
+    endTurn: (eventName: TaskEventName = TaskEventName.TaskCompleted) =>
+      current().emit('taskEvent', { eventName, payload: ['ses_1'] }),
+    prompt: (source?: string) =>
+      current().emit('runtimePersistedEnvelope', {
+        eventType: ACP_ENVELOPE_EVENT_TYPES.UserPrompt,
+        metadata: { sessionId: 'ses_1', ...(source ? { source } : {}) },
+      }),
+    next: (role: TaskModelRole, activeModelId: string) =>
+      start().resolveNextFallback(role, activeModelId)?.modelId ?? null,
+    async switchMain(fromModelId: string, toModelId: string) {
+      requestFallback(start().fallbackRole!, fromModelId, toModelId);
+      taskRun.payload = {
+        ...taskRun.payload,
+        harnessModelOverrides: { 'opencode-server': toModelId },
+      };
+      await respawn();
+    },
+    async switchAgent(
+      role: TaskModelRole,
+      fromModelId: string,
+      toModelId: string,
+    ) {
+      requestFallback(role, fromModelId, toModelId);
+      taskRun.payload = {
+        ...taskRun.payload,
+        modelRoleOverrides: { [role]: { model: toModelId } },
+      };
+      await respawn();
+    },
+  };
+}
+
+const chainOf = (...modelIds: string[]) =>
+  JSON.stringify(
+    modelIds.map((modelId) => ({ modelId, reasoningEffort: null })),
+  );
 
 describe('createHarness', () => {
   beforeEach(() => {
@@ -274,19 +383,14 @@ describe('createHarness', () => {
       visual: {
         role: 'vision',
         activeModelId: 'openai/gpt-coding',
-        fallbackModel: 'anthropic/vision-fallback',
-        fallbackReasoningEffort: 'low',
       },
       judge: {
         role: 'vision',
         activeModelId: 'openai/gpt-coding',
-        fallbackModel: 'anthropic/vision-fallback',
-        fallbackReasoningEffort: 'low',
       },
       explore: {
         role: 'explore',
         activeModelId: 'openai/explore',
-        fallbackModel: 'anthropic/explore-fallback',
       },
     });
   });
@@ -329,7 +433,6 @@ describe('createHarness', () => {
       advisor: {
         role: 'planning',
         activeModelId: 'provider-id/model-id',
-        fallbackModel: 'anthropic/advisor-fallback',
       },
     });
   });
@@ -649,5 +752,221 @@ describe('createHarness', () => {
       }),
     );
     expect(result.getSubprocess()).toBe(reconnectedSubprocess);
+  });
+
+  describe('model fallback lists', () => {
+    const MODEL_A = 'openai/model-a';
+    const MODEL_B = 'anthropic/model-b';
+    const MODEL_C = 'google/model-c';
+    const codingEnv = {
+      R_MODEL: MODEL_A,
+      R_MODEL_FALLBACK: MODEL_B,
+      R_MODEL_FALLBACK_CHAIN: chainOf(MODEL_B, MODEL_C),
+    };
+    const exploreEnv = {
+      R_MODEL: 'openai/main',
+      R_EXPLORE_MODEL: MODEL_A,
+      R_EXPLORE_MODEL_FALLBACK: MODEL_B,
+      R_EXPLORE_MODEL_FALLBACK_CHAIN: chainOf(MODEL_B, MODEL_C),
+    };
+
+    it.each([TaskEventName.TaskCompleted, TaskEventName.TaskAborted])(
+      'tries each model once across respawns and starts over after %s',
+      async (endEvent) => {
+        const task = await createFallbackHarness({ runtimeEnv: codingEnv });
+        expect(task.start()).toMatchObject({
+          fallbackRole: 'coding',
+          activeModelId: MODEL_A,
+        });
+        expect(task.next('coding', MODEL_A)).toBe(MODEL_B);
+
+        await task.switchMain(MODEL_A, MODEL_B);
+        expect(task.start().activeModelId).toBe(MODEL_B);
+        expect(task.next('coding', MODEL_B)).toBe(MODEL_C);
+
+        await task.switchMain(MODEL_B, MODEL_C);
+        expect(task.next('coding', MODEL_C)).toBeNull();
+        expect(task.logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining(
+            `Models tried: ${MODEL_A}, ${MODEL_B}, ${MODEL_C}.`,
+          ),
+        );
+        expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([
+          MODEL_A,
+          MODEL_B,
+          MODEL_C,
+        ]);
+
+        task.endTurn(endEvent);
+        expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([
+          MODEL_C,
+        ]);
+        expect(task.next('coding', MODEL_C)).toBe(MODEL_B);
+      },
+    );
+
+    it('uses the single fallback variables and stops after them', async () => {
+      const task = await createFallbackHarness({
+        runtimeEnv: {
+          R_MODEL: MODEL_A,
+          R_MODEL_FALLBACK: MODEL_B,
+          R_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+        },
+      });
+      expect(task.start().resolveNextFallback('coding', MODEL_A)).toEqual({
+        modelId: MODEL_B,
+        reasoningEffort: 'high',
+      });
+
+      await task.switchMain(MODEL_A, MODEL_B);
+      expect(task.next('coding', MODEL_B)).toBeNull();
+    });
+
+    it('uses the review fallbacks for a pull request review', async () => {
+      const task = await createFallbackHarness({
+        runtimeEnv: {
+          ...codingEnv,
+          R_CODE_REVIEW_MODEL: 'openai/review',
+          R_CODE_REVIEW_MODEL_FALLBACK: MODEL_C,
+          R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: chainOf(MODEL_C, MODEL_B),
+        },
+        taskRun: { payloadKind: TaskPayloadKind.GithubPrReview },
+      });
+      expect(task.start()).toMatchObject({
+        fallbackRole: 'codeReview',
+        activeModelId: 'openai/review',
+      });
+      expect(task.next('codeReview', 'openai/review')).toBe(MODEL_C);
+
+      await task.switchMain('openai/review', MODEL_C);
+      expect(task.next('codeReview', MODEL_C)).toBe(MODEL_B);
+
+      task.endTurn();
+      expect(task.start().getTriedModels('codeReview', MODEL_C)).toEqual([
+        MODEL_C,
+      ]);
+    });
+
+    it('does not pass a fallback role without fallbacks', async () => {
+      const task = await createFallbackHarness({
+        runtimeEnv: { R_MODEL: MODEL_A },
+      });
+      expect(task.start().fallbackRole).toBeUndefined();
+      expect(task.start().agentFallbacks).toBeUndefined();
+    });
+
+    it('keeps failures when a turn event arrives during a switch', async () => {
+      const task = await createFallbackHarness({ runtimeEnv: codingEnv });
+      await task.switchMain(MODEL_A, MODEL_B);
+      task.requestFallback('coding', MODEL_B, MODEL_C);
+      task.endTurn();
+      await task.switchMain(MODEL_B, MODEL_C);
+
+      expect(task.next('coding', MODEL_C)).toBeNull();
+      expect(task.logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining(`tried: ${MODEL_A}, ${MODEL_B}, ${MODEL_C}.`),
+      );
+    });
+
+    it('skips a fallback that could not be stored', async () => {
+      const task = await createFallbackHarness({ runtimeEnv: codingEnv });
+      task.requestFallback('coding', MODEL_A, MODEL_B);
+      task.result.markFallbackTargetUnavailable('coding', MODEL_B);
+      await task.respawn();
+
+      expect(task.start().activeModelId).toBe(MODEL_A);
+      expect(task.next('coding', MODEL_A)).toBe(MODEL_C);
+      expect(task.start().getTriedModels('coding', MODEL_A)).toEqual([MODEL_A]);
+    });
+
+    it('moves a subagent through its own list', async () => {
+      const task = await createFallbackHarness({ runtimeEnv: exploreEnv });
+      expect(task.start().agentFallbacks).toEqual({
+        explore: { role: 'explore', activeModelId: MODEL_A },
+      });
+
+      await task.switchAgent('explore', MODEL_A, MODEL_B);
+      await task.switchAgent('explore', MODEL_B, MODEL_C);
+      expect(task.start().agentFallbacks?.explore?.activeModelId).toBe(MODEL_C);
+      expect(task.next('explore', MODEL_C)).toBeNull();
+
+      task.endTurn();
+      task.prompt();
+      expect(task.next('explore', MODEL_C)).toBe(MODEL_B);
+    });
+
+    it('keeps an exhausted single subagent fallback registered for the request', async () => {
+      const task = await createFallbackHarness({
+        runtimeEnv: {
+          R_EXPLORE_MODEL: MODEL_A,
+          R_EXPLORE_MODEL_FALLBACK: MODEL_B,
+        },
+      });
+      await task.switchAgent('explore', MODEL_A, MODEL_B);
+
+      expect(task.start().agentFallbacks).toEqual({
+        explore: { role: 'explore', activeModelId: MODEL_B },
+      });
+      expect(task.next('explore', MODEL_B)).toBeNull();
+      expect(task.logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining(`Models tried: ${MODEL_A}, ${MODEL_B}.`),
+      );
+    });
+
+    it('keeps subagent failures until the next request', async () => {
+      const task = await createFallbackHarness({ runtimeEnv: exploreEnv });
+      await task.switchAgent('explore', MODEL_A, MODEL_B);
+      task.prompt();
+      await task.switchAgent('explore', MODEL_B, MODEL_C);
+
+      // A message during the turn joins the same request.
+      task.prompt();
+      expect(task.next('explore', MODEL_C)).toBeNull();
+
+      // A failed background delegation wakes the agent without a prompt.
+      task.endTurn();
+      expect(task.next('explore', MODEL_C)).toBeNull();
+      task.prompt('model-fallback-recovery');
+      task.prompt('opencode-provider-error-recovery');
+      expect(task.next('explore', MODEL_C)).toBeNull();
+
+      task.prompt();
+      expect(task.next('explore', MODEL_C)).toBe(MODEL_B);
+    });
+
+    it('logs an exhausted list once per request', async () => {
+      const task = await createFallbackHarness({ runtimeEnv: codingEnv });
+      await task.switchMain(MODEL_A, MODEL_B);
+      await task.switchMain(MODEL_B, MODEL_C);
+      task.next('coding', MODEL_C);
+      task.next('coding', MODEL_C);
+
+      expect(
+        task.logger.warn.mock.calls.filter(([message]) =>
+          String(message).includes('No fallback model is left'),
+        ),
+      ).toHaveLength(1);
+    });
+
+    it('ends the walk when the stored model keeps an older id of the failed model', async () => {
+      const activeModelId = 'vercel/spacexai/grok-4.6';
+      const task = await createFallbackHarness({
+        runtimeEnv: codingEnv,
+        taskRun: {
+          payload: {
+            harnessModelOverrides: { 'opencode-server': 'vercel/xai/grok-4.6' },
+          },
+        },
+      });
+
+      for (const target of [MODEL_B, MODEL_C]) {
+        expect(task.start().activeModelId).toBe(activeModelId);
+        expect(task.next('coding', activeModelId)).toBe(target);
+        task.requestFallback('coding', activeModelId, target);
+        task.result.markFallbackTargetUnavailable('coding', target);
+        await task.respawn();
+      }
+      expect(task.next('coding', activeModelId)).toBeNull();
+    });
   });
 });

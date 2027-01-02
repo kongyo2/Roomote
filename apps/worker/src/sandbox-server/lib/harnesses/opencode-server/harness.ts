@@ -31,10 +31,15 @@ import {
   resolveInferenceProviderDisplayName,
   TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY,
   TaskEventName,
+  MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
   classifyModelFallbackTrigger,
+  formatTriedModelsText,
+  SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
+  type ModelFallbackEntry,
   type ModelFallbackTrigger,
-  type ReasoningEffort,
+  type SubagentModelsFailed,
   type TaskModelRole,
+  type TerminalProviderError,
 } from '@roomote/types';
 import { redactSecrets } from '@roomote/communication/redact-secrets';
 import type {
@@ -147,8 +152,6 @@ interface OpenCodeServerHarnessOptions {
   model?: string;
   preserveSavedSessionModel?: boolean;
   activeModelId?: string;
-  fallbackModel?: string;
-  fallbackReasoningEffort?: ReasoningEffort;
   fallbackRole?: TaskModelRole;
   agentFallbacks?: Partial<
     Record<
@@ -156,11 +159,19 @@ interface OpenCodeServerHarnessOptions {
       {
         role: TaskModelRole;
         activeModelId: string;
-        fallbackModel: string;
-        fallbackReasoningEffort?: ReasoningEffort;
       }
     >
   >;
+  /**
+   * Picks the model a role continues on after its active model failed, or null
+   * when none is left for the current request.
+   */
+  resolveNextFallback?: (
+    role: TaskModelRole,
+    activeModelId: string,
+  ) => ModelFallbackEntry | null;
+  /** Lists the models a role used in the current request, active one last. */
+  getTriedModels?: (role: TaskModelRole, activeModelId: string) => string[];
   eventStreamReadyTimeoutMs?: number;
   executeToolProgressInitialDelayMs?: number;
   executeToolProgressIntervalMs?: number;
@@ -301,6 +312,11 @@ interface ActiveOpenCodeExecuteToolProgress {
   timer: ReturnType<typeof setTimeout>;
 }
 
+interface ModelFallbackSelection {
+  trigger: ModelFallbackTrigger;
+  next: ModelFallbackEntry;
+}
+
 // Tracks a live subagent spawn. AgentSafetyPass independently bounds live work;
 // terminal signals are the task tool part settling, the child session going
 // idle (background launches), or parent-turn teardown. This tracker exists to
@@ -343,6 +359,8 @@ const OPEN_CODE_READ_TOOLS = new Set(['read']);
 const OPEN_CODE_SEARCH_TOOLS = new Set(['grep', 'glob', 'find', 'list', 'ls']);
 const MAX_OPENCODE_STOP_HOOK_REMINDERS = 3;
 const MAX_OPENCODE_INTERNAL_RETRY_ATTEMPTS = 3;
+// A provider wait this long counts as used-up retries when a fallback exists.
+const MODEL_FALLBACK_LONG_RETRY_WAIT_MS = 5 * 60_000;
 // Fail-safe for a wedged stop-hook reminder cycle. After a turn finishes
 // without the required Slack closeout, we resubmit a reminder prompt and then
 // wait for a fresh turn (a future session.idle re-enters finishCurrentTurn).
@@ -1663,14 +1681,21 @@ export class OpenCodeServerHarness
   private readonly model: OpenCodeModelSelection | undefined;
   private readonly preserveSavedSessionModel: boolean;
   private readonly activeModelId: string | undefined;
-  private readonly fallbackModel: string | undefined;
-  private readonly fallbackReasoningEffort: ReasoningEffort | undefined;
   private readonly fallbackRole: TaskModelRole | undefined;
   private fallbackRequested = false;
   private readonly agentFallbacks: NonNullable<
     OpenCodeServerHarnessOptions['agentFallbacks']
   >;
   private readonly agentFallbackRolesRequested = new Set<TaskModelRole>();
+  private readonly reportedFailedChildSessions = new Set<string>();
+  // Child sessions stopped because no model is left for their role.
+  private readonly exhaustedChildSessions = new Set<string>();
+  private readonly resolveNextFallback: NonNullable<
+    OpenCodeServerHarnessOptions['resolveNextFallback']
+  >;
+  private readonly getTriedModels: NonNullable<
+    OpenCodeServerHarnessOptions['getTriedModels']
+  >;
   private readonly beforeQueuedPrompt:
     | OpenCodeServerHarnessOptions['beforeQueuedPrompt']
     | undefined;
@@ -1849,10 +1874,10 @@ export class OpenCodeServerHarness
       : undefined;
     this.preserveSavedSessionModel = options.preserveSavedSessionModel === true;
     this.activeModelId = options.activeModelId;
-    this.fallbackModel = options.fallbackModel;
-    this.fallbackReasoningEffort = options.fallbackReasoningEffort;
     this.fallbackRole = options.fallbackRole;
     this.agentFallbacks = options.agentFallbacks ?? {};
+    this.resolveNextFallback = options.resolveNextFallback ?? (() => null);
+    this.getTriedModels = options.getTriedModels ?? (() => []);
     this.onSafetyStop = options.onSafetyStop;
     this.safetyTimer = setInterval(() => {
       for (const watchdog of this.activeSubagentWatchdogs.values()) {
@@ -2419,6 +2444,7 @@ export class OpenCodeServerHarness
     if (
       command.data.queueOnly ||
       this.inFlight ||
+      this.isModelSwitchPending() ||
       this.isProviderRateLimitBackoffPending() ||
       this.providerErrorRecoveryQueuedPromptId !== null
     ) {
@@ -2435,6 +2461,7 @@ export class OpenCodeServerHarness
       // follow-up doesn't skip ahead of the automatic retry.
       if (
         this.inFlight &&
+        !this.isModelSwitchPending() &&
         !this.recoveringWedgedTurn &&
         command.data.autoSteerWhenQueued &&
         !command.data.queueOnly &&
@@ -2498,6 +2525,7 @@ export class OpenCodeServerHarness
         this.frontloadProviderRateLimitContinueIfQueued();
         this.frontloadProviderErrorRecoveryIfQueued();
         if (
+          !this.isModelSwitchPending() &&
           !this.isProviderRateLimitBackoffPending() &&
           this.providerErrorRecoveryQueuedPromptId === null
         ) {
@@ -4249,26 +4277,42 @@ export class OpenCodeServerHarness
             sessionId,
             relationship,
             error,
-            0,
+            // Nothing retries a child session after this event, so a
+            // temporary error has used up its retries here.
+            MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
           )
         ) {
           return;
         }
+        this.reportSubagentModelsFailed(sessionId, relationship, error);
         this.handleChildSessionTerminal(sessionId);
         return;
       }
       if (payload.type === 'session.status') {
         const status = asRecord(asRecord(payload.properties)?.status);
-        if (
-          asString(status?.type) === 'retry' &&
-          (await this.requestChildModelFallback(
-            sessionId,
-            relationship,
-            status,
-            asFiniteNumber(status?.attempt) ?? 0,
-          ))
-        ) {
-          return;
+        const statusType = asString(status?.type);
+        if (statusType === 'busy') {
+          // A later delegation can continue the same child session.
+          this.exhaustedChildSessions.delete(sessionId);
+        }
+        if (statusType === 'retry') {
+          const retriesUsed = this.openCodeRetriesUsed(status);
+          if (
+            (await this.requestChildModelFallback(
+              sessionId,
+              relationship,
+              status,
+              retriesUsed,
+            )) ||
+            (await this.stopExhaustedChildSession(
+              sessionId,
+              relationship,
+              status,
+              retriesUsed,
+            ))
+          ) {
+            return;
+          }
         }
       }
       if (payload.type === 'session.idle') {
@@ -4423,6 +4467,8 @@ export class OpenCodeServerHarness
         await this.stopForSafety('task_request_limit', sessionId);
         return;
       }
+      // The reconnect replaces this harness; nothing may end the turn first.
+      if (this.isModelSwitchPending()) return;
       const retryAttempt = asFiniteNumber(status?.attempt);
       const isTerminalProviderError = isOpenCodeTerminalProviderError(status);
       const exhaustedRetryBudget =
@@ -4436,16 +4482,17 @@ export class OpenCodeServerHarness
         return;
       }
 
-      const fallbackTrigger = this.resolveFallbackTrigger(
+      const fallback = this.resolveModelFallback(
         status,
         Math.max(
           this.providerRateLimitRetryCount,
           this.providerErrorRecoveryCounts.provider_error,
+          this.openCodeRetriesUsed(status),
         ),
       );
 
-      if (sessionId && fallbackTrigger) {
-        await this.requestModelFallback(sessionId, status, fallbackTrigger);
+      if (sessionId && fallback) {
+        await this.requestModelFallback(sessionId, status, fallback);
         return;
       }
 
@@ -4532,34 +4579,45 @@ export class OpenCodeServerHarness
     }
   }
 
-  private resolveFallbackTrigger(
+  /** Retries of OpenCode's own provider loop, read from a retry status. */
+  private openCodeRetriesUsed(status: unknown): number {
+    const record = asRecord(status);
+    const nextRetryAtMs = asFiniteNumber(record?.next);
+    return nextRetryAtMs !== undefined &&
+      nextRetryAtMs - Date.now() >= MODEL_FALLBACK_LONG_RETRY_WAIT_MS
+      ? MODEL_FALLBACK_PROVIDER_ERROR_RETRIES
+      : (asFiniteNumber(record?.attempt) ?? 0);
+  }
+
+  /**
+   * True from a fallback request until the reconnect replaces this harness.
+   * Queued messages wait for the new model meanwhile.
+   */
+  private isModelSwitchPending(): boolean {
+    return this.fallbackRequested || this.agentFallbackRolesRequested.size > 0;
+  }
+
+  private resolveModelFallback(
     error: unknown,
     retriesUsed: number,
-  ): ModelFallbackTrigger | null {
-    if (
-      this.fallbackRequested ||
-      !this.fallbackModel ||
-      !this.fallbackRole ||
-      !this.activeModelId ||
-      this.fallbackModel === this.activeModelId
-    ) {
+  ): ModelFallbackSelection | null {
+    if (this.fallbackRequested || !this.fallbackRole || !this.activeModelId) {
       return null;
     }
 
-    return classifyModelFallbackTrigger(error, { retriesUsed });
+    const trigger = classifyModelFallbackTrigger(error, { retriesUsed });
+    const next =
+      trigger &&
+      this.resolveNextFallback(this.fallbackRole, this.activeModelId);
+    return next ? { trigger, next } : null;
   }
 
   private async requestModelFallback(
     sessionId: string,
     error: unknown,
-    trigger: ModelFallbackTrigger,
+    { trigger, next }: ModelFallbackSelection,
   ): Promise<void> {
-    if (
-      this.fallbackRequested ||
-      !this.fallbackModel ||
-      !this.fallbackRole ||
-      !this.activeModelId
-    ) {
+    if (this.fallbackRequested || !this.fallbackRole || !this.activeModelId) {
       return;
     }
     this.fallbackRequested = true;
@@ -4582,8 +4640,8 @@ export class OpenCodeServerHarness
     this.emit('modelFallbackRequested', {
       role: this.fallbackRole,
       fromModelId: this.activeModelId,
-      toModelId: this.fallbackModel,
-      toReasoningEffort: this.fallbackReasoningEffort ?? null,
+      toModelId: next.modelId,
+      toReasoningEffort: next.reasoningEffort,
       errorSummary: summarizeOpenCodeProviderError(error),
       trigger,
       sessionId,
@@ -4667,7 +4725,10 @@ export class OpenCodeServerHarness
       return false;
     }
     const trigger = classifyModelFallbackTrigger(error, { retriesUsed });
-    if (!trigger) return false;
+    const next =
+      trigger &&
+      this.resolveNextFallback(fallback.role, fallback.activeModelId);
+    if (!next) return false;
 
     this.agentFallbackRolesRequested.add(fallback.role);
     this.suppressAssistantOutputUntilNextPrompt = true;
@@ -4691,14 +4752,96 @@ export class OpenCodeServerHarness
     this.emit('modelFallbackRequested', {
       role: fallback.role,
       fromModelId: fallback.activeModelId,
-      toModelId: fallback.fallbackModel,
-      toReasoningEffort: fallback.fallbackReasoningEffort ?? null,
+      toModelId: next.modelId,
+      toReasoningEffort: next.reasoningEffort,
       errorSummary: summarizeOpenCodeProviderError(error),
       trigger,
       sessionId: this.sessionId,
       agentType: relationship.agentType ?? undefined,
     });
     return true;
+  }
+
+  /**
+   * Ends a delegation whose provider keeps failing when no model is left.
+   * OpenCode would otherwise back off until the pass limit stops the task.
+   */
+  private async stopExhaustedChildSession(
+    childSessionId: string,
+    relationship: OpenCodeChildSessionRelationship,
+    error: unknown,
+    retriesUsed: number,
+  ): Promise<boolean> {
+    if (
+      !relationship.agentType ||
+      !this.agentFallbacks[relationship.agentType] ||
+      this.isModelSwitchPending() ||
+      !classifyModelFallbackTrigger(error, { retriesUsed })
+    ) {
+      return false;
+    }
+    if (this.exhaustedChildSessions.has(childSessionId)) return true;
+
+    this.exhaustedChildSessions.add(childSessionId);
+    this.reportSubagentModelsFailed(childSessionId, relationship, error);
+    try {
+      await this.client.abort({
+        sessionId: childSessionId,
+        signal: this.eventAbortController.signal,
+      });
+    } catch (abortError) {
+      this.logger.warn(
+        `Failed to abort OpenCode child session ${childSessionId} after its last model failed: ${abortError instanceof Error ? abortError.message : String(abortError)}`,
+      );
+    }
+    this.handleChildSessionTerminal(childSessionId);
+    return true;
+  }
+
+  /**
+   * Adds a transcript row naming the models a failed delegation used. The
+   * parent agent continues, so this is not a terminal provider error.
+   */
+  private reportSubagentModelsFailed(
+    childSessionId: string,
+    { agentType }: OpenCodeChildSessionRelationship,
+    error: unknown,
+  ): void {
+    const fallback = agentType ? this.agentFallbacks[agentType] : undefined;
+    if (
+      !agentType ||
+      !fallback ||
+      !this.sessionId ||
+      this.agentFallbackRolesRequested.has(fallback.role) ||
+      this.reportedFailedChildSessions.has(childSessionId) ||
+      isOpenCodeMessageAbortedError(error) ||
+      // OpenCode reports an overflow before compacting and continuing.
+      isOpenCodeContextOverflowError(error)
+    ) {
+      return;
+    }
+
+    const modelsTried = this.getTriedModels(
+      fallback.role,
+      fallback.activeModelId,
+    );
+    if (modelsTried.length < 2) return;
+
+    this.reportedFailedChildSessions.add(childSessionId);
+    const failure: SubagentModelsFailed = {
+      agentType,
+      errorSummary:
+        getSafeProviderErrorSummary(summarizeOpenCodeProviderError(error)) ??
+        'The provider returned an error.',
+      modelsTried,
+    };
+    this.runtimeEvents.assistantMessage({
+      sessionId: this.sessionId,
+      messageId: `subagent-models-failed-${childSessionId}-${Date.now()}`,
+      text: `The ${agentType} subagent failed. ${formatTriedModelsText(modelsTried)}`,
+      metadata: { [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: failure },
+      payload: { [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: failure },
+    });
   }
 
   private async terminateOpenCodeProviderRetry(
@@ -4801,6 +4944,7 @@ export class OpenCodeServerHarness
       await this.stopForSafety('task_request_limit', sessionId);
       return;
     }
+    if (this.isModelSwitchPending()) return;
 
     if (isOpenCodeContextOverflowError(error)) {
       if (this.pendingContextOverflowError === null) {
@@ -4837,9 +4981,9 @@ export class OpenCodeServerHarness
       this.providerRateLimitRetryCount,
       this.providerErrorRecoveryCounts.provider_error,
     );
-    const fallbackTrigger = this.resolveFallbackTrigger(error, retriesUsed);
-    if (sessionId && fallbackTrigger) {
-      await this.requestModelFallback(sessionId, error, fallbackTrigger);
+    const fallback = this.resolveModelFallback(error, retriesUsed);
+    if (sessionId && fallback) {
+      await this.requestModelFallback(sessionId, error, fallback);
       return;
     }
 
@@ -4869,6 +5013,17 @@ export class OpenCodeServerHarness
             this.resolveProviderDisplayName(sessionId),
           )
         : formatOpenCodeSessionErrorText(error);
+      // The models stay out of the error text: chat surfaces drop error text
+      // that is long or spans lines. Read them before the turn is aborted,
+      // which clears them.
+      const modelsTried =
+        this.fallbackRole && this.activeModelId
+          ? this.getTriedModels(this.fallbackRole, this.activeModelId)
+          : [];
+      const terminalError: TerminalProviderError = {
+        errorSummary: errorText,
+        ...(modelsTried.length > 1 ? { modelsTried } : {}),
+      };
 
       this.logger.error(
         `OpenCode session error sessionId=${sessionId}: ${JSON.stringify(error ?? {})}`,
@@ -4877,14 +5032,10 @@ export class OpenCodeServerHarness
         sessionId,
         text: errorText,
         metadata: {
-          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: {
-            errorSummary: errorText,
-          },
+          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: terminalError,
         },
         payload: {
-          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: {
-            errorSummary: errorText,
-          },
+          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: terminalError,
         },
       });
       // Pair the transcript message with a semantic error event so the harness
@@ -5866,7 +6017,7 @@ export class OpenCodeServerHarness
   private async finishCurrentTurn(
     source: 'session_status' | 'session_idle' = 'session_idle',
   ): Promise<void> {
-    if (this.safetyStopped) return;
+    if (this.safetyStopped || this.isModelSwitchPending()) return;
     if (!this.inFlight && !this.prompts.hasQueuedMessages()) {
       return;
     }
@@ -6332,6 +6483,7 @@ export class OpenCodeServerHarness
     if (
       this.inFlight ||
       this.disposed ||
+      this.isModelSwitchPending() ||
       this.isProviderRateLimitBackoffPending() ||
       this.providerErrorRecoveryQueuedPromptId !== null
     ) {

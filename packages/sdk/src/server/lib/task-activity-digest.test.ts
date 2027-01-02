@@ -104,6 +104,27 @@ describe('buildTaskActivityDigest', () => {
     });
   });
 
+  it('drops rows that name the models a failed subagent tried', () => {
+    expect(
+      buildTaskActivityDigest([
+        {
+          ...assistant('The explore subagent failed. Models tried: a/a, b/b.'),
+          payload: {
+            subagentModelsFailed: {
+              agentType: 'explore',
+              errorSummary: 'Invalid API key',
+              modelsTried: ['a/a', 'b/b'],
+            },
+          },
+        },
+        toolCall('bash', 'git status'),
+      ]),
+    ).toEqual({
+      toolsOnly: true,
+      items: [{ kind: 'tools', text: 'git status' }],
+    });
+  });
+
   it('keeps only the most recent narration', () => {
     const digest = buildTaskActivityDigest(
       ['one', 'two', 'three', 'four', 'five'].map(assistant),

@@ -6,10 +6,18 @@ import {
   getHarnessModelOverride,
   isReasoningEffort,
   isPrReviewRun,
+  formatTriedModelsText,
+  readModelFallbackChain,
+  resolveNextModelFallback,
   TASK_MODEL_ROLE_DESCRIPTORS,
   MODEL_FALLBACK_AGENT_ROLES,
+  TaskEventName,
+  ACP_ENVELOPE_EVENT_TYPES,
+  asString,
   type EnvironmentMcpServers,
   type LaunchCodingHarness,
+  type ModelFallbackEntry,
+  type TaskModelRole,
 } from '@roomote/types';
 
 import { type Harness, startOpenCodeServerHarness } from '../sandbox-server';
@@ -24,8 +32,22 @@ import { captureWorkerException } from '../monitoring/sentry';
 import type { RunTaskCallbacks, RunTaskContext } from './types';
 import { buildHarnessCommandEnv } from './harnesses';
 import { createDiagnosticEventRecorder } from './diagnostic-events';
+import { ModelFallbackTracker } from './model-fallback-tracker';
 import { ReconnectableHarness } from './reconnectable-harness';
 import { subscribeHarnessCallbacks } from './subscribe-harness-callbacks';
+
+const MAIN_FALLBACK_ROLES: readonly TaskModelRole[] = ['coding', 'codeReview'];
+const SUBAGENT_FALLBACK_ROLES: readonly TaskModelRole[] = Object.values(
+  MODEL_FALLBACK_AGENT_ROLES,
+);
+
+/** Prompts the worker sends itself to continue the request it is working on. */
+function isContinuationPromptSource(source: string | undefined): boolean {
+  return (
+    source === 'model-fallback-recovery' ||
+    source?.startsWith('opencode-') === true
+  );
+}
 
 interface CreateHarnessOptions {
   harnessType: LaunchCodingHarness;
@@ -74,6 +96,8 @@ interface CreateHarnessResult {
   unsubscribe: () => Promise<void>;
   /** Deliver the turn's closing assistant message before idle settlement. */
   flushPendingCompletionEvents: () => Promise<void>;
+  /** Skip a fallback for the current request because it cannot be selected. */
+  markFallbackTargetUnavailable: (role: TaskModelRole, modelId: string) => void;
 }
 
 export async function createHarness({
@@ -109,6 +133,33 @@ export async function createHarness({
     runId: taskRun.id,
     logger,
   });
+
+  // Shared by every harness this task spawns. The chains are those of the
+  // latest spawn.
+  const fallbackTracker = new ModelFallbackTracker();
+  const fallbackChains = new Map<TaskModelRole, ModelFallbackEntry[]>();
+  let turnCompleted = false;
+
+  const resolveNextFallback = (
+    role: TaskModelRole,
+    activeModelId: string,
+  ): ModelFallbackEntry | null => {
+    const next = fallbackTracker.next(
+      role,
+      fallbackChains.get(role) ?? [],
+      activeModelId,
+    );
+    const triedModels = next
+      ? ''
+      : formatTriedModelsText(fallbackTracker.tried(role, activeModelId));
+    // The provider reports every retry, so the same failure asks repeatedly.
+    if (triedModels && fallbackTracker.markExhausted(role, activeModelId)) {
+      logger.warn(
+        `[createHarness] No fallback model is left for role=${role}. ${triedModels}`,
+      );
+    }
+    return next;
+  };
 
   const spawnHarness = async (options?: {
     initialSessionId?: string;
@@ -149,16 +200,9 @@ export async function createHarness({
     const fallbackRole = isPrReviewRun(taskRun)
       ? ('codeReview' as const)
       : ('coding' as const);
-    const fallbackDescriptor = TASK_MODEL_ROLE_DESCRIPTORS[fallbackRole];
-    const fallbackModel =
-      spawnRuntimeEnv[fallbackDescriptor.fallbackModelEnvVar];
-    const fallbackReasoningEffortValue =
-      spawnRuntimeEnv[fallbackDescriptor.fallbackReasoningEnvVar];
-    const fallbackReasoningEffort = isReasoningEffort(
-      fallbackReasoningEffortValue,
-    )
-      ? fallbackReasoningEffortValue
-      : undefined;
+    for (const role of [fallbackRole, ...SUBAGENT_FALLBACK_ROLES]) {
+      fallbackChains.set(role, readModelFallbackChain(spawnRuntimeEnv, role));
+    }
     // Subagent roles left at "Same as coding" have no role model env var; the
     // generated OpenCode agents then run on the effective coding model.
     const effectiveCodingModel =
@@ -173,26 +217,16 @@ export async function createHarness({
             (descriptor.modelFallback === 'coding'
               ? effectiveCodingModel
               : undefined);
-          const agentFallbackModel =
-            spawnRuntimeEnv[descriptor.fallbackModelEnvVar];
-          const effort = spawnRuntimeEnv[descriptor.fallbackReasoningEnvVar];
-          return activeModelId &&
-            agentFallbackModel &&
-            activeModelId !== agentFallbackModel
-            ? [
-                [
-                  agentType,
-                  {
-                    role,
-                    activeModelId,
-                    fallbackModel: agentFallbackModel,
-                    ...(isReasoningEffort(effort)
-                      ? { fallbackReasoningEffort: effort }
-                      : {}),
-                  },
-                ],
-              ]
-            : [];
+          if (!activeModelId) return [];
+          // A role stays registered while its request used a fallback, so that
+          // the last failure can still be attributed to the whole list.
+          const canFallBack =
+            resolveNextModelFallback(
+              fallbackChains.get(role) ?? [],
+              activeModelId,
+              [],
+            ) !== null || fallbackTracker.tried(role, activeModelId).length > 1;
+          return canFallBack ? [[agentType, { role, activeModelId }]] : [];
         },
       ),
     );
@@ -221,19 +255,23 @@ export async function createHarness({
         : undefined,
       ...(modelOverride ? { modelOverride } : {}),
       ...(reasoningEffortOverride ? { reasoningEffortOverride } : {}),
-      ...(fallbackModel
+      ...(fallbackChains.get(fallbackRole)?.length
         ? {
-            fallbackModel,
-            fallbackReasoningEffort,
             fallbackRole,
             activeModelId:
-              modelOverride ?? spawnRuntimeEnv[fallbackDescriptor.modelEnvVar],
+              modelOverride ??
+              spawnRuntimeEnv[
+                TASK_MODEL_ROLE_DESCRIPTORS[fallbackRole].modelEnvVar
+              ],
           }
         : {}),
+      resolveNextFallback,
+      getTriedModels: (role: TaskModelRole, activeModelId: string) =>
+        fallbackTracker.tried(role, activeModelId),
       ...(Object.keys(agentFallbacks).length > 0 ? { agentFallbacks } : {}),
     };
 
-    return await startOpenCodeServerHarness({
+    const spawned = await startOpenCodeServerHarness({
       ...commonOptions,
       developerInstructionsContent,
       onDiagnostic: (input) => {
@@ -268,12 +306,39 @@ export async function createHarness({
         });
       },
     });
+    fallbackTracker.endSwitch();
+    return spawned;
   };
 
   const reconnectableHarness = new ReconnectableHarness({
     logger,
     spawnHarness,
     diagnosticEvents,
+  });
+  reconnectableHarness.on('modelFallbackRequested', (request) => {
+    fallbackTracker.markFailed(request.role, request.fromModelId);
+    fallbackTracker.beginSwitch();
+  });
+  reconnectableHarness.on('taskEvent', (event) => {
+    if (event.eventName === TaskEventName.TaskAborted) {
+      fallbackTracker.reset();
+    } else if (event.eventName === TaskEventName.TaskCompleted) {
+      fallbackTracker.reset(MAIN_FALLBACK_ROLES);
+      turnCompleted = true;
+    }
+  });
+  reconnectableHarness.on('runtimePersistedEnvelope', (envelope) => {
+    // A background delegation can fail after its turn and wake the agent
+    // without a prompt. Subagent failures therefore last until the next
+    // request: otherwise every re-delegation would start the list over.
+    if (
+      turnCompleted &&
+      envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.UserPrompt &&
+      !isContinuationPromptSource(asString(envelope.metadata?.source))
+    ) {
+      turnCompleted = false;
+      fallbackTracker.reset(SUBAGENT_FALLBACK_ROLES);
+    }
   });
   await reconnectableHarness.start({ initialSessionId: harnessSessionId });
   stampHarnessStarted();
@@ -293,5 +358,7 @@ export async function createHarness({
     getSubprocess: () => reconnectableHarness.getCurrentSubprocess(),
     unsubscribe,
     flushPendingCompletionEvents: unsubscribe.flushPendingCompletionEvents,
+    markFallbackTargetUnavailable: (role, modelId) =>
+      fallbackTracker.markUnavailable(role, modelId),
   };
 }

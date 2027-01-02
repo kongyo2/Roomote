@@ -169,6 +169,7 @@ function PickerContent({
   const listRef = useRef<HTMLDivElement>(null);
   const selectedOptionRef = useRef<HTMLButtonElement>(null);
   const hasScrolledToInitialSelectionRef = useRef(false);
+  const restoreOptionFocusRef = useRef(false);
   const reasoningPanelRef = useRef<HTMLDivElement>(null);
   const previousEffortIndexRef = useRef(0);
   const [canScrollUp, setCanScrollUp] = useState(false);
@@ -202,6 +203,18 @@ function PickerContent({
     selectedOptionRef.current.scrollIntoView({ block: 'nearest' });
     hasScrolledToInitialSelectionRef.current = true;
   });
+
+  // Callers can disable the options while a model change is saved. Browsers
+  // then drop the focus to the page or the picker surface, where the arrow keys
+  // do not reach the list.
+  const optionsDisabled = Boolean(disabled || modelDisabled);
+  useEffect(() => {
+    if (optionsDisabled || !restoreOptionFocusRef.current) return;
+    restoreOptionFocusRef.current = false;
+    if (document.activeElement?.contains(listRef.current)) {
+      selectedOptionRef.current?.focus();
+    }
+  }, [optionsDisabled]);
 
   const { leadingOptions, modelGroups, options } = useMemo(() => {
     const selectableModels = emptyModelLabel
@@ -331,6 +344,7 @@ function PickerContent({
 
   const selectModel = (nextModel: string) => {
     if (nextModel === model) return;
+    restoreOptionFocusRef.current = true;
     if (disabled || reasoningDisabled) {
       applyModelSelection(nextModel, reasoningEffort);
       return;
@@ -468,6 +482,9 @@ function PickerContent({
     reasoningDisabled,
   ]);
 
+  // Without a selected option, the first one keeps the list reachable by keyboard.
+  const tabbableOption = options.find(({ id }) => id === model) ?? options[0];
+
   const renderModelOption = (option: ModelReasoningPickerModel) => {
     const selected = option.id === model;
     return (
@@ -477,12 +494,11 @@ function PickerContent({
         type="button"
         role="option"
         aria-selected={selected}
-        tabIndex={selected ? 0 : -1}
-        disabled={disabled || modelDisabled}
+        tabIndex={option === tabbableOption ? 0 : -1}
+        disabled={optionsDisabled}
         className={cn(
           'flex h-10 w-full cursor-pointer items-center rounded-md px-3 text-left text-sm transition-colors motion-reduce:transition-none',
-          'hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-          selected && '',
+          selected ? 'bg-selected font-medium text-primary' : 'hover:bg-accent',
         )}
         onClick={(event) => {
           scrollModelOptionIntoView(event.currentTarget);
@@ -492,7 +508,7 @@ function PickerContent({
         <span className="min-w-0 flex-1 truncate flex items-center gap-2">
           <span className="size-4">
             <ArrowDownIcon
-              className={`size-4 text-current transition-opacity -rotate-90 ${selected ? 'opacity-100 animate-bounce' : 'opacity-0'}`}
+              className={`size-4 text-current transition-opacity -rotate-90 ${selected ? 'opacity-100' : 'opacity-0'}`}
             />
           </span>
           {option.displayName}
@@ -539,7 +555,7 @@ function PickerContent({
           aria-hidden="true"
           data-visible={canScrollUp}
           className={cn(
-            'pointer-events-none absolute inset-x-0 top-0 h-12 bg-linear-to-b from-background md:from-popover to-transparent transition-transform motion-reduce:transition-none rounded-tl-2xl',
+            'pointer-events-none absolute inset-x-0 top-0 h-12 bg-linear-to-b from-popover to-transparent transition-transform motion-reduce:transition-none rounded-tl-2xl',
             canScrollUp ? 'opacity-80' : 'opacity-0',
           )}
         />
@@ -547,7 +563,7 @@ function PickerContent({
           aria-hidden="true"
           data-visible={canScrollDown}
           className={cn(
-            'pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-background md:from-popover to-transparent transition-transform motion-reduce:transition-none rounded-bl-2xl',
+            'pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-popover to-transparent transition-transform motion-reduce:transition-none rounded-bl-2xl',
             canScrollDown ? 'opacity-80' : 'opacity-0',
           )}
         />
@@ -595,7 +611,12 @@ function PickerContent({
                 <span
                   key={effort}
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-1/2 z-10 h-0.5 w-2 -translate-x-1/2 translate-y-1/2 rounded-full bg-background/40"
+                  className={cn(
+                    'pointer-events-none absolute left-1/2 z-10 h-0.5 w-2 -translate-x-1/2 translate-y-1/2 rounded-full',
+                    index > effortIndex
+                      ? 'bg-foreground/40'
+                      : 'bg-background/40',
+                  )}
                   style={{
                     bottom: `calc(${position * 100}% + ${endpointOffset}px)`,
                   }}
@@ -616,10 +637,10 @@ function PickerContent({
                   : REASONING_UNAVAILABLE_LABEL
               }
               className={cn(
-                'h-full min-h-0 data-[orientation=vertical]:min-h-0 [&>span:not([data-slot])]:transition-[bottom] [&>span:not([data-slot])]:duration-300 [&>span:not([data-slot])]:ease-out motion-reduce:[&>span:not([data-slot])]:transition-none [&_[data-slot=slider-track]]:w-4 [&_[data-slot=slider-track]]:border [&_[data-slot=slider-track]]:border-input [&_[data-slot=slider-track]]:bg-input [&_[data-slot=slider-thumb]]:size-7 [&_[data-slot=slider-thumb]]:border-2',
+                'h-full min-h-0 data-[orientation=vertical]:min-h-0 [&>span:not([data-slot])]:transition-[bottom] [&>span:not([data-slot])]:duration-300 [&>span:not([data-slot])]:ease-out motion-reduce:[&>span:not([data-slot])]:transition-none [&_[data-slot=slider-track]]:w-4 [&_[data-slot=slider-track]]:border [&_[data-slot=slider-track]]:border-input [&_[data-slot=slider-track]]:bg-muted [&_[data-slot=slider-thumb]]:size-7 [&_[data-slot=slider-thumb]]:border-2',
                 reasoningUnavailable
                   ? '[&_[data-slot=slider-range]]:bg-transparent [&_[data-slot=slider-thumb]]:border-input [&_[data-slot=slider-thumb]]:hover:ring-0'
-                  : '[&_[data-slot=slider-range]]:bg-accent-foreground [&_[data-slot=slider-thumb]]:border-accent-foreground',
+                  : '[&_[data-slot=slider-range]]:bg-primary [&_[data-slot=slider-thumb]]:border-primary',
               )}
               onValueChange={([index]) => setEffortIndex(index ?? 0)}
             />
@@ -656,12 +677,15 @@ function PickerContent({
 export function ModelReasoningPicker({
   trigger,
   tooltip,
+  drawerDescription = 'Changes apply immediately. Swipe down or tap outside to dismiss.',
   open,
   onOpenChange,
   ...contentProps
 }: React.ComponentProps<typeof PickerContent> & {
   trigger: ReactNode;
   tooltip?: string;
+  /** Tells screen readers on phones when changes apply. */
+  drawerDescription?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -709,7 +733,7 @@ export function ModelReasoningPicker({
               Choose model and reasoning
             </DrawerTitle>
             <DrawerDescription className="sr-only">
-              Changes apply immediately. Swipe down or tap outside to dismiss.
+              {drawerDescription}
             </DrawerDescription>
             <PickerContent
               {...contentProps}
@@ -827,7 +851,7 @@ export const ModelReasoningPickerTrigger = forwardRef<
               size === 'compact' ? 'h-8 px-1! text-xs' : 'h-10 px-2! text-base',
             ],
         'transition-colors duration-500 motion-reduce:transition-none',
-        selectionFlash && 'text-accent-foreground duration-0',
+        selectionFlash && 'text-primary duration-0',
         className,
       )}
     >
@@ -835,8 +859,8 @@ export const ModelReasoningPickerTrigger = forwardRef<
       {reasoningEffort ? (
         <span
           className={cn(
-            'text-muted-foreground/70 transition-colors duration-500 motion-reduce:transition-none',
-            selectionFlash && 'text-accent-foreground duration-0',
+            'text-muted-foreground transition-colors duration-500 motion-reduce:transition-none',
+            selectionFlash && 'text-primary duration-0',
           )}
         >
           {getPickerReasoningEffortLabel(reasoningEffort)}

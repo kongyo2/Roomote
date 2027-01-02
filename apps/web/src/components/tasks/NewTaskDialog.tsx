@@ -69,7 +69,6 @@ export function NewTaskDialog({
         size="2xl"
         aria-describedby={undefined}
         className="bottom-(--new-task-dialog-bottom) max-h-[calc(var(--new-task-dialog-height)-3rem)] p-0 md:bottom-auto md:max-h-[calc(var(--effective-viewport-height)-5rem)]"
-        overlayClassName="bg-black/75"
         style={viewportStyle}
       >
         <DialogTitle className="sr-only">New Session</DialogTitle>

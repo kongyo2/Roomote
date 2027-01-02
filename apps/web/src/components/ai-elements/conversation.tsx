@@ -59,11 +59,14 @@ export const ConversationScrollButton = ({
           className={cn(
             'pointer-events-auto cursor-pointer absolute right-6 rounded-full bg-card',
             'transition-all',
+            // Off screen at the end, but never while it has the keyboard focus.
             isAtBottom ? '-bottom-8' : 'bottom-4',
+            'focus-visible:bottom-4 focus-visible:transition-none',
             className,
           )}
           onClick={handleScrollToBottom}
           size="icon"
+          aria-label="Scroll to latest message"
           type="button"
           variant="outline"
           {...props}

@@ -68,7 +68,7 @@ vi.mock('@streamdown/cjk', () => ({
 }));
 
 vi.mock('@streamdown/code', () => ({
-  code: {},
+  createCodePlugin: () => ({}),
 }));
 
 vi.mock('@streamdown/math', () => ({

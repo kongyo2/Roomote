@@ -271,7 +271,7 @@ function SessionArtifactCard({
       aria-label={
         taskTitle ? `Open ${label} from ${taskTitle}` : `Open ${label}`
       }
-      className="group block w-full min-w-0 cursor-pointer overflow-hidden rounded-lg border bg-card text-left transition-opacity hover:opacity-70"
+      className="group block w-full min-w-0 cursor-pointer overflow-hidden rounded-lg border bg-card text-left transition-colors hover:bg-accent"
     >
       {isMarkdown ? (
         <MarkdownArtifactPreview
@@ -1226,12 +1226,6 @@ export function SessionWorkspace({
               <ResponsiveWorkspacePanels
                 layoutWidth={workspaceWidth}
                 isPanelOpen={panelOpen}
-                dimUnfocusedPanelIds={[
-                  'main',
-                  ...visibleTaskPanelIds
-                    .filter((taskId) => !taskArtifacts[taskId])
-                    .map((taskId) => `task:${taskId}`),
-                ]}
                 mainMinSize={mainMinSize}
                 panelMinSize={panelMinSize}
                 main={

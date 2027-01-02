@@ -39,6 +39,7 @@ import {
   ACP_ENVELOPE_EVENT_TYPES,
   MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
   getDisplayModelProviderId,
+  resolveTaskModelIdAlias,
   TASK_MODEL_ROLES,
   type TaskModelRole,
 } from '@roomote/types';
@@ -466,7 +467,11 @@ export const taskRunsRouter = router({
       input.role === 'coding' || input.role === 'codeReview'
         ? payload?.harnessModelOverrides?.['opencode-server']
         : payload?.modelRoleOverrides?.[input.role]?.model;
-    if (activeModel && activeModel !== input.fromModelId) {
+    if (
+      activeModel &&
+      resolveTaskModelIdAlias(activeModel.trim()) !==
+        resolveTaskModelIdAlias(input.fromModelId.trim())
+    ) {
       return { status: 'already_applied' as const };
     }
 

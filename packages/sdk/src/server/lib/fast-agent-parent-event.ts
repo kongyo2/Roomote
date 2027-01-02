@@ -3544,6 +3544,7 @@ export async function deliverFastAgentParentEventWithLock(
       adapter: {
         createArtifact: buildFastAgentArtifactCreator(params.parent.sessionId),
         ...parentTurn.adapter,
+        ...(humanFollowUp ? { holdModelSwitchAnnouncements: true } : {}),
         launchTask: parentTurn.adapter.launchTask,
         ...(humanFollowUp?.setupContext
           ? buildFastAgentSetupAdapter(humanFollowUp.setupContext, {

@@ -1192,7 +1192,7 @@ export const PromptInputSubmit = ({
         aria-label={isGenerating ? 'Stop' : 'Submit'}
         className={cn(
           'rounded-full transition-colors',
-          isGenerating && 'bg-chart-4/30 text-chart-4 hover:bg-chart-4/50',
+          isGenerating && 'bg-selected text-primary hover:bg-accent',
           className,
         )}
         onClick={handleClick}

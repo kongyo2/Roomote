@@ -815,7 +815,7 @@ function SourceControlProviderBlock({
           <button
             type="button"
             aria-label={`Set it up for ${title}`}
-            className="cursor-pointer underline underline-offset-4 hover:text-accent-foreground"
+            className="cursor-pointer text-secondary-foreground underline underline-offset-4 hover:text-foreground"
             onClick={() => setIsExpanded(true)}
           >
             Set it up

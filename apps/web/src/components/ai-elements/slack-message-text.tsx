@@ -6,10 +6,9 @@ import type { SlackMessageToken } from '@roomote/types';
 import type { ResolvedSlackReferences } from './slack-message-references';
 import { useSlackMessageReferences } from './slack-message-references';
 
-const MENTION_CLASS_NAME = 'font-medium text-primary';
+const MENTION_CLASS_NAME = 'font-medium text-secondary-foreground';
 const MENTION_LINK_CLASS_NAME = `${MENTION_CLASS_NAME} no-underline hover:underline`;
-const LINK_CLASS_NAME =
-  'text-primary underline underline-offset-2 hover:opacity-80';
+const LINK_CLASS_NAME = 'text-primary underline underline-offset-2';
 const BARE_URL_PATTERN = /https?:\/\/[^\s<>]+/g;
 const TRAILING_URL_PUNCTUATION = /[.,;:!?)\]]$/;
 const CLOSER_TO_OPENER: Record<string, string> = { ')': '(', ']': '[' };

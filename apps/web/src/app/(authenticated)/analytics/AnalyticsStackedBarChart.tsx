@@ -19,6 +19,7 @@ import type {
   AnalyticsMetric,
   AnalyticsSeries,
 } from '@/types';
+import { getChartCategoryColor } from '@/lib/chart-colors';
 import { cn } from '@/lib/utils';
 import { formatInferenceCost, formatTokens } from '@/lib/formatters';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -33,15 +34,6 @@ import {
   RetryableLoadError,
   Skeleton,
 } from '@/components/system';
-
-const CHART_COLORS = [
-  'var(--color-chart-1)',
-  'var(--color-chart-2)',
-  'var(--color-chart-3)',
-  'var(--color-chart-4)',
-  'var(--color-chart-5)',
-  'var(--color-chart-7)',
-];
 
 const TOOLTIP_SOURCE_ORDER = [
   'Slack',
@@ -82,10 +74,6 @@ function formatMetricValue(value: number, metric: AnalyticsMetric) {
     default:
       return String(value);
   }
-}
-
-function getSeriesColor(params: { index: number }) {
-  return CHART_COLORS[params.index % CHART_COLORS.length];
 }
 
 function stopTooltipEventPropagation(event: SyntheticEvent<HTMLElement>) {
@@ -167,6 +155,23 @@ function AnalyticsEmptyState({ onReset }: { onReset: () => void }) {
   );
 }
 
+/** How many rows fit in the tooltip before its list scrolls. */
+const MAX_VISIBLE_COST_ROWS = 8;
+const MAX_VISIBLE_ROWS = 9;
+
+/**
+ * Shows that the list goes on below its edge. At the end of the list it comes
+ * to rest under the last row and covers nothing.
+ */
+function TooltipScrollFade() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none sticky bottom-0 h-8 bg-linear-to-t from-popover to-transparent"
+    />
+  );
+}
+
 function AnalyticsTooltip({
   active,
   hoveredSeriesKey,
@@ -224,7 +229,7 @@ function AnalyticsTooltip({
           name: item.label,
           cost: costItem?.cost ?? 0,
           tokens: tokenSegments?.[item.key] ?? 0,
-          color: costItem?.color ?? getSeriesColor({ index }),
+          color: costItem?.color ?? getChartCategoryColor(index),
         };
       })
       .filter((item) => item.cost > 0 || item.tokens > 0)
@@ -236,7 +241,7 @@ function AnalyticsTooltip({
 
     return (
       <div
-        className="min-w-64 max-w-80 rounded-2xl border border-border/80 bg-popover/95 p-3 text-popover-foreground shadow-xl backdrop-blur"
+        className="min-w-64 max-w-80 rounded-2xl border border-border/80 bg-popover p-3 text-popover-foreground shadow-xl"
         onClick={stopTooltipEventPropagation}
         onMouseDown={stopTooltipEventPropagation}
         onMouseEnter={stopTooltipEventPropagation}
@@ -249,7 +254,7 @@ function AnalyticsTooltip({
       >
         <div className="mb-3 text-sm font-medium text-foreground">{label}</div>
         <div className="space-y-3">
-          <div className="max-h-64 space-y-2 overflow-y-auto scroll-thin pr-1">
+          <div className="max-h-96 space-y-2 overflow-y-auto scroll-thin pr-1">
             {costItems.map((item) => (
               <div
                 key={item.name}
@@ -281,6 +286,9 @@ function AnalyticsTooltip({
                 </div>
               </div>
             ))}
+            {costItems.length > MAX_VISIBLE_COST_ROWS ? (
+              <TooltipScrollFade />
+            ) : null}
           </div>
           <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
             <span className="text-muted-foreground">Total</span>
@@ -303,7 +311,7 @@ function AnalyticsTooltip({
 
   return (
     <div
-      className="min-w-56 max-w-80 rounded-2xl border border-border/80 bg-popover/95 p-3 text-popover-foreground shadow-xl backdrop-blur"
+      className="min-w-56 max-w-80 rounded-2xl border border-border/80 bg-popover p-3 text-popover-foreground shadow-xl"
       onClick={stopTooltipEventPropagation}
       onMouseDown={stopTooltipEventPropagation}
       onMouseEnter={stopTooltipEventPropagation}
@@ -353,6 +361,7 @@ function AnalyticsTooltip({
               </div>
             </div>
           ))}
+          {items.length > MAX_VISIBLE_ROWS ? <TooltipScrollFade /> : null}
         </div>
         <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm">
           <span className="text-muted-foreground">Total</span>
@@ -468,6 +477,18 @@ export function AnalyticsStackedBarChart({
 
   return (
     <div className="space-y-4">
+      <ul className="flex max-h-16 flex-wrap gap-x-4 gap-y-1 overflow-y-auto text-xs text-muted-foreground">
+        {chart.series.map((series, index) => (
+          <li key={series.key} className="flex min-w-0 items-center gap-1.5">
+            <span
+              aria-hidden="true"
+              className="size-2.5 shrink-0 rounded-[3px]"
+              style={{ backgroundColor: getChartCategoryColor(index) }}
+            />
+            <span className="truncate">{series.label}</span>
+          </li>
+        ))}
+      </ul>
       <div className="h-[320px] md:h-[420px]">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart
@@ -477,11 +498,7 @@ export function AnalyticsStackedBarChart({
             tabIndex={-1}
             margin={chartMargin}
           >
-            <CartesianGrid
-              vertical={false}
-              stroke="var(--color-border)"
-              strokeOpacity={0.35}
-            />
+            <CartesianGrid vertical={false} stroke="var(--color-border)" />
             <XAxis
               dataKey="label"
               tickLine={false}
@@ -536,7 +553,7 @@ export function AnalyticsStackedBarChart({
               />
             ) : null}
             <Tooltip
-              cursor={{ fill: 'var(--color-muted)', opacity: 0.12 }}
+              cursor={{ fill: 'var(--color-accent)', opacity: 0.5 }}
               wrapperStyle={{ pointerEvents: 'auto', outline: 'none' }}
               content={
                 <AnalyticsTooltip
@@ -580,9 +597,9 @@ export function AnalyticsStackedBarChart({
                   });
                 }}
                 radius={[0, 0, 0, 0]}
-                fill={getSeriesColor({
-                  index,
-                })}
+                stroke="var(--color-card)"
+                strokeWidth={1}
+                fill={getChartCategoryColor(index)}
                 maxBarSize={64}
                 className="cursor-pointer"
               />

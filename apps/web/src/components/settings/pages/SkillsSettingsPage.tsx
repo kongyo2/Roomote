@@ -286,7 +286,7 @@ export function SkillsSettingsPage() {
 
   return (
     <SettingsShell pageId="skills" boundedContentOnDesktop>
-      <div className="space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-3 md:space-y-0">
+      <div className="space-y-3 md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-3 md:space-y-0 md:pb-8">
         <SkillListToolbar
           filter={filter}
           search={search}

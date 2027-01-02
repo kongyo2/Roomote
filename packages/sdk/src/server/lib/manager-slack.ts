@@ -60,8 +60,10 @@ function buildAutomationsSettingsUrl(hash?: string) {
 }
 
 export function buildAutomationIconUrl(icon: string) {
+  // The icons are served as immutable for a year, and Slack caches them by URL.
+  // Raise the version whenever the artwork changes.
   return new URL(
-    `/automation-icons/${icon}.png`,
+    `/automation-icons/${icon}.png?v=2`,
     process.env.R_APP_URL || DEFAULT_LOCAL_R_APP_URL,
   ).toString();
 }

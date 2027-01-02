@@ -5,15 +5,18 @@ import {
   forwardRef,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   DndContext,
+  DragOverlay,
   KeyboardSensor,
   MouseSensor,
   TouchSensor,
@@ -122,17 +125,24 @@ const COLUMN_HEADER_CLASSES: Partial<Record<SessionBoardColumnStatus, string>> =
     blocked: 'text-destructive',
   };
 
+// The link that covers the whole card: a click opens the session, a drag moves
+// the card.
+function isCardLink(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    target.hasAttribute('data-session-board-drag-surface')
+  );
+}
+
 function isInteractiveDragTarget(
   target: EventTarget | null,
   currentTarget: EventTarget | null,
 ) {
-  return (
-    target instanceof Element &&
-    target !== currentTarget &&
-    target.closest(
-      'a, button, input, textarea, select, [role="button"], [contenteditable="true"], [data-session-board-no-drag]',
-    ) !== null
+  if (!(target instanceof Element) || target === currentTarget) return false;
+  const interactive = target.closest(
+    'a, button, input, textarea, select, [role="button"], [contenteditable="true"], [data-session-board-no-drag]',
   );
+  return interactive !== null && !isCardLink(interactive);
 }
 
 function getDragData(active: Active): SessionBoardDragData | undefined {
@@ -191,7 +201,10 @@ export function SessionBoard({ children }: { children: ReactNode }) {
   );
   const [activeDrag, setActiveDrag] = useState<{
     column: SessionBoardColumnStatus;
+    preview: ReactNode;
+    byKeyboard: boolean;
   } | null>(null);
+  const reducedMotion = useReducedMotion() ?? false;
   const statusMutation = useSessionStatusMutation();
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
@@ -223,7 +236,11 @@ export function SessionBoard({ children }: { children: ReactNode }) {
     const data = getDragData(event.active);
     if (!data?.canManage) return;
     data.keyboardColumn = undefined;
-    setActiveDrag({ column: data.column });
+    setActiveDrag({
+      column: data.column,
+      preview: data.preview,
+      byKeyboard: event.activatorEvent?.type === 'keydown',
+    });
   }, []);
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -273,6 +290,48 @@ export function SessionBoard({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => registerSessionBoard(), []);
 
+  // Releasing a card where it was picked up ends in a click on its link. Without
+  // this the browser would open the session. Escape ends the drag while the
+  // button is still held, so the guard waits for the release.
+  const isPointerDrag = activeDrag !== null && !activeDrag.byKeyboard;
+  useEffect(() => {
+    if (!isPointerDrag) return;
+    const listeners = new AbortController();
+    const options = { capture: true, signal: listeners.signal };
+    let dragEnded = false;
+    let released = false;
+    const stopAfterClick = () => setTimeout(() => listeners.abort(), 50);
+    const handleRelease = () => {
+      released = true;
+      if (dragEnded) stopAfterClick();
+    };
+
+    window.addEventListener(
+      'click',
+      (event) => {
+        event.preventDefault();
+        if (dragEnded) listeners.abort();
+      },
+      options,
+    );
+    window.addEventListener('mouseup', handleRelease, options);
+    window.addEventListener('touchend', handleRelease, options);
+    window.addEventListener('touchcancel', handleRelease, options);
+    // A new press means that the release happened out of sight.
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        if (dragEnded) listeners.abort();
+      },
+      options,
+    );
+
+    return () => {
+      dragEnded = true;
+      if (released) stopAfterClick();
+    };
+  }, [isPointerDrag]);
+
   return (
     <DndContext
       id="session-board-dnd"
@@ -307,6 +366,26 @@ export function SessionBoard({ children }: { children: ReactNode }) {
           </SessionBoardCardRegistryContext.Provider>
         </SessionBoardDndContext.Provider>
       </MotionConfig>
+      {activeDrag
+        ? createPortal(
+            // Outside the board, so that no scrolling column clips the card.
+            // Its edge is a ring: a border would take width from the title.
+            <DragOverlay
+              dropAnimation={null}
+              transition={reducedMotion ? 'none' : undefined}
+            >
+              <div
+                inert
+                aria-hidden="true"
+                data-session-board-drag-overlay
+                className="overflow-hidden rounded-xl bg-card shadow-lg ring-1 ring-input"
+              >
+                {activeDrag.preview}
+              </div>
+            </DragOverlay>,
+            document.body,
+          )
+        : null}
     </DndContext>
   );
 }
@@ -359,9 +438,9 @@ export const SessionBoardColumn = forwardRef<
           : 'unavailable';
   const dropClasses =
     dropTargetState === 'over'
-      ? 'bg-accent-foreground/10 ring-2 ring-inset ring-accent-foreground/35'
+      ? 'rounded-xl bg-accent ring-2 ring-primary'
       : dropTargetState === 'available'
-        ? 'bg-accent-foreground/[0.04] ring-1 ring-inset ring-accent-foreground/20'
+        ? 'rounded-xl bg-accent/40 ring-1 ring-input'
         : dropTargetState === 'unavailable'
           ? 'opacity-60'
           : '';
@@ -403,13 +482,13 @@ export const SessionBoardColumn = forwardRef<
           >
             {label}
           </h2>
-          <span className="text-xs text-current/70">{count}</span>
+          <span className="text-xs">{count}</span>
         </div>
         <BasicTooltip content={filterLabel}>
           <Button
-            variant={filterActive ? 'default' : 'ghost'}
+            variant="ghost"
             size="icon"
-            className="size-6 shrink-0"
+            className={`size-6 shrink-0 ${filterActive ? 'bg-selected! text-primary!' : ''}`}
             aria-label={filterLabel}
             aria-pressed={filterActive}
             onClick={() => {
@@ -427,11 +506,11 @@ export const SessionBoardColumn = forwardRef<
       </header>
       <div
         data-session-board-card-list={column}
-        className="divide-y-2 divide-background bg-card md:min-h-0 md:flex-1 md:overflow-y-auto md:scroll-thin"
+        className="divide-y divide-border rounded-xl border border-border bg-card *:first:rounded-t-xl *:last:rounded-b-xl md:min-h-0 md:flex-1 md:overflow-y-auto md:scroll-thin"
       >
         {children}
         {count === 0 && isDropTarget ? (
-          <div className="flex min-h-20 items-center justify-center border border-dashed border-foreground/20 px-4 text-center text-xs text-muted-foreground">
+          <div className="flex min-h-20 items-center justify-center rounded-xl border border-dashed border-input px-4 text-center text-xs text-muted-foreground">
             Drop here to mark as {label}
           </div>
         ) : null}
@@ -470,6 +549,7 @@ export function SessionBoardCard({
   dragData.current.column = column;
   dragData.current.canManage = canManage;
   dragData.current.title = title;
+  dragData.current.preview = children;
   const draggable = useDraggable({
     id: sessionId,
     data: dragData.current,
@@ -484,9 +564,6 @@ export function SessionBoardCard({
     return () => registry?.unregister(sessionId, column);
   }, [column, reducedMotion, registry, sessionId]);
 
-  const dragTransform = draggable.transform
-    ? `translate3d(${draggable.transform.x}px, ${draggable.transform.y}px, 0)`
-    : undefined;
   const isDragging = draggable.isDragging;
   const setDragNodeRef = useCallback(
     (node: HTMLElement | null) => {
@@ -514,9 +591,7 @@ export function SessionBoardCard({
       data-session-board-layout-id={`session-board-card-${sessionId}`}
       data-session-board-moving={isFlying ? 'true' : 'false'}
       data-session-board-dragging={isDragging ? 'true' : 'false'}
-      className={
-        isFlying || isDragging ? 'relative z-30 bg-card' : 'relative bg-card'
-      }
+      className={isFlying ? 'relative z-30 bg-card' : 'relative bg-card'}
     >
       <motion.div
         initial={false}
@@ -531,10 +606,13 @@ export function SessionBoardCard({
       >
         <div
           ref={setDragNodeRef}
-          style={{ transform: dragTransform }}
-          className={`relative w-full ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
+          className={`focus-inset relative w-full ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${isDragging ? 'opacity-50' : ''}`}
           {...(canDrag ? draggable.attributes : {})}
           {...(canDrag ? dragListeners : {})}
+          onDragStart={(event) => {
+            // The browser's own link dragging would cancel the card drag.
+            if (canDrag && isCardLink(event.target)) event.preventDefault();
+          }}
           role={canDrag ? 'group' : undefined}
           aria-label={canDrag ? `Move ${title} to another status` : undefined}
           aria-pressed={undefined}

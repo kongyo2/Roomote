@@ -22,4 +22,21 @@ describe('FramedSurface', () => {
     expect(frame).not.toHaveClass('h-full');
     expect(surface).toHaveClass('h-full', 'flex-1');
   });
+
+  it.each([
+    ['basic', 'bg-background'],
+    ['bold', 'bg-setup'],
+  ] as const)(
+    'follows the theme in the %s variant',
+    (variant, surfaceClass) => {
+      const { container } = render(
+        <FramedSurface variant={variant}>child</FramedSurface>,
+      );
+
+      const frame = container.firstElementChild;
+      expect(frame).toHaveClass('bg-sidebar');
+      expect(frame?.firstElementChild).toHaveClass(surfaceClass);
+      expect(frame?.firstElementChild).not.toHaveClass('light');
+    },
+  );
 });

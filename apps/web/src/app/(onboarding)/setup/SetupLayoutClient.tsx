@@ -65,12 +65,19 @@ export function SetupLayoutClient({ children }: { children: React.ReactNode }) {
 
   return (
     <SetupDocsContentProvider setContent={setDocsContent}>
-      <div className="notranslate light text-foreground relative min-h-viewport w-full overflow-hidden bg-white md:h-viewport">
-        <RoomoteWordmark className="absolute top-8 left-8 h-8 hidden lg:block" />
-        <div
-          ref={setUserMenuPortalContainer}
-          className="light text-foreground"
+      <div className="notranslate text-foreground relative min-h-viewport w-full overflow-hidden bg-sidebar md:h-viewport">
+        {/* Above the surface, which is opaque, and only while the left margin has
+            room for it: the open docs panel moves the content to the left. Smaller
+            and closer to the edge where that margin is narrow. */}
+        <RoomoteWordmark
+          className={cn(
+            'pointer-events-none absolute top-8 left-6 z-10 hidden h-4',
+            hasDocsContent && isDocsOpen
+              ? 'min-[1400px]:block 2xl:left-8 2xl:h-5'
+              : 'lg:block xl:left-8 xl:h-5',
+          )}
         />
+        <div ref={setUserMenuPortalContainer} className="text-foreground" />
         <FramedSurface
           variant="bold"
           frameClassName="h-[calc(var(--effective-viewport-height)-0.25rem)] w-[calc(100svw)] scroll-minimal overflow-hidden"
@@ -84,7 +91,7 @@ export function SetupLayoutClient({ children }: { children: React.ReactNode }) {
           {isSignedIn ? (
             <>
               <div className="z-50 flex w-full gap-2 justify-end px-4 pt-4 md:fixed md:bottom-9 md:left-9 md:w-auto md:px-0 md:pt-0">
-                <RoomoteWordmark className="h-8 hidden sm:block lg:hidden" />
+                <RoomoteWordmark className="h-5 hidden sm:block lg:hidden" />
                 <UserMenu
                   portalContainer={userMenuPortalContainer}
                   menuSide="top"
@@ -96,13 +103,13 @@ export function SetupLayoutClient({ children }: { children: React.ReactNode }) {
 
           <div
             className={cn(
-              'relative flex w-full max-w-3xl flex-col transition-transform duration-200 md:min-h-full',
+              'relative flex w-full max-w-3xl shrink-0 flex-col transition-transform duration-200 md:min-h-full',
               hasDocsContent &&
                 isDocsOpen &&
                 'min-[1050px]:-translate-x-[max(10vw,12rem)]',
             )}
           >
-            <div className="pointer-events-none absolute inset-y-0 left-0 hidden border-black border-l-2 border-dotted md:block" />
+            <div className="pointer-events-none absolute inset-y-0 left-0 hidden border-foreground/40 border-l-2 border-dotted md:block" />
             <div className="flex w-full flex-col px-4 py-6 md:my-auto md:px-0 md:py-10 md:pl-6">
               <OriginMismatchAlert />
               {children}

@@ -414,7 +414,7 @@ export function SourceControlConfigForm({
             href="https://docs.roomote.dev/providers/source-control/azure-devops#required-api-permissions"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-foreground underline"
+            className="font-medium text-secondary-foreground underline underline-offset-4 hover:text-foreground"
           >
             Setup guide
           </a>
@@ -595,7 +595,7 @@ export function SourceControlConfigForm({
                     href={setupCopy.creationHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="underline underline-offset-4 hover:text-foreground"
+                    className="text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                   >
                     {setupCopy.setupLabel}
                     <ExternalLink className="ml-1 inline size-4 -translate-y-0.5" />

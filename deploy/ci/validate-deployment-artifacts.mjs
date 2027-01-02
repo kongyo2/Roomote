@@ -743,6 +743,8 @@ for (const location of [
 
 for (const script of [
   'deploy/install.sh',
+  'deploy/migrate.sh',
+  'deploy/pages/build-site.sh',
   'deploy/host/roomote',
   'deploy/scripts/backup.sh',
   'deploy/scripts/deploy.sh',
@@ -753,9 +755,11 @@ for (const script of [
   'deploy/scripts/roomote-deploy',
   'deploy/scripts/upgrade.sh',
   'deploy/ci/deployment-smoke.sh',
+  'deploy/ci/migration-rehearsal.sh',
   'deploy/ci/resolve-published-baseline.sh',
   'deploy/ci/upgrade-compatibility.sh',
   'deploy/host/tests/backup-brain-probe.sh',
+  'deploy/host/tests/backup-failure.sh',
   'deploy/host/tests/backup-restore.integration.sh',
   'deploy/host/tests/upgrade-failed-pull.sh',
   '.docker/gbrain/entrypoint.sh',

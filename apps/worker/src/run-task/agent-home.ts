@@ -66,7 +66,7 @@ import {
   parseTaskModelCosts,
   TASK_MODEL_ROLE_DESCRIPTORS,
   SANDBOX_TASK_MODEL_ROLES,
-  TASK_MODEL_ROLES,
+  scrubDisabledModelsFromRoleEnv,
   renderManualSkillMarkdown,
   resolveOpenRouterVariantModelAlias,
   toBedrockMantleRuntimeModelId,
@@ -2187,16 +2187,7 @@ function removeDisabledProviderConfiguration(
   for (const envVarName of DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES) {
     delete runtimeEnv[envVarName];
   }
-  for (const modelEnvVarName of TASK_MODEL_ROLES.flatMap((role) => {
-    const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
-    return [descriptor.modelEnvVar, descriptor.fallbackModelEnvVar];
-  })) {
-    const modelId = runtimeEnv[modelEnvVarName];
-
-    if (modelId && isTaskModelIdDisabled(modelId)) {
-      delete runtimeEnv[modelEnvVarName];
-    }
-  }
+  scrubDisabledModelsFromRoleEnv(runtimeEnv);
   const openCodeDataDir = resolveOpenCodeDataDir(homeDir, runtimeEnv);
   const credentialsFilePath = path.join(
     openCodeDataDir,

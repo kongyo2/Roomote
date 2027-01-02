@@ -204,7 +204,7 @@ function TeamsBotStatus() {
         Bot configured. Team members can link Microsoft Teams accounts from{' '}
         <Link
           href={SETTINGS_PATHS.personal}
-          className="font-medium text-foreground underline-offset-2 hover:underline"
+          className="font-medium text-secondary-foreground underline underline-offset-4 hover:text-foreground"
         >
           Personal settings
         </Link>
@@ -228,7 +228,7 @@ function TeamsBotStatus() {
     <div className="space-y-2 mt-4">
       <div className="flex items-start gap-2">
         {!teamsBotConfigured || teamsCredentialsRejected ? (
-          <TriangleAlert className="size-4 mt-0.5 shrink-0 text-amber-600" />
+          <TriangleAlert className="size-4 mt-0.5 shrink-0 text-warning" />
         ) : (
           <Info className="size-4 mt-0.5 shrink-0" />
         )}
@@ -247,7 +247,7 @@ function TeamsBotStatus() {
       !teamsCredentialsRejected &&
       !teamsPrimaryConversationReady ? (
         <div className="flex items-start gap-2">
-          <TriangleAlert className="size-4 mt-0.5 shrink-0 text-amber-600" />
+          <TriangleAlert className="size-4 mt-0.5 shrink-0 text-warning" />
           <p className="text-sm text-muted-foreground">
             Roomote has not captured a Teams conversation yet, so setup and
             automation messages cannot reach Teams. Install or open the Roomote
@@ -322,9 +322,9 @@ function AgentMailSetupStatus({
       ) : null}
       <div className="flex items-start gap-2">
         {webhookCopy.tone === 'ok' ? (
-          <Check className="inline size-4 mt-0.5 shrink-0 text-green-600" />
+          <Check className="inline size-4 mt-0.5 shrink-0 text-success" />
         ) : (
-          <Info className="inline size-4 mt-0.5 shrink-0 text-amber-600" />
+          <Info className="inline size-4 mt-0.5 shrink-0 text-warning" />
         )}
         <p className="text-sm">
           {status.webhook.status === 'error'
@@ -657,7 +657,7 @@ export function CommsProviderSection({
             <button
               type="button"
               aria-label={`Set up ${provider.label}`}
-              className="underline underline-offset-4 hover:text-accent-foreground cursor-pointer"
+              className="cursor-pointer text-secondary-foreground underline underline-offset-4 hover:text-foreground"
               onClick={() => setExpanded(true)}
             >
               Set it up
@@ -744,9 +744,9 @@ export function CommsProviderSection({
                 <div className="flex items-start gap-2 mt-4">
                   {TELEGRAM_WEBHOOK_STATUS_COPY[provider.telegramWebhook.status]
                     .tone === 'ok' ? (
-                    <Check className="inline size-4 mt-0.5 shrink-0 text-green-600" />
+                    <Check className="inline size-4 mt-0.5 shrink-0 text-success" />
                   ) : (
-                    <Info className="inline size-4 mt-0.5 shrink-0 text-amber-600" />
+                    <Info className="inline size-4 mt-0.5 shrink-0 text-warning" />
                   )}
                   <p className="text-sm">
                     {provider.telegramWebhook.status === 'connected' &&

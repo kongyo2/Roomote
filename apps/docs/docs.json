@@ -15,9 +15,9 @@
     ]
   },
   "colors": {
-    "primary": "#B0CD26",
-    "light": "#D6EE26",
-    "dark": "#B0CD26"
+    "primary": "#964A35",
+    "light": "#E39C86",
+    "dark": "#964A35"
   },
   "favicon": "/favicon.png",
   "logo": {
@@ -30,7 +30,7 @@
   },
   "thumbnails": {
     "appearance": "light",
-    "background": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221200%22 height=%22630%22%3E%3Crect width=%221200%22 height=%22630%22 fill=%22%23D6EE26%22/%3E%3C/svg%3E",
+    "background": "data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221200%22 height=%22630%22%3E%3Crect width=%221200%22 height=%22630%22 fill=%22%23F7EFE2%22/%3E%3C/svg%3E",
     "fonts": {
       "family": "DM Sans"
     }

@@ -20,13 +20,13 @@ export function WorkspaceSurface({
 }: WorkspaceSurfaceProps) {
   return (
     <div
-      className={cn('flex h-full min-h-0 min-w-0 flex-1 bg-card', className)}
+      className={cn('flex h-full min-h-0 min-w-0 flex-1 bg-sidebar', className)}
       {...props}
     >
       <FramedSurface
         frameClassName={cn('pb-0 md:pb-2', frameClassName)}
         surfaceClassName={cn(
-          'flex flex-col bg-transparent @container',
+          'flex flex-col bg-background @container',
           surfaceClassName,
         )}
       >

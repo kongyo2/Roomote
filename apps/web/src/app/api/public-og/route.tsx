@@ -14,16 +14,16 @@ const CARD_TOP_PADDING = 66;
 const CARD_SIDE_PADDING = 74;
 const CARD_BOTTOM_PADDING = 74;
 const LOGO_WIDTH = 588;
-const LOGO_HEIGHT = 153;
+const LOGO_HEIGHT = 110;
 const TITLE_FONT_SIZE = 96;
 const TITLE_LINE_HEIGHT = 1.02;
 const TITLE_GAP = 10;
 const TITLE_FONT_WEIGHT = 700;
-const LIME_BACKGROUND = '#D6EE26';
-const TEXT_COLOR = '#050505';
+const IVORY_BACKGROUND = '#F7EFE2';
+const TEXT_COLOR = '#242422';
 
 const logoDataUriPromise = readFile(
-  path.join(process.cwd(), 'public', 'logos', 'roomote-brush.png'),
+  path.join(process.cwd(), 'public', 'logos', 'roomote-wordmark.png'),
 ).then((buffer) => `data:image/png;base64,${buffer.toString('base64')}`);
 const dmSansBoldPromise = readFile(
   path.join(process.cwd(), 'public', 'fonts', 'dm-sans-700.ttf'),
@@ -31,11 +31,11 @@ const dmSansBoldPromise = readFile(
 
 const palettes = {
   marketing: {
-    background: LIME_BACKGROUND,
+    background: IVORY_BACKGROUND,
     text: TEXT_COLOR,
   },
   docs: {
-    background: LIME_BACKGROUND,
+    background: IVORY_BACKGROUND,
     text: TEXT_COLOR,
   },
 } as const;
@@ -160,7 +160,6 @@ export async function GET(request: Request) {
             display: 'flex',
             objectFit: 'contain',
             objectPosition: 'left center',
-            marginLeft: -14,
           }}
         />
         <div

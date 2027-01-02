@@ -273,6 +273,7 @@ vi.mock('@/components/system', () => ({
   HandMetal: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
   Info: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
   Loader2: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
+  PackagePlus: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
   Plus: (props: SVGProps<SVGSVGElement>) => <svg {...props} />,
   RetryableLoadError: ({
     message,

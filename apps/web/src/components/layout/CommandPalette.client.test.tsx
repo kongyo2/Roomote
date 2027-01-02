@@ -204,6 +204,14 @@ describe('CommandPalette', () => {
     );
   });
 
+  it('keeps the details of a recent task at full muted colour', () => {
+    render(<CommandPalette />);
+
+    const details = screen.getByText('·').parentElement;
+    expect(details).toHaveClass('text-muted-foreground');
+    expect(details?.className).not.toMatch(/opacity-/);
+  });
+
   it('navigates to a recent task and closes the palette on selection', () => {
     render(<CommandPalette />);
 

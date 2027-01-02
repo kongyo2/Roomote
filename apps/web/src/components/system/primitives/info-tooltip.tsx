@@ -1,7 +1,7 @@
 'use client';
 
 import { BasicTooltip } from './tooltip';
-import { InfoIcon, type LucideIcon } from 'lucide-react';
+import { InfoIcon, type LucideIcon } from './icons';
 import { useState } from 'react';
 
 type InfoTooltipProps = {

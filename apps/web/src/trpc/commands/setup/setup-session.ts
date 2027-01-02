@@ -13,11 +13,14 @@ import {
   fastAgentConversations,
   fastAgentMessages,
   fastAgentParentEvents,
+  getSetupModeChoice,
+  getSetupTurnsClosedAt,
   gte,
   inArray,
   isNull,
   or,
   sessions,
+  setSetupModeChoice,
   sql,
   taskRuns,
 } from '@roomote/db/server';
@@ -29,12 +32,14 @@ import {
   formatErrorForLog,
   normalizeSetupNewState,
   normalizeSetupNewSetupSession,
+  resolveSetupProgressMode,
   RunStatus,
   SETUP_INTEGRATION_CATEGORIES,
   SETUP_INTEGRATIONS,
   SETUP_INTEGRATIONS_QUESTION_ID,
   SETUP_INTEGRATIONS_CONTINUE_OPTION,
   getSetupIntegrationQuestionId,
+  isClosedSetupEvent,
   isSetupIntegrationDiscoveryQuestionId,
   matchSetupIntegrationAnswers,
   parseAcpRequestUserInputPayload,
@@ -45,9 +50,11 @@ import {
   type AcpRequestUserInputAnswers,
   type AcpRequestUserInputPayload,
   type AutomationRecommendationBatch,
+  type FastAgentConversation,
   type FastAgentSetupTurnContext,
   type FastAgentCapabilityId,
   type FastAgentCapabilitySnapshot,
+  type SetupProgressMode,
   type SetupStarterTaskId,
 } from '@roomote/types';
 import { captureEvent } from '@roomote/telemetry/server';
@@ -71,7 +78,8 @@ import {
   submitFastSessionUserInputCommand,
 } from '../fast-sessions';
 
-const SETUP_SESSION_ADVISORY_LOCK = 'setup-session';
+export const SETUP_SESSION_ADVISORY_LOCK = 'setup-session';
+export const SETUP_ALREADY_COMPLETE_MESSAGE = 'Setup is already complete.';
 const SETUP_SESSION_TITLE = 'Set up Roomote';
 
 type SetupPlatformEventKind =
@@ -102,7 +110,8 @@ function hasSynchronizedSourceControl(
   );
 }
 
-async function assertSetupStarterWorkReady(
+/** Throws unless a repository is synchronized and the requested parts are ready. */
+export async function assertSetupStarterWorkReady(
   auth: UserAuthSuccess,
   options: { requireStarterSelection?: boolean; requireCompute?: boolean } = {},
 ): Promise<void> {
@@ -133,8 +142,13 @@ async function readSetupNewState() {
   return normalizeSetupNewState(settings?.setupNewState ?? {});
 }
 
-async function findSetupSessionConversationRecord(): Promise<
-  (SetupSessionConversation & { ownerUserId: string | null }) | null
+/** The linked setup conversation whoever owns it, or null once deleted. */
+export async function findSetupSessionConversationRecord(): Promise<
+  | (SetupSessionConversation & {
+      ownerUserId: string | null;
+      surface: FastAgentConversation['surface'];
+    })
+  | null
 > {
   const state = await readSetupNewState();
   const setupSession = normalizeSetupNewSetupSession(state.setupSession);
@@ -146,6 +160,7 @@ async function findSetupSessionConversationRecord(): Promise<
       sessionId: sessions.id,
       conversationId: fastAgentConversations.conversationId,
       workspaceId: fastAgentConversations.workspaceId,
+      surface: fastAgentConversations.surface,
       ownerUserId: fastAgentConversations.userId,
     })
     .from(sessions)
@@ -163,7 +178,7 @@ async function findSetupSessionConversation(
 ): Promise<SetupSessionConversation | null> {
   const row = await findSetupSessionConversationRecord();
   if (!row || row.ownerUserId !== auth.userId) return null;
-  const { ownerUserId: _, ...conversation } = row;
+  const { ownerUserId: _owner, surface: _surface, ...conversation } = row;
   return conversation;
 }
 
@@ -750,8 +765,17 @@ export async function scheduleSetupPlatformEvent(
     payload: Record<string, unknown>;
   },
 ): Promise<{ scheduled: boolean }> {
-  const turn = await buildSetupPlatformEventTurn(auth, input);
-  if (!turn) return { scheduled: false };
+  assertAdmin(auth);
+  const conversation = await findSetupSessionConversation(auth);
+  if (
+    !conversation ||
+    (await getSetupTurnsClosedAt(conversation.fastConversationId)) !== null
+  ) {
+    return { scheduled: false };
+  }
+  const turn = await buildSetupPlatformEventTurn(auth, input, {
+    conversation,
+  });
   scheduleWebFastAgentTurn(turn);
   return { scheduled: true };
 }
@@ -762,19 +786,17 @@ async function buildSetupPlatformEventTurn(
     kind: SetupPlatformEventKind;
     fingerprint: string;
     payload: Record<string, unknown>;
+    userActionAt?: string;
   },
-  prepared?: {
+  prepared: {
     conversation: SetupSessionConversation;
-    setupSnapshot: string;
+    setupSnapshot?: string;
   },
-): Promise<Parameters<typeof scheduleWebFastAgentTurn>[0] | null> {
+): Promise<Parameters<typeof scheduleWebFastAgentTurn>[0]> {
   assertAdmin(auth);
-  const conversation =
-    prepared?.conversation ?? (await findSetupSessionConversation(auth));
-  if (!conversation) return null;
-
+  const { conversation } = prepared;
   const setupSnapshot =
-    prepared?.setupSnapshot ?? (await resolveSetupSnapshot(auth));
+    prepared.setupSnapshot ?? (await resolveSetupSnapshot(auth));
   const setupContext = buildSetupTurnContext(conversation, setupSnapshot);
   const launchTask = (
     await import('@roomote/cloud-agents/server')
@@ -823,6 +845,7 @@ async function buildSetupPlatformEventTurn(
     turnSource: 'platform_event',
     platformEventKind: 'setup',
     platformEventVisibility: 'required',
+    ...(input.userActionAt ? { userActionAt: input.userActionAt } : {}),
     currentMessageId,
     skipIfTurnCompleted: {
       conversationId: conversation.fastConversationId,
@@ -886,13 +909,23 @@ async function reconcileMissedInitialCapabilityOffer(
   auth: UserAuthSuccess,
   conversation: SetupSessionConversation,
 ): Promise<void> {
+  if ((await getSetupTurnsClosedAt(conversation.fastConversationId)) !== null) {
+    return;
+  }
   const snapshot = parseFastAgentCapabilitySnapshot(
     await resolveSetupSnapshot(auth, conversation),
   );
   const capability = snapshot?.recommendedNextCapability;
   if (!capability || !snapshot.capabilities[capability]?.canOffer) return;
 
-  const fingerprint = `v${conversation.workflowVersion}:${capability}`;
+  // A correction discarded when the administrator left guided setup stays
+  // settled, so each guided choice gets its own correction.
+  const choice = await getSetupModeChoice();
+  const fingerprint = [
+    `v${conversation.workflowVersion}`,
+    capability,
+    ...(choice?.mode === 'guided' ? [choice.chosenAt] : []),
+  ].join(':');
   const correctionTurnId = buildSetupEventTurnId({
     sessionId: conversation.sessionId,
     workflowVersion: conversation.workflowVersion,
@@ -932,12 +965,55 @@ async function reconcileMissedInitialCapabilityOffer(
 }
 
 /**
+ * Complete setup once the guided conversation has nothing left to do. This
+ * only sets a deployment flag and never starts a turn. Outside guided setup
+ * only the administrator completes setup.
+ */
+async function completeGuidedSetupIfReady(
+  auth: UserAuthSuccess,
+  input: {
+    status: Awaited<ReturnType<typeof getSetupNewStatusCommand>>;
+    conversation: SetupSessionConversation;
+    closedAt: string | null;
+  },
+): Promise<{
+  setupCompleted: boolean;
+  attemptedStarterTaskIds: SetupStarterTaskId[];
+}> {
+  const { status, conversation, closedAt } = input;
+  const selection = normalizeSetupNewSetupSession(
+    status.setupNewState.setupSession,
+  )?.starterTaskSelection;
+  const attemptedStarterTaskIds = selection
+    ? await readSetupStarterLaunchAttempts(conversation, selection.selectedAt)
+    : [];
+  const setupCompleted =
+    status.setupCompletedAt != null ||
+    (closedAt === null &&
+      (await completeConversationalSetupIfReady(
+        auth,
+        status,
+        attemptedStarterTaskIds,
+      )));
+  return { setupCompleted, attemptedStarterTaskIds };
+}
+
+/**
  * Callers must await this while inside the current Next request scope because
  * each scheduled event registers its Fast turn through `after()`.
+ *
+ * After the administrator has left guided setup this does nothing unless
+ * `userActionAt`, the time of the submission being answered, is later.
+ * `runKey` gives the turn a fresh id, so setup can be resumed even when the
+ * turn for the same state has already settled.
  */
 export async function reconcileSetupPlatformEvents(
   auth: UserAuthSuccess,
-  options: { conversation?: SetupSessionConversation } = {},
+  options: {
+    conversation?: SetupSessionConversation;
+    userActionAt?: string;
+    runKey?: string;
+  } = {},
 ): Promise<boolean> {
   assertAdmin(auth);
   const status = await getSetupNewStatusCommand(auth);
@@ -947,6 +1023,19 @@ export async function reconcileSetupPlatformEvents(
   const conversation =
     options.conversation ?? (await findSetupSessionConversation(auth));
   if (!conversation) return status.setupCompletedAt != null;
+  const closedAt = await getSetupTurnsClosedAt(conversation.fastConversationId);
+  if (
+    isClosedSetupEvent(
+      {
+        turnSource: 'platform_event',
+        platformEventKind: 'setup',
+        userActionAt: options.userActionAt,
+      },
+      closedAt,
+    )
+  ) {
+    return status.setupCompletedAt != null;
+  }
   const hasSuccessfulStarterLaunch = setupSession.starterTaskSelection
     ? await hasSuccessfulSetupSessionTaskLaunch(
         auth,
@@ -954,24 +1043,13 @@ export async function reconcileSetupPlatformEvents(
         conversation,
       )
     : false;
-  const attemptedStarterTaskIds = setupSession.starterTaskSelection
-    ? await readSetupStarterLaunchAttempts(
-        conversation,
-        setupSession.starterTaskSelection.selectedAt,
-      )
-    : [];
   const integrationDiscovery = await readSetupIntegrationDiscovery(
     auth,
     {},
     conversation,
   );
-  const setupCompleted =
-    status.setupCompletedAt != null ||
-    (await completeConversationalSetupIfReady(
-      auth,
-      status,
-      attemptedStarterTaskIds,
-    ));
+  const { setupCompleted, attemptedStarterTaskIds } =
+    await completeGuidedSetupIfReady(auth, { status, conversation, closedAt });
   const setupSnapshot = buildSetupSnapshot({
     status,
     hasSuccessfulStarterLaunch,
@@ -1205,7 +1283,13 @@ export async function reconcileSetupPlatformEvents(
     ...event.payload,
   }));
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ setupSnapshot, changes }))
+    .update(
+      JSON.stringify({
+        setupSnapshot,
+        changes,
+        ...(options.runKey ? { runKey: options.runKey } : {}),
+      }),
+    )
     .digest('hex')
     .slice(0, 24);
   const turn = await buildSetupPlatformEventTurn(
@@ -1217,10 +1301,11 @@ export async function reconcileSetupPlatformEvents(
         snapshot: JSON.parse(setupSnapshot),
         changes,
       },
+      userActionAt: options.userActionAt,
     },
     { conversation, setupSnapshot },
   );
-  if (turn) scheduleWebFastAgentTurn(turn);
+  scheduleWebFastAgentTurn(turn);
   return setupCompleted;
 }
 
@@ -1228,20 +1313,14 @@ async function attemptSetupCompletionAfterStarterLaunch(
   auth: UserAuthSuccess,
   conversation: SetupSessionConversation,
 ): Promise<void> {
+  const closedAt = await getSetupTurnsClosedAt(conversation.fastConversationId);
+  if (closedAt !== null) return;
   const status = await getSetupNewStatusCommand(auth);
   const setupSession = normalizeSetupNewSetupSession(
     status.setupNewState.setupSession,
   );
   if (!setupSession?.starterTaskSelection) return;
-  const attemptedStarterTaskIds = await readSetupStarterLaunchAttempts(
-    conversation,
-    setupSession.starterTaskSelection.selectedAt,
-  );
-  await completeConversationalSetupIfReady(
-    auth,
-    status,
-    attemptedStarterTaskIds,
-  );
+  await completeGuidedSetupIfReady(auth, { status, conversation, closedAt });
 }
 
 export async function skipSetupSourceControlCommand(
@@ -1337,23 +1416,55 @@ export async function persistSetupRecommendationApplicationReceipt(
   });
 }
 
-export async function getSetupSessionStatusCommand(auth: UserAuthSuccess) {
+/**
+ * Where first-run setup stands. Checking it never starts a turn: the only
+ * thing it may change is to complete guided setup that has nothing left to
+ * do, for example after the queue worker launched the starter work.
+ */
+export async function getSetupSessionStatusCommand(
+  auth: UserAuthSuccess,
+): Promise<{
+  /** Whether the caller owns the session and can continue setup there. */
+  ready: boolean;
+  /** The existing setup session, only while guided setup is in progress. */
+  sessionId: string | null;
+  mode: SetupProgressMode;
+  completed: boolean;
+  rail: ReturnType<typeof deriveSetupRailMilestones>;
+}> {
   assertAdmin(auth);
   const status = await getSetupNewStatusCommand(auth);
-  const setupSession = normalizeSetupNewSetupSession(
-    status.setupNewState.setupSession,
-  );
-  const completed = setupSession
-    ? await reconcileSetupPlatformEvents(auth)
-    : status.setupCompletedAt != null;
+  const rail = deriveSetupRailMilestones(status);
+  const conversation = await findSetupSessionConversationRecord();
+  let mode = resolveSetupProgressMode({
+    setupCompleted: status.setupCompletedAt != null,
+    choice: await getSetupModeChoice(),
+    hasLiveSetupSession: conversation !== null,
+  });
+  const ready = mode === 'guided' && conversation?.ownerUserId === auth.userId;
+  if (ready && conversation) {
+    const { setupCompleted } = await completeGuidedSetupIfReady(auth, {
+      status,
+      conversation,
+      closedAt: await getSetupTurnsClosedAt(conversation.fastConversationId),
+    });
+    if (setupCompleted) mode = 'completed';
+  }
+  const guidedSession = mode === 'guided' ? conversation : null;
   return {
-    ready: Boolean(await findSetupSessionConversation(auth)),
-    sessionId: setupSession?.sessionId ?? null,
-    completed,
-    rail: deriveSetupRailMilestones(status),
+    ready: ready && guidedSession !== null,
+    sessionId: guidedSession?.sessionId ?? null,
+    mode,
+    completed: mode === 'completed',
+    rail,
   };
 }
 
+/**
+ * Choose guided setup: open the administrator's setup session, creating it
+ * when there is none, and let Roomote take the next step there. While another
+ * administrator is in guided setup, this leads to their session instead.
+ */
 export async function getOrCreateSetupSessionCommand(
   auth: UserAuthSuccess,
 ): Promise<{ sessionId: string; created: boolean }> {
@@ -1365,33 +1476,68 @@ export async function getOrCreateSetupSessionCommand(
     );
   }
 
-  const result = await db.transaction(async (tx) => {
+  const result = await db.transaction<{
+    sessionId: string;
+    created: boolean;
+    runKey?: string;
+  }>(async (tx) => {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${SETUP_SESSION_ADVISORY_LOCK}))`,
     );
+    // Completion does not always take the lock above, but always writes this
+    // row, so the row lock keeps a choice from being stored after it.
     const [settings] = await tx
-      .select({ setupNewState: deploymentSettings.setupNewState })
+      .select({
+        setupCompletedAt: deploymentSettings.setupCompletedAt,
+        setupNewState: deploymentSettings.setupNewState,
+      })
       .from(deploymentSettings)
       .where(eq(deploymentSettings.id, 'default'))
-      .limit(1);
+      .limit(1)
+      .for('update');
+    if (settings?.setupCompletedAt) {
+      throw new Error(SETUP_ALREADY_COMPLETE_MESSAGE);
+    }
     const state = normalizeSetupNewState(settings?.setupNewState ?? {});
     const existing = normalizeSetupNewSetupSession(state.setupSession);
     if (existing) {
       const [session] = await tx
-        .select({ id: sessions.id })
+        .select({
+          id: sessions.id,
+          ownerUserId: fastAgentConversations.userId,
+        })
         .from(sessions)
         .innerJoin(
           fastAgentConversations,
           eq(sessions.fastConversationId, fastAgentConversations.id),
         )
-        .where(
-          and(
-            eq(sessions.id, existing.sessionId),
-            eq(fastAgentConversations.userId, auth.userId),
-          ),
-        )
+        .where(eq(sessions.id, existing.sessionId))
         .limit(1);
-      if (session) return { sessionId: session.id, created: false };
+      const choice = session ? await getSetupModeChoice(tx) : null;
+      if (session && (!choice || choice.mode === 'guided')) {
+        return {
+          sessionId: session.id,
+          created: false,
+          // Repeating a return from manual setup repeats its turn, also when
+          // that turn could not be scheduled the first time.
+          runKey:
+            choice && choice.chosenAt !== existing.startedAt
+              ? choice.chosenAt
+              : undefined,
+        };
+      }
+      // Manual setup can be left by any administrator, in a session of their
+      // own.
+      if (session?.ownerUserId === auth.userId) {
+        const chosenAt = new Date().toISOString();
+        await setSetupModeChoice(
+          { mode: 'guided', chosenAt, setupSessionId: session.id },
+          tx,
+        );
+        // The turn for the current state may have settled before guided setup
+        // was left, and a settled turn never runs again.
+        return { sessionId: session.id, created: false, runKey: chosenAt };
+      }
     }
 
     const identity = `setup:first-admin:${auth.userId}`;
@@ -1426,12 +1572,21 @@ export async function getOrCreateSetupSessionCommand(
       .update(sessions)
       .set({ title: SETUP_SESSION_TITLE, titleEditedByUserAt: new Date() })
       .where(eq(sessions.id, session.id));
+    const startedAt = new Date().toISOString();
+    // First, because this also creates a missing settings row.
+    await setSetupModeChoice(
+      { mode: 'guided', chosenAt: startedAt, setupSessionId: session.id },
+      tx,
+    );
     await tx
       .update(deploymentSettings)
       .set({
         setupNewState: {
           ...state,
-          setupSession: createSetupNewSetupSession({ sessionId: session.id }),
+          setupSession: createSetupNewSetupSession({
+            sessionId: session.id,
+            startedAt,
+          }),
         },
         updatedAt: new Date(),
       })
@@ -1444,9 +1599,22 @@ export async function getOrCreateSetupSessionCommand(
       userId: auth.userId,
       properties: {},
     });
+    // Repositories synchronized before there was a setup session have not been
+    // scored for automation suggestions yet.
+    if (hasSynchronizedSourceControl(status)) {
+      try {
+        const { startSetupRecommendationsCommand } =
+          await import('../setup-new');
+        await startSetupRecommendationsCommand(auth);
+      } catch (error) {
+        console.error(
+          `[Setup] Failed to start automation recommendations: ${formatErrorForLog(error)}`,
+        );
+      }
+    }
   }
-  await reconcileSetupPlatformEvents(auth);
-  return result;
+  await reconcileSetupPlatformEvents(auth, { runKey: result.runKey });
+  return { sessionId: result.sessionId, created: result.created };
 }
 
 async function persistSetupPresetResponse(input: {
@@ -1662,6 +1830,7 @@ export async function submitSetupSessionUserInputCommand(
   },
 ): Promise<{ success: true }> {
   assertAdmin(auth);
+  const userActionAt = new Date().toISOString();
   let setupConversation = await findSetupSessionConversation(auth);
   if (!setupConversation) {
     const [settings] = await db
@@ -1692,6 +1861,7 @@ export async function submitSetupSessionUserInputCommand(
       const result = await persistSetupPresetResponse({ auth, ...details });
       await reconcileSetupPlatformEvents(auth, {
         conversation: setupConversation,
+        userActionAt,
       });
       return result;
     },

@@ -298,7 +298,7 @@ export function UsersSettings() {
         <div className="space-y-2 mt-8 mb-6">
           <h2 className="font-semibold mb-4">Create Invite</h2>
           <form
-            className="flex flex-col gap-3 md:flex-row md:items-end items-start max-w-2xl"
+            className="flex flex-col gap-3 md:flex-row items-start max-w-2xl"
             onSubmit={handleCreate}
           >
             <div className="flex-1 space-y-2">
@@ -356,14 +356,20 @@ export function UsersSettings() {
               {!maxUsesIsValid ? (
                 <p
                   id="invite-max-uses-error"
-                  className="text-xs text-destructive"
+                  className="flex items-start gap-1.5 text-xs text-destructive"
                 >
+                  <AlertCircle
+                    aria-hidden
+                    className="mt-px size-3.5 shrink-0"
+                  />
                   Enter a whole number from 1 to 1,000.
                 </p>
               ) : null}
             </div>
             <Button
               type="submit"
+              // Lines the button up with the fields, below their labels.
+              className="md:mt-5.5"
               disabled={createInvite.isPending || !maxUsesIsValid}
             >
               {createInvite.isPending ? <Spinner /> : null}

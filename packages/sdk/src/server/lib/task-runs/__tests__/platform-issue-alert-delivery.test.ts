@@ -604,7 +604,7 @@ describe('platform issue alert delivery', () => {
         title: expect.objectContaining({ text: 'Alert on Config Errors' }),
         icon: expect.objectContaining({
           image_url:
-            'https://app.example.com/automation-icons/triangle-alert.png',
+            'https://app.example.com/automation-icons/triangle-alert.png?v=2',
         }),
         child_blocks: expect.arrayContaining([
           expect.objectContaining({
@@ -833,7 +833,7 @@ describe('platform issue alert delivery', () => {
           title: expect.objectContaining({ text: 'Alert on Config Errors' }),
           icon: expect.objectContaining({
             image_url:
-              'https://app.example.com/automation-icons/triangle-alert.png',
+              'https://app.example.com/automation-icons/triangle-alert.png?v=2',
           }),
           child_blocks: expect.arrayContaining([
             {

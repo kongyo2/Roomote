@@ -117,6 +117,8 @@ describe('SideNavItem', () => {
     const label = within(link).getByText('History');
 
     expect(link).toHaveAttribute('aria-current', 'page');
+    expect(link).toHaveClass('selected-nav!');
+    expect(label).toHaveClass('font-semibold');
     expect(label.parentElement).toHaveClass(
       'overflow-hidden',
       'transition-all',
@@ -244,10 +246,78 @@ describe('SideNavItem', () => {
     );
 
     const button = screen.getByRole('button', { name: 'Support' });
-    const pingDot = button.querySelector('.animate-ping');
+    const pingDot = button.querySelector('.motion-safe\\:animate-ping');
     const dotContainer = pingDot?.parentElement;
 
     expect(pingDot).toBeInTheDocument();
     expect(dotContainer).toHaveClass('-top-0.5', '-right-1');
+  });
+
+  it('gives enabled items a neutral hover and leaves disabled ones alone', () => {
+    render(
+      <>
+        <SideNavItem icon={TestIcon} href="/tasks" tooltip="Tasks" />
+        <SideNavItem icon={TestIcon} href="/logs" tooltip="Logs" disabled />
+      </>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Tasks' })).toHaveClass(
+      'hover:bg-sidebar-accent!',
+    );
+    expect(screen.getByRole('button', { name: 'Logs' })).not.toHaveClass(
+      'hover:bg-sidebar-accent!',
+    );
+  });
+
+  it('marks the open panel on action items', () => {
+    render(
+      <>
+        <SideNavItem icon={TestIcon} side="right" label="Logs" active />
+        <SideNavItem icon={TestIcon} side="right" label="Diff" />
+      </>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Logs' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'Diff' })).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it.each([
+    { count: 7, expanded: false, text: '7' },
+    { count: 12, expanded: false, text: '9+' },
+    { count: 12, expanded: true, text: '12' },
+    { count: 120, expanded: true, text: '99+' },
+  ])(
+    'shows the count $count as $text when expanded is $expanded',
+    ({ count, expanded, text }) => {
+      render(
+        <SideNavItem
+          icon={TestIcon}
+          href="/results"
+          label="Results"
+          aria-label="Results"
+          expanded={expanded}
+          badgeCount={count}
+        />,
+      );
+
+      const link = screen.getByRole('link', { name: 'Results' });
+      const badge = within(link).getByText(text);
+
+      // Beside the label there is room; only the collapsed badge sits on the icon.
+      expect(badge.parentElement === link).toBe(expanded);
+    },
+  );
+
+  it('keeps the focus outline inside items that a container may clip', () => {
+    render(<SideNavItem icon={TestIcon} label="Help" tooltip="Help" />);
+
+    expect(screen.getByRole('button', { name: 'Help' })).toHaveClass(
+      'focus-inset',
+    );
   });
 });

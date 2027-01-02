@@ -268,7 +268,7 @@ function AuthorizedCommandPalette() {
                     <span className="truncate">
                       {task.title ?? 'Untitled task'}
                     </span>
-                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground group-data-[selected=true]:text-foreground transition-colors opacity-70">
+                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground group-data-[selected=true]:text-foreground transition-colors">
                       <WorkspaceBadge
                         environmentId={task.taskRun?.payload?.environmentId}
                         repo={task.taskRun?.payload?.repo ?? undefined}

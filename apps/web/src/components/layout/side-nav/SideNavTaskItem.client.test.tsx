@@ -281,9 +281,9 @@ describe('SideNavTaskItem', () => {
     expect(screen.getAllByText(longTitle)).toHaveLength(2);
     expect(messageSquareTextMock).not.toHaveBeenCalled();
     expect(taskStatusIndicatorMock).not.toHaveBeenCalled();
-    expect(spinnerMock).toHaveBeenCalledWith('size-4 shrink-0 animate-spin');
+    expect(spinnerMock).toHaveBeenCalledWith('text-info');
     expect(screen.getByRole('link', { name: longTitle }).className).toContain(
-      'px-0',
+      'px-2',
     );
     expect(
       screen.getByRole('link', { name: longTitle }).className,
@@ -359,7 +359,7 @@ describe('SideNavTaskItem', () => {
       />,
     );
 
-    expect(spinnerMock).toHaveBeenCalledWith('size-4 shrink-0 animate-spin');
+    expect(spinnerMock).toHaveBeenCalledWith('text-info');
     expect(taskStatusIndicatorMock).not.toHaveBeenCalled();
     expect(
       screen.getByRole('link', { name: 'Expanded booting task' }).className,
@@ -394,13 +394,13 @@ describe('SideNavTaskItem', () => {
       />,
     );
 
-    expect(spinnerMock).toHaveBeenCalledWith(
-      'size-4 shrink-0 animate-spin border-current/30 border-t-current',
-    );
+    expect(spinnerMock).toHaveBeenCalledWith('text-info');
     expect(taskStatusIndicatorMock).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole('link', { name: 'Expanded live running task' })
-        .className,
-    ).toContain('gap-2');
+    const link = screen.getByRole('link', {
+      name: 'Expanded live running task',
+    });
+    expect(link.className).toContain('gap-2');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    expect(link).toHaveClass('selected-nav', 'font-semibold');
   });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import { GitPullRequest } from 'lucide-react';
+import { GitPullRequest } from '@/components/system';
 
 import { cn } from '@/lib/utils';
 

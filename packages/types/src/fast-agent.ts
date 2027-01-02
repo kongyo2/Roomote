@@ -347,6 +347,12 @@ const fastAgentHumanFollowUpEventBaseSchema = z.object({
   platformEventVisibility: fastAgentPlatformEventVisibilitySchema.optional(),
   setupSession: z.boolean().optional(),
   /**
+   * ISO time of the administrator's submission when this platform event
+   * answers one. Compared with the time setup was left to decide whether the
+   * turn may still run; see {@link isClosedSetupEvent}.
+   */
+  userActionAt: z.string().optional(),
+  /**
    * Set when the message was spoken on a voice call. The reply is returned
    * to the call for the voice to report rather than shown as a chat reply,
    * so a resumed run must keep that framing.
@@ -377,6 +383,52 @@ export const fastAgentHumanFollowUpEventSchema =
 export type FastAgentHumanFollowUpEvent = z.infer<
   typeof fastAgentHumanFollowUpEventSchema
 >;
+
+/**
+ * The fields that decide whether a turn belongs to setup. Structural so that
+ * durable events and web turn inputs can both be checked.
+ */
+type SetupEventFields = {
+  turnSource?: string;
+  platformEventKind?: string;
+  userActionAt?: string;
+};
+
+/**
+ * Whether Roomote starts this turn on behalf of setup or of an answered card.
+ * Input responses also occur in ordinary sessions, which are never closed.
+ */
+export function isSetupOwnedEvent(
+  event: Pick<SetupEventFields, 'turnSource' | 'platformEventKind'>,
+): boolean {
+  return (
+    event.turnSource === 'platform_event' &&
+    (event.platformEventKind === 'setup' ||
+      event.platformEventKind === 'input_response')
+  );
+}
+
+/**
+ * Whether a setup-owned turn may no longer run because the administrator left
+ * guided setup at `closedAt` (null when the conversation is not closed). Only
+ * an answer submitted after that time still runs; a missing or invalid
+ * `userActionAt` counts as closed. Typed replies, task results, and wake-ups
+ * are never closed.
+ */
+export function isClosedSetupEvent(
+  event: SetupEventFields,
+  closedAt: string | null,
+): boolean {
+  if (closedAt === null || !isSetupOwnedEvent(event)) {
+    return false;
+  }
+
+  const answeredAfterClosing =
+    event.userActionAt !== undefined &&
+    Date.parse(event.userActionAt) > Date.parse(closedAt);
+
+  return !answeredAfterClosing;
+}
 
 export type TaskReportConsumer = 'direct-user' | 'orchestrator';
 

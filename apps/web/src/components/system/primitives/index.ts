@@ -1,4 +1,5 @@
 export * from './alert';
+export * from './animated-icon';
 export * from './avatar';
 export * from './badge';
 export * from './breadcrumb';

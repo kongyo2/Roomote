@@ -21,6 +21,7 @@ import {
   XAI_SUBSCRIPTION_PROVIDER_ID,
   TASK_MODEL_CATALOG,
   TASK_MODEL_ROLE_DESCRIPTORS,
+  TASK_MODEL_ROLE_DISPLAY_NAMES,
   TASK_MODEL_ROLES,
   SETUP_MODEL_PROVIDER_CATALOG,
   OPENAI_COMPATIBLE_PROTOCOL_OPTIONS,
@@ -43,12 +44,15 @@ import {
   isConfiguredEnvValue,
   isOpenAiCompatibleProviderId,
   isTaskModelIdDisabled,
+  MAX_MODEL_FALLBACKS_PER_ROLE,
   normalizeOpenAiCompatibleConnectionSlug,
   normalizeModelFallbackConfig,
   normalizeOptionalReasoningEffort,
   normalizeSetupNewState,
   normalizeTaskModelId,
   normalizeTaskModelSettings,
+  resolveTaskModelIdAlias,
+  serializeModelFallbackConfig,
 } from '@roomote/types';
 import type {
   CodingModelRoutingRule,
@@ -61,6 +65,8 @@ import type {
   TaskModelOption,
   TaskModelRole,
   ModelFallbackConfig,
+  ModelFallbackEntry,
+  StoredModelFallbackConfig,
 } from '@roomote/types';
 
 import {
@@ -340,14 +346,47 @@ export async function getTaskModelSettingsCommand(
   };
 }
 
+type ModelFallbackConfigInput = {
+  enabled: boolean;
+  roles: Partial<
+    Record<TaskModelRole, ModelFallbackEntry | ModelFallbackEntry[]>
+  >;
+};
+
+/**
+ * Rejects lists that normalization would otherwise shorten without telling
+ * the admin.
+ */
+function assertValidModelFallbackLists(
+  roles: ModelFallbackConfigInput['roles'],
+) {
+  for (const role of TASK_MODEL_ROLES) {
+    const fallbacks = roles[role];
+    if (!Array.isArray(fallbacks)) continue;
+    if (fallbacks.length > MAX_MODEL_FALLBACKS_PER_ROLE) {
+      throw new Error('Choose up to five fallback models per role.');
+    }
+    const modelIds = new Set(
+      fallbacks.map(({ modelId }) =>
+        resolveTaskModelIdAlias(normalizeTaskModelId(modelId)),
+      ),
+    );
+    if (modelIds.size < fallbacks.length) {
+      throw new Error('Choose each fallback model only once per role.');
+    }
+  }
+}
+
 export async function updateModelFallbackConfigCommand(
   auth: UserAuthSuccess,
-  input: ModelFallbackConfig,
+  input: ModelFallbackConfigInput,
 ): Promise<{ success: true; modelFallbacks: ModelFallbackConfig }> {
   assertAdmin(auth);
-  const [settings, runtimeModelConfig] = await Promise.all([
+  assertValidModelFallbackLists(input.roles);
+  const [settings, runtimeModelConfig, storedFallbacks] = await Promise.all([
     getDeploymentTaskModelSettings(),
     getDeploymentRuntimeModelConfig(),
+    getDeploymentModelFallbackConfig(),
   ]);
   const enabledModels = new Map(
     getEnabledTaskModels(settings).map((model) => [model.id, model]),
@@ -359,43 +398,64 @@ export async function updateModelFallbackConfigCommand(
   const normalized = normalizeModelFallbackConfig(input);
 
   for (const role of TASK_MODEL_ROLES) {
-    const fallback = normalized.roles[role];
-    if (!fallback) continue;
-    const model = enabledModels.get(fallback.modelId);
-    if (!model)
-      throw new Error(`Choose an enabled fallback model for ${role}.`);
     const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
     const activeModel =
       runtimeModels[descriptor.runtimeStatusKey].effectiveModelId ??
       runtimeModels.codingModel.effectiveModelId;
-    if (fallback.modelId === activeModel) {
-      throw new Error(
-        `The ${role} fallback must differ from its default model.`,
+
+    const roleName = TASK_MODEL_ROLE_DISPLAY_NAMES[role];
+
+    for (const fallback of normalized.roles[role] ?? []) {
+      // A stored entry can become unusable without a save, for example when an
+      // env override selects it. Rejecting it again here would block every
+      // other edit, including removing the same model from another role.
+      const isStoredUnchanged = storedFallbacks.roles[role]?.some(
+        ({ modelId, reasoningEffort }) =>
+          modelId === fallback.modelId &&
+          reasoningEffort === fallback.reasoningEffort,
       );
-    }
-    const metadata = model.metadata;
-    if (fallback.reasoningEffort && metadata?.supportsReasoning === false) {
-      throw new Error(
-        `${model.displayName} does not support reasoning levels.`,
-      );
-    }
-    if (
-      fallback.reasoningEffort &&
-      metadata?.supportedReasoningEfforts &&
-      !metadata.supportedReasoningEfforts.includes(fallback.reasoningEffort)
-    ) {
-      throw new Error(
-        `${model.displayName} does not support that reasoning level.`,
-      );
+      if (isStoredUnchanged) continue;
+
+      const model = enabledModels.get(fallback.modelId);
+      if (!model) {
+        const displayName =
+          getTaskModelCatalog(settings).find(
+            ({ id }) => id === fallback.modelId,
+          )?.displayName ?? fallback.modelId;
+        throw new Error(
+          `Choose an enabled fallback model for ${roleName}. ${displayName} is not enabled.`,
+        );
+      }
+      if (fallback.modelId === activeModel) {
+        throw new Error(
+          `The ${roleName} fallback must differ from its default model, ${model.displayName}.`,
+        );
+      }
+      const metadata = model.metadata;
+      if (fallback.reasoningEffort && metadata?.supportsReasoning === false) {
+        throw new Error(
+          `${model.displayName} does not support reasoning levels.`,
+        );
+      }
+      if (
+        fallback.reasoningEffort &&
+        metadata?.supportedReasoningEfforts &&
+        !metadata.supportedReasoningEfforts.includes(fallback.reasoningEffort)
+      ) {
+        throw new Error(
+          `${model.displayName} does not support that reasoning level.`,
+        );
+      }
     }
   }
 
+  const stored = serializeModelFallbackConfig(normalized);
   await db
     .insert(deploymentSettings)
-    .values({ id: DEFAULT_DEPLOYMENT_ID, modelFallbackConfig: normalized })
+    .values({ id: DEFAULT_DEPLOYMENT_ID, modelFallbackConfig: stored })
     .onConflictDoUpdate({
       target: deploymentSettings.id,
-      set: { modelFallbackConfig: normalized, updatedAt: new Date() },
+      set: { modelFallbackConfig: stored, updatedAt: new Date() },
     });
   return { success: true, modelFallbacks: normalized };
 }
@@ -1049,21 +1109,21 @@ function clearRuntimeModelForProvider(
 function pruneModelFallbackConfig(
   rawConfig: unknown,
   keepFallback: (role: TaskModelRole, modelId: string) => boolean,
-): ModelFallbackConfig | null {
+): StoredModelFallbackConfig | null {
   if (rawConfig == null) return null;
 
   const config = normalizeModelFallbackConfig(rawConfig);
-  return {
+  return serializeModelFallbackConfig({
     ...config,
     roles: Object.fromEntries(
-      TASK_MODEL_ROLES.flatMap((role) => {
-        const fallback = config.roles[role];
-        return fallback && keepFallback(role, fallback.modelId)
-          ? [[role, fallback]]
-          : [];
-      }),
+      TASK_MODEL_ROLES.map((role) => [
+        role,
+        config.roles[role]?.filter(({ modelId }) =>
+          keepFallback(role, modelId),
+        ),
+      ]),
     ),
-  };
+  });
 }
 
 function removeTaskModelsForProvider({

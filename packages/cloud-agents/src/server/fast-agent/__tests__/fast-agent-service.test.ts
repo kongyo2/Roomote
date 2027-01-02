@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   clearIntegrationToolCache: vi.fn(),
   setOpenCodeSession: vi.fn(),
   upsertMessage: vi.fn(),
+  switchConversationModel: vi.fn(),
+  loadFallbackOrigin: vi.fn(),
+  restoreConversationModel: vi.fn(),
   getEnvironments: vi.fn(),
   getActiveRepositories: vi.fn(),
   listActiveRepositories: vi.fn(),
@@ -199,6 +202,7 @@ vi.mock('../fast-agent-session', () => ({
 }));
 
 vi.mock('../fast-agent-conversation-repository', () => ({
+  INFERENCE_RETRY_STATE_METADATA_KEY: 'inferenceRetryState',
   INTERRUPTED_INFERENCE_RETRY_MESSAGE:
     'The inference retry was interrupted before it completed. Please send the request again.',
   reconcileFastAgentInferenceRetryNotices: mocks.reconcileRetryNotices,
@@ -218,6 +222,9 @@ vi.mock('../fast-agent-conversation-repository', () => ({
   listRecentFastAgentHumanUserPromptTexts:
     mocks.listRecentFastAgentHumanUserPromptTexts,
   loadFastAgentTurnAttemptSummary: mocks.loadTurnAttempt,
+  switchFastAgentConversationModel: mocks.switchConversationModel,
+  loadFastAgentModelFallbackOrigin: mocks.loadFallbackOrigin,
+  restoreFastAgentConversationModel: mocks.restoreConversationModel,
   findFastAgentRepliesBeforeHumanPrompt: mocks.repliesBeforeHumanPrompt,
   listFastAgentModelRequestDialogue: mocks.modelRequestDialogue,
   loadFastAgentModelAuthorizationSnapshot: mocks.loadModelAuthorizationSnapshot,
@@ -260,7 +267,6 @@ vi.mock('@roomote/db/server', () => ({
   lt: vi.fn((...values) => values),
   or: vi.fn((...values) => values),
   sql: vi.fn(),
-  fastAgentConversations: { id: 'id', model: 'model' },
   fastAgentParentEvents: {
     admission: 'admission',
     conversationId: 'conversationId',
@@ -489,6 +495,7 @@ import { McpToolCallError } from '../../mcp-tool-client';
 
 import {
   answerFastAgentQuestion,
+  findTerminalFastAgentInferenceFailure,
   FastAgentDurableRetryScheduledError,
   FAST_AGENT_DURABLE_RETRY_HORIZON_MS,
   FAST_AGENT_DURABLE_RETRY_MAX_PARKS,
@@ -720,6 +727,8 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     mocks.scheduleDurableRetry.mockResolvedValue(true);
     mocks.findActiveRetryNotice.mockResolvedValue(null);
     mocks.loadTurnAttempt.mockResolvedValue({
+      failedOrchestrationModelIds: [],
+      parksConsumedAtLastSwitch: null,
       events: [],
       next: {
         assistantOrdinal: 0,
@@ -8085,6 +8094,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('settles a resumed turn whose earlier attempt already delivered its closeout without asking the model', async () => {
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         ...attemptCounters,
         events: [
           { kind: 'reply', text: 'Looking into it.', purpose: 'ack' },
@@ -8118,6 +8128,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('preserves clarification attention when a delivered turn resumes', async () => {
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         ...attemptCounters,
         events: [
           {
@@ -8150,6 +8161,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       // reply row sits before the call that delivered it; the completed
       // call is the proof of delivery.
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         ...attemptCounters,
         events: [
           { kind: 'reply', text: 'All done.', purpose: 'closeout' },
@@ -8179,6 +8191,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('posts the closeout again when the earlier attempt died inside the call before recording it', async () => {
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         ...attemptCounters,
         events: [
           { kind: 'reply', text: 'Looking into it.', purpose: 'ack' },
@@ -8213,6 +8226,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('keeps a resumed automation handoff suppressed after a lost closeout call', async () => {
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         ...attemptCounters,
         events: [
           {
@@ -8255,6 +8269,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('lets the model finish a resumed turn whose lost closeout carried no explicit text', async () => {
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         ...attemptCounters,
         events: [
           {
@@ -8513,6 +8528,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('tells a resumed run what the earlier attempt already did', async () => {
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         events: [
           { kind: 'reply', text: 'Starting on it.' },
           {
@@ -8654,6 +8670,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('keeps the previous-attempt block bounded however large the attempt was', async () => {
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         events: [
           { kind: 'reply', text: 'x'.repeat(50_000) },
           {
@@ -12777,6 +12794,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         ],
       });
       mocks.loadTurnAttempt.mockResolvedValue({
+        failedOrchestrationModelIds: [],
         events: [],
         next: {
           assistantOrdinal: 1,
@@ -12837,6 +12855,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         ],
       });
       mocks.loadTurnAttempt.mockResolvedValue({
+        failedOrchestrationModelIds: [],
         events: [],
         next: {
           assistantOrdinal: 1,
@@ -12930,6 +12949,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       ];
       mocks.loadModelAuthorizationSnapshot.mockResolvedValue(snapshot);
       mocks.loadTurnAttempt.mockResolvedValue({
+        failedOrchestrationModelIds: [],
         events: [],
         next: {
           assistantOrdinal: 1,
@@ -13816,6 +13836,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         { taskId: 'task-1', title: 'Checkout', status: 'running' },
       ]);
       mocks.loadTurnAttempt.mockResolvedValueOnce({
+        failedOrchestrationModelIds: [],
         events: [
           {
             kind: 'action',
@@ -15310,6 +15331,86 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     }
   });
 
+  it.each([
+    ['this run posted', null],
+    [
+      'the parked run posted',
+      {
+        eventId: '100.2:retry-notice:0',
+        ts: 1_000,
+        text: 'Retrying automatically…',
+        platformMessageId: null,
+        visibleInTranscript: true,
+        retryState: null,
+      },
+    ],
+  ])(
+    'keeps a retry notice without a message id visible until the reply when %s it',
+    async (_case, inherited) => {
+      vi.useFakeTimers();
+      try {
+        if (inherited) {
+          mocks.findActiveRetryNotice.mockResolvedValueOnce(inherited);
+        }
+        const noticeWrites = () =>
+          mocks.upsertMessage.mock.calls
+            .map(([input]) => input.message)
+            .filter((message) => message.eventId === '100.2:retry-notice:0');
+        let whileRetrying: unknown;
+        mocks.generateText.mockImplementationOnce(
+          async (params, _session, options) => {
+            await options.onSessionReady('opencode-session-1');
+            options.onPromptStarted?.();
+            const message = 'Provider temporarily unavailable';
+            if (!inherited) {
+              await params.onProviderRetry?.({ attempt: 1, message });
+              await new Promise((resolve) => setTimeout(resolve, 40_000));
+            }
+            await params.onProviderRetry?.({ attempt: 2, message });
+            await params.onProviderRetry?.({ attempt: 3, message });
+            whileRetrying = noticeWrites().at(-1)?.metadata;
+            await invokeTool(nativeToolNames.sendChatReply, {
+              purpose: 'closeout',
+              message: 'Connection restored.',
+            });
+            return '';
+          },
+        );
+
+        // Like the web adapter, which neither returns a handle nor edits.
+        const resultPromise = answerFastAgentQuestion({
+          ...baseParams,
+          adapter: callbacks({
+            postReply: vi.fn().mockResolvedValue(undefined),
+            replaceReply: undefined,
+          }),
+          ...(inherited
+            ? {
+                durableAdmission: {
+                  eventId: 'durable-row-1',
+                  inferenceRetries: 1,
+                },
+                resumedAfterInferenceRetry: true,
+              }
+            : {}),
+        });
+        await vi.advanceTimersByTimeAsync(40_000);
+        await resultPromise;
+
+        expect(whileRetrying).toMatchObject({
+          visibleInTranscript: true,
+          inferenceRetryActive: true,
+        });
+        expect(noticeWrites().at(-1)?.metadata).toMatchObject({
+          visibleInTranscript: false,
+          inferenceRetryActive: false,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('edits one retry notice through recovery and the final reply', async () => {
     vi.useFakeTimers();
     try {
@@ -15709,6 +15810,61 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       mocks.generateText.mockRejectedValue(new Error('APIError: 401'));
     };
 
+    it.each([
+      {
+        name: 'keeps an unseen retry notice hidden when setup is stopped',
+        setupSession: true,
+        reason: new FastAgentSessionStoppedError(),
+        keepHidden: true,
+      },
+      {
+        name: 'reveals the notice when setup is aborted for another reason',
+        setupSession: true,
+        reason: new Error('aborted'),
+        keepHidden: false,
+      },
+      {
+        name: 'reveals the notice when an ordinary session is stopped',
+        setupSession: false,
+        reason: new FastAgentSessionStoppedError(),
+        keepHidden: false,
+      },
+    ])('$name', async ({ setupSession, reason, keepHidden }) => {
+      vi.useFakeTimers();
+      try {
+        const controller = new AbortController();
+        mocks.generateText.mockRejectedValue(
+          new Error('TypeError: fetch failed'),
+        );
+        mocks.upsertMessage.mockImplementation(async ({ message }) => {
+          if (message.metadata?.inferenceRetryActive) controller.abort(reason);
+        });
+        const adapter = callbacks();
+
+        const settled = expect(
+          answerFastAgentQuestion({
+            ...setupEvent,
+            setupSession,
+            adapter,
+            signal: controller.signal,
+          }),
+        ).rejects.toBe(reason);
+        await vi.runAllTimersAsync();
+        await settled;
+
+        expect(mocks.generateText).toHaveBeenCalledOnce();
+        expect(adapter.postReply).not.toHaveBeenCalled();
+        expect(visibleCloseouts()).toEqual([]);
+        expect(mocks.reconcileRetryNotices).toHaveBeenLastCalledWith(
+          'conversation-1',
+          'turn_settled_reconcile',
+          { keepHidden },
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('reports an outage once its bounded retries are spent', async () => {
       vi.useFakeTimers();
       try {
@@ -15942,15 +16098,14 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     const attemptedModels = () =>
       mocks.generateText.mock.calls.map(([params]) => params.model);
     const fallbackNotices = () =>
-      mocks.upsertMessage.mock.calls.flatMap(([{ message }]) => {
-        const notice = message.metadata?.[MODEL_FALLBACK_NOTICE_PAYLOAD_KEY];
-        return notice ? [notice] : [];
-      });
+      mocks.switchConversationModel.mock.calls.map(
+        ([{ notice }]) => notice.metadata?.[MODEL_FALLBACK_NOTICE_PAYLOAD_KEY],
+      );
 
     beforeEach(() => {
-      mocks.updateParentEventWhere.mockReturnValue({
-        returning: vi.fn().mockResolvedValue([{ id: 'conversation-1' }]),
-      });
+      mocks.switchConversationModel.mockReset().mockResolvedValue(true);
+      mocks.loadFallbackOrigin.mockReset().mockResolvedValue(null);
+      mocks.restoreConversationModel.mockReset().mockResolvedValue(true);
       mocks.classifyInferenceError.mockReturnValue({
         message: 'The inference provider rejected these credentials.',
         reason: 'invalid_credentials',
@@ -16017,6 +16172,2128 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
       expect(attemptedModels()).toEqual([undefined]);
       expect(fallbackNotices()).toEqual([]);
+    });
+
+    describe('with a configured fallback', () => {
+      beforeEach(() => {
+        mocks.resolveModelRuntimeEnv.mockResolvedValue({
+          R_MODEL: codingModel,
+          R_ORCHESTRATION_MODEL_FALLBACK: fallbackModel,
+          R_ORCHESTRATION_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+        });
+      });
+      const answer = (
+        adapter: ReturnType<typeof callbacks>,
+        turnId = 'turn-1',
+      ) =>
+        answerFastAgentQuestion({
+          ...baseParams,
+          adapter,
+          currentMessageId: turnId,
+        });
+
+      it('stores the notice with the switch, between the prompt and the answer', async () => {
+        mocks.getSession.mockResolvedValueOnce({
+          id: 'conversation-1',
+          model: orchestrationModel,
+          reasoningEffort: null,
+          compatibilityMessages: [],
+          openCodeSessionId: null,
+        });
+        await answer(callbacks());
+
+        expect(mocks.switchConversationModel).toHaveBeenCalledExactlyOnceWith({
+          conversationId: 'conversation-1',
+          expectedModel: orchestrationModel,
+          model: fallbackModel,
+          reasoningEffort: 'high',
+          notice: expect.objectContaining({
+            eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+            role: 'assistant',
+          }),
+          fallbackState: {
+            origin: { model: orchestrationModel, reasoningEffort: null },
+            parksConsumed: 0,
+          },
+        });
+        const notice = mocks.switchConversationModel.mock.calls[0]![0].notice;
+        const messages = mocks.upsertMessage.mock.calls.map(
+          ([{ message }]) => message,
+        );
+        const prompt = messages.find((message) => message.role === 'user');
+        const closeout = messages.find(
+          (message) =>
+            message.role === 'assistant' &&
+            message.metadata?.purpose === 'closeout',
+        );
+        expect(notice.turnSeq).toBeGreaterThan(prompt.turnSeq);
+        expect(notice.turnSeq).toBeLessThan(closeout.turnSeq);
+      });
+
+      it('gives the notice a new event id when the same turn is delivered again', async () => {
+        await answer(callbacks());
+        await answer(callbacks());
+
+        const [first, second] = mocks.switchConversationModel.mock.calls.map(
+          ([{ notice }]) => notice,
+        );
+        expect(second.turnId).toBe(first.turnId);
+        expect(second.eventId).not.toBe(first.eventId);
+      });
+
+      it('stays on the fallback when the chat announcement fails', async () => {
+        const postReply = vi
+          .fn()
+          .mockRejectedValueOnce(new Error('chat unavailable'))
+          .mockResolvedValue(undefined);
+
+        await expect(answer(callbacks({ postReply }))).resolves.toBe(
+          'Answered by the fallback.',
+        );
+
+        expect(attemptedModels()).toEqual([undefined, fallbackModel]);
+      });
+
+      it.each([
+        {
+          name: 'the session model was changed meanwhile',
+          arrange: () => mocks.switchConversationModel.mockResolvedValue(false),
+        },
+        {
+          name: 'the switch cannot be stored',
+          arrange: () =>
+            mocks.switchConversationModel.mockRejectedValue(
+              new Error('database unavailable'),
+            ),
+        },
+      ])('stays on the current model when $name', async ({ arrange }) => {
+        arrange();
+        const adapter = callbacks();
+
+        await expect(answer(adapter)).resolves.toContain(
+          'Could not authenticate',
+        );
+
+        expect(attemptedModels()).toEqual([undefined]);
+        expect(adapter.postReply).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: expect.stringContaining('Switching to fallback model'),
+          }),
+        );
+        expect(mocks.captureInstanceEvent).not.toHaveBeenCalledWith(
+          'model_fallback_switched',
+          expect.anything(),
+        );
+      });
+
+      describe('announcing the switch', () => {
+        const announcement = expect.stringMatching(
+          /^Switching to fallback model: .* Continuing with openrouter\/fallback-model\.$/,
+        );
+        const closeout =
+          'Could not authenticate with the configured inference provider. An administrator needs to reconnect or replace its credentials.\n\nModels tried: openrouter/coding-model, openrouter/fallback-model.';
+        const deliverEvent = (
+          adapter: ReturnType<typeof callbacks>,
+          overrides: Partial<
+            Parameters<typeof answerFastAgentQuestion>[0]
+          > = {},
+        ) =>
+          answerFastAgentQuestion({
+            ...baseParams,
+            adapter,
+            turnSource: 'platform_event',
+            platformEventKind: 'delegated_task',
+            ...overrides,
+          });
+        const answerWithFallback = (reply: () => Promise<string>) =>
+          mocks.generateText.mockImplementation(
+            async (params, _session, options) => {
+              if (params.model !== fallbackModel) {
+                throw Object.assign(new Error('Invalid API key.'), {
+                  data: { statusCode: 401, message: 'Invalid API key.' },
+                });
+              }
+              await options.onSessionReady('opencode-session-2');
+              options.onPromptStarted?.();
+              return reply();
+            },
+          );
+        const rejectEveryModel = () =>
+          mocks.generateText.mockRejectedValue(
+            Object.assign(new Error('Invalid API key.'), {
+              data: { statusCode: 401, message: 'Invalid API key.' },
+            }),
+          );
+
+        it.each([
+          { name: 'a message', overrides: { turnSource: 'human' as const } },
+          {
+            name: 'a required setup event',
+            overrides: {
+              platformEventKind: 'setup' as const,
+              platformEventVisibility: 'required' as const,
+              setupSession: true,
+            },
+          },
+        ])('posts it right away for $name', async ({ overrides }) => {
+          const adapter = callbacks();
+
+          await deliverEvent(adapter, {
+            platformEventKind: undefined,
+            ...overrides,
+          });
+
+          expect(vi.mocked(adapter.postReply).mock.calls).toEqual([
+            [{ purpose: 'progress', message: announcement }],
+            [{ purpose: 'closeout', message: 'Answered by the fallback.' }],
+          ]);
+        });
+
+        it('shares one chat post with the answer to a message the queue delivers', async () => {
+          const adapter = callbacks({ holdModelSwitchAnnouncements: true });
+
+          await expect(answer(adapter)).resolves.toBe(
+            'Answered by the fallback.',
+          );
+
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: expect.stringMatching(
+              /^Switching to fallback model: .*\n\nAnswered by the fallback\.$/,
+            ),
+          });
+        });
+
+        it('posts nothing when the process stops before the fallback answers a queued message', async () => {
+          const controller = new AbortController();
+          const shutdown = new FastAgentProcessShutdownError('SIGTERM');
+          answerWithFallback(async () => {
+            controller.abort(shutdown);
+            throw shutdown;
+          });
+          const adapter = callbacks({ holdModelSwitchAnnouncements: true });
+
+          await expect(
+            answerFastAgentQuestion({
+              ...baseParams,
+              adapter,
+              signal: controller.signal,
+            }),
+          ).rejects.toBe(shutdown);
+
+          expect(fallbackNotices()).toHaveLength(1);
+          expect(adapter.postReply).not.toHaveBeenCalled();
+        });
+
+        it('leaves it out of an email, whose body identifies the post', async () => {
+          const adapter = callbacks({ holdModelSwitchAnnouncements: true });
+
+          await answerFastAgentQuestion({
+            ...baseParams,
+            conversation: {
+              ...baseParams.conversation,
+              surface: 'agentmail' as const,
+            },
+            adapter,
+          });
+
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: 'Answered by the fallback.',
+          });
+        });
+
+        it('opens the first reply to a background event with it', async () => {
+          answerWithFallback(async () => {
+            await invokeTool(nativeToolNames.sendChatReply, {
+              purpose: 'progress',
+              message: 'Checking the result.',
+            });
+            await invokeTool(nativeToolNames.sendChatReply, {
+              purpose: 'closeout',
+              message: 'The task is done.',
+            });
+            return '';
+          });
+          const adapter = callbacks();
+
+          // Chat surfaces accept only one reply to an event; web accepts more.
+          await expect(
+            deliverEvent(adapter, {
+              conversation: { ...baseParams.conversation, surface: 'web' },
+            }),
+          ).resolves.toBe('The task is done.');
+
+          expect(vi.mocked(adapter.postReply).mock.calls).toEqual([
+            [
+              {
+                purpose: 'progress',
+                message: expect.stringMatching(
+                  /^Switching to fallback model: .* Continuing with openrouter\/fallback-model\.\n\nChecking the result\.$/,
+                ),
+              },
+            ],
+            [{ purpose: 'closeout', message: 'The task is done.' }],
+          ]);
+          // The transcript shows the switch in its own row.
+          expect(fallbackNotices()).toHaveLength(1);
+          expect(
+            mocks.upsertMessage.mock.calls
+              .map(([{ message }]) => message)
+              .filter((message) => message.role === 'assistant')
+              .map((message) => message.contentBlocks),
+          ).toEqual([
+            [{ type: 'text', text: 'Checking the result.' }],
+            [{ type: 'text', text: 'The task is done.' }],
+          ]);
+        });
+
+        it('shares one chat post with the closeout', async () => {
+          const adapter = callbacks();
+
+          await expect(deliverEvent(adapter)).resolves.toBe(
+            'Answered by the fallback.',
+          );
+
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: expect.stringMatching(
+              /^Switching to fallback model: .*\n\nAnswered by the fallback\.$/,
+            ),
+          });
+        });
+
+        it('keeps it for the next reply when a post fails', async () => {
+          answerWithFallback(async () => {
+            for (const message of ['First try.', 'Second try.']) {
+              await invokeTool(nativeToolNames.sendChatReply, {
+                purpose: 'closeout',
+                message,
+              });
+            }
+            return '';
+          });
+          const postReply = vi
+            .fn()
+            .mockRejectedValueOnce(new Error('chat unavailable'))
+            .mockResolvedValue(undefined);
+
+          await deliverEvent(callbacks({ postReply }));
+
+          expect(postReply).toHaveBeenCalledTimes(2);
+          expect(postReply).toHaveBeenLastCalledWith({
+            purpose: 'closeout',
+            message: expect.stringMatching(
+              /^Switching to fallback model: .*\n\nSecond try\.$/,
+            ),
+          });
+        });
+
+        it.each([
+          { platformEventKind: 'automation' as const },
+          {
+            platformEventKind: 'delegated_task' as const,
+            automationReport: true,
+          },
+        ])('leaves it out of an automation report (%o)', async (overrides) => {
+          const adapter = callbacks();
+
+          await deliverEvent(adapter, overrides);
+
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: 'Answered by the fallback.',
+          });
+          expect(fallbackNotices()).toHaveLength(1);
+        });
+
+        it('posts nothing when the fallback fails with a temporary error', async () => {
+          vi.useFakeTimers();
+          try {
+            mocks.classifyInferenceError.mockImplementation((error: Error) =>
+              error.message.includes('fetch failed')
+                ? {
+                    message: 'The inference provider could not be reached.',
+                    reason: 'connection_error',
+                    retryable: true,
+                  }
+                : {
+                    message:
+                      'The inference provider rejected these credentials.',
+                    reason: 'invalid_credentials',
+                    retryable: false,
+                  },
+            );
+            answerWithFallback(async () => {
+              throw new Error('TypeError: fetch failed');
+            });
+            const adapter = callbacks();
+
+            const settled = expect(deliverEvent(adapter)).rejects.toThrow(
+              'fetch failed',
+            );
+            await vi.runAllTimersAsync();
+            await settled;
+
+            expect(attemptedModels()).toContain(fallbackModel);
+            expect(fallbackNotices()).toHaveLength(1);
+            expect(adapter.postReply).not.toHaveBeenCalled();
+          } finally {
+            vi.useRealTimers();
+          }
+        });
+
+        it('posts only the error when no model can succeed', async () => {
+          rejectEveryModel();
+          const adapter = callbacks();
+
+          await expect(deliverEvent(adapter)).resolves.toBe(closeout);
+
+          expect(attemptedModels()).toEqual([undefined, fallbackModel]);
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: closeout,
+          });
+        });
+
+        it('posts nothing when the conversation already ends with that error', async () => {
+          rejectEveryModel();
+          mocks.getSession.mockResolvedValueOnce({
+            id: 'conversation-1',
+            compatibilityMessages: [{ role: 'assistant', content: closeout }],
+            openCodeSessionId: null,
+          });
+          const adapter = callbacks();
+
+          await expect(deliverEvent(adapter)).resolves.toBe(closeout);
+
+          expect(fallbackNotices()).toHaveLength(1);
+          expect(adapter.postReply).not.toHaveBeenCalled();
+        });
+
+        it('posts nothing when the event is handled silently', async () => {
+          answerWithFallback(async () => {
+            await invokeTool(nativeToolNames.ignoreEvent, {
+              reason: 'Nothing to report.',
+            });
+            return '';
+          });
+          const adapter = callbacks();
+
+          await deliverEvent(adapter);
+
+          expect(attemptedModels()).toEqual([undefined, fallbackModel]);
+          expect(adapter.postReply).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('returning to the starting model', () => {
+        type Selection = {
+          model: string | null;
+          reasoningEffort: string | null;
+        };
+        const onFallback: Selection = {
+          model: fallbackModel,
+          reasoningEffort: 'high',
+        };
+        const onOrchestrationModel: Selection = {
+          model: orchestrationModel,
+          reasoningEffort: 'low',
+        };
+        /** What the conversation repository would store across turns. */
+        let stored: Selection;
+        let newestSwitch: {
+          toModelId: string;
+          origin: Selection;
+          superseded?: boolean;
+        } | null;
+        let transcript: Array<{ role: string; content: string }>;
+        const rejected = () =>
+          Object.assign(new Error('Invalid API key.'), {
+            data: { statusCode: 401, message: 'Invalid API key.' },
+          });
+        const chooseModel = (model: string | null) => {
+          stored = { model, reasoningEffort: null };
+          if (newestSwitch) newestSwitch.superseded = true;
+        };
+        const deliverEvent = (
+          adapter: ReturnType<typeof callbacks>,
+          turnId: string,
+          overrides: Partial<
+            Parameters<typeof answerFastAgentQuestion>[0]
+          > = {},
+        ) =>
+          answerFastAgentQuestion({
+            ...baseParams,
+            adapter,
+            currentMessageId: turnId,
+            turnSource: 'platform_event',
+            platformEventKind: 'delegated_task',
+            ...overrides,
+          });
+        /** The first model is rejected; the fallback fails temporarily. */
+        const failFallbackTemporarily = () => {
+          mocks.classifyInferenceError.mockImplementation((error: Error) =>
+            error.message.includes('fetch failed')
+              ? {
+                  message: 'The inference provider could not be reached.',
+                  reason: 'connection_error',
+                  retryable: true,
+                }
+              : {
+                  message: 'The inference provider rejected these credentials.',
+                  reason: 'invalid_credentials',
+                  retryable: false,
+                },
+          );
+          mocks.generateText.mockImplementation(async (params) => {
+            throw params.model === fallbackModel
+              ? new Error('TypeError: fetch failed')
+              : rejected();
+          });
+        };
+        const settleWithTimers = async (run: () => Promise<unknown>) => {
+          vi.useFakeTimers();
+          try {
+            const settled = run();
+            await vi.runAllTimersAsync();
+            await settled;
+          } finally {
+            vi.useRealTimers();
+          }
+        };
+
+        beforeEach(() => {
+          stored = onOrchestrationModel;
+          newestSwitch = null;
+          transcript = [];
+          mocks.getTaskModelOptions.mockResolvedValue({
+            models: [
+              { id: orchestrationModel, displayName: 'Orchestration' },
+              { id: fallbackModel, displayName: 'Fallback' },
+            ],
+            defaultModelId: orchestrationModel,
+            codingModelRoutingRules: [],
+          });
+          mocks.getSession.mockImplementation(async () => ({
+            id: 'conversation-1',
+            ...stored,
+            compatibilityMessages: transcript,
+            openCodeSessionId: null,
+          }));
+          mocks.switchConversationModel.mockImplementation(
+            async ({
+              expectedModel,
+              model,
+              reasoningEffort,
+              fallbackState,
+            }) => {
+              if (stored.model !== expectedModel) return false;
+              stored = { model, reasoningEffort };
+              newestSwitch = { toModelId: model, ...fallbackState };
+              return true;
+            },
+          );
+          mocks.loadFallbackOrigin.mockImplementation(
+            async ({ activeModelId }) =>
+              newestSwitch?.toModelId === activeModelId &&
+              !newestSwitch?.superseded
+                ? newestSwitch!.origin
+                : null,
+          );
+          mocks.restoreConversationModel.mockImplementation(
+            async ({ expectedModel, model, reasoningEffort }) => {
+              if (stored.model !== expectedModel || newestSwitch?.superseded) {
+                return false;
+              }
+              stored = { model, reasoningEffort };
+              return true;
+            },
+          );
+          mocks.generateText.mockRejectedValue(rejected());
+        });
+
+        it.each([
+          { name: 'its own model', start: onOrchestrationModel },
+          {
+            name: 'the deployment default',
+            start: { model: null, reasoningEffort: null },
+          },
+        ])(
+          'goes back to $name when the fallback fails too',
+          async ({ start }) => {
+            stored = start;
+
+            await expect(answer(callbacks())).resolves.toContain(
+              'Could not authenticate',
+            );
+
+            expect(attemptedModels()).toEqual([
+              start.model ?? undefined,
+              fallbackModel,
+            ]);
+            expect(stored).toEqual(start);
+          },
+        );
+
+        it('stays on a fallback that answers, then returns to the model used before it', async () => {
+          mocks.generateText.mockImplementation(
+            async (params, _session, options) => {
+              if (params.model !== fallbackModel) throw rejected();
+              await options.onSessionReady('opencode-session-2');
+              options.onPromptStarted?.();
+              await invokeTool(nativeToolNames.sendChatReply, {
+                purpose: 'closeout',
+                message: 'Answered by the fallback.',
+              });
+              return '';
+            },
+          );
+          await answer(callbacks(), 'turn-1');
+          expect(stored).toEqual(onFallback);
+
+          mocks.generateText.mockRejectedValue(rejected());
+          await answer(callbacks(), 'turn-2');
+
+          expect(attemptedModels()).toEqual([
+            orchestrationModel,
+            fallbackModel,
+            fallbackModel,
+          ]);
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        it('carries the starting model over to a switch from a fallback', async () => {
+          const earlierFallback = 'openrouter/earlier-fallback';
+          stored = { model: earlierFallback, reasoningEffort: null };
+          newestSwitch = {
+            toModelId: earlierFallback,
+            origin: onOrchestrationModel,
+          };
+
+          await answer(callbacks());
+
+          expect(attemptedModels()).toEqual([earlierFallback, fallbackModel]);
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        it('switches from the session model when its starting model cannot be read', async () => {
+          mocks.loadFallbackOrigin.mockRejectedValueOnce(
+            new Error('database unavailable'),
+          );
+
+          await answer(callbacks());
+
+          expect(mocks.switchConversationModel).toHaveBeenCalledWith(
+            expect.objectContaining({
+              fallbackState: { origin: onOrchestrationModel, parksConsumed: 0 },
+            }),
+          );
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        it('stays on the fallback when someone chose it', async () => {
+          stored = onFallback;
+          newestSwitch = {
+            toModelId: fallbackModel,
+            origin: onOrchestrationModel,
+          };
+          chooseModel(fallbackModel);
+
+          await answer(callbacks());
+
+          expect(stored.model).toBe(fallbackModel);
+        });
+
+        it.each([
+          { name: 'another model', chosen: orchestrationModel },
+          { name: 'the fallback itself', chosen: fallbackModel },
+        ])(
+          'keeps $name when someone chooses it while the fallback runs',
+          async ({ chosen }) => {
+            mocks.generateText.mockImplementation(async (params) => {
+              if (params.model === fallbackModel) chooseModel(chosen);
+              throw rejected();
+            });
+
+            await answer(callbacks());
+
+            expect(stored).toEqual({ model: chosen, reasoningEffort: null });
+          },
+        );
+
+        it('stops switching when someone changed the model during the turn', async () => {
+          mocks.generateText.mockImplementation(async () => {
+            chooseModel('openrouter/chosen-model');
+            throw rejected();
+          });
+
+          await answer(callbacks());
+
+          expect(stored.model).toBe('openrouter/chosen-model');
+          expect(mocks.restoreConversationModel).not.toHaveBeenCalled();
+        });
+
+        it('uses the deployment default when the starting model was removed', async () => {
+          mocks.getTaskModelOptions.mockResolvedValue({
+            models: [{ id: fallbackModel, displayName: 'Fallback' }],
+            defaultModelId: fallbackModel,
+            codingModelRoutingRules: [],
+          });
+
+          await answer(callbacks());
+
+          expect(stored).toEqual({ model: null, reasoningEffort: null });
+        });
+
+        it('keeps the starting model when the model catalog is unavailable', async () => {
+          mocks.getTaskModelOptions.mockRejectedValue(new Error('models down'));
+
+          await answer(callbacks());
+
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        it('still reports the error when the model cannot be restored', async () => {
+          mocks.restoreConversationModel.mockRejectedValue(
+            new Error('database unavailable'),
+          );
+
+          await expect(answer(callbacks())).resolves.toContain(
+            'Could not authenticate',
+          );
+        });
+
+        it('returns before a temporary failure hands the event back to its queue', async () => {
+          failFallbackTemporarily();
+
+          await settleWithTimers(() =>
+            expect(deliverEvent(callbacks(), 'event-1')).rejects.toThrow(
+              'fetch failed',
+            ),
+          );
+
+          expect(attemptedModels()).toContain(fallbackModel);
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        it('returns when an automation fails before its launch decision', async () => {
+          mocks.deploymentExperimentEnabled.mockResolvedValue(true);
+          await expect(
+            deliverEvent(
+              callbacks({ evaluateAutomationLaunchCriteria: vi.fn() }),
+              'event-1',
+              {
+                platformEventKind: 'automation',
+                platformEventVisibility: 'required',
+                automationLaunchCriteriaRequired: true,
+              },
+            ),
+          ).rejects.toThrow('Invalid API key.');
+
+          expect(fallbackNotices()).toHaveLength(1);
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        it('stays on a fallback that answers after many failures', async () => {
+          failFallbackTemporarily();
+          const fail = mocks.generateText.getMockImplementation()!;
+          mocks.generateText.mockImplementation(async (...args) => {
+            if (attemptedModels().length === 6) {
+              await args[2].onSessionReady('opencode-session-2');
+              args[2].onPromptStarted?.();
+              await invokeTool(nativeToolNames.sendChatReply, {
+                purpose: 'closeout',
+                message: 'Answered by the fallback.',
+              });
+            }
+            return fail(...args);
+          });
+
+          await settleWithTimers(() => answer(callbacks()));
+
+          expect(attemptedModels()).toHaveLength(6);
+          expect(stored).toEqual(onFallback);
+        });
+
+        it('stays on the fallback when the turn is cancelled', async () => {
+          const controller = new AbortController();
+          mocks.generateText.mockImplementation(async (params) => {
+            if (params.model === fallbackModel) {
+              controller.abort(new Error('Stopped by the user.'));
+            }
+            throw rejected();
+          });
+
+          await expect(
+            answerFastAgentQuestion({
+              ...baseParams,
+              adapter: callbacks(),
+              signal: controller.signal,
+            }),
+          ).rejects.toThrow('Stopped by the user.');
+
+          expect(stored).toEqual(onFallback);
+        });
+
+        it('stays on the fallback when the turn is parked', async () => {
+          failFallbackTemporarily();
+
+          await settleWithTimers(() =>
+            expect(
+              answerFastAgentQuestion({
+                ...baseParams,
+                adapter: callbacks({
+                  requestDurableRetry: vi.fn().mockResolvedValue(undefined),
+                }),
+                durableAdmission: { eventId: 'durable-row-1' },
+              }),
+            ).rejects.toThrow('parked for a durable inference retry'),
+          );
+
+          expect(stored).toEqual(onFallback);
+        });
+
+        it('returns after the fallback rejects the request itself', async () => {
+          mocks.classifyInferenceError.mockImplementation(
+            (error: Error & { data?: { statusCode?: number } }) => ({
+              message: 'Rejected.',
+              reason:
+                error.data?.statusCode === 400
+                  ? 'provider_error'
+                  : 'invalid_credentials',
+              retryable: false,
+            }),
+          );
+          mocks.generateText.mockImplementation(async (params) => {
+            throw params.model === fallbackModel
+              ? Object.assign(new Error('Bad request'), {
+                  data: { statusCode: 400 },
+                })
+              : rejected();
+          });
+
+          await settleWithTimers(() => answer(callbacks(), 'turn-1'));
+          expect(attemptedModels()).toContain(fallbackModel);
+          expect(stored).toEqual(onOrchestrationModel);
+
+          mocks.generateText.mockClear();
+          await settleWithTimers(() => answer(callbacks(), 'turn-2'));
+          expect(attemptedModels()[0]).toBe(orchestrationModel);
+        });
+
+        it('returns when the list was emptied before the fallback failed', async () => {
+          stored = onFallback;
+          newestSwitch = {
+            toModelId: fallbackModel,
+            origin: onOrchestrationModel,
+          };
+          mocks.resolveModelRuntimeEnv.mockResolvedValue({
+            R_MODEL: codingModel,
+          });
+
+          await answer(callbacks());
+
+          expect(attemptedModels()).toEqual([fallbackModel]);
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        it('stays on the fallback when its answer is blocked by a content filter', async () => {
+          mocks.generateText.mockImplementation(async (params) => {
+            throw params.model === fallbackModel
+              ? Object.assign(new Error('content_filter'), {
+                  name: 'ContentFilterError',
+                })
+              : rejected();
+          });
+
+          await answer(callbacks());
+
+          expect(attemptedModels()).toEqual([
+            orchestrationModel,
+            fallbackModel,
+          ]);
+          expect(stored).toEqual(onFallback);
+        });
+
+        it('tells the chat once when several background events fail on every model', async () => {
+          const adapter = callbacks();
+          for (const turnId of ['event-1', 'event-2']) {
+            const message = await deliverEvent(adapter, turnId);
+            transcript = [{ role: 'assistant', content: message }];
+          }
+
+          expect(attemptedModels()).toEqual([
+            orchestrationModel,
+            fallbackModel,
+            orchestrationModel,
+            fallbackModel,
+          ]);
+          expect(fallbackNotices()).toHaveLength(2);
+          expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+            purpose: 'closeout',
+            message: expect.stringContaining('Could not authenticate'),
+          });
+          expect(stored).toEqual(onOrchestrationModel);
+        });
+
+        describe('when a provider keeps asking to wait', () => {
+          const secondFallback = 'openrouter/second-fallback';
+          const rateLimit = '429 Too Many Requests';
+          type PromptMock = Parameters<
+            NonNullable<
+              ReturnType<typeof mocks.generateText.getMockImplementation>
+            >
+          >;
+          /**
+           * Acts like OpenCode: reports each wait, stops when it is aborted,
+           * and gives up with a generic rejection after the third retry.
+           */
+          const reportWaits = async (
+            [params, session, options]: PromptMock,
+            {
+              attempts = [1, 2, 3],
+              waitMs = 2_000,
+              abortError,
+            }: {
+              attempts?: number[];
+              waitMs?: number;
+              abortError?: Error;
+            } = {},
+          ) => {
+            session.id = 'opencode-session-1';
+            await options.onSessionReady('opencode-session-1');
+            options.onPromptStarted?.();
+            for (const attempt of attempts) {
+              await params.onProviderRetry?.({
+                attempt,
+                message: rateLimit,
+                nextRetryAtMs: Date.now() + waitMs,
+              });
+              if (options.signal.aborted) {
+                throw abortError ?? options.signal.reason;
+              }
+            }
+            if (attempts.at(-1) === 3) {
+              throw Object.assign(new Error(rateLimit), {
+                name: 'APIError',
+                data: { message: rateLimit, isRetryable: false },
+              });
+            }
+          };
+          const closeOut = async (message: string) => {
+            await invokeTool(nativeToolNames.sendChatReply, {
+              purpose: 'closeout',
+              message,
+            });
+            return '';
+          };
+          /** Every model is rate limited except the given one. */
+          const rateLimitAllBut = (
+            answeringModel: string | null,
+            waits: Parameters<typeof reportWaits>[1] = {},
+          ) =>
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model !== answeringModel) {
+                await reportWaits(args, waits);
+              }
+              return closeOut(`Answered by ${args[0].model}.`);
+            });
+          const answerDurably = (
+            inferenceRetries = 0,
+            adapter = callbacks({
+              requestDurableRetry: vi.fn().mockResolvedValue(undefined),
+            }),
+          ) =>
+            answerFastAgentQuestion({
+              ...baseParams,
+              adapter,
+              durableAdmission: { eventId: 'durable-row-1', inferenceRetries },
+              ...(inferenceRetries > 0
+                ? { resumedAfterInferenceRetry: true }
+                : {}),
+            });
+          const resumeOnFallback = (parksConsumedAtLastSwitch: number) => {
+            stored = onFallback;
+            newestSwitch = {
+              toModelId: fallbackModel,
+              origin: onOrchestrationModel,
+            };
+            mocks.loadTurnAttempt.mockResolvedValueOnce({
+              events: [],
+              next: {
+                assistantOrdinal: 0,
+                toolOrdinal: 0,
+                retryNoticeOrdinal: 0,
+                turnSeq: 2,
+              },
+              prompt: { ts: 1_000, turnSeq: 0 },
+              failedOrchestrationModelIds: [orchestrationModel],
+              parksConsumedAtLastSwitch,
+            });
+          };
+          const configureTwoFallbacks = () =>
+            mocks.resolveModelRuntimeEnv.mockResolvedValue({
+              R_MODEL: codingModel,
+              R_ORCHESTRATION_MODEL_FALLBACK_CHAIN: JSON.stringify(
+                [fallbackModel, secondFallback].map((modelId) => ({
+                  modelId,
+                  reasoningEffort: null,
+                })),
+              ),
+            });
+
+          beforeEach(() => {
+            mocks.classifyInferenceError.mockImplementation(
+              (error: Error & { data?: { isRetryable?: boolean } }) =>
+                error.data?.isRetryable === false
+                  ? {
+                      message: 'The inference provider rejected the request.',
+                      reason: 'provider_error',
+                      retryable: false,
+                    }
+                  : {
+                      message: 'The inference provider is rate limiting.',
+                      reason: error.name.includes('Timeout')
+                        ? 'timeout'
+                        : 'rate_limited',
+                      retryable: true,
+                    },
+            );
+          });
+
+          it('switches at the third retry inside one prompt', async () => {
+            rateLimitAllBut(fallbackModel);
+
+            await expect(answer(callbacks())).resolves.toBe(
+              `Answered by ${fallbackModel}.`,
+            );
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              fallbackModel,
+            ]);
+            expect(fallbackNotices()).toEqual([
+              expect.objectContaining({
+                trigger: 'after_retries',
+                errorSummary: 'The inference provider is rate limiting.',
+              }),
+            ]);
+            expect(stored).toEqual(onFallback);
+          });
+
+          it('counts retries of earlier prompts of the turn', async () => {
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model === fallbackModel) {
+                return closeOut('Answered by the fallback.');
+              }
+              await reportWaits(args, { attempts: [1, 2] });
+              throw new Error(rateLimit);
+            });
+
+            await settleWithTimers(() => answer(callbacks()));
+
+            // The retry between the prompts counts for the second one.
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              orchestrationModel,
+              fallbackModel,
+            ]);
+          });
+
+          it('parks the first two retries of a durable turn and switches at the third', async () => {
+            rateLimitAllBut(fallbackModel);
+
+            await expect(answerDurably()).rejects.toBeInstanceOf(
+              FastAgentDurableRetryScheduledError,
+            );
+            expect(mocks.scheduleDurableRetry).toHaveBeenCalledExactlyOnceWith(
+              'durable-row-1',
+              expect.objectContaining({ inferenceRetries: 1 }),
+            );
+            expect(mocks.switchConversationModel).not.toHaveBeenCalled();
+
+            mocks.scheduleDurableRetry.mockClear();
+            await expect(answerDurably(1)).resolves.toBe(
+              `Answered by ${fallbackModel}.`,
+            );
+
+            expect(mocks.scheduleDurableRetry).not.toHaveBeenCalled();
+            expect(mocks.switchConversationModel).toHaveBeenCalledWith(
+              expect.objectContaining({
+                fallbackState: {
+                  origin: onOrchestrationModel,
+                  parksConsumed: 1,
+                },
+              }),
+            );
+            expect(stored).toEqual(onFallback);
+          });
+
+          it('gives the fallback its own retries after a switch', async () => {
+            configureTwoFallbacks();
+            rateLimitAllBut(secondFallback);
+
+            await expect(answerDurably(1)).rejects.toBeInstanceOf(
+              FastAgentDurableRetryScheduledError,
+            );
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              fallbackModel,
+            ]);
+            expect(mocks.scheduleDurableRetry).toHaveBeenCalledExactlyOnceWith(
+              'durable-row-1',
+              expect.objectContaining({ inferenceRetries: 2 }),
+            );
+          });
+
+          it.each([
+            { name: 'parks', parksConsumedAtLastSwitch: 2, switches: false },
+            {
+              name: 'switches',
+              parksConsumedAtLastSwitch: 1,
+              switches: true,
+            },
+          ])(
+            '$name on a resumed fallback that used $parksConsumedAtLastSwitch of 2 parks before it',
+            async ({ parksConsumedAtLastSwitch, switches }) => {
+              configureTwoFallbacks();
+              resumeOnFallback(parksConsumedAtLastSwitch);
+              rateLimitAllBut(secondFallback);
+
+              const settled = expect(answerDurably(2));
+              if (switches) {
+                await settled.resolves.toBe(`Answered by ${secondFallback}.`);
+              } else {
+                await settled.rejects.toBeInstanceOf(
+                  FastAgentDurableRetryScheduledError,
+                );
+              }
+
+              expect(mocks.switchConversationModel).toHaveBeenCalledTimes(
+                switches ? 1 : 0,
+              );
+            },
+          );
+
+          it.each([
+            { name: 'after a switch', switched: true },
+            { name: 'without a switch', switched: false },
+          ])(
+            'does not charge a model chosen while parked $name with earlier parks',
+            async ({ switched }) => {
+              const chosen = 'openrouter/chosen-model';
+              if (switched) resumeOnFallback(1);
+              chooseModel(chosen);
+              mocks.findActiveRetryNotice.mockResolvedValueOnce({
+                eventId: '100.2:retry-notice:0',
+                ts: Date.now() - 1_000,
+                text: 'Retrying automatically…',
+                platformMessageId: null,
+                retryState: {
+                  modelId: switched ? fallbackModel : orchestrationModel,
+                  settledParks: switched ? 1 : 0,
+                },
+              });
+              rateLimitAllBut(fallbackModel, { attempts: [1] });
+
+              await expect(answerDurably(4)).resolves.toBe(
+                `Answered by ${chosen}.`,
+              );
+
+              expect(attemptedModels()).toEqual([chosen]);
+              expect(mocks.switchConversationModel).not.toHaveBeenCalled();
+            },
+          );
+
+          it('still counts the parks of a model that stays selected', async () => {
+            mocks.findActiveRetryNotice.mockResolvedValueOnce({
+              eventId: '100.2:retry-notice:0',
+              ts: Date.now() - 1_000,
+              text: 'Retrying automatically…',
+              platformMessageId: null,
+              retryState: { modelId: orchestrationModel, settledParks: 1 },
+            });
+            rateLimitAllBut(fallbackModel, { attempts: [1] });
+
+            await expect(answerDurably(3)).resolves.toBe(
+              `Answered by ${fallbackModel}.`,
+            );
+          });
+
+          it('records the retried model when it parks', async () => {
+            rateLimitAllBut(null);
+
+            await expect(answerDurably()).rejects.toBeInstanceOf(
+              FastAgentDurableRetryScheduledError,
+            );
+
+            expect(
+              mocks.upsertMessage.mock.calls
+                .map(([{ message }]) => message.metadata)
+                .filter((metadata) => metadata?.inferenceRetryNotice)
+                .at(-1),
+            ).toMatchObject({
+              inferenceRetryState: {
+                modelId: orchestrationModel,
+                settledParks: 0,
+              },
+            });
+          });
+
+          it('counts from zero after OpenCode lost the session of the turn', async () => {
+            const { FastAgentOpenCodeSessionManager } = await vi.importActual<
+              typeof import('../fast-agent-opencode-session')
+            >('../fast-agent-opencode-session');
+            const manager = new FastAgentOpenCodeSessionManager();
+            mocks.runSession.mockImplementation((input) => manager.run(input));
+            const getSession = mocks.getSession.getMockImplementation()!;
+            mocks.getSession.mockImplementation(async () => ({
+              ...(await getSession()),
+              openCodeSessionId: 'opencode-session-1',
+            }));
+            let prompts = 0;
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model === fallbackModel) {
+                await args[2].onSessionReady('opencode-session-2');
+                return closeOut('Answered by the fallback.');
+              }
+              prompts += 1;
+              if (prompts > 4) {
+                args[1].id = 'opencode-session-2';
+                throw new Error(rateLimit);
+              }
+              await args[2].onSessionReady('opencode-session-1');
+              await useTool();
+              if (prompts < 4) throw new Error(rateLimit);
+              throw Object.assign(new Error('Session not found.'), {
+                name: 'NonTaskOpenCodeSessionNotFoundError',
+              });
+            });
+
+            await settleWithTimers(() =>
+              expect(answer(callbacks())).resolves.toBe(
+                'Answered by the fallback.',
+              ),
+            );
+
+            expect(prompts).toBeGreaterThan(4);
+          });
+
+          it('hands a background event back when an earlier model failed only temporarily', async () => {
+            mocks.classifyInferenceError.mockImplementation((error: Error) =>
+              error.message === rateLimit
+                ? {
+                    message: 'The inference provider is rate limiting.',
+                    reason: 'rate_limited',
+                    retryable: true,
+                  }
+                : {
+                    message: 'Rejected credentials.',
+                    reason: 'invalid_credentials',
+                    retryable: false,
+                  },
+            );
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model === fallbackModel) throw rejected();
+              await reportWaits(args);
+              return '';
+            });
+            const adapter = callbacks();
+
+            const error = await deliverEvent(adapter, 'event-1').catch(
+              (caught: unknown) => caught,
+            );
+
+            expect(error).toBeInstanceOf(Error);
+            expect(findTerminalFastAgentInferenceFailure(error)).toBeNull();
+            expect(adapter.postReply).not.toHaveBeenCalled();
+            expect(stored).toEqual(onOrchestrationModel);
+          });
+
+          it('does not count parks that the model recovered from', async () => {
+            mocks.generateText.mockImplementation(async (...args) => {
+              await args[2].onSessionReady('opencode-session-1');
+              await invokeTool(nativeToolNames.sendChatReaction, {
+                name: 'eyes',
+                purpose: 'ack',
+              });
+              await reportWaits(args, { attempts: [1] });
+              return closeOut('Recovered.');
+            });
+
+            await expect(answerDurably(2)).resolves.toBe('Recovered.');
+
+            expect(mocks.switchConversationModel).not.toHaveBeenCalled();
+          });
+
+          it.each([
+            { name: 'a direct', run: () => answer(callbacks()) },
+            { name: 'a durable', run: () => answerDurably() },
+          ])(
+            'switches $name turn at once when the wait is as long as an attempt may take',
+            async ({ run }) => {
+              rateLimitAllBut(fallbackModel, {
+                attempts: [1],
+                waitMs: 5 * 60_000 + 1_000,
+              });
+
+              await expect(run()).resolves.toBe(
+                `Answered by ${fallbackModel}.`,
+              );
+
+              expect(attemptedModels()).toEqual([
+                orchestrationModel,
+                fallbackModel,
+              ]);
+              expect(mocks.scheduleDurableRetry).not.toHaveBeenCalled();
+            },
+          );
+
+          it('does not announce a retry when it switches at once', async () => {
+            rateLimitAllBut(fallbackModel, {
+              attempts: [1],
+              waitMs: 6 * 60_000,
+            });
+            const adapter = callbacks({
+              replaceReply: vi.fn().mockResolvedValue(undefined),
+            });
+
+            await answer(adapter);
+
+            expect(vi.mocked(adapter.postReply).mock.calls).toEqual([
+              [
+                {
+                  purpose: 'progress',
+                  message: expect.stringMatching(
+                    /^Switching to fallback model: /,
+                  ),
+                },
+              ],
+              [
+                {
+                  purpose: 'closeout',
+                  message: `Answered by ${fallbackModel}.`,
+                },
+              ],
+            ]);
+            expect(adapter.replaceReply).not.toHaveBeenCalled();
+          });
+
+          it('turns a visible retry notice into the announcement and then the answer', async () => {
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model !== fallbackModel) {
+                await reportWaits(args, { attempts: [1], waitMs: 40_000 });
+                await reportWaits(args, { attempts: [3], waitMs: 2_000 });
+              }
+              return closeOut('Answered by the fallback.');
+            });
+            const adapter = callbacks({
+              postReply: vi.fn().mockResolvedValue({ messageId: 'notice-1' }),
+              replaceReply: vi
+                .fn()
+                .mockImplementation(async (handle) => handle),
+            });
+
+            await answer(adapter);
+
+            expect(vi.mocked(adapter.postReply).mock.calls).toEqual([
+              [
+                {
+                  purpose: 'progress',
+                  message: expect.stringContaining('Retrying automatically'),
+                },
+              ],
+            ]);
+            expect(vi.mocked(adapter.replaceReply!).mock.calls).toEqual([
+              [
+                { messageId: 'notice-1' },
+                {
+                  purpose: 'progress',
+                  message: expect.stringMatching(
+                    /^Switching to fallback model: [^\n]*$/,
+                  ),
+                },
+              ],
+              [
+                { messageId: 'notice-1' },
+                {
+                  purpose: 'closeout',
+                  message: expect.stringMatching(
+                    /^Switching to fallback model: .*\n\nAnswered by the fallback\.$/,
+                  ),
+                },
+              ],
+            ]);
+            const closeout = mocks.upsertMessage.mock.calls
+              .map(([{ message }]) => message)
+              .filter(
+                (message) =>
+                  message.role === 'assistant' &&
+                  message.metadata?.purpose === 'closeout',
+              )
+              .at(-1);
+            expect(closeout?.contentBlocks).toEqual([
+              { type: 'text', text: 'Answered by the fallback.' },
+            ]);
+          });
+
+          it('switches when the ended prompt reports only that it was aborted', async () => {
+            rateLimitAllBut(fallbackModel, {
+              abortError: Object.assign(new Error('The message was aborted.'), {
+                name: 'MessageAbortedError',
+              }),
+            });
+
+            await expect(answer(callbacks())).resolves.toBe(
+              `Answered by ${fallbackModel}.`,
+            );
+          });
+
+          it('continues the same OpenCode session on the fallback after tools ran', async () => {
+            const prompts: Array<{ sessionId?: string; prompt: string }> = [];
+            mocks.generateText.mockImplementation(async (...args) => {
+              const [params, session, options] = args;
+              prompts.push({ sessionId: session.id, prompt: params.prompt });
+              if (params.model === fallbackModel) {
+                return closeOut('Continued by the fallback.');
+              }
+              await options.onSessionReady('opencode-session-1');
+              await invokeTool(nativeToolNames.sendChatReaction, {
+                name: 'eyes',
+                purpose: 'ack',
+              });
+              return reportWaits(args);
+            });
+
+            await expect(answer(callbacks())).resolves.toBe(
+              'Continued by the fallback.',
+            );
+
+            expect(prompts).toHaveLength(2);
+            expect(prompts[1]).toEqual({
+              sessionId: 'opencode-session-1',
+              prompt: expect.stringContaining('provider'),
+            });
+            expect(prompts[1]!.prompt).not.toContain(baseParams.question);
+          });
+
+          it('retries the current model when the switch cannot be stored', async () => {
+            mocks.switchConversationModel.mockRejectedValueOnce(
+              new Error('database unavailable'),
+            );
+            rateLimitAllBut(fallbackModel);
+
+            await settleWithTimers(() =>
+              expect(answer(callbacks())).resolves.toBe(
+                `Answered by ${fallbackModel}.`,
+              ),
+            );
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              orchestrationModel,
+              fallbackModel,
+            ]);
+          });
+
+          it('keeps parking on the last model', async () => {
+            resumeOnFallback(0);
+            rateLimitAllBut(null);
+
+            await expect(answerDurably(5)).rejects.toBeInstanceOf(
+              FastAgentDurableRetryScheduledError,
+            );
+
+            expect(mocks.scheduleDurableRetry).toHaveBeenCalledWith(
+              'durable-row-1',
+              expect.objectContaining({ inferenceRetries: 6 }),
+            );
+            expect(stored).toEqual(onFallback);
+          });
+
+          it('names the models and returns to the first one when parking is spent', async () => {
+            resumeOnFallback(0);
+            rateLimitAllBut(null);
+
+            await expect(
+              answerDurably(FAST_AGENT_DURABLE_RETRY_MAX_PARKS),
+            ).resolves.toContain(
+              `Models tried: ${orchestrationModel}, ${fallbackModel}.`,
+            );
+
+            expect(mocks.scheduleDurableRetry).not.toHaveBeenCalled();
+            expect(attemptedModels()).toEqual([fallbackModel]);
+            expect(stored).toEqual(onOrchestrationModel);
+          });
+
+          /** Sleeps out the reported waits like OpenCode, until aborted. */
+          const sleepOutWaits = async (
+            args: PromptMock,
+            waitMs: number,
+            attempts = [1, 2, 3],
+          ) => {
+            const { signal } = args[2];
+            for (const attempt of attempts) {
+              await reportWaits(args, { attempts: [attempt], waitMs });
+              await new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(resolve, waitMs);
+                signal.addEventListener(
+                  'abort',
+                  () => {
+                    clearTimeout(timer);
+                    reject(signal.reason);
+                  },
+                  { once: true },
+                );
+              });
+            }
+          };
+          const useTool = () =>
+            invokeTool(nativeToolNames.sendChatReaction, {
+              name: 'eyes',
+              purpose: 'ack',
+            });
+
+          it.each([60_000, 160_000, 240_000])(
+            'switches a turn that cannot park when the provider asks for waits of %i ms',
+            async (waitMs) => {
+              mocks.generateText.mockImplementation(async (...args) => {
+                if (args[0].model !== fallbackModel) {
+                  await sleepOutWaits(args, waitMs);
+                }
+                return closeOut('Answered by the fallback.');
+              });
+
+              await settleWithTimers(() =>
+                expect(answer(callbacks())).resolves.toBe(
+                  'Answered by the fallback.',
+                ),
+              );
+
+              expect(attemptedModels()).toEqual([
+                orchestrationModel,
+                fallbackModel,
+              ]);
+            },
+          );
+
+          it('counts the time a retry prompt has already used', async () => {
+            let prompts = 0;
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model === fallbackModel) {
+                return closeOut('Answered by the fallback.');
+              }
+              prompts += 1;
+              if (prompts === 1) throw new Error(rateLimit);
+              expect(args[0].timeoutMs).toBe(5 * 60_000);
+              await new Promise((resolve) => setTimeout(resolve, 200_000));
+              await sleepOutWaits(args, 120_000, [1]);
+              throw new Error('The wait should have ended the prompt.');
+            });
+
+            await settleWithTimers(() => answer(callbacks()));
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              orchestrationModel,
+              fallbackModel,
+            ]);
+          });
+
+          it('still parks a durable turn for a wait under five minutes', async () => {
+            rateLimitAllBut(fallbackModel, { attempts: [1], waitMs: 240_000 });
+
+            await expect(answerDurably()).rejects.toBeInstanceOf(
+              FastAgentDurableRetryScheduledError,
+            );
+
+            expect(mocks.switchConversationModel).not.toHaveBeenCalled();
+          });
+
+          it('switches when the retry notice cannot be stored', async () => {
+            rateLimitAllBut(fallbackModel, {
+              attempts: [1],
+              waitMs: 20 * 60_000,
+            });
+            const store = mocks.upsertMessage.getMockImplementation();
+            mocks.upsertMessage.mockImplementation(async (input) => {
+              if (input.message.metadata?.inferenceRetryNotice) {
+                throw new Error('database unavailable');
+              }
+              return store?.(input);
+            });
+
+            await expect(answer(callbacks())).resolves.toBe(
+              `Answered by ${fallbackModel}.`,
+            );
+          });
+
+          it('ignores a retry report that finishes after its prompt failed', async () => {
+            let finishNotice: (() => void) | undefined;
+            let noticeStarted = () => {};
+            const noticePending = new Promise<void>((resolve) => {
+              noticeStarted = resolve;
+            });
+            const store = mocks.upsertMessage.getMockImplementation();
+            mocks.upsertMessage.mockImplementation(async (input) => {
+              if (
+                !finishNotice &&
+                input.message.metadata?.inferenceRetryNotice
+              ) {
+                await new Promise<void>((resolve) => {
+                  finishNotice = resolve;
+                  noticeStarted();
+                });
+              }
+              return store?.(input);
+            });
+            let prompts = 0;
+            mocks.generateText.mockImplementation(async (...args) => {
+              prompts += 1;
+              if (prompts === 1) {
+                void reportWaits(args, {
+                  attempts: [1],
+                  waitMs: 20 * 60_000,
+                }).catch(() => undefined);
+                await noticePending;
+                throw new Error(rateLimit);
+              }
+              finishNotice?.();
+              await new Promise((resolve) => setTimeout(resolve, 10));
+              expect(args[2].signal.aborted).toBe(false);
+              throw Object.assign(new Error('blocked'), {
+                name: 'ContentFilterError',
+                data: { isRetryable: false },
+              });
+            });
+
+            await settleWithTimers(() => answer(callbacks()));
+
+            expect(new Set(attemptedModels())).toEqual(
+              new Set([orchestrationModel]),
+            );
+            expect(mocks.switchConversationModel).not.toHaveBeenCalled();
+          });
+
+          it('does not count stored parks a redelivered turn no longer reports', async () => {
+            configureTwoFallbacks();
+            resumeOnFallback(2);
+            rateLimitAllBut(secondFallback);
+
+            await expect(
+              answerFastAgentQuestion({
+                ...baseParams,
+                adapter: callbacks(),
+                durableAdmission: { eventId: 'durable-row-1' },
+                resumedAfterInterruption: true,
+              }),
+            ).resolves.toBe(`Answered by ${secondFallback}.`);
+          });
+
+          it('does not count in-process retries that the model recovered from', async () => {
+            let prompts = 0;
+            mocks.generateText.mockImplementation(async (...args) => {
+              prompts += 1;
+              args[1].id = 'opencode-session-1';
+              await args[2].onSessionReady('opencode-session-1');
+              await useTool();
+              if (prompts < 3) throw new Error(rateLimit);
+              await reportWaits(args, { attempts: [1] });
+              return closeOut('Recovered.');
+            });
+
+            await settleWithTimers(() =>
+              expect(answer(callbacks())).resolves.toBe('Recovered.'),
+            );
+
+            expect(prompts).toBe(3);
+            expect(mocks.switchConversationModel).not.toHaveBeenCalled();
+          });
+
+          it('switches at the retry cap of the turn even when the model kept recovering', async () => {
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model === fallbackModel) {
+                return closeOut('Answered by the fallback.');
+              }
+              args[1].id = 'opencode-session-1';
+              await args[2].onSessionReady('opencode-session-1');
+              await useTool();
+              throw new Error(rateLimit);
+            });
+
+            await settleWithTimers(() =>
+              expect(answer(callbacks())).resolves.toBe(
+                'Answered by the fallback.',
+              ),
+            );
+
+            expect(attemptedModels()).toHaveLength(
+              FAST_AGENT_MAX_INFERENCE_RETRIES_PER_TURN + 2,
+            );
+          });
+
+          it('returns to the first model when the last one recovered and then timed out', async () => {
+            stored = onFallback;
+            newestSwitch = {
+              toModelId: fallbackModel,
+              origin: onOrchestrationModel,
+            };
+            mocks.generateText.mockImplementation(async (...args) => {
+              const { signal } = args[2];
+              await args[2].onSessionReady('opencode-session-1');
+              // The wait is too long for the prompt, and no model is left.
+              await reportWaits(args, { attempts: [1], waitMs: 20 * 60_000 });
+              await useTool();
+              await new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason), {
+                  once: true,
+                });
+              });
+            });
+
+            await settleWithTimers(() =>
+              expect(answer(callbacks())).resolves.toContain('did not respond'),
+            );
+
+            expect(stored).toEqual(onOrchestrationModel);
+          });
+
+          it('returns to the first model when the last one asks for a wait that outlasts the attempt', async () => {
+            stored = onFallback;
+            newestSwitch = {
+              toModelId: fallbackModel,
+              origin: onOrchestrationModel,
+            };
+            mocks.generateText.mockImplementation(async (...args) => {
+              await reportWaits(args, { attempts: [1], waitMs: 20 * 60_000 });
+              const { signal } = args[2];
+              await new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason), {
+                  once: true,
+                });
+              });
+            });
+
+            await settleWithTimers(() =>
+              expect(answer(callbacks())).resolves.toContain('did not respond'),
+            );
+
+            expect(attemptedModels()).toEqual([fallbackModel]);
+            expect(stored).toEqual(onOrchestrationModel);
+          });
+        });
+
+        describe('with several fallbacks', () => {
+          const secondFallback = 'openrouter/second-fallback';
+          const rejectedText =
+            'Could not authenticate with the configured inference provider. An administrator needs to reconnect or replace its credentials.';
+          const answerOn = (answeringModel: string) =>
+            mocks.generateText.mockImplementation(
+              async (params, _session, options) => {
+                if (params.model !== answeringModel) throw rejected();
+                await options.onSessionReady('opencode-session-2');
+                options.onPromptStarted?.();
+                await invokeTool(nativeToolNames.sendChatReply, {
+                  purpose: 'closeout',
+                  message: `Answered by ${answeringModel}.`,
+                });
+                return '';
+              },
+            );
+          const attemptedSettings = () =>
+            mocks.generateText.mock.calls.map(([params]) => [
+              params.model,
+              params.reasoningEffort ?? null,
+            ]);
+
+          beforeEach(() => {
+            mocks.resolveModelRuntimeEnv.mockResolvedValue({
+              R_MODEL: codingModel,
+              R_ORCHESTRATION_MODEL_FALLBACK: fallbackModel,
+              R_ORCHESTRATION_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+              R_ORCHESTRATION_MODEL_FALLBACK_CHAIN: JSON.stringify([
+                { modelId: fallbackModel, reasoningEffort: 'high' },
+                { modelId: secondFallback, reasoningEffort: null },
+              ]),
+            });
+          });
+
+          it('moves to the next fallback when the first one fails', async () => {
+            answerOn(secondFallback);
+            const adapter = callbacks();
+
+            await expect(answer(adapter)).resolves.toBe(
+              `Answered by ${secondFallback}.`,
+            );
+
+            expect(attemptedSettings()).toEqual([
+              [orchestrationModel, 'low'],
+              [fallbackModel, 'high'],
+              [secondFallback, null],
+            ]);
+            expect(
+              mocks.switchConversationModel.mock.calls.map(([input]) => [
+                input.expectedModel,
+                input.model,
+                input.reasoningEffort,
+                input.fallbackState,
+              ]),
+            ).toEqual([
+              [
+                orchestrationModel,
+                fallbackModel,
+                'high',
+                { origin: onOrchestrationModel, parksConsumed: 0 },
+              ],
+              [
+                fallbackModel,
+                secondFallback,
+                null,
+                { origin: onOrchestrationModel, parksConsumed: 0 },
+              ],
+            ]);
+            expect(fallbackNotices()).toEqual([
+              expect.objectContaining({
+                fromModelId: orchestrationModel,
+                toModelId: fallbackModel,
+                toReasoningEffort: 'high',
+              }),
+              expect.objectContaining({
+                fromModelId: fallbackModel,
+                toModelId: secondFallback,
+                toReasoningEffort: null,
+              }),
+            ]);
+            const [first, second] =
+              mocks.switchConversationModel.mock.calls.map(
+                ([{ notice }]) => notice,
+              );
+            expect(second.eventId).not.toBe(first.eventId);
+            expect(second.turnSeq).toBeGreaterThan(first.turnSeq);
+            expect(vi.mocked(adapter.postReply).mock.calls).toEqual([
+              [
+                {
+                  purpose: 'progress',
+                  message: expect.stringContaining(
+                    `Continuing with ${fallbackModel}.`,
+                  ),
+                },
+              ],
+              [
+                {
+                  purpose: 'progress',
+                  message: expect.stringContaining(
+                    `Continuing with ${secondFallback}.`,
+                  ),
+                },
+              ],
+              [
+                {
+                  purpose: 'closeout',
+                  message: `Answered by ${secondFallback}.`,
+                },
+              ],
+            ]);
+            expect(stored).toEqual({
+              model: secondFallback,
+              reasoningEffort: null,
+            });
+          });
+
+          it('ends once, naming every model, when all of them fail', async () => {
+            const adapter = callbacks();
+            const message = `${rejectedText}\n\nModels tried: ${orchestrationModel}, ${fallbackModel}, ${secondFallback}.`;
+
+            await expect(answer(adapter)).resolves.toBe(message);
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              fallbackModel,
+              secondFallback,
+            ]);
+            expect(
+              vi
+                .mocked(adapter.postReply)
+                .mock.calls.filter(([{ purpose }]) => purpose === 'closeout'),
+            ).toEqual([[{ purpose: 'closeout', message }]]);
+            expect(stored).toEqual(onOrchestrationModel);
+          });
+
+          it('continues from the top of the list after its last model', async () => {
+            stored = { model: secondFallback, reasoningEffort: null };
+
+            await expect(answer(callbacks())).resolves.toContain(
+              `Models tried: ${secondFallback}, ${fallbackModel}.`,
+            );
+
+            expect(attemptedModels()).toEqual([secondFallback, fallbackModel]);
+          });
+
+          it('recognizes a listed model that the session stores under an earlier id', async () => {
+            const renamedModel = 'kimi-for-coding/kimi-for-coding';
+            stored = { model: 'kimi-for-coding/k2p7', reasoningEffort: null };
+            mocks.resolveModelRuntimeEnv.mockResolvedValue({
+              R_MODEL: codingModel,
+              R_ORCHESTRATION_MODEL_FALLBACK_CHAIN: JSON.stringify([
+                { modelId: renamedModel, reasoningEffort: null },
+                { modelId: secondFallback, reasoningEffort: null },
+              ]),
+            });
+            answerOn(secondFallback);
+
+            await answer(callbacks());
+
+            expect(attemptedModels()).toEqual([
+              'kimi-for-coding/k2p7',
+              secondFallback,
+            ]);
+          });
+
+          it('keeps the starting model when it cannot be read before a later switch', async () => {
+            mocks.loadFallbackOrigin
+              .mockResolvedValueOnce(null)
+              .mockRejectedValueOnce(new Error('database unavailable'));
+
+            await answer(callbacks());
+
+            expect(attemptedModels()).toHaveLength(3);
+            expect(stored).toEqual(onOrchestrationModel);
+          });
+
+          it('stops at a model someone chose while a fallback was running', async () => {
+            mocks.generateText.mockImplementation(async (params) => {
+              if (params.model === fallbackModel) {
+                chooseModel('openrouter/chosen-model');
+              }
+              throw rejected();
+            });
+
+            await expect(answer(callbacks())).resolves.toBe(
+              `${rejectedText}\n\nModels tried: ${orchestrationModel}, ${fallbackModel}.`,
+            );
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              fallbackModel,
+            ]);
+            expect(stored.model).toBe('openrouter/chosen-model');
+          });
+
+          it('stays on a fallback whose error does not call for another model', async () => {
+            mocks.generateText.mockImplementation(async (params) => {
+              throw params.model === fallbackModel
+                ? Object.assign(new Error('content_filter'), {
+                    name: 'ContentFilterError',
+                  })
+                : rejected();
+            });
+
+            await answer(callbacks());
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              fallbackModel,
+            ]);
+            expect(stored).toEqual(onFallback);
+          });
+
+          it('does not return to a failed model when the turn is resumed', async () => {
+            stored = onFallback;
+            newestSwitch = {
+              toModelId: fallbackModel,
+              origin: onOrchestrationModel,
+            };
+            mocks.loadTurnAttempt.mockResolvedValueOnce({
+              events: [],
+              next: {
+                assistantOrdinal: 0,
+                toolOrdinal: 0,
+                retryNoticeOrdinal: 0,
+                turnSeq: 2,
+              },
+              prompt: { ts: 1_000, turnSeq: 0 },
+              failedOrchestrationModelIds: [orchestrationModel],
+            });
+            // The starting model is listed too, so only the record of the
+            // earlier attempt keeps it from being tried again.
+            mocks.resolveModelRuntimeEnv.mockResolvedValue({
+              R_MODEL: codingModel,
+              R_ORCHESTRATION_MODEL_FALLBACK_CHAIN: JSON.stringify(
+                [fallbackModel, orchestrationModel, secondFallback].map(
+                  (modelId) => ({ modelId, reasoningEffort: null }),
+                ),
+              ),
+            });
+
+            await expect(
+              answerFastAgentQuestion({
+                ...baseParams,
+                adapter: callbacks(),
+                durableAdmission: { eventId: 'durable-row-1' },
+                resumedAfterInterruption: true,
+              }),
+            ).resolves.toContain(
+              `Models tried: ${orchestrationModel}, ${fallbackModel}, ${secondFallback}.`,
+            );
+
+            expect(attemptedModels()).toEqual([fallbackModel, secondFallback]);
+            expect(stored).toEqual(onOrchestrationModel);
+          });
+
+          it('names the models before telling the admin how to continue setup', async () => {
+            const message = await answerFastAgentQuestion({
+              ...baseParams,
+              adapter: callbacks(),
+              setupSession: true,
+            });
+
+            expect(message).toBe(
+              [
+                rejectedText,
+                `Models tried: ${orchestrationModel}, ${fallbackModel}, ${secondFallback}.`,
+                'Check the inference provider in Settings > Models, then reply here to continue setup.',
+              ].join('\n\n'),
+            );
+          });
+
+          it('moves past a fallback that OpenCode cannot find', async () => {
+            answerOn(secondFallback);
+            const reply = mocks.generateText.getMockImplementation()!;
+            mocks.generateText.mockImplementation(async (...args) => {
+              if (args[0].model !== fallbackModel) return reply(...args);
+              throw Object.assign(new Error('OpenCode text prompt failed'), {
+                providerError: {
+                  name: 'UnknownError',
+                  data: { message: `Model not found: ${fallbackModel}.` },
+                },
+              });
+            });
+
+            await expect(answer(callbacks())).resolves.toBe(
+              `Answered by ${secondFallback}.`,
+            );
+          });
+
+          it('reports a credits outage once when the last model differs', async () => {
+            stored = { model: secondFallback, reasoningEffort: null };
+            newestSwitch = {
+              toModelId: secondFallback,
+              origin: onOrchestrationModel,
+            };
+            mocks.resolveModelRuntimeEnv.mockResolvedValue({
+              R_MODEL: codingModel,
+              R_ORCHESTRATION_MODEL_FALLBACK_CHAIN: JSON.stringify(
+                ['anthropic/claude-sonnet-4', secondFallback].map(
+                  (modelId) => ({ modelId, reasoningEffort: null }),
+                ),
+              ),
+            });
+            mocks.classifyInferenceError.mockReturnValue({
+              message: 'No credits.',
+              reason: 'insufficient_credits',
+              retryable: false,
+            });
+            mocks.generateText.mockImplementation(
+              async (params, _session, options) => {
+                options.onModelResolved?.(params.model);
+                throw new Error('insufficient_quota');
+              },
+            );
+            const adapter = callbacks();
+            const messages: string[] = [];
+            for (const turnId of ['event-1', 'event-2']) {
+              const message = await deliverEvent(adapter, turnId);
+              messages.push(message);
+              transcript = [{ role: 'assistant', content: message }];
+            }
+
+            expect(messages[0]).toContain('credits for Anthropic.');
+            expect(messages[1]).toContain('credits for OpenRouter.');
+            expect(adapter.postReply).toHaveBeenCalledOnce();
+          });
+
+          it('starts over with the whole list when an event is delivered again', async () => {
+            failFallbackTemporarily();
+            mocks.generateText.mockImplementation(async (params) => {
+              throw params.model === secondFallback
+                ? new Error('TypeError: fetch failed')
+                : rejected();
+            });
+            await settleWithTimers(() =>
+              expect(deliverEvent(callbacks(), 'event-1')).rejects.toThrow(
+                'fetch failed',
+              ),
+            );
+            expect(fallbackNotices()).toHaveLength(2);
+            expect(stored).toEqual(onOrchestrationModel);
+
+            mocks.generateText.mockClear();
+            answerOn(fallbackModel);
+            await expect(deliverEvent(callbacks(), 'event-1')).resolves.toBe(
+              `Answered by ${fallbackModel}.`,
+            );
+
+            expect(attemptedModels()).toEqual([
+              orchestrationModel,
+              fallbackModel,
+            ]);
+          });
+
+          it.each([
+            {
+              name: 'the session model',
+              start: onOrchestrationModel,
+              firstAttempts: [
+                orchestrationModel,
+                fallbackModel,
+                secondFallback,
+              ],
+            },
+            {
+              name: 'a fallback of an earlier turn',
+              start: onFallback,
+              firstAttempts: [fallbackModel, secondFallback],
+            },
+          ])(
+            'reports an outage once across background events that start on $name',
+            async ({ start, firstAttempts }) => {
+              stored = start;
+              if (start === onFallback) {
+                newestSwitch = {
+                  toModelId: fallbackModel,
+                  origin: onOrchestrationModel,
+                };
+              }
+              const adapter = callbacks();
+              for (const turnId of ['event-1', 'event-2', 'event-3']) {
+                const posts = vi.mocked(adapter.postReply).mock.calls.length;
+                const message = await deliverEvent(adapter, turnId);
+                if (vi.mocked(adapter.postReply).mock.calls.length > posts) {
+                  transcript = [{ role: 'assistant', content: message }];
+                }
+                expect(stored).toEqual(onOrchestrationModel);
+              }
+
+              const allModels = [
+                orchestrationModel,
+                fallbackModel,
+                secondFallback,
+              ];
+              expect(attemptedModels()).toEqual([
+                ...firstAttempts,
+                ...allModels,
+                ...allModels,
+              ]);
+              expect(adapter.postReply).toHaveBeenCalledExactlyOnceWith({
+                purpose: 'closeout',
+                message: `${rejectedText}\n\nModels tried: ${firstAttempts.join(', ')}.`,
+              });
+            },
+          );
+        });
+      });
     });
   });
 

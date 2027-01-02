@@ -22,7 +22,6 @@ import {
   BrandIcon,
   Button,
   Mail,
-  Slack,
   Spinner,
 } from '@/components/system';
 
@@ -35,10 +34,6 @@ const SOCIAL_PROVIDERS = SETUP_AUTH_PROVIDER_CATALOG.map((provider) => ({
 }));
 
 function AuthProviderIcon({ provider }: { provider: AuthProvider }) {
-  if (provider === 'slack') {
-    return <Slack aria-hidden="true" className="size-4" />;
-  }
-
   if (provider === 'microsoft') {
     return <BrandIcon icon="teams" name="" className="size-4" />;
   }
@@ -167,13 +162,14 @@ export function AuthForm({
           </div>
 
           {!showEmailAuth ? (
-            <div className="max-w-sm space-y-0.5">
+            <div className="max-w-sm space-y-2">
               {visibleProviders.map((provider) => {
                 const isSubmitting = submittingProvider === provider.id;
 
                 return (
                   <Button
-                    className={cn('w-full')}
+                    className={cn('w-full bg-card')}
+                    variant="outline"
                     disabled={isSubmitting}
                     key={provider.id}
                     onClick={() => void handleSocialSignIn(provider.id)}
@@ -195,7 +191,8 @@ export function AuthForm({
               })}
 
               <Button
-                className={cn('w-full')}
+                className={cn('w-full bg-card')}
+                variant="outline"
                 onClick={() => setIsEmailAuthVisible(true)}
                 type="button"
               >

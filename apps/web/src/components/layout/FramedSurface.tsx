@@ -5,13 +5,13 @@ import { cn } from '@/lib/utils';
 type FramedSurfaceVariant = 'basic' | 'bold';
 
 const frameClasses: Record<FramedSurfaceVariant, string> = {
-  basic: 'bg-card',
-  bold: 'bg-white',
+  basic: 'bg-sidebar',
+  bold: 'bg-sidebar',
 };
 
 const surfaceClasses: Record<FramedSurfaceVariant, string> = {
   basic: 'bg-background',
-  bold: 'light bg-accent-bright-foreground text-foreground',
+  bold: 'bg-setup text-foreground border border-sidebar-border',
 };
 
 type FramedSurfaceProps = React.ComponentProps<'div'> & {

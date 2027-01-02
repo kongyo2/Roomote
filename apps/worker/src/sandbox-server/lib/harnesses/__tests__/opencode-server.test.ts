@@ -144,6 +144,14 @@ function createHarness(
     model?: string;
     initialSessionId?: string;
     preserveSavedSessionModel?: boolean;
+    fallback?: Pick<
+      ConstructorParameters<typeof OpenCodeServerHarness>[0],
+      | 'fallbackRole'
+      | 'activeModelId'
+      | 'agentFallbacks'
+      | 'resolveNextFallback'
+      | 'getTriedModels'
+    >;
   } = {},
 ) {
   const harness = new OpenCodeServerHarness({
@@ -168,6 +176,7 @@ function createHarness(
     mcpServerNames: options.mcpServerNames,
     toolApprovalTools: options.toolApprovalTools,
     beforeQueuedPrompt: options.beforeQueuedPrompt,
+    ...options.fallback,
   });
 
   return { client, harness };
@@ -7713,5 +7722,858 @@ describe('OpenCodeServerHarness cancel marker', () => {
     } finally {
       harness.dispose();
     }
+  });
+});
+
+describe('OpenCodeServerHarness model fallback', () => {
+  const MODEL_A = 'test-provider/main-model';
+  const MODEL_B = 'provider-b/model-b';
+  const REJECTED_KEY_ERROR = {
+    name: 'APIError',
+    data: { message: 'Invalid API key', statusCode: 401, isRetryable: false },
+  };
+
+  it('requests the configured fallback when the main model is rejected', async () => {
+    const { client, harness } = createHarness(undefined, {
+      fallback: {
+        fallbackRole: 'coding',
+        activeModelId: MODEL_A,
+        resolveNextFallback: () => ({
+          modelId: MODEL_B,
+          reasoningEffort: 'high',
+        }),
+      },
+    });
+    const requests: unknown[] = [];
+    const taskEvents: TaskEvent[] = [];
+    harness.on('modelFallbackRequested', (request) => requests.push(request));
+    harness.subscribe((event) => taskEvents.push(event));
+
+    try {
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+
+      const failure = {
+        type: 'session.error',
+        properties: { sessionID: 'ses_1', error: REJECTED_KEY_ERROR },
+      };
+      await client.emit(failure);
+      await client.emit({
+        type: 'session.idle',
+        properties: { sessionID: 'ses_1' },
+      });
+
+      expect(client.abort).toHaveBeenCalledTimes(1);
+      expect(requests).toEqual([
+        {
+          role: 'coding',
+          fromModelId: MODEL_A,
+          toModelId: MODEL_B,
+          toReasoningEffort: 'high',
+          errorSummary: 'Invalid API key',
+          trigger: 'immediate',
+          sessionId: 'ses_1',
+        },
+      ]);
+      expect(
+        taskEvents.some(
+          (event) =>
+            event.eventName === TaskEventName.TaskAborted ||
+            event.eventName === TaskEventName.TaskCompleted,
+        ),
+      ).toBe(false);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  it('reports the provider error when no fallback is left', async () => {
+    const resolveNextFallback = vi.fn(() => null);
+    const { client, harness } = createHarness(undefined, {
+      fallback: {
+        fallbackRole: 'coding',
+        activeModelId: MODEL_A,
+        resolveNextFallback,
+      },
+    });
+    const requests: unknown[] = [];
+    const taskEvents: TaskEvent[] = [];
+    harness.on('modelFallbackRequested', (request) => requests.push(request));
+    harness.subscribe((event) => taskEvents.push(event));
+
+    try {
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      await client.emit({
+        type: 'session.error',
+        properties: { sessionID: 'ses_1', error: REJECTED_KEY_ERROR },
+      });
+
+      expect(resolveNextFallback).toHaveBeenCalledWith('coding', MODEL_A);
+      expect(requests).toEqual([]);
+      expect(client.abort).not.toHaveBeenCalled();
+      expect(
+        taskEvents.some(
+          (event) => event.eventName === TaskEventName.TaskAborted,
+        ),
+      ).toBe(true);
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  it.each([
+    {
+      tried: [MODEL_A, MODEL_B],
+      expected: { modelsTried: [MODEL_A, MODEL_B] },
+    },
+    { tried: [MODEL_B], expected: {} },
+  ])(
+    'names the tried models beside the unchanged error text ($tried.length)',
+    async ({ tried, expected }) => {
+      const taskEvents: TaskEvent[] = [];
+      const envelopes: AcpPersistedEnvelope[] = [];
+      // The end of the turn clears the list, as the task's tracker does.
+      const getTriedModels = vi.fn(() =>
+        taskEvents.some(
+          (event) => event.eventName === TaskEventName.TaskAborted,
+        )
+          ? []
+          : tried,
+      );
+      const { client, harness } = createHarness(undefined, {
+        fallback: {
+          fallbackRole: 'coding',
+          activeModelId: MODEL_B,
+          resolveNextFallback: () => null,
+          getTriedModels,
+        },
+      });
+      harness.subscribe((event) => taskEvents.push(event));
+      harness.subscribeRuntimePersistedEnvelope((envelope) =>
+        envelopes.push(envelope),
+      );
+
+      try {
+        await connectHarness(harness, client);
+        harness.sendCommand({
+          commandName: TaskCommandName.StartNewTask,
+          data: { text: 'Do work.', visibleInTranscript: true },
+        });
+        await vi.waitFor(() => {
+          expect(client.promptAsync).toHaveBeenCalledTimes(1);
+        });
+        await client.emit({
+          type: 'session.error',
+          properties: { sessionID: 'ses_1', error: REJECTED_KEY_ERROR },
+        });
+
+        const text = 'The provider returned an error: Invalid API key';
+        const envelope = envelopes.find(
+          ({ payload }) => payload[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY],
+        );
+        const terminalError = { errorSummary: text, ...expected };
+        expect(getTriedModels).toHaveBeenCalledWith('coding', MODEL_B);
+        expect(envelope?.payload[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]).toEqual(
+          terminalError,
+        );
+        expect(
+          envelope?.metadata?.[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY],
+        ).toEqual(terminalError);
+        expect(envelope?.payload.text).toBe(text);
+        expect(taskEvents).toContainEqual({
+          eventName: TaskEventName.Message,
+          payload: [
+            expect.objectContaining({
+              message: expect.objectContaining({
+                say: 'terminal_provider_error',
+                text,
+              }),
+            }),
+          ],
+        });
+      } finally {
+        harness.dispose();
+      }
+    },
+  );
+
+  it('does not ask for a fallback when the error does not trigger one', async () => {
+    const resolveNextFallback = vi.fn(() => ({
+      modelId: MODEL_B,
+      reasoningEffort: null,
+    }));
+    const { client, harness } = createHarness(undefined, {
+      fallback: {
+        fallbackRole: 'coding',
+        activeModelId: MODEL_A,
+        resolveNextFallback,
+      },
+    });
+
+    try {
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      await client.emit({
+        type: 'session.error',
+        properties: {
+          sessionID: 'ses_1',
+          error: { name: 'ContentFilterError', data: { message: 'Blocked' } },
+        },
+      });
+
+      expect(resolveNextFallback).not.toHaveBeenCalled();
+    } finally {
+      harness.dispose();
+    }
+  });
+
+  describe('provider retries of the main model', () => {
+    async function startTask(
+      next: { modelId: string; reasoningEffort: null } | null,
+      options: Parameters<typeof createHarness>[1] = {},
+    ) {
+      const { client, harness } = createHarness(undefined, {
+        ...options,
+        fallback: {
+          fallbackRole: 'coding',
+          activeModelId: MODEL_A,
+          agentFallbacks: {
+            explore: { role: 'explore', activeModelId: MODEL_A },
+          },
+          resolveNextFallback: () => next,
+        },
+      });
+      const requests: Array<{ trigger: string; role: string }> = [];
+      const eventNames: string[] = [];
+      harness.on('modelFallbackRequested', (request) => requests.push(request));
+      harness.subscribe((event) => eventNames.push(event.eventName));
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Do work.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      const emitRetry = async (status: Record<string, unknown>) =>
+        await client.emit({
+          type: 'session.status',
+          properties: {
+            sessionID: 'ses_1',
+            status: { type: 'retry', ...status },
+          },
+        });
+      const emitError = async (error: unknown) =>
+        await client.emit({
+          type: 'session.error',
+          properties: { sessionID: 'ses_1', error },
+        });
+      return { client, harness, requests, eventNames, emitRetry, emitError };
+    }
+    const NEXT = { modelId: MODEL_B, reasoningEffort: null };
+
+    it.each(['Too Many Requests', 'Provider is overloaded'])(
+      'switches after three OpenCode retries of "%s"',
+      async (message) => {
+        const task = await startTask(NEXT);
+        try {
+          await task.emitRetry({ attempt: 1, message });
+          await task.emitRetry({ attempt: 2, message });
+          expect(task.requests).toEqual([]);
+          await task.emitRetry({ attempt: 3, message });
+          await task.emitRetry({ attempt: 4, message });
+
+          expect(task.requests).toEqual([
+            expect.objectContaining({ trigger: 'after_retries' }),
+          ]);
+          expect(task.eventNames).not.toContain(TaskEventName.TaskAborted);
+        } finally {
+          task.harness.dispose();
+        }
+      },
+    );
+
+    it('switches at once when the provider asks for a long wait', async () => {
+      const task = await startTask(NEXT);
+      try {
+        await task.emitRetry({
+          attempt: 1,
+          message: 'Too Many Requests',
+          next: Date.now() + 10 * 60_000,
+        });
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'after_retries' }),
+        ]);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('switches at once when a retry status reports a rejected key', async () => {
+      const task = await startTask(NEXT);
+      try {
+        await task.emitRetry({
+          attempt: 1,
+          message: 'Invalid API key',
+          statusCode: 401,
+        });
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'immediate' }),
+        ]);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('ends the task after three OpenCode retries when no fallback is left', async () => {
+      const task = await startTask(null);
+      try {
+        for (const attempt of [1, 2, 3]) {
+          await task.emitRetry({ attempt, message: 'Too Many Requests' });
+        }
+        expect(task.requests).toEqual([]);
+        expect(task.eventNames).toContain(TaskEventName.TaskAborted);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('switches after three rate-limit continue prompts', async () => {
+      const task = await startTask(NEXT, {
+        providerRateLimitBaseDelayMs: 1,
+        providerRateLimitMaxDelayMs: 1,
+      });
+      const error = {
+        name: 'UnknownError',
+        data: { message: '{"code":429,"message":"Provider returned error"}' },
+      };
+      try {
+        for (let prompts = 2; prompts <= 4; prompts += 1) {
+          await task.emitError(error);
+          await vi.waitFor(() => {
+            expect(task.client.promptAsync).toHaveBeenCalledTimes(prompts);
+          });
+        }
+        expect(task.requests).toEqual([]);
+        await task.emitError(error);
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'after_retries' }),
+        ]);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it('switches at once when OpenCode cannot find the model', async () => {
+      const task = await startTask(NEXT);
+      try {
+        await task.emitError({
+          name: 'UnknownError',
+          data: { message: `Model not found: ${MODEL_A}.` },
+        });
+        expect(task.requests).toEqual([
+          expect.objectContaining({ trigger: 'immediate' }),
+        ]);
+        expect(task.eventNames).not.toContain(TaskEventName.TaskAborted);
+      } finally {
+        task.harness.dispose();
+      }
+    });
+
+    it.each(['coding', 'explore'])(
+      'keeps queued messages for the next model of the %s role',
+      async (role) => {
+        const task = await startTask(NEXT);
+        const send = (text: string, autoSteerWhenQueued = false) =>
+          task.harness.sendCommand({
+            commandName: TaskCommandName.SendMessage,
+            data: { text, visibleInTranscript: true, autoSteerWhenQueued },
+          });
+        const queuedTexts = () =>
+          task.harness.getQueuedMessageSnapshots().map(({ text }) => text);
+        try {
+          if (role === 'explore') {
+            await task.client.emit({
+              type: 'message.part.updated',
+              properties: {
+                part: {
+                  id: 'prt_task_1',
+                  sessionID: 'ses_1',
+                  messageID: 'msg_1',
+                  type: 'tool',
+                  tool: 'task',
+                  callID: 'call_task_1',
+                  state: {
+                    status: 'running',
+                    input: {
+                      description: 'Explore',
+                      prompt: 'Inspect.',
+                      subagent_type: 'explore',
+                    },
+                    metadata: { sessionId: 'ses_child_1' },
+                  },
+                },
+              },
+            });
+          }
+          send('first');
+          send('second');
+          await vi.waitFor(() => {
+            expect(queuedTexts()).toEqual(['first', 'second']);
+          });
+
+          await task.client.emit({
+            type: 'session.error',
+            properties: {
+              sessionID: role === 'explore' ? 'ses_child_1' : 'ses_1',
+              error: REJECTED_KEY_ERROR,
+            },
+          });
+          await task.client.emit({
+            type: 'session.status',
+            properties: { sessionID: 'ses_1', status: { type: 'idle' } },
+          });
+          await task.client.emit({
+            type: 'session.idle',
+            properties: { sessionID: 'ses_1' },
+          });
+          await task.emitError(REJECTED_KEY_ERROR);
+          const abortsForSwitch = task.client.abort.mock.calls.length;
+          send('third');
+          send('urgent', true);
+          await vi.waitFor(() => {
+            expect(queuedTexts()).toEqual([
+              'urgent',
+              'first',
+              'second',
+              'third',
+            ]);
+          });
+
+          expect(task.requests).toEqual([expect.objectContaining({ role })]);
+          expect(task.client.promptAsync).toHaveBeenCalledTimes(1);
+          expect(task.client.abort).toHaveBeenCalledTimes(abortsForSwitch);
+          expect(task.eventNames).not.toContain(TaskEventName.TaskCompleted);
+          expect(task.eventNames).not.toContain(TaskEventName.TaskAborted);
+        } finally {
+          task.harness.dispose();
+        }
+      },
+    );
+  });
+
+  describe('subagents', () => {
+    async function startExploreSubagent(
+      resolveNextFallback: NonNullable<
+        ConstructorParameters<
+          typeof OpenCodeServerHarness
+        >[0]['resolveNextFallback']
+      >,
+      triedModels: string[] = [],
+    ) {
+      const { client, harness } = createHarness(undefined, {
+        fallback: {
+          agentFallbacks: {
+            explore: { role: 'explore', activeModelId: MODEL_A },
+          },
+          resolveNextFallback,
+          getTriedModels: (role) => (role === 'explore' ? triedModels : []),
+        },
+      });
+      const requests: unknown[] = [];
+      const taskEvents: TaskEvent[] = [];
+      const envelopes: AcpPersistedEnvelope[] = [];
+      harness.subscribeRuntimePersistedEnvelope((envelope) =>
+        envelopes.push(envelope),
+      );
+      harness.on('modelFallbackRequested', (request) => requests.push(request));
+      harness.subscribe((event) => taskEvents.push(event));
+      await connectHarness(harness, client);
+      harness.sendCommand({
+        commandName: TaskCommandName.StartNewTask,
+        data: { text: 'Delegate.', visibleInTranscript: true },
+      });
+      await vi.waitFor(() => {
+        expect(client.promptAsync).toHaveBeenCalledTimes(1);
+      });
+      await client.emit({
+        type: 'message.part.updated',
+        properties: {
+          part: {
+            id: 'prt_task_1',
+            sessionID: 'ses_1',
+            messageID: 'msg_1',
+            type: 'tool',
+            tool: 'task',
+            callID: 'call_task_1',
+            state: {
+              status: 'running',
+              input: {
+                description: 'Explore the code',
+                prompt: 'Inspect the implementation.',
+                subagent_type: 'explore',
+              },
+              metadata: { sessionId: 'ses_child_1' },
+            },
+          },
+        },
+      });
+
+      const failureRows = () =>
+        envelopes.filter(({ payload }) => 'subagentModelsFailed' in payload);
+
+      return { client, harness, requests, taskEvents, envelopes, failureRows };
+    }
+
+    const SECRET_KEY = `sk-proj-${'a1B2c3D4'.repeat(6)}`;
+    const childFailure = {
+      type: 'session.error',
+      properties: { sessionID: 'ses_child_1', error: REJECTED_KEY_ERROR },
+    };
+
+    it('requests the next fallback for the role once', async () => {
+      const { client, harness, requests } = await startExploreSubagent(() => ({
+        modelId: MODEL_B,
+        reasoningEffort: null,
+      }));
+
+      try {
+        await client.emit(childFailure);
+        await client.emit(childFailure);
+
+        expect(requests).toEqual([
+          {
+            role: 'explore',
+            fromModelId: MODEL_A,
+            toModelId: MODEL_B,
+            toReasoningEffort: null,
+            errorSummary: 'Invalid API key',
+            trigger: 'immediate',
+            sessionId: 'ses_1',
+            agentType: 'explore',
+          },
+        ]);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    const childRetry = (attempt: number) => ({
+      type: 'session.status',
+      properties: {
+        sessionID: 'ses_child_1',
+        status: { type: 'retry', attempt, message: 'Overloaded' },
+      },
+    });
+
+    it('requests the next fallback after three OpenCode retries', async () => {
+      const { client, harness, requests } = await startExploreSubagent(() => ({
+        modelId: MODEL_B,
+        reasoningEffort: null,
+      }));
+      try {
+        await client.emit(childRetry(1));
+        await client.emit(childRetry(2));
+        expect(requests).toEqual([]);
+        await client.emit(childRetry(3));
+        expect(requests).toEqual([
+          expect.objectContaining({ trigger: 'after_retries' }),
+        ]);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it.each([
+      {
+        name: 'switches on a rate limit that OpenCode does not retry',
+        error: {
+          name: 'UnknownError',
+          data: {
+            message:
+              '{"code":429,"message":"Provider returned error","metadata":{"error_type":"rate_limit_exceeded"}}',
+          },
+        },
+        expected: 1,
+      },
+      {
+        name: 'does not switch on an abort',
+        error: { name: 'MessageAbortedError', data: { message: 'Aborted' } },
+        expected: 0,
+      },
+      {
+        name: 'does not switch on a context overflow',
+        error: { name: 'ContextOverflowError', data: { message: 'Too long' } },
+        expected: 0,
+      },
+      {
+        name: 'does not switch on a rejected request',
+        error: {
+          name: 'APIError',
+          data: { message: 'Bad request', statusCode: 400 },
+        },
+        expected: 0,
+      },
+    ])('$name', async ({ error, expected }) => {
+      const { client, harness, requests } = await startExploreSubagent(() => ({
+        modelId: MODEL_B,
+        reasoningEffort: null,
+      }));
+      try {
+        const event = {
+          type: 'session.error',
+          properties: { sessionID: 'ses_child_1', error },
+        };
+        await client.emit(event);
+        await client.emit(event);
+        expect(requests).toHaveLength(expected);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it('ends only the delegation when its last model keeps failing', async () => {
+      const { client, harness, requests, taskEvents, failureRows } =
+        await startExploreSubagent(() => null, [MODEL_B, MODEL_A]);
+      try {
+        await client.emit(childRetry(1));
+        await client.emit(childRetry(2));
+        expect(client.abort).not.toHaveBeenCalled();
+        expect(failureRows()).toEqual([]);
+
+        await client.emit(childRetry(3));
+        await client.emit(childRetry(4));
+        expect(requests).toEqual([]);
+        expect(failureRows()).toHaveLength(1);
+        expect(client.abort).toHaveBeenCalledTimes(1);
+        expect(client.abort).toHaveBeenCalledWith(
+          expect.objectContaining({ sessionId: 'ses_child_1' }),
+        );
+
+        client.message.mockResolvedValue(createFinalAssistantMessage());
+        client.messages.mockResolvedValue([createFinalAssistantMessage()]);
+        await client.emit({
+          type: 'session.idle',
+          properties: { sessionID: 'ses_1' },
+        });
+        const eventNames = taskEvents.map(({ eventName }) => eventName);
+        expect(eventNames).toContain(TaskEventName.TaskCompleted);
+        expect(eventNames).not.toContain(TaskEventName.TaskAborted);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it('leaves the parent turn running when no fallback is left', async () => {
+      const { client, harness, requests, taskEvents } =
+        await startExploreSubagent(() => null);
+
+      try {
+        await client.emit(childFailure);
+
+        expect(requests).toEqual([]);
+        expect(client.abort).not.toHaveBeenCalled();
+        expect(
+          taskEvents.some(
+            (event) => event.eventName === TaskEventName.TaskAborted,
+          ),
+        ).toBe(false);
+
+        client.message.mockResolvedValue(createFinalAssistantMessage());
+        client.messages.mockResolvedValue([createFinalAssistantMessage()]);
+        await client.emit({
+          type: 'session.idle',
+          properties: { sessionID: 'ses_1' },
+        });
+        expect(
+          taskEvents.some(
+            (event) => event.eventName === TaskEventName.TaskCompleted,
+          ),
+        ).toBe(true);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it('names the tried models once when a subagent has no fallback left', async () => {
+      const { client, harness, taskEvents, envelopes, failureRows } =
+        await startExploreSubagent(() => null, [MODEL_B, MODEL_A]);
+
+      try {
+        await client.emit(childFailure);
+        await client.emit(childFailure);
+
+        const failure = {
+          agentType: 'explore',
+          errorSummary: 'Invalid API key',
+          modelsTried: [MODEL_B, MODEL_A],
+        };
+        expect(failureRows()).toEqual([
+          expect.objectContaining({
+            eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+            role: 'assistant',
+            metadata: expect.objectContaining({
+              sessionId: 'ses_1',
+              subagentModelsFailed: failure,
+            }),
+            payload: expect.objectContaining({
+              text: `The explore subagent failed. Models tried: ${MODEL_B}, ${MODEL_A}.`,
+              subagentModelsFailed: failure,
+            }),
+          }),
+        ]);
+        // That key would notify the source thread and end the task.
+        expect(
+          envelopes.some(
+            ({ payload }) => TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY in payload,
+          ),
+        ).toBe(false);
+        expect(client.abort).not.toHaveBeenCalled();
+        expect(
+          taskEvents.some(
+            (event) =>
+              event.eventName === TaskEventName.TaskAborted ||
+              event.eventName === TaskEventName.Message,
+          ),
+        ).toBe(false);
+
+        client.message.mockResolvedValue(createFinalAssistantMessage());
+        client.messages.mockResolvedValue([createFinalAssistantMessage()]);
+        await client.emit({
+          type: 'session.idle',
+          properties: { sessionID: 'ses_1' },
+        });
+        expect(
+          taskEvents.some(
+            (event) => event.eventName === TaskEventName.TaskCompleted,
+          ),
+        ).toBe(true);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it.each([
+      {
+        name: 'redacts a credential',
+        message: `Invalid API key ${SECRET_KEY}`,
+        expected: /^Invalid API key (?!.*sk-proj-)/,
+      },
+      {
+        name: 'replaces a message with an internal URL',
+        message: `Invalid key ${SECRET_KEY} for https://u:p@internal.test/v1`,
+        expected: /^The provider returned an error\.$/,
+      },
+    ])('$name in the failed subagent row', async ({ message, expected }) => {
+      const { client, harness, envelopes, failureRows } =
+        await startExploreSubagent(() => null, [MODEL_B, MODEL_A]);
+
+      try {
+        await client.emit({
+          type: 'session.error',
+          properties: {
+            sessionID: 'ses_child_1',
+            error: { name: 'APIError', data: { message, statusCode: 401 } },
+          },
+        });
+
+        expect(failureRows()).toHaveLength(1);
+        expect(failureRows()[0]!.payload).toMatchObject({
+          subagentModelsFailed: {
+            errorSummary: expect.stringMatching(expected),
+          },
+        });
+        expect(JSON.stringify(envelopes)).not.toContain(SECRET_KEY);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it.each([
+      {
+        name: 'only one model was tried',
+        tried: [MODEL_A],
+        error: REJECTED_KEY_ERROR,
+      },
+      {
+        name: 'the subagent was aborted',
+        tried: [MODEL_B, MODEL_A],
+        error: { name: 'MessageAbortedError', data: { message: 'Aborted' } },
+      },
+      {
+        name: 'the subagent can continue after compaction',
+        tried: [MODEL_B, MODEL_A],
+        error: {
+          name: 'ContextOverflowError',
+          data: { message: 'Input exceeds the context window.' },
+        },
+      },
+    ])('adds no failure row when $name', async ({ tried, error }) => {
+      const { client, harness, failureRows } = await startExploreSubagent(
+        () => null,
+        tried,
+      );
+
+      try {
+        await client.emit({
+          type: 'session.error',
+          properties: { sessionID: 'ses_child_1', error },
+        });
+
+        expect(failureRows()).toEqual([]);
+      } finally {
+        harness.dispose();
+      }
+    });
+
+    it('adds no failure row while a switch is pending or a retry is running', async () => {
+      const next = { modelId: MODEL_B, reasoningEffort: null };
+      const switching = await startExploreSubagent(
+        () => next,
+        [MODEL_B, MODEL_A],
+      );
+      const retrying = await startExploreSubagent(
+        () => null,
+        [MODEL_B, MODEL_A],
+      );
+
+      try {
+        await switching.client.emit(childFailure);
+        await switching.client.emit(childFailure);
+        expect(switching.requests).toHaveLength(1);
+        expect(switching.failureRows()).toEqual([]);
+
+        await retrying.client.emit({
+          type: 'session.status',
+          properties: {
+            sessionID: 'ses_child_1',
+            status: { type: 'retry', attempt: 2, message: 'Overloaded' },
+          },
+        });
+        expect(retrying.failureRows()).toEqual([]);
+      } finally {
+        switching.harness.dispose();
+        retrying.harness.dispose();
+      }
+    });
   });
 });

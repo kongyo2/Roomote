@@ -25,11 +25,13 @@ import {
   ROOMOTE_INFERENCE_API_KEY_ENV_VAR_NAME,
   ROOMOTE_INFERENCE_PROVIDER_ID,
   resolveSetupModelProviderIdFromModel,
+  serializeModelFallbackChain,
   TASK_MODEL_ROLE_DESCRIPTORS,
   TASK_MODEL_ROLES,
   TASK_MODEL_CONTEXT_WINDOWS_ENV_VAR_NAME,
   TASK_MODEL_COSTS_ENV_VAR_NAME,
   XAI_OPENCODE_PROVIDER_ID,
+  type ModelFallbackEntry,
   type TaskModelRole,
   type TaskModelOption,
   type CodingModelRoutingRule,
@@ -530,33 +532,28 @@ async function resolveModelRuntimeEnv(
   );
   const resolvedFallbacks = Object.fromEntries(
     TASK_MODEL_ROLES.map((role) => {
-      const fallback = modelFallbackConfig.enabled
-        ? modelFallbackConfig.roles[role]
-        : undefined;
-      const modelId = fallback?.modelId;
-      if (!modelId || !enabledCatalogModelIds.has(modelId)) {
-        return [role, undefined];
-      }
-      const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
+      const { defaultReasoningEffort } = TASK_MODEL_ROLE_DESCRIPTORS[role];
+      const fallbacks = modelFallbackConfig.enabled
+        ? (modelFallbackConfig.roles[role] ?? [])
+        : [];
       return [
         role,
-        {
-          modelId,
-          reasoningEffort:
-            fallback.reasoningEffort ??
-            (modelSupportsReasoning(modelId)
-              ? descriptor.defaultReasoningEffort
-              : undefined),
-        },
+        fallbacks
+          .filter(({ modelId }) => enabledCatalogModelIds.has(modelId))
+          .map(({ modelId, reasoningEffort }) => ({
+            modelId,
+            reasoningEffort:
+              reasoningEffort ??
+              (modelSupportsReasoning(modelId) ? defaultReasoningEffort : null),
+          })),
       ];
     }),
-  ) as Record<
-    TaskModelRole,
-    { modelId: string; reasoningEffort?: string } | undefined
-  >;
+  ) as Record<TaskModelRole, ModelFallbackEntry[]>;
   const configuredRoomoteModelEnvKeys =
     normalizeConfiguredValue(runtimeEnv.R_MODEL_ENV_KEYS) ??
     normalizeConfiguredValue(persistedEnvVars.R_MODEL_ENV_KEYS);
+  // Every fallback counts as a role model: a runtime can switch to any of them,
+  // so each needs its provider credentials, protocol, and subscription access.
   const resolvedRoleModels = [
     ...TASK_MODEL_ROLES.filter(
       (role) =>
@@ -565,7 +562,7 @@ async function resolveModelRuntimeEnv(
     ...TASK_MODEL_ROLES.filter(
       (role) =>
         !inferenceGateway || TASK_MODEL_ROLE_DESCRIPTORS[role].includeInSandbox,
-    ).map((role) => resolvedFallbacks[role]?.modelId),
+    ).flatMap((role) => resolvedFallbacks[role].map(({ modelId }) => modelId)),
   ];
   const providerKeyNames = resolveProviderKeyNames({
     runtimeRoomoteModelEnvKeys: configuredRoomoteModelEnvKeys,
@@ -775,6 +772,8 @@ async function resolveModelRuntimeEnv(
       if (inferenceGateway && !descriptor.includeInSandbox) {
         return [];
       }
+      const fallbacks = resolvedFallbacks[role];
+      const [firstFallback] = fallbacks;
 
       return [
         ...(resolvedModels[role]
@@ -783,17 +782,27 @@ async function resolveModelRuntimeEnv(
         ...(resolvedReasoningEfforts[role]
           ? [[descriptor.reasoningEnvVar, resolvedReasoningEfforts[role]]]
           : []),
-        ...(resolvedFallbacks[role]
+        ...(firstFallback
           ? [
-              [descriptor.fallbackModelEnvVar, resolvedFallbacks[role].modelId],
-              ...(resolvedFallbacks[role].reasoningEffort
+              [descriptor.fallbackModelEnvVar, firstFallback.modelId],
+              ...(firstFallback.reasoningEffort
                 ? [
                     [
                       descriptor.fallbackReasoningEnvVar,
-                      resolvedFallbacks[role].reasoningEffort,
+                      firstFallback.reasoningEffort,
                     ],
                   ]
                 : []),
+            ]
+          : []),
+        // A single fallback is fully described by the two variables above,
+        // which are all that workers of the previous release read.
+        ...(fallbacks.length > 1
+          ? [
+              [
+                descriptor.fallbackChainEnvVar,
+                serializeModelFallbackChain(fallbacks),
+              ],
             ]
           : []),
       ];

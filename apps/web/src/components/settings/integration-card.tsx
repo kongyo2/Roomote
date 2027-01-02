@@ -102,7 +102,7 @@ function IntegrationCard({ item }: { item: IntegrationItem }) {
   return (
     <Card
       id={`integration-${item.id}`}
-      className={`h-full gap-3 ${item.highlighted ? 'border-accent-foreground ring-2 ring-primary/50 bg-primary/5' : ''}`}
+      className={`h-full gap-3 ${item.highlighted ? 'border-primary bg-selected' : ''}`}
       data-highlighted={item.highlighted ? 'true' : undefined}
     >
       <CardHeader>
@@ -289,7 +289,7 @@ export function IntegrationListRow({
         id={`integration-${item.id}`}
         role="row"
         data-highlighted={item.highlighted ? 'true' : undefined}
-        className={`grid grid-cols-[1rem_minmax(0,1fr)_auto] gap-x-2 gap-y-1 px-2 py-1.5 md:items-center md:gap-4 md:px-4 md:py-3 ${stackDescription ? 'md:grid-cols-[1rem_minmax(0,1fr)_7rem]' : 'md:grid-cols-[1rem_minmax(0,4fr)_minmax(0,6fr)_7rem]'} ${item.highlighted ? 'bg-primary/5 ring-1 ring-inset ring-primary/40' : ''}`}
+        className={`grid grid-cols-[1rem_minmax(0,1fr)_auto] gap-x-2 gap-y-1 px-2 py-1.5 md:items-center md:gap-4 md:px-4 md:py-3 ${stackDescription ? 'md:grid-cols-[1rem_minmax(0,1fr)_7rem]' : 'md:grid-cols-[1rem_minmax(0,4fr)_minmax(0,6fr)_7rem]'} ${item.highlighted ? 'bg-selected ring-1 ring-inset ring-primary' : ''}`}
       >
         <div role="cell" className="col-start-1 row-start-1 pt-0.5 md:pt-0">
           <div className="flex size-4 items-center justify-center">
@@ -312,7 +312,7 @@ export function IntegrationListRow({
             </div>
           ) : null}
           {stackDescription ? (
-            <p className="text-sm font-normal text-muted-foreground/80">
+            <p className="text-sm font-normal text-muted-foreground">
               {item.description}
             </p>
           ) : null}
@@ -320,7 +320,7 @@ export function IntegrationListRow({
         {!stackDescription ? (
           <div
             role="cell"
-            className="col-span-2 col-start-2 row-start-2 min-w-0 text-sm text-muted-foreground/80 md:col-span-1 md:col-start-3 md:row-start-1"
+            className="col-span-2 col-start-2 row-start-2 min-w-0 text-sm text-muted-foreground md:col-span-1 md:col-start-3 md:row-start-1"
           >
             {showStatusInDescription ? (
               item.status ? (

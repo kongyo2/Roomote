@@ -1279,33 +1279,6 @@ describe('SessionWorkspace', () => {
     expect(await screen.findByLabelText('Full task task-1')).toBeVisible();
   });
 
-  it('limits focus dimming to the Session and task conversations', async () => {
-    renderWorkspace({
-      isMobile: false,
-      workspaceWidth: 1280,
-      sessionOverride: { tasks: [singleTask, secondTask] },
-    });
-
-    expect(
-      screen
-        .getByText('Session transcript')
-        .closest('[data-slot=resizable-panel]'),
-    ).toHaveAttribute('data-dim-when-unfocused', 'true');
-    expect(
-      (await screen.findByLabelText('Full task task-1')).closest(
-        '[data-slot=resizable-panel]',
-      ),
-    ).toHaveAttribute('data-dim-when-unfocused', 'true');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Session info' }));
-
-    expect(
-      screen
-        .getByRole('heading', { name: 'Session Info' })
-        .closest('[data-slot=resizable-panel]'),
-    ).not.toHaveAttribute('data-dim-when-unfocused');
-  });
-
   it('keeps multi-task sessions on the transcript below xl widths', () => {
     renderWorkspace({
       isMobile: false,

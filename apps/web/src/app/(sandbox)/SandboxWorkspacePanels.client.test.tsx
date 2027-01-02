@@ -139,55 +139,31 @@ describe('ResponsiveWorkspacePanels', () => {
     expect(getAllByRole('separator')).toHaveLength(3);
   });
 
-  it('marks only selected conversation panels for focus dimming', () => {
+  it('keeps every panel at full strength while one of them has focus', () => {
     useMediaQueryMock.mockReturnValue(true);
 
-    const { getByText } = render(
+    const { container, getByRole } = render(
       <ResponsiveWorkspacePanels
         isPanelOpen
-        main={<div>Main conversation</div>}
+        main={<input aria-label="Message session" />}
         panel={<div>Task conversation</div>}
         panelId="task"
         mainMinSize={10}
-        dimUnfocusedPanelIds={['main', 'task']}
-        additionalPanels={[
-          { id: 'logs', content: <div>Logs</div> },
-          { id: 'artifacts', content: <div>Artifacts</div> },
-        ]}
+        additionalPanels={[{ id: 'logs', content: <div>Logs</div> }]}
       />,
     );
 
-    expect(
-      getByText('Main conversation').closest('[data-slot=resizable-panel]'),
-    ).toHaveAttribute('data-dim-when-unfocused', 'true');
-    expect(
-      getByText('Task conversation').closest('[data-slot=resizable-panel]'),
-    ).toHaveAttribute('data-dim-when-unfocused', 'true');
-    expect(
-      getByText('Logs').closest('[data-slot=resizable-panel]'),
-    ).not.toHaveAttribute('data-dim-when-unfocused');
-    expect(
-      getByText('Artifacts').closest('[data-slot=resizable-panel]'),
-    ).not.toHaveAttribute('data-dim-when-unfocused');
-  });
+    act(() => getByRole('textbox').focus());
 
-  it('keeps Task utility panels outside focus dimming', () => {
-    useMediaQueryMock.mockReturnValue(true);
+    const group = container.querySelector('[data-slot=resizable-panel-group]');
+    const panels = container.querySelectorAll('[data-slot=resizable-panel]');
 
-    const { getByText } = render(
-      <ResponsiveWorkspacePanels
-        isPanelOpen
-        main={<div>Task transcript</div>}
-        panel={<div>Task utility panel</div>}
-      />,
-    );
-
-    expect(
-      getByText('Task transcript').closest('[data-slot=resizable-panel]'),
-    ).not.toHaveAttribute('data-dim-when-unfocused');
-    expect(
-      getByText('Task utility panel').closest('[data-slot=resizable-panel]'),
-    ).not.toHaveAttribute('data-dim-when-unfocused');
+    expect(group).not.toBeNull();
+    expect(panels).toHaveLength(3);
+    // Fading a panel takes its muted text below the readable contrast.
+    for (const element of [group!, ...panels]) {
+      expect(element.className).not.toContain('opacity');
+    }
   });
 
   it('preserves the resizable group when the visible panel set changes', () => {

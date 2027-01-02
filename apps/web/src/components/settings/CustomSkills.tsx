@@ -1049,7 +1049,7 @@ export function CustomSkills({
                 href="https://skills.sh"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary hover:underline"
+                className="text-secondary-foreground hover:text-foreground hover:underline"
               >
                 Vercel Marketplace
                 <SquareArrowOutUpRight className="ml-1 inline size-3" />

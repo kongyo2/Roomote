@@ -42,6 +42,7 @@ vi.mock('@dnd-kit/core', async () => {
       testState.dndProps = props;
       return children;
     },
+    DragOverlay: ({ children }: { children: ReactNode }) => children,
     KeyboardCode: {
       Down: 'ArrowDown',
       Right: 'ArrowRight',
@@ -117,6 +118,7 @@ vi.mock('motion/react', async () => {
   };
 });
 
+import { SessionSelectionLink } from '@/components/sessions/SessionSelection';
 import {
   SessionBoard,
   SessionBoardCard,
@@ -167,6 +169,7 @@ function activeDragEvent() {
           column: 'active',
           canManage: true,
           title: 'Build the board',
+          preview: <p>Card preview</p>,
         },
       },
     },
@@ -224,6 +227,123 @@ describe('SessionBoard drag interaction', () => {
         name: 'Move Already done to another status',
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it('starts a drag on the link that covers the card', () => {
+    render(
+      <SessionBoard>
+        <SessionBoardColumn column="active" label="active" count={1}>
+          <SessionBoardCard
+            sessionId="session-active"
+            column="active"
+            title="Build the board"
+            canManage
+          >
+            <SessionSelectionLink
+              sessionId="session-active"
+              title="Build the board"
+              canManage
+              href="/sessions/session-active"
+              className="absolute inset-0"
+            >
+              Build the board
+            </SessionSelectionLink>
+          </SessionBoardCard>
+        </SessionBoardColumn>
+      </SessionBoard>,
+    );
+
+    const link = screen.getByRole('link', { name: 'Build the board' });
+    fireEvent.mouseDown(link);
+    expect(testState.dragListener).toHaveBeenCalledOnce();
+    // false: the default action, dragging the link itself, was prevented.
+    expect(fireEvent.dragStart(link)).toBe(false);
+  });
+
+  it('does not open a session with the click that ends a pointer drag', () => {
+    vi.useFakeTimers();
+    try {
+      renderInteractionBoard();
+      const event = activeDragEvent();
+      const link = screen.getByRole('link', { name: 'Build the board' });
+
+      act(() =>
+        testState.dndProps?.onDragStart?.({
+          ...event,
+          activatorEvent: new MouseEvent('mousedown'),
+        }),
+      );
+      fireEvent.mouseUp(link);
+      act(() => testState.dndProps?.onDragEnd?.({ ...event, over: null }));
+      const click = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+      });
+      link.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+
+      vi.advanceTimersByTime(50);
+      const probe = vi.fn((clickEvent: Event) => {
+        expect(clickEvent.defaultPrevented).toBe(false);
+        clickEvent.preventDefault();
+      });
+      window.addEventListener('click', probe, { capture: true, once: true });
+      fireEvent.click(link);
+      expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not open a session when the button is released after a cancelled drag', () => {
+    vi.useFakeTimers();
+    try {
+      renderInteractionBoard();
+      const event = activeDragEvent();
+      const link = screen.getByRole('link', { name: 'Build the board' });
+      const startAndCancel = () => {
+        act(() =>
+          testState.dndProps?.onDragStart?.({
+            ...event,
+            activatorEvent: new MouseEvent('mousedown'),
+          }),
+        );
+        act(() => testState.dndProps?.onDragCancel?.(event));
+      };
+      const clickIsPrevented = () => {
+        let prevented = false;
+        window.addEventListener(
+          'click',
+          (clickEvent) => {
+            prevented = clickEvent.defaultPrevented;
+            clickEvent.preventDefault();
+          },
+          { capture: true, once: true },
+        );
+        fireEvent.click(link);
+        return prevented;
+      };
+
+      startAndCancel();
+      vi.advanceTimersByTime(300);
+      fireEvent.mouseUp(link);
+      expect(clickIsPrevented()).toBe(true);
+      expect(clickIsPrevented()).toBe(false);
+
+      // Released outside the card: no click follows, and the next one works.
+      startAndCancel();
+      fireEvent.mouseUp(document.body);
+      vi.advanceTimersByTime(50);
+      expect(clickIsPrevented()).toBe(false);
+
+      // The release was never seen: the next press ends the guard.
+      startAndCancel();
+      fireEvent.pointerDown(link);
+      fireEvent.mouseUp(link);
+      expect(clickIsPrevented()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('places the count after the title and toggles the shared status filter', () => {
@@ -314,6 +434,20 @@ describe('SessionBoard drag interaction', () => {
       sessionId: 'session-active',
       status: 'done',
     });
+  });
+
+  it('shows the dragged card outside the scrolling columns', () => {
+    const { container } = renderInteractionBoard();
+    const event = activeDragEvent();
+
+    act(() => testState.dndProps?.onDragStart?.(event));
+    const overlay = document.querySelector('[data-session-board-drag-overlay]');
+    expect(overlay).toHaveTextContent('Card preview');
+    expect(overlay).toHaveAttribute('aria-hidden', 'true');
+    expect(container).not.toContainElement(overlay as HTMLElement);
+
+    act(() => testState.dndProps?.onDragCancel?.(event));
+    expect(screen.queryByText('Card preview')).not.toBeInTheDocument();
   });
 
   it('cancels without changing the authoritative card or mutation state', () => {

@@ -8,7 +8,7 @@ export function TaskCardSkeleton({ count = 6 }: TaskCardSkeletonProps) {
   const titleWidths = ['50%', '45%', '40%', '35%'] as const;
 
   return (
-    <div className="w-full divide-y divide-card">
+    <div className="w-full divide-y divide-border">
       {Array.from({ length: count }).map((_, i) => {
         const titleWidth = titleWidths[i % titleWidths.length];
 

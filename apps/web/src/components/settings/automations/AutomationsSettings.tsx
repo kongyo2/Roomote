@@ -42,7 +42,6 @@ import {
   type TaskTrigger,
   type TriggerableBackgroundAutomationKey,
 } from '@roomote/types';
-import { GitMergeIcon } from '@primer/octicons-react';
 
 import { useConnectSlack } from '@/hooks/slack';
 import { formatDistanceToNowCompact } from '@/lib/formatters';
@@ -106,8 +105,6 @@ import {
   BrandIcon,
   Button,
   Calendar,
-  Card,
-  CardHeader,
   ChartColumnIncreasing,
   Check,
   CircleAlert,
@@ -118,6 +115,7 @@ import {
   DialogHeader,
   DialogTitle,
   GitMergeConflict,
+  GitMerge,
   GitPullRequest,
   Info,
   Input,
@@ -583,7 +581,7 @@ const AUTOMATION_DEFINITIONS: Record<AutomationId, AutomationDefinition> = {
     category: 'communication',
   },
   announcer: {
-    ...getAutomationDefinition('announcer', 'announcer', GitMergeIcon),
+    ...getAutomationDefinition('announcer', 'announcer', GitMerge),
     category: 'communication',
   },
   platformIssueAlerts: {
@@ -744,13 +742,13 @@ function asDate(value: Date | string | null | undefined): Date | null {
 function getAutomationRunStatusClasses(state: TaskState) {
   switch (state) {
     case 'failed':
-      return 'border-destructive/30 bg-destructive/10 text-destructive';
+      return 'border-transparent bg-destructive-soft text-destructive';
     case 'completed':
-      return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+      return 'border-transparent bg-success-soft text-success';
     case 'active':
-      return 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300';
+      return 'border-transparent bg-info-soft text-info';
     case 'canceled':
-      return 'border-border bg-muted text-muted-foreground';
+      return 'border-transparent bg-muted text-muted-foreground';
   }
 }
 
@@ -1184,24 +1182,15 @@ function shouldShowChannelAutoStartWarning(params: {
 
 function LoadingSkeleton() {
   return (
-    <div
-      className="grid gap-4 md:grid-cols-2"
-      data-testid="built-in-automations-skeleton"
-    >
-      <Skeleton className="col-span-full h-5 w-20" />
+    <div data-testid="built-in-automations-skeleton">
       {Array.from({ length: 4 }).map((_, index) => (
-        <Card key={index} className="gap-0 overflow-hidden py-4">
-          <CardHeader className="p-0">
-            <div className="flex items-start gap-3">
-              <Skeleton className="mt-1 size-3 rounded-md" />
-              <Skeleton className="mt-1 size-8 rounded-sm" />
-              <div className="min-w-0 flex-1 space-y-2">
-                <Skeleton className="h-5 w-48" />
-                <Skeleton className="h-4 w-full max-w-xl" />
-              </div>
-            </div>
-          </CardHeader>
-        </Card>
+        <div key={index} className="flex items-start gap-3 px-4 py-3">
+          <Skeleton className="mt-0.5 h-5 w-9 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-3 w-full max-w-lg" />
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -1763,7 +1752,6 @@ function AutomationCard({
             checked={iconEnabled}
             disabled={disabled || togglePending}
             aria-busy={togglePending || undefined}
-            className="border-border data-[state=unchecked]:bg-muted"
             aria-label={`${iconEnabled ? 'Disable' : 'Enable'} ${automation.label}`}
             onCheckedChange={(enabled) =>
               automationList.onToggle(automation.id, enabled)

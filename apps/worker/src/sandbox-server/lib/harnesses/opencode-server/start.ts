@@ -3,7 +3,11 @@ import net from 'node:net';
 
 import { execa, type ResultPromise } from 'execa';
 
-import type { ReasoningEffort, TaskModelRole } from '@roomote/types';
+import type {
+  ModelFallbackEntry,
+  ReasoningEffort,
+  TaskModelRole,
+} from '@roomote/types';
 import { sdk } from '@roomote/sdk/client';
 
 import type { HarnessLogger } from '../../../../logging';
@@ -34,8 +38,6 @@ interface StartOpenCodeServerHarnessOptions {
   initialSessionId?: string;
   modelOverride?: string;
   reasoningEffortOverride?: ReasoningEffort;
-  fallbackModel?: string;
-  fallbackReasoningEffort?: ReasoningEffort;
   fallbackRole?: TaskModelRole;
   activeModelId?: string;
   agentFallbacks?: Partial<
@@ -44,11 +46,19 @@ interface StartOpenCodeServerHarnessOptions {
       {
         role: TaskModelRole;
         activeModelId: string;
-        fallbackModel: string;
-        fallbackReasoningEffort?: ReasoningEffort;
       }
     >
   >;
+  /**
+   * Picks the model a role continues on after its active model failed, or null
+   * when none is left for the current request.
+   */
+  resolveNextFallback?: (
+    role: TaskModelRole,
+    activeModelId: string,
+  ) => ModelFallbackEntry | null;
+  /** Lists the models a role used in the current request, active one last. */
+  getTriedModels?: (role: TaskModelRole, activeModelId: string) => string[];
   developerInstructionsContent?: string;
   /**
    * Invoked when the OpenCode server subprocess exits while the task was not
@@ -166,11 +176,11 @@ export async function startOpenCodeServerHarness({
   initialSessionId,
   modelOverride,
   reasoningEffortOverride,
-  fallbackModel,
-  fallbackReasoningEffort,
   fallbackRole,
   activeModelId,
   agentFallbacks,
+  resolveNextFallback,
+  getTriedModels,
   developerInstructionsContent,
   onUnexpectedExit,
   onDiagnostic,
@@ -361,11 +371,11 @@ export async function startOpenCodeServerHarness({
       initialSessionId,
       model,
       preserveSavedSessionModel: !modelOverrideApplied,
-      fallbackModel,
-      fallbackReasoningEffort,
       fallbackRole,
       activeModelId,
       agentFallbacks,
+      resolveNextFallback,
+      getTriedModels,
       onSafetyStop: async (reason, details) => {
         const runId = Number(
           runtimeEnv.ROOMOTE_TASK_RUN_ID ?? process.env.ROOMOTE_TASK_RUN_ID,

@@ -2183,6 +2183,24 @@ describe('generateOpenCodeConfig provider support', () => {
     });
   });
 
+  it('promotes the next enabled fallback when the first one is disabled', () => {
+    const runtimeEnv: Record<string, string> = {
+      R_MODEL: 'openrouter/openai/gpt-5.6-terra',
+      R_MODEL_FALLBACK: 'mistral/mistral-large-latest',
+      R_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+      R_MODEL_FALLBACK_CHAIN: JSON.stringify([
+        { modelId: 'mistral/mistral-large-latest', reasoningEffort: 'high' },
+        { modelId: 'openrouter/z-ai/glm-5.2', reasoningEffort: 'low' },
+      ]),
+    };
+
+    generateOpenCodeConfig({ homeDir: createHomeDir(), runtimeEnv });
+
+    expect(runtimeEnv.R_MODEL_FALLBACK).toBe('openrouter/z-ai/glm-5.2');
+    expect(runtimeEnv.R_MODEL_FALLBACK_REASONING_EFFORT).toBe('low');
+    expect(runtimeEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
+  });
+
   it('strips disabled-provider credentials and removes a stale Vertex file', () => {
     const homeDir = createHomeDir();
     const credentialsPath = join(

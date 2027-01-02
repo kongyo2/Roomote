@@ -289,7 +289,8 @@ function LiveContentInner({
                     </>
                   }
                 />
-                <div className="mx-auto w-full overflow-clip rounded-t-md bg-card @[56rem]:rounded-t-lg transition-[background-color,border-color,outline-width] border-2 border-background rounded-b-3xl outline-0 outline-offset-[-2px] outline-accent-foreground has-[textarea:focus]:outline-2">
+                {/* The stack renders nothing while a task boots: no empty frame then. */}
+                <div className="composer-frame empty:hidden mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[58rem] shrink-0">
                   <PendingUserInputRequestStateProvider taskId={session.taskId}>
                     <TaskInputStack
                       session={session}

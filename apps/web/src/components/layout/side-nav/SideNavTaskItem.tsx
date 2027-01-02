@@ -88,7 +88,7 @@ export const SideNavTaskItem = ({
       <HoverCard openDelay={120} closeDelay={180}>
         <HoverCardTrigger asChild>
           <div
-            className="ph-no-capture relative w-full"
+            className="ph-no-capture group/task relative w-full"
             onPointerOver={() => setIsExpandedRowActionVisible(true)}
             onPointerOut={(event) => {
               const nextTarget = event.relatedTarget as Node | null;
@@ -109,23 +109,17 @@ export const SideNavTaskItem = ({
             <Link
               href={`/task/${task.id}`}
               aria-label={taskTitle}
+              aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'flex min-h-10 w-full items-center rounded-lg transition-all',
+                'flex focus-inset min-h-10 w-full items-center rounded-xl transition-all',
                 showsExpandedSpinner && 'gap-2',
                 isActive
-                  ? 'px-2 bg-foreground text-accent-bright-foreground dark:bg-accent-foreground dark:text-card'
-                  : 'px-0 text-muted-foreground hover:text-accent-foreground',
+                  ? 'selected-nav px-2 font-semibold'
+                  : 'px-2 font-medium text-muted-foreground group-hover/task:bg-sidebar-accent group-hover/task:text-foreground',
               )}
             >
-              {showsExpandedSpinner ? (
-                <Spinner
-                  className={cn(
-                    'size-4 shrink-0 animate-spin',
-                    isActive && 'border-current/30 border-t-current',
-                  )}
-                />
-              ) : null}
-              <span className="min-w-0 flex-1 line-clamp-1 text-sm font-medium leading-5 wrap-break-word">
+              {showsExpandedSpinner ? <Spinner className="text-info" /> : null}
+              <span className="min-w-0 flex-1 line-clamp-1 text-sm leading-5 wrap-break-word">
                 {taskTitle}
               </span>
             </Link>
@@ -134,11 +128,11 @@ export const SideNavTaskItem = ({
               data-task-pin-overlay
               aria-hidden="true"
               className={cn(
-                'pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center rounded-r-2xl pr-1 pl-8 opacity-0 transition-opacity duration-150',
+                'pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center rounded-r-xl pr-1 pl-8 opacity-0 transition-opacity duration-150',
                 isExpandedRowActionVisible && 'opacity-100',
                 isActive
-                  ? 'bg-gradient-to-l from-foreground via-foreground/95 to-transparent dark:from-accent-foreground dark:via-accent-foreground/95'
-                  : 'bg-gradient-to-l from-card via-card/95 to-transparent',
+                  ? 'bg-gradient-to-l from-sidebar-primary via-sidebar-primary/95 to-transparent'
+                  : 'bg-gradient-to-l from-sidebar via-sidebar/95 to-transparent group-hover/task:from-sidebar-accent group-hover/task:via-sidebar-accent/95',
               )}
             >
               <span className="size-7" />
@@ -153,12 +147,10 @@ export const SideNavTaskItem = ({
                 'pointer-events-none absolute top-1/2 right-2 z-20 flex size-7 -translate-y-1/2 items-center justify-center rounded-full opacity-0 transition-opacity duration-150 focus-visible:!pointer-events-auto focus-visible:!opacity-100',
                 isExpandedRowActionVisible && 'pointer-events-auto opacity-100',
                 isActive
-                  ? 'bg-card hover:bg-accent-foreground text-foreground dark:bg-background dark:text-foreground dark:hover:text-accent-bright-foreground'
+                  ? 'bg-sidebar-primary text-foreground hover:bg-accent'
                   : 'text-muted-foreground',
-                isExpandedRowActionVisible &&
-                  !isActive &&
-                  'text-accent-foreground',
-                isPinned && 'text-accent-foreground',
+                isExpandedRowActionVisible && !isActive && 'text-foreground',
+                isPinned && 'text-primary',
               )}
               aria-label={isPinned ? 'Unpin task' : 'Pin task'}
               aria-pressed={isPinned}
@@ -216,18 +208,20 @@ export const SideNavTaskItem = ({
         <Link
           href={`/task/${task.id}`}
           aria-label={taskTitle}
+          aria-current={isActive ? 'page' : undefined}
           className={cn(
             'ph-no-capture group relative flex size-11 items-center justify-center',
-            isActive ? 'text-accent-foreground' : 'text-muted-foreground',
+            isActive
+              ? 'text-sidebar-primary-foreground'
+              : 'text-muted-foreground',
           )}
         >
           <span
             className={cn(
-              'relative flex size-10 items-center justify-center rounded-full transition-all',
-              'group-hover:bg-accent group-hover:text-accent-foreground group-hover:scale-110',
+              'relative flex size-10 items-center justify-center rounded-xl transition-all group-hover:scale-110',
               isActive
-                ? 'bg-accent text-accent-foreground'
-                : 'text-muted-foreground',
+                ? 'selected-nav'
+                : 'text-muted-foreground group-hover:bg-sidebar-accent group-hover:text-foreground',
             )}
           >
             {isTaskStartingUp ? (
@@ -243,7 +237,12 @@ export const SideNavTaskItem = ({
                 lastErrorMessage={
                   hasLiveStatus ? liveStatus?.lastErrorMessage : undefined
                 }
-                className="pointer-events-none absolute right-1.5 bottom-1.5 z-10"
+                className={cn(
+                  'pointer-events-none absolute right-1 bottom-1 z-10',
+                  isActive
+                    ? 'bg-sidebar-primary ring-sidebar-primary'
+                    : 'bg-sidebar ring-sidebar',
+                )}
               />
             )}
           </span>
@@ -260,10 +259,7 @@ export const SideNavTaskItem = ({
           <Button
             variant="ghost"
             size="icon"
-            className={cn(
-              'mt-0.5 size-7 shrink-0',
-              isPinned && 'text-accent-foreground',
-            )}
+            className={cn('mt-0.5 size-7 shrink-0', isPinned && 'text-primary')}
             aria-label={isPinned ? 'Unpin task' : 'Pin task'}
             aria-pressed={isPinned}
             disabled={isPinPending}

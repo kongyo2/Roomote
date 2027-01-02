@@ -263,6 +263,73 @@ export function normalizeSetupNewSetupSession(
   };
 }
 
+/**
+ * How the administrator chose to continue first-run setup. `finished` records
+ * that setup was ended explicitly rather than by the guided conversation.
+ */
+export const SETUP_MODES = ['guided', 'manual', 'finished'] as const;
+
+export type SetupMode = (typeof SETUP_MODES)[number];
+
+/**
+ * The stored setup choice. It lives under `setup_mode` in
+ * `deployment_settings.metadata`, not in {@link SetupNewState}: several
+ * writers replace that whole object and could erase a concurrent choice.
+ */
+export type SetupModeChoice = {
+  mode: SetupMode;
+  /** ISO time of the choice. */
+  chosenAt: string;
+  /** The setup session linked when the choice was made, if any. */
+  setupSessionId: string | null;
+};
+
+/**
+ * Parse a persisted setup choice. Returns null when nothing valid is stored,
+ * which means no choice yet or state from before the choice existed.
+ */
+export function normalizeSetupModeChoice(
+  value: unknown,
+): SetupModeChoice | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const mode = SETUP_MODES.find((candidate) => candidate === record.mode);
+  const chosenAt = asIsoTimestamp(record.chosenAt);
+  if (!mode || !chosenAt) {
+    return null;
+  }
+
+  return {
+    mode,
+    chosenAt,
+    setupSessionId: asNonEmptyString(record.setupSessionId),
+  };
+}
+
+/** Where first-run setup currently stands. Always derived, never stored. */
+export type SetupProgressMode = 'choice' | 'guided' | 'manual' | 'completed';
+
+/**
+ * Derive the current setup mode. A live setup session without a stored choice
+ * is guided, so setups started before the choice existed continue unchanged.
+ * Guided setup whose session was deleted returns to the choice.
+ */
+export function resolveSetupProgressMode(input: {
+  setupCompleted: boolean;
+  choice: Pick<SetupModeChoice, 'mode'> | null;
+  hasLiveSetupSession: boolean;
+}): SetupProgressMode {
+  if (input.setupCompleted) {
+    return 'completed';
+  }
+  if (input.choice?.mode === 'manual') {
+    return 'manual';
+  }
+  return input.hasLiveSetupSession ? 'guided' : 'choice';
+}
+
 function asNonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }

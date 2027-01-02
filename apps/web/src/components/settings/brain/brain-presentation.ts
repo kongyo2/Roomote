@@ -5,19 +5,7 @@ import type {
   BrainSourceStatus,
   BrainStatus,
 } from '@/trpc/commands/brain';
-
-/**
- * Same palette and same omission as the analytics charts: chart-6 is the red
- * used for failure, so it never colors a neutral category.
- */
-const NAMESPACE_COLORS = [
-  'var(--color-chart-1)',
-  'var(--color-chart-2)',
-  'var(--color-chart-3)',
-  'var(--color-chart-4)',
-  'var(--color-chart-5)',
-  'var(--color-chart-7)',
-];
+import { getChartCategoryColor } from '@/lib/chart-colors';
 
 /** The catch-all bucket is deliberately colorless: it names nothing. */
 const OTHER_NAMESPACE_COLOR = 'var(--color-muted-foreground)';
@@ -26,15 +14,12 @@ const OTHER_NAMESPACE_COLOR = 'var(--color-muted-foreground)';
  * Color follows the namespace, never its rank: keyed off the registry's
  * stable order rather than the size-sorted chart order, so Slack keeps its
  * hue when it overtakes Meetings, and any second surface (the browse dialog's
- * chips) can reproduce the same colors without reproducing the sort. A hue
- * repeat across the ten namespaces is fine because every segment is labelled.
+ * chips) can reproduce the same colors without reproducing the sort.
  */
 export function brainNamespaceColor(id: string): string {
   const index = BRAIN_NAMESPACES.findIndex((namespace) => namespace.id === id);
 
-  return index === -1
-    ? OTHER_NAMESPACE_COLOR
-    : NAMESPACE_COLORS[index % NAMESPACE_COLORS.length]!;
+  return index === -1 ? OTHER_NAMESPACE_COLOR : getChartCategoryColor(index);
 }
 
 type BrainNamespaceSegment = BrainNamespaceSummary & {
@@ -73,7 +58,7 @@ export function describeBrainStatus(
     case 'connected':
       return {
         label: 'Connected',
-        dotClassName: 'bg-accent-foreground',
+        dotClassName: 'bg-success',
         tone: 'ok',
       };
     case 'unreachable':
@@ -108,11 +93,11 @@ export function describeSourceStatus(
 ): BrainSourceStatusPresentation {
   switch (status) {
     case 'ingesting':
-      return { label: 'Connected', dotClassName: 'bg-emerald-500' };
+      return { label: 'Connected', dotClassName: 'bg-success' };
     case 'backfilling':
       return {
         label: 'Backfilling',
-        dotClassName: 'bg-yellow-500',
+        dotClassName: 'bg-info',
       };
     case 'idle':
       return {

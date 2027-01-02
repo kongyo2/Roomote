@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
     acquireLock: vi.fn(),
     publishRefresh: vi.fn(),
     postAbandonedSetupNotice: vi.fn(),
+    settleDiscardedTurns: vi.fn(),
     releaseLock: Object.assign(vi.fn(), {
       signal: new AbortController().signal,
     }),
@@ -40,6 +41,7 @@ const mocks = vi.hoisted(() => {
     retryStartup: vi.fn(),
     recordAutomationOutcome: vi.fn(),
     recordWakeupOutcome: vi.fn(),
+    getSetupTurnsClosedAt: vi.fn(),
     DeliveryError,
     SessionStoppedError,
   };
@@ -69,6 +71,7 @@ vi.mock('@roomote/cloud-agents/server', () => ({
   },
   publishFastAgentSessionRefresh: mocks.publishRefresh,
   postFastAgentAbandonedSetupTurnNotice: mocks.postAbandonedSetupNotice,
+  settleDiscardedFastAgentTurns: mocks.settleDiscardedTurns,
   findFastAgentDurableRetryScheduledError: (error: unknown) =>
     error instanceof Error &&
     error.name === 'FastAgentDurableRetryScheduledError'
@@ -111,6 +114,7 @@ vi.mock('@roomote/db/server', () => ({
   or: vi.fn((...values: unknown[]) => values),
   recordCustomAutomationRunOutcome: mocks.recordAutomationOutcome,
   recordSessionWakeupOutcome: mocks.recordWakeupOutcome,
+  getSetupTurnsClosedAt: mocks.getSetupTurnsClosedAt,
   sql: vi.fn((strings: TemplateStringsArray, ...values: unknown[]) => ({
     strings: [...strings],
     values,
@@ -266,6 +270,8 @@ describe('Fast parent event durable queue', () => {
     mocks.releaseLock.signal = new AbortController().signal;
     mocks.deliver.mockResolvedValue('delivered');
     mocks.publishRefresh.mockResolvedValue(undefined);
+    mocks.getSetupTurnsClosedAt.mockResolvedValue(null);
+    mocks.settleDiscardedTurns.mockResolvedValue(undefined);
   });
 
   it.each(['in_progress', 'already_delivered'])(
@@ -1786,6 +1792,243 @@ describe('Fast parent event durable queue', () => {
         expect.stringContaining('Failed to report abandoned setup turn'),
       );
       errorSpy.mockRestore();
+    });
+  });
+
+  describe('when the administrator has left guided setup', () => {
+    const closedAt = '2026-01-02T10:00:00.000Z';
+    const beforeLeaving = '2026-01-02T09:59:00.000Z';
+    const afterLeaving = '2026-01-02T10:01:00.000Z';
+    const setupTurn = {
+      type: 'human_follow_up' as const,
+      eventId: 'setup-state-1',
+      currentMessageId: 'setup-state-1',
+      userId: 'user-1',
+      question:
+        '<platform_event>{"type":"setup_state_changed"}</platform_event>',
+      turnSource: 'platform_event' as const,
+      platformEventKind: 'setup' as const,
+      platformEventVisibility: 'required' as const,
+      setupSession: true,
+    };
+    const cardAnswer = {
+      ...setupTurn,
+      eventId: 'capability-response:offer-1',
+      currentMessageId: 'capability-response:offer-1',
+      question: '<structured_input_response>{}</structured_input_response>',
+      platformEventKind: 'input_response' as const,
+    };
+
+    async function drainRow(
+      queuedEvent: FastAgentParentEvent,
+      overrides: Record<string, unknown> = {},
+    ) {
+      const row = { ...pendingRow('event-1', queuedEvent), ...overrides };
+      mocks.findPending
+        .mockResolvedValueOnce(row)
+        .mockResolvedValueOnce(row)
+        .mockResolvedValue(undefined);
+      await drainFastAgentParentEvents({
+        conversationId: parent.sessionId,
+        eventKey: row.eventKey,
+      });
+    }
+
+    function expectDiscardedQuietly() {
+      expect(mocks.deliver).not.toHaveBeenCalled();
+      expect(mocks.postAbandonedSetupNotice).not.toHaveBeenCalled();
+      expect(mocks.updateSet).toHaveBeenLastCalledWith({
+        discardedAt: expect.any(Date),
+        lastError: 'Setup left guided mode.',
+        updatedAt: expect.any(Date),
+      });
+      expect(mocks.releaseLock).toHaveBeenCalledOnce();
+    }
+
+    beforeEach(() => {
+      mocks.getSetupTurnsClosedAt.mockResolvedValue(closedAt);
+    });
+
+    it.each<{
+      name: string;
+      queuedEvent: FastAgentParentEvent;
+      overrides?: Record<string, unknown>;
+    }>([
+      {
+        name: 'a setup turn parked for a provider retry',
+        queuedEvent: setupTurn,
+        overrides: {
+          admission: 'inline',
+          claimedUntil: null,
+          attempts: 1,
+          retryAt: new Date(Date.now() - 10),
+          inferenceRetries: 2,
+        },
+      },
+      {
+        name: 'a setup turn that has used its attempt budget',
+        queuedEvent: setupTurn,
+        overrides: { attempts: FAST_AGENT_PARENT_EVENT_MAX_ATTEMPTS },
+      },
+      {
+        name: 'a guided preset answer submitted before leaving',
+        queuedEvent: { ...setupTurn, userActionAt: beforeLeaving },
+      },
+      {
+        name: 'a card answer submitted before leaving',
+        queuedEvent: { ...cardAnswer, userActionAt: beforeLeaving },
+      },
+      {
+        name: 'a card answer without a submission time',
+        queuedEvent: cardAnswer,
+      },
+      {
+        name: 'an integration discovery continuation',
+        queuedEvent: {
+          ...setupTurn,
+          eventId: 'setup-state-1:integration-discovery-completed',
+          currentMessageId: 'setup-state-1:integration-discovery-completed',
+        },
+      },
+    ])(
+      'discards $name without running or reporting it',
+      async ({ queuedEvent, overrides }) => {
+        await drainRow(queuedEvent, overrides);
+
+        expect(mocks.getSetupTurnsClosedAt).toHaveBeenCalledExactlyOnceWith(
+          parent.sessionId,
+        );
+        expect(mocks.updateSet).toHaveBeenCalledOnce();
+        expectDiscardedQuietly();
+      },
+    );
+
+    it.each([
+      { name: 'preset', queuedEvent: setupTurn },
+      { name: 'card', queuedEvent: cardAnswer },
+    ])(
+      'delivers a $name answer submitted after leaving',
+      async ({ queuedEvent }) => {
+        const answer = { ...queuedEvent, userActionAt: afterLeaving };
+        await drainRow(answer);
+
+        expect(mocks.deliver).toHaveBeenCalledExactlyOnceWith(
+          { parent, event: answer },
+          mocks.releaseLock,
+        );
+      },
+    );
+
+    it('discards a setup turn closed while its attempt was starting', async () => {
+      mocks.getSetupTurnsClosedAt
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(closedAt);
+
+      await drainRow(setupTurn);
+
+      // The second look follows the committed attempt, so leaving setup either
+      // sees the attempt or is seen by it.
+      expect(mocks.updateReturning.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.getSetupTurnsClosedAt.mock.invocationCallOrder[1]!,
+      );
+      expectDiscardedQuietly();
+    });
+
+    it('settles the session after discarding an inline setup turn', async () => {
+      await drainRow(setupTurn, { admission: 'inline' });
+
+      expect(mocks.settleDiscardedTurns).toHaveBeenCalledExactlyOnceWith(
+        parent.sessionId,
+      );
+      expect(mocks.updateWhere.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.settleDiscardedTurns.mock.invocationCallOrder[0]!,
+      );
+      expectDiscardedQuietly();
+    });
+
+    it('leaves the session alone after discarding a queued setup turn', async () => {
+      await drainRow(setupTurn);
+
+      expect(mocks.settleDiscardedTurns).not.toHaveBeenCalled();
+      expectDiscardedQuietly();
+    });
+
+    it('finishes the drain when the session cannot be settled', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.settleDiscardedTurns.mockRejectedValue(
+        new Error('database unavailable'),
+      );
+
+      await drainRow(setupTurn, { admission: 'inline' });
+
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to settle the session'),
+      );
+      expectDiscardedQuietly();
+      error.mockRestore();
+    });
+
+    it('goes on to the next event after discarding a setup turn', async () => {
+      const closed = pendingRow('event-1', setupTurn);
+      const next = pendingRow('event-2');
+      mocks.findPending
+        .mockResolvedValueOnce(closed)
+        .mockResolvedValueOnce(closed)
+        .mockResolvedValueOnce(next)
+        .mockResolvedValueOnce(undefined);
+
+      await drainFastAgentParentEvents({
+        conversationId: parent.sessionId,
+        eventKey: closed.eventKey,
+      });
+
+      expect(mocks.deliver).toHaveBeenCalledExactlyOnceWith(
+        { parent, event: next.event },
+        mocks.releaseLock,
+      );
+    });
+
+    it.each<{ name: string; queuedEvent: FastAgentParentEvent }>([
+      {
+        name: 'a typed reply',
+        queuedEvent: {
+          type: 'human_follow_up',
+          eventId: 'message-1',
+          currentMessageId: 'message-1',
+          userId: 'user-1',
+          question: 'Continue',
+          setupSession: true,
+        },
+      },
+      { name: 'a task report', queuedEvent: event },
+    ])(
+      'delivers $name without looking up the setup choice',
+      async ({ queuedEvent }) => {
+        await drainRow(queuedEvent);
+
+        expect(mocks.deliver).toHaveBeenCalledOnce();
+        expect(mocks.getSetupTurnsClosedAt).not.toHaveBeenCalled();
+      },
+    );
+
+    it('delivers a card answer in a session that is not the setup session', async () => {
+      mocks.getSetupTurnsClosedAt.mockResolvedValue(null);
+
+      await drainRow({ ...cardAnswer, setupSession: undefined });
+
+      expect(mocks.deliver).toHaveBeenCalledOnce();
+    });
+
+    it('leaves the row pending and fails the job when the choice cannot be read', async () => {
+      mocks.getSetupTurnsClosedAt.mockRejectedValue(
+        new Error('database unavailable'),
+      );
+
+      await expect(drainRow(setupTurn)).rejects.toThrow('database unavailable');
+
+      expect(mocks.deliver).not.toHaveBeenCalled();
+      expect(mocks.updateSet).not.toHaveBeenCalled();
+      expect(mocks.releaseLock).toHaveBeenCalledOnce();
     });
   });
 

@@ -68,8 +68,10 @@ export function useSetupFlow(
   options: {
     enabled?: boolean;
     // False while the caller is about to leave /setup (for example the
-    // completed-deployment redirect Home). The flow then never rewrites the
-    // setup URL, so it cannot supersede that navigation.
+    // completed-deployment redirect Home) or does not know yet what to show.
+    // The flow then never rewrites the setup URL, so it cannot supersede that
+    // navigation. It also leaves the URL alone once inference is usable,
+    // because its steps are over then.
     syncUrl?: boolean;
   } = {},
 ) {
@@ -82,7 +84,10 @@ export function useSetupFlow(
     }),
   );
   const status = statusQuery.data;
-  const syncUrl = (options.syncUrl ?? true) && status?.setupCompletedAt == null;
+  const syncUrl =
+    (options.syncUrl ?? true) &&
+    status?.setupCompletedAt == null &&
+    status?.modelSetup.setupSatisfied !== true;
   const [entryContext] = useState(readUrlEntryContext);
   const [step, setStep] = useState<SetupStep>('welcome');
   const [transitionDirection, setTransitionDirection] =

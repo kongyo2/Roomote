@@ -55,7 +55,7 @@ function AutomationAvatar({
   return (
     <span
       className={cn(
-        'flex shrink-0 items-center justify-center overflow-clip rounded-full border border-border bg-white ring-1 ring-card dark:bg-muted',
+        'flex shrink-0 items-center justify-center overflow-clip rounded-[30%] border border-border bg-white ring-1 ring-card dark:bg-muted',
         isLarge ? 'size-8' : 'size-7',
       )}
     >
@@ -67,13 +67,7 @@ function AutomationAvatar({
   );
 }
 
-function PriorityMarker({
-  result,
-  selected,
-}: {
-  result: ResultInboxItem;
-  selected: boolean;
-}) {
+function PriorityMarker({ result }: { result: ResultInboxItem }) {
   if (result.priority === 'normal') return null;
   const Icon = result.priority === 'critical' ? TriangleAlert : CircleAlert;
   return (
@@ -81,11 +75,7 @@ function PriorityMarker({
       aria-label={`${result.priority === 'critical' ? 'Critical' : 'High'} priority`}
       className={cn(
         'size-3 shrink-0',
-        selected
-          ? 'text-black'
-          : result.priority === 'critical'
-            ? 'text-destructive'
-            : 'text-warning',
+        result.priority === 'critical' ? 'text-destructive' : 'text-warning',
       )}
       strokeWidth={2}
     />
@@ -439,7 +429,12 @@ export function ResultsPage() {
             </EmptyDescription>
           </Empty>
         ) : (
-          <div className="flex min-h-0 flex-1 overflow-hidden bg-background">
+          <div
+            className={cn(
+              'flex min-h-0 flex-1 overflow-hidden rounded-xl border bg-background',
+              selectedSummary ? 'border-border' : 'border-transparent',
+            )}
+          >
             <ResponsiveWorkspacePanels
               isPanelOpen={selectedSummary !== null}
               mainSize={40}
@@ -453,7 +448,7 @@ export function ResultsPage() {
                     ref={resultListRef}
                     role="listbox"
                     aria-label="Pending automation results"
-                    className="scroll-thin h-full overflow-y-auto divide-y divide-card bg-background"
+                    className="scroll-thin h-full overflow-y-auto divide-y divide-border bg-background"
                     onScroll={updateResultScrollBoundaries}
                   >
                     {results.map((result) => {
@@ -470,42 +465,31 @@ export function ResultsPage() {
                           role="option"
                           aria-selected={isSelected}
                           className={cn(
-                            'group flex w-full cursor-pointer items-start gap-3 py-4 pr-3 pl-1.5 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                            'group flex w-full cursor-pointer items-start gap-3 py-4 pr-3 pl-1.5 text-left transition-colors first:rounded-tl-xl',
+                            !selectedSummary && 'first:rounded-tr-xl',
                             isSelected
-                              ? 'bg-accent-foreground text-black'
-                              : 'hover:bg-accent-foreground/10',
+                              ? 'selected-surface'
+                              : 'hover:bg-accent/60',
                           )}
                           onClick={() => selectResult(result)}
                         >
                           <AutomationAvatar result={result} />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-start gap-2">
-                              <span className="line-clamp-2 flex-1 text-base font-medium leading-snug">
+                              <span
+                                className={cn(
+                                  'line-clamp-2 flex-1 text-base leading-snug text-foreground',
+                                  isSelected ? 'font-semibold' : 'font-medium',
+                                )}
+                              >
                                 {result.headline}
                               </span>
-                              <PriorityMarker
-                                result={result}
-                                selected={isSelected}
-                              />
+                              <PriorityMarker result={result} />
                             </span>
-                            <span
-                              className={cn(
-                                'mt-1 line-clamp-3 block text-sm leading-snug',
-                                isSelected
-                                  ? 'text-black/80'
-                                  : 'text-muted-foreground',
-                              )}
-                            >
+                            <span className="mt-1 line-clamp-3 block text-sm leading-snug text-muted-foreground">
                               {result.decisionContext}
                             </span>
-                            <span
-                              className={cn(
-                                'mt-2 flex items-center gap-1.5 text-xs',
-                                isSelected
-                                  ? 'text-black/75'
-                                  : 'text-muted-foreground',
-                              )}
-                            >
+                            <span className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
                               <span className="truncate">
                                 {result.automationName}
                               </span>

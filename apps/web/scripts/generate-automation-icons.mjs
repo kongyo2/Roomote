@@ -1,57 +1,37 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import { GitMergeIcon } from '@primer/octicons-react';
-import {
-  BatteryWarning,
-  BellElectric,
-  ChartColumnIncreasing,
-  GitCommitVertical,
-  GitMergeConflict,
-  GitPullRequest,
-  Lightbulb,
-  Megaphone,
-  MessagesSquare,
-  Smile,
-  ShieldCheck,
-  SquarePen,
-  TriangleAlert,
-  Wrench,
-  Zap,
-} from 'lucide-react';
 import sharp from 'sharp';
 import { siDependabot, siGithub, siSentry } from 'simple-icons';
 
+const scriptsDirectory = path.dirname(fileURLToPath(import.meta.url));
+const sourceDirectory = path.join(scriptsDirectory, 'kit-icons');
 const outputDirectory = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
+  scriptsDirectory,
   '../public/automation-icons',
 );
 
-const lucideIcons = {
-  'battery-warning': BatteryWarning,
-  'bell-electric': BellElectric,
-  'chart-column-increasing': ChartColumnIncreasing,
-  'git-commit-vertical': GitCommitVertical,
-  'git-merge-conflict': GitMergeConflict,
-  'git-pull-request': GitPullRequest,
-  lightbulb: Lightbulb,
-  megaphone: Megaphone,
-  'messages-square': MessagesSquare,
-  smile: Smile,
-  'shield-check': ShieldCheck,
-  'square-pen': SquarePen,
-  'triangle-alert': TriangleAlert,
-  wrench: Wrench,
-  zap: Zap,
-};
-
-const octicons = {
-  'git-merge': GitMergeIcon,
-};
+// Each name is a file in kit-icons/.
+const kitIcons = [
+  'battery-warning',
+  'bell-electric',
+  'chart-column-increasing',
+  'git-commit-vertical',
+  'git-merge',
+  'git-merge-conflict',
+  'git-pull-request',
+  'lightbulb',
+  'megaphone',
+  'messages-square',
+  'shield-check',
+  'smile',
+  'square-pen',
+  'triangle-alert',
+  'wrench',
+  'zap',
+];
 
 const simpleIcons = {
   dependabot: siDependabot,
@@ -60,30 +40,18 @@ const simpleIcons = {
 };
 
 function wrapIcon(content) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="12" fill="white"/><g transform="translate(20 20)">${content}</g></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><rect width="96" height="96" rx="21" fill="white"/><g transform="translate(20 20)">${content}</g></svg>`;
 }
 
-function renderLucideIcon(Icon) {
-  return wrapIcon(
-    renderToStaticMarkup(
-      createElement(Icon, {
-        width: 56,
-        height: 56,
-        color: '#000000',
-        strokeWidth: 2,
-      }),
-    ),
+async function renderKitIcon(name) {
+  const source = await readFile(
+    path.join(sourceDirectory, `${name}.svg`),
+    'utf8',
   );
-}
-
-function renderOcticon(Icon) {
   return wrapIcon(
-    renderToStaticMarkup(
-      createElement(Icon, {
-        size: 56,
-        fill: '#000000',
-      }),
-    ),
+    source
+      .replace(/width="24" height="24"/u, 'width="56" height="56"')
+      .replaceAll('currentColor', '#000000'),
   );
 }
 
@@ -93,24 +61,20 @@ function renderSimpleIcon(icon) {
   );
 }
 
-await mkdir(outputDirectory, { recursive: true });
-
-for (const [name, Icon] of Object.entries(lucideIcons)) {
-  await sharp(Buffer.from(renderLucideIcon(Icon)))
-    .png()
+async function writeIcon(name, svg) {
+  await sharp(Buffer.from(svg))
+    .png({ compressionLevel: 9 })
     .toFile(path.join(outputDirectory, `${name}.png`));
 }
 
-for (const [name, Icon] of Object.entries(octicons)) {
-  await sharp(Buffer.from(renderOcticon(Icon)))
-    .png()
-    .toFile(path.join(outputDirectory, `${name}.png`));
+await mkdir(outputDirectory, { recursive: true });
+
+for (const name of kitIcons) {
+  await writeIcon(name, await renderKitIcon(name));
 }
 
 for (const [name, icon] of Object.entries(simpleIcons)) {
-  await sharp(Buffer.from(renderSimpleIcon(icon)))
-    .png()
-    .toFile(path.join(outputDirectory, `${name}.png`));
+  await writeIcon(name, renderSimpleIcon(icon));
 }
 
 await writeFile(

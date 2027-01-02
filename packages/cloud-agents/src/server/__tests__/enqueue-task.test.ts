@@ -2086,6 +2086,49 @@ describe('enqueueTask snapshot resume', () => {
     });
   });
 
+  it('replaces an expected model that the run stores under an older id', async () => {
+    const userId = await createUser();
+    const freshRun = await launchFresh({
+      task: standardTaskInput(),
+      initiator: { kind: 'user', userId },
+      workflow: 'standard',
+      surface: 'web',
+      trigger: 'manual',
+    });
+    await db
+      .update(taskRuns)
+      .set({
+        payload: {
+          ...(freshRun.payload as Record<string, unknown>),
+          harnessModelOverrides: { 'opencode-server': 'vercel/xai/grok-4.6' },
+        } as typeof freshRun.payload,
+      })
+      .where(eq(taskRuns.id, freshRun.id));
+    const select = (expectedModel: string) =>
+      applyTaskModelSelectionToRun({
+        runId: freshRun.id,
+        role: 'coding',
+        model: 'openrouter/google/gemini-3.8-flash',
+        reasoningEffort: null,
+        expectedModel,
+      });
+
+    await expect(select('openai/other')).resolves.toMatchObject({
+      applied: false,
+    });
+    await expect(select('vercel/spacexai/grok-4.6')).resolves.toMatchObject({
+      applied: true,
+    });
+
+    const run = await db.query.taskRuns.findFirst({
+      where: eq(taskRuns.id, freshRun.id),
+      columns: { payload: true },
+    });
+    expect(run?.payload?.harnessModelOverrides).toEqual({
+      'opencode-server': 'openrouter/google/gemini-3.8-flash',
+    });
+  });
+
   it('walks the resume chain for stamps when the source run predates inheritance', async () => {
     const userId = await createUser();
 

@@ -8,10 +8,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ChevronDownIcon } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
-import { Button } from '../system';
+import { Button, ChevronDownIcon } from '../system';
 
 /** Default collapsed height in pixels. */
 const DEFAULT_MAX_HEIGHT = 300;

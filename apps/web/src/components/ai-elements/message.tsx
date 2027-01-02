@@ -182,9 +182,8 @@ export const MessageContent = ({
       className={cn(
         // User messages
         'group-[.is-user]:w-auto group-[.is-user]:px-5 group-[.is-user]:py-3 group-[.is-user]:mb-1',
-        'group-[.is-user]:rounded-lg group-[.is-user]:border-none',
-        'group-[.is-user]:bg-foreground/10 group-[.is-user]:text-zinc-800',
-        'dark:group-[.is-user]:bg-zinc-700 dark:group-[.is-user]:text-zinc-100',
+        'group-[.is-user]:rounded-xl group-[.is-user]:border-none',
+        'group-[.is-user]:bg-info-soft group-[.is-user]:text-foreground',
       )}
     >
       {children}
@@ -202,7 +201,7 @@ export const MessageActions = ({
   <div
     className={cn(
       'flex items-center gap-1 pt-1',
-      'opacity-100 md:opacity-0 transition-opacity duration-200 group-hover:opacity-100',
+      'opacity-100 md:opacity-0 transition-opacity duration-200 group-hover:opacity-100 has-focus-visible:opacity-100',
       className,
     )}
     {...props}

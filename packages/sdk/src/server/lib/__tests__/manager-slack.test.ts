@@ -57,7 +57,8 @@ describe('manager slack helpers', () => {
         },
         icon: {
           type: 'image',
-          image_url: 'https://app.example.com/automation-icons/lightbulb.png',
+          image_url:
+            'https://app.example.com/automation-icons/lightbulb.png?v=2',
           alt_text: 'Suggest Ideas automation icon',
         },
         child_blocks: [
@@ -94,7 +95,7 @@ describe('manager slack helpers', () => {
         type: 'container',
         title: { type: 'plain_text', text: 'Weekly scan', emoji: false },
         icon: expect.objectContaining({
-          image_url: 'https://app.example.com/automation-icons/zap.png',
+          image_url: 'https://app.example.com/automation-icons/zap.png?v=2',
         }),
         child_blocks: [
           expect.objectContaining({ type: 'rich_text' }),

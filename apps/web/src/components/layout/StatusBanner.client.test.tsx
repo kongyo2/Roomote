@@ -74,4 +74,23 @@ describe('StatusBanner', () => {
       'incident-1',
     );
   });
+
+  it.each([
+    ['critical', 'bg-destructive', 'text-destructive-foreground'],
+    ['major', 'bg-warning', 'text-warning-foreground'],
+    ['minor', 'bg-warning', 'text-warning-foreground'],
+    ['none', 'bg-info', 'text-info-foreground'],
+  ])(
+    'pairs the %s fill with its text and focus colour',
+    (impact, fillClass, textClass) => {
+      useQueryMock.mockReturnValue({ data: { ...incident, impact } });
+      render(<StatusBanner />);
+
+      expect(screen.getByRole('alert').firstElementChild).toHaveClass(
+        fillClass,
+        textClass,
+        '[--focus-ring:currentColor]',
+      );
+    },
+  );
 });

@@ -108,6 +108,47 @@ describe('AuthenticatedLayoutClient', () => {
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { mode: 'manual', shown: true },
+    { mode: 'choice', shown: false },
+    { mode: 'guided', shown: false },
+    { mode: 'completed', shown: false },
+    { mode: 'manual', setupCompletedAt: '2026-01-01', shown: false },
+    { mode: 'manual', isAdmin: false, shown: false },
+  ])(
+    'leads back to the checklist only during manual setup: %o',
+    ({ mode, setupCompletedAt = null, isAdmin = true, shown }) => {
+      useUserMock.mockReturnValue({
+        authStatus: 'signed-in',
+        isSignedIn: true,
+        user: { isAdmin },
+      });
+      useQueryMock.mockImplementation((options: { queryKey: string[] }) => ({
+        data:
+          options.queryKey[0] === 'setup.sessionStatus'
+            ? { mode, sessionId: null, completed: mode === 'completed' }
+            : { setupCompletedAt, onboardingCompletedAt: '2026-01-01' },
+        isLoading: false,
+        isError: false,
+      }));
+
+      render(
+        <AuthenticatedLayoutClient>
+          <div>Home content</div>
+        </AuthenticatedLayoutClient>,
+      );
+
+      expect(screen.getByText('Home content')).toBeVisible();
+      const link = screen.queryByRole('link', { name: 'Open checklist' });
+      if (shown) {
+        expect(screen.getByText('Setup is not finished.')).toBeVisible();
+        expect(link).toHaveAttribute('href', '/setup');
+      } else {
+        expect(link).toBeNull();
+      }
+    },
+  );
+
   it('redirects incomplete admins to setup before rendering the page', async () => {
     mockPathname = '/missing';
     useQueryMock.mockImplementation((options: { queryKey: string[] }) => ({

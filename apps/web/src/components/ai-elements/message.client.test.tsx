@@ -14,6 +14,7 @@ vi.mock('@/app/(sandbox)/task/[taskId]/hooks/ArtifactLinkProvider', () => ({
 
 import {
   CustomParagraph,
+  MessageActions,
   MessagePlainText,
   MessageResponse,
   MessageTimestamp,
@@ -32,6 +33,20 @@ describe('MessageTimestamp', () => {
     const { container } = render(<MessageTimestamp ts={timestamp} />);
 
     expect(container.querySelector('time')).not.toBeEmptyDOMElement();
+  });
+});
+
+describe('MessageActions', () => {
+  it('shows the hidden row while the keyboard focus is in it', () => {
+    render(
+      <MessageActions>
+        <button type="button">Copy</button>
+      </MessageActions>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Copy' }).parentElement,
+    ).toHaveClass('md:opacity-0', 'has-focus-visible:opacity-100');
   });
 });
 

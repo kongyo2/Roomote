@@ -1,7 +1,6 @@
 import type {
   AnchorHTMLAttributes,
   ButtonHTMLAttributes,
-  ImgHTMLAttributes,
   ReactNode,
 } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -9,18 +8,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 const state = vi.hoisted(() => ({
   setOpen: vi.fn(),
   user: {},
-}));
-
-vi.mock('next/image', () => ({
-  default: ({
-    priority: _priority,
-    ...props
-  }: ImgHTMLAttributes<HTMLImageElement> & {
-    priority?: boolean;
-  }) => {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img {...props} />;
-  },
 }));
 
 vi.mock('next/link', () => ({
@@ -35,7 +22,9 @@ vi.mock('next/link', () => ({
   ),
 }));
 
-vi.mock('@/components/system', () => ({
+vi.mock('@/components/system', async () => ({
+  BrandIcon: (await import('@/components/system/custom/logos/brand-icon'))
+    .BrandIcon,
   Button: ({
     children,
     ...props
@@ -88,11 +77,13 @@ describe('NavbarHeader', () => {
   it('renders the current Roomote mark in the mobile header', () => {
     render(<NavbarHeader />);
 
-    expect(screen.getByRole('link')).toHaveAttribute('href', '/');
-    expect(screen.getByAltText('Roomote')).toHaveAttribute(
-      'src',
-      '/logos/r.svg',
-    );
+    const home = screen.getByRole('link');
+    expect(home).toHaveAttribute('href', '/');
+    // An inline link would add the descender of a text line below the mark.
+    expect(home).toHaveClass('flex');
+    const mark = screen.getByRole('img', { name: 'Roomote' });
+    expect(mark).toHaveClass('text-primary');
+    expect(mark.style.maskImage).toContain('/logos/r.svg');
   });
 
   it('opens the command palette from the mobile search button', () => {
@@ -106,7 +97,7 @@ describe('NavbarHeader', () => {
   it('opens a new session dialog from beside the mobile logo', () => {
     render(<NavbarHeader />);
 
-    const logo = screen.getByAltText('Roomote');
+    const logo = screen.getByRole('img', { name: 'Roomote' });
     const newSessionButton = screen.getByRole('button', {
       name: 'New Session',
     });

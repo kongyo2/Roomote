@@ -21,7 +21,7 @@ function Progress({
     <div
       data-slot="progress"
       className={cn(
-        'relative h-2 w-full overflow-hidden rounded-full bg-background',
+        'relative h-2 w-full overflow-hidden rounded-full bg-muted',
         className,
       )}
       role="progressbar"

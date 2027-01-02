@@ -1,6 +1,6 @@
 import React from 'react';
-import { CircleOff } from 'lucide-react';
 
+import { CircleOff } from '../../primitives/icons';
 import { type StateContainerProps, StateContainer } from './StateContainer';
 
 export function EmptyState({
@@ -12,7 +12,7 @@ export function EmptyState({
 }: StateContainerProps) {
   return (
     <StateContainer
-      icon={icon ?? <CircleOff className="size-6 text-muted-foreground/50" />}
+      icon={icon ?? <CircleOff className="size-6 text-muted-foreground" />}
       iconClassName={iconClassName}
       title={title}
       description={description}

@@ -1,7 +1,7 @@
 'use client';
 
 import * as CollapsiblePrimitive from '@radix-ui/react-collapsible';
-import { ChevronUp, type LucideIcon } from 'lucide-react';
+import { ChevronUp, type LucideIcon } from './icons';
 
 import { cn } from '@/lib/utils';
 

@@ -48,13 +48,6 @@ const DIALOG_WIDTH_BY_OBJECT: Record<AnalyticsObject, string> = {
   costs: 'md:w-[min(96vw,1240px)] md:max-w-[1240px]',
 };
 
-const TABLE_MIN_WIDTH_BY_OBJECT: Record<AnalyticsObject, string> = {
-  sessions: 'min-w-[900px] md:min-w-[1040px]',
-  tasks: 'min-w-[980px] md:min-w-[1100px]',
-  pullRequests: 'min-w-[1140px] md:min-w-[1220px]',
-  costs: 'min-w-[1140px] md:min-w-[1220px]',
-};
-
 const SERIES_LABEL_MAX_LENGTH = 28;
 const TASK_TITLE_CELL_MAX_LENGTH = 90;
 
@@ -119,7 +112,7 @@ function DetailsCell({
       <Link
         href={href}
         title={title}
-        className="font-medium text-primary hover:underline"
+        className="font-medium text-secondary-foreground hover:text-foreground hover:underline"
       >
         {value}
       </Link>
@@ -132,7 +125,7 @@ function DetailsCell({
       target="_blank"
       rel="noreferrer"
       title={title}
-      className="font-medium text-primary hover:underline"
+      className="font-medium text-secondary-foreground hover:text-foreground hover:underline"
     >
       {value}
     </a>
@@ -164,13 +157,13 @@ export function AnalyticsDetailsDialog({
         showCloseButton={false}
         size="max"
         className={[
-          'ph-no-capture inset-x-auto bottom-auto left-1/2 top-1/2 w-[calc(100vw-2rem)] max-h-[calc(var(--effective-viewport-height)-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-4 md:p-6',
+          'ph-no-capture inset-x-auto bottom-auto left-1/2 top-1/2 w-[calc(100vw-2rem)] max-h-[calc(var(--effective-viewport-height)-2rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border p-4 md:p-6',
           'overflow-hidden',
           DIALOG_WIDTH_BY_OBJECT[object],
         ].join(' ')}
       >
-        <DialogClose className="absolute top-4 right-4 rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none">
-          <X className="size-5" />
+        <DialogClose className="absolute top-4 right-4 flex size-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+          <X className="size-4" />
           <span className="sr-only">Close</span>
         </DialogClose>
 
@@ -208,10 +201,8 @@ export function AnalyticsDetailsDialog({
         ) : (
           <div className="min-w-0 w-full rounded-2xl border border-border/60 bg-card">
             <div className="max-h-[60vh] w-full min-w-0 overflow-x-auto overflow-y-auto rounded-t-2xl overscroll-contain">
-              <div
-                className={`inline-block min-w-max align-top ${TABLE_MIN_WIDTH_BY_OBJECT[object]}`}
-              >
-                <table className="w-max min-w-max table-auto caption-bottom text-sm">
+              <div className="w-full min-w-max">
+                <table className="w-full min-w-max table-auto caption-bottom text-sm">
                   <TableHeader>
                     <TableRow>
                       {(data?.columns ?? []).map((column) => (

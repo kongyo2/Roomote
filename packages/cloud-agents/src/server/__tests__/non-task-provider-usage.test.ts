@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 
 import { z } from 'zod';
-import { AGENT_SAFETY } from '@roomote/types';
+import { AGENT_SAFETY, AGENT_SAFETY_STOP_TEXT } from '@roomote/types';
 
 const {
   createOpencodeClientMock,
@@ -2253,7 +2253,7 @@ describe('resolveOpenCodeSmallModel', () => {
     },
   );
 
-  it("keeps modality reroutes from inheriting another model's fallback reasoning", async () => {
+  it('does not reroute a text-only image fallback to the model that failed', async () => {
     process.env = { ...originalEnv };
     const fallbackModel = 'openrouter/openai/gpt-5.4';
     const visionModel = 'openrouter/google/gemini-3.6-pro';
@@ -2297,26 +2297,18 @@ describe('resolveOpenCodeSmallModel', () => {
       },
       error: undefined,
     });
-    sessionPromptMock
-      .mockResolvedValueOnce({
-        data: {
-          info: {
-            error: {
-              name: 'APIError',
-              data: { statusCode: 401, message: 'Invalid API key' },
-            },
+    sessionPromptMock.mockResolvedValueOnce({
+      data: {
+        info: {
+          error: {
+            name: 'APIError',
+            data: { statusCode: 401, message: 'Invalid API key' },
           },
-          parts: [],
         },
-        error: undefined,
-      })
-      .mockResolvedValueOnce({
-        data: {
-          info: { error: null },
-          parts: [{ type: 'text', text: 'Image described.' }],
-        },
-        error: undefined,
-      });
+        parts: [],
+      },
+      error: undefined,
+    });
     const { generateTrackedNonTaskText, NON_TASK_INFERENCE_SURFACES } =
       await import('../non-task-provider-usage.js');
 
@@ -2328,31 +2320,10 @@ describe('resolveOpenCodeSmallModel', () => {
         requiredInputModality: 'image',
         reasoningEffort: 'high',
       }),
-    ).resolves.toBe('Image described.');
-    expect(sessionPromptMock).toHaveBeenCalledTimes(2);
-    for (const [request] of sessionPromptMock.mock.calls) {
-      expect(request.model).toEqual({
-        providerID: 'openrouter',
-        modelID: 'google/gemini-3.6-pro',
-      });
-    }
-    const fallbackServer = spawnMock.mock.calls
-      .filter((call) => call[2]?.env?.R_MODEL === fallbackModel)
-      .at(-1);
-    expect(fallbackServer).toBeDefined();
+    ).rejects.toThrow('Invalid API key');
     expect(
-      JSON.parse(fallbackServer?.[2]?.env?.OPENCODE_CONFIG_CONTENT ?? '{}'),
-    ).toMatchObject({
-      provider: {
-        openrouter: {
-          models: {
-            'google/gemini-3.6-pro': {
-              options: { reasoning: { effort: 'high' } },
-            },
-          },
-        },
-      },
-    });
+      sessionPromptMock.mock.calls.map(([request]) => request.model),
+    ).toEqual([{ providerID: 'openrouter', modelID: 'google/gemini-3.6-pro' }]);
   });
 
   it('uses the deployment coding model for Fast inference when no orchestration override is configured', async () => {
@@ -3381,6 +3352,61 @@ describe('resolveOpenCodeSmallModel', () => {
     },
   );
 
+  it.each([
+    // While OpenCode retries, its status carries only the provider's words.
+    new Error('The provider failed (500).'),
+    new Error('Service Unavailable'),
+    new Error('Provider is overloaded'),
+    { name: 'APIError', data: { message: 'Oops', statusCode: 503 } },
+    {
+      name: 'APIError',
+      data: { message: 'Oops', statusCode: 500, isRetryable: true },
+    },
+  ])('names a server error for %j', async (error) => {
+    const { classifyNonTaskInferenceError } =
+      await import('../non-task-provider-usage.js');
+    expect(classifyNonTaskInferenceError(error)).toEqual({
+      message: 'The inference provider returned a server error.',
+      reason: 'provider_error',
+      retryable: true,
+    });
+  });
+
+  it('mentions validation only when a connection test fails for an unknown reason', async () => {
+    process.env = { ...originalEnv };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    sessionPromptMock.mockResolvedValue({
+      data: undefined,
+      error: { data: { message: 'Something odd' } },
+    });
+
+    try {
+      const { classifyNonTaskInferenceError, validateNonTaskInference } =
+        await import('../non-task-provider-usage.js');
+
+      expect(classifyNonTaskInferenceError(new Error('Something odd'))).toEqual(
+        {
+          message: 'The inference provider returned an error.',
+          reason: 'provider_error',
+          retryable: true,
+        },
+      );
+      await expect(
+        validateNonTaskInference({
+          model: 'openrouter/openai/gpt-5.6-terra',
+          runtimeEnv: { OPENROUTER_API_KEY: 'sk-test' },
+        }),
+      ).resolves.toMatchObject({
+        success: false,
+        message: 'The inference provider rejected the validation request.',
+        reason: 'provider_error',
+        retryable: true,
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('continues observing provider errors when retry reporting fails', async () => {
     process.env = {
       ...originalEnv,
@@ -4039,6 +4065,506 @@ describe('resolveOpenCodeSmallModel', () => {
       });
     },
   );
+
+  describe('ordered helper fallbacks', () => {
+    const primary = 'openrouter/openai/helper-primary';
+    const backupB = 'openrouter/z-ai/helper-backup-b';
+    const backupC = 'openrouter/google/helper-backup-c';
+    const chain = [
+      { modelId: backupB, reasoningEffort: 'low' },
+      { modelId: backupC, reasoningEffort: 'high' },
+    ];
+    const listEnv = {
+      R_MODEL: 'openrouter/openai/coding-primary',
+      R_SMALL_MODEL: primary,
+      R_SMALL_MODEL_FALLBACK: backupB,
+      R_SMALL_MODEL_FALLBACK_REASONING_EFFORT: 'low',
+      R_SMALL_MODEL_FALLBACK_CHAIN: JSON.stringify(chain),
+      OPENROUTER_API_KEY: 'test-key',
+      OPENCODE_CONFIG_CONTENT: '',
+    };
+
+    const providerFailure = (statusCode: number, message: string) => ({
+      data: {
+        info: { error: { name: 'APIError', data: { statusCode, message } } },
+        parts: [],
+      },
+      error: undefined,
+    });
+    const answer = (text: string) => ({
+      data: { info: { error: null }, parts: [{ type: 'text', text }] },
+      error: undefined,
+    });
+    const requestedModels = () =>
+      sessionPromptMock.mock.calls.map(
+        ([request]) => `${request.model.providerID}/${request.model.modelID}`,
+      );
+    // Only explicitly named models are resolved with their own environment.
+    const resolvedFallbacks = () =>
+      mockResolveEffectiveModelRuntimeEnv.mock.calls.flatMap(([input]) =>
+        input?.runtimeEnv
+          ? [
+              [
+                input.runtimeEnv.R_MODEL,
+                input.runtimeEnv.R_MODEL_REASONING_EFFORT,
+              ],
+            ]
+          : [],
+      );
+    const ask = async (
+      overrides: Partial<{
+        model: string;
+        timeoutMs: number;
+        requiredInputModality: 'image' | 'audio' | 'video';
+        reasoningEffort: 'medium';
+        maxProviderRetryAttempts: number;
+      }> = {},
+    ) => {
+      const { generateTrackedNonTaskText } =
+        await import('../non-task-provider-usage.js');
+      return generateTrackedNonTaskText({
+        surface: 'test',
+        prompt: 'Answer.',
+        ...overrides,
+      });
+    };
+
+    let warn: ReturnType<typeof vi.spyOn>;
+    const exhaustedLogs = () =>
+      warn.mock.calls
+        .map(([message]: unknown[]) => String(message))
+        .filter((message: string) => message.includes('models failed'));
+
+    beforeEach(() => {
+      process.env = { ...originalEnv };
+      delete process.env.R_MODEL_REASONING_EFFORT;
+      sessionPromptMock.mockReset();
+      warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      mockResolveEffectiveModelRuntimeEnv.mockResolvedValue(listEnv);
+    });
+
+    it('moves through the list with the reasoning level of each entry', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key B'))
+        .mockResolvedValueOnce(answer('Third model.'));
+
+      await expect(ask()).resolves.toBe('Third model.');
+      expect(requestedModels()).toEqual([primary, backupB, backupC]);
+      expect(resolvedFallbacks()).toEqual([
+        [backupB, 'low'],
+        [backupC, 'high'],
+      ]);
+      expect(exhaustedLogs()).toEqual([]);
+    });
+
+    it('moves through the list for structured output', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+        .mockResolvedValueOnce(providerFailure(404, 'Model not found'))
+        .mockResolvedValueOnce({
+          data: { info: { structured: { answer: 'yes' } }, parts: [] },
+          error: undefined,
+        });
+      const { generateTrackedNonTaskObject } =
+        await import('../non-task-provider-usage.js');
+
+      await expect(
+        generateTrackedNonTaskObject({
+          surface: 'test',
+          prompt: 'Answer.',
+          schema: z.object({ answer: z.string() }),
+        }),
+      ).resolves.toEqual({ object: { answer: 'yes' } });
+      expect(requestedModels()).toEqual([primary, backupB, backupC]);
+    });
+
+    it('rethrows the last error and logs every model when all of them fail', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key B'))
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key C'));
+
+      await expect(ask()).rejects.toMatchObject({
+        name: 'NonTaskOpenCodePromptError',
+        message: 'OpenCode text prompt failed: APIError: Invalid key C',
+      });
+      expect(requestedModels()).toEqual([primary, backupB, backupC]);
+      expect(exhaustedLogs()).toEqual([
+        `[NonTaskProviderUsage] All configured models failed: ${primary}, ${backupB}, ${backupC}`,
+      ]);
+    });
+
+    it('gives each fallback one attempt when providers are rate limited', async () => {
+      sessionPromptMock.mockResolvedValue(
+        providerFailure(429, 'Too many requests'),
+      );
+
+      await expect(ask()).rejects.toThrow('Too many requests');
+      expect(requestedModels()).toEqual([
+        primary,
+        primary,
+        primary,
+        primary,
+        backupB,
+        backupC,
+      ]);
+    });
+
+    it('leaves a primary model that OpenCode cannot find', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce({
+          data: {
+            info: {
+              error: {
+                name: 'UnknownError',
+                data: { message: `Model not found: ${primary}.` },
+              },
+            },
+            parts: [],
+          },
+          error: undefined,
+        })
+        .mockResolvedValueOnce(answer('Second model.'));
+
+      await expect(ask()).resolves.toBe('Second model.');
+      expect(requestedModels()).toEqual([primary, backupB]);
+    });
+
+    describe('at the retry cap of the call', () => {
+      beforeEach(() => {
+        process.env.OPENCODE_SDK_SERVER_URL = 'http://127.0.0.1:4096';
+        eventSubscribeMock.mockResolvedValueOnce({
+          stream: (async function* () {
+            yield {
+              type: 'session.status' as const,
+              properties: {
+                sessionID: 'session-1',
+                status: {
+                  type: 'retry' as const,
+                  attempt: 1,
+                  message: 'Too Many Requests',
+                  next: Date.now() + 2_000,
+                },
+              },
+            };
+          })(),
+        });
+        sessionPromptMock.mockReturnValueOnce(new Promise(() => undefined));
+      });
+
+      it('moves to the first fallback', async () => {
+        sessionPromptMock.mockResolvedValueOnce(answer('Second model.'));
+
+        await expect(ask({ maxProviderRetryAttempts: 1 })).resolves.toBe(
+          'Second model.',
+        );
+        expect(requestedModels()).toEqual([primary, backupB]);
+      });
+
+      it('rethrows the error when no fallback is configured', async () => {
+        mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+          R_MODEL: listEnv.R_MODEL,
+          R_SMALL_MODEL: primary,
+          OPENROUTER_API_KEY: 'test-key',
+        });
+
+        await expect(ask({ maxProviderRetryAttempts: 1 })).rejects.toThrow(
+          'Too Many Requests',
+        );
+        expect(requestedModels()).toEqual([primary]);
+      });
+    });
+
+    it('gives a fallback that times out one attempt', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+        .mockImplementationOnce(
+          (_request, { signal }: { signal: AbortSignal }) =>
+            new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason));
+            }),
+        )
+        .mockResolvedValueOnce(answer('Third model.'));
+
+      await expect(ask({ timeoutMs: 200 })).resolves.toBe('Third model.');
+      expect(requestedModels()).toEqual([primary, backupB, backupC]);
+    });
+
+    it('stops at a fallback that rejects the request itself', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+        .mockResolvedValueOnce(providerFailure(400, 'Bad request B'));
+
+      await expect(ask()).rejects.toThrow('Bad request B');
+      expect(requestedModels()).toEqual([primary, backupB]);
+      expect(exhaustedLogs()).toEqual([]);
+    });
+
+    it('stops at a safety limit reached on a fallback', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+        .mockRejectedValueOnce(new Error(AGENT_SAFETY_STOP_TEXT));
+
+      await expect(ask()).rejects.toThrow(AGENT_SAFETY_STOP_TEXT);
+      expect(requestedModels()).toEqual([primary, backupB]);
+    });
+
+    it('does not try another model after a local OpenCode failure', async () => {
+      sessionPromptMock.mockResolvedValueOnce(
+        providerFailure(401, 'Invalid key A'),
+      );
+      sessionCreateMock
+        .mockResolvedValueOnce({ data: { id: 'session-1' }, error: undefined })
+        .mockResolvedValueOnce({
+          data: undefined,
+          error: new Error('disk full'),
+        });
+
+      await expect(ask()).rejects.toThrow(
+        'OpenCode structured session creation failed',
+      );
+      expect(requestedModels()).toEqual([primary]);
+      expect(resolvedFallbacks()).toEqual([[backupB, 'low']]);
+    });
+
+    it('starts after an explicit model that is in the list and wraps', async () => {
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key B'))
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key C'));
+
+      await expect(ask({ model: backupB })).rejects.toThrow('Invalid key C');
+      expect(requestedModels()).toEqual([backupB, backupC]);
+
+      sessionPromptMock.mockClear();
+      sessionPromptMock
+        .mockResolvedValueOnce(providerFailure(401, 'Invalid key C'))
+        .mockResolvedValueOnce(answer('Second model.'));
+      await expect(ask({ model: backupC })).resolves.toBe('Second model.');
+      expect(requestedModels()).toEqual([backupC, backupB]);
+    });
+
+    it('keeps the request count of a single fallback', async () => {
+      const { R_SMALL_MODEL_FALLBACK_CHAIN: _chain, ...singleEnv } = listEnv;
+      mockResolveEffectiveModelRuntimeEnv.mockResolvedValue(singleEnv);
+      sessionPromptMock.mockResolvedValue(
+        providerFailure(503, 'Service unavailable'),
+      );
+
+      await expect(ask()).rejects.toThrow('Service unavailable');
+      expect(requestedModels()).toEqual([
+        primary,
+        primary,
+        primary,
+        primary,
+        backupB,
+      ]);
+    });
+
+    describe('with image input', () => {
+      const vision = 'openrouter/google/vision-primary';
+      const provideModels = (supportsImages: Record<string, boolean>) =>
+        configProvidersMock.mockResolvedValue({
+          data: {
+            providers: [
+              {
+                id: 'openrouter',
+                models: Object.fromEntries(
+                  Object.entries(supportsImages).map(([modelId, image]) => [
+                    modelId.slice('openrouter/'.length),
+                    {
+                      capabilities: {
+                        input: { image },
+                        output: { text: true },
+                      },
+                    },
+                  ]),
+                ),
+              },
+            ],
+            default: {},
+          },
+          error: undefined,
+        });
+      // The reasoning level the helper server was configured with per model.
+      const configuredEffort = (modelId: string) => {
+        const server = spawnMock.mock.calls
+          .filter((call) => call[2]?.env?.R_MODEL === modelId)
+          .at(-1);
+        return JSON.parse(server?.[2]?.env?.OPENCODE_CONFIG_CONTENT ?? '{}')
+          .provider?.openrouter?.models?.[modelId.slice('openrouter/'.length)]
+          ?.options?.reasoning?.effort;
+      };
+
+      beforeEach(() => {
+        mockResolveEffectiveModelRuntimeEnv.mockImplementation(
+          async (input) => ({
+            ...listEnv,
+            R_VISION_MODEL: vision,
+            ...(input?.runtimeEnv?.R_MODEL
+              ? { R_MODEL: input.runtimeEnv.R_MODEL }
+              : {}),
+          }),
+        );
+        provideModels({
+          'openrouter/openai/coding-primary': true,
+          [primary]: true,
+          [vision]: true,
+          [backupB]: true,
+          [backupC]: true,
+        });
+      });
+
+      it.each([
+        { name: 'an explicit model', overrides: { model: vision } },
+        { name: 'the configured Vision model', overrides: {} },
+      ])(
+        'calls each fallback once after $name fails',
+        async ({ overrides }) => {
+          sessionPromptMock
+            .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+            .mockResolvedValueOnce(providerFailure(401, 'Invalid key B'))
+            .mockResolvedValueOnce(providerFailure(401, 'Invalid key C'));
+
+          await expect(
+            ask({
+              ...overrides,
+              requiredInputModality: 'image',
+              reasoningEffort: 'medium',
+            }),
+          ).rejects.toThrow('Invalid key C');
+          expect(requestedModels()).toEqual([vision, backupB, backupC]);
+          expect(configuredEffort(backupB)).toBe('low');
+          expect(configuredEffort(backupC)).toBe('high');
+          expect(exhaustedLogs()).toEqual([
+            `[NonTaskProviderUsage] All configured models failed: ${vision}, ${backupB}, ${backupC}`,
+          ]);
+        },
+      );
+
+      it('does not call a failed Vision model again when it is in the list', async () => {
+        mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+          ...listEnv,
+          R_VISION_MODEL: backupB,
+        });
+        sessionPromptMock
+          .mockResolvedValueOnce(providerFailure(401, 'Invalid key B'))
+          .mockResolvedValueOnce(answer('A cat.'));
+
+        await expect(ask({ requiredInputModality: 'image' })).resolves.toBe(
+          'A cat.',
+        );
+        expect(requestedModels()).toEqual([backupB, backupC]);
+      });
+
+      it('skips a fallback that cannot read images', async () => {
+        provideModels({ [vision]: true, [backupB]: false, [backupC]: true });
+        sessionPromptMock
+          .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+          .mockResolvedValueOnce(answer('A cat.'));
+
+        await expect(ask({ requiredInputModality: 'image' })).resolves.toBe(
+          'A cat.',
+        );
+        expect(requestedModels()).toEqual([vision, backupC]);
+      });
+
+      it('keeps the provider error when no fallback can read images', async () => {
+        provideModels({ [vision]: true, [backupB]: false, [backupC]: false });
+        sessionPromptMock.mockResolvedValueOnce(
+          providerFailure(401, 'Invalid key A'),
+        );
+
+        await expect(ask({ requiredInputModality: 'image' })).rejects.toThrow(
+          'Invalid key A',
+        );
+        expect(requestedModels()).toEqual([vision]);
+        expect(exhaustedLogs()).toEqual([]);
+      });
+    });
+
+    describe('with an audio and video list', () => {
+      const mediaPrimary = 'openrouter/google/media-primary';
+      const mediaB = 'openrouter/google/media-backup-b';
+      const mediaC = 'openrouter/google/media-backup-c';
+      const provideModels = (supportsAudio: Record<string, boolean>) =>
+        configProvidersMock.mockResolvedValue({
+          data: {
+            providers: [
+              {
+                id: 'openrouter',
+                models: Object.fromEntries(
+                  Object.entries(supportsAudio).map(([modelId, audio]) => [
+                    modelId.slice('openrouter/'.length),
+                    {
+                      capabilities: {
+                        input: { audio },
+                        output: { text: true },
+                      },
+                    },
+                  ]),
+                ),
+              },
+            ],
+            default: {},
+          },
+          error: undefined,
+        });
+
+      beforeEach(() => {
+        mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
+          ...listEnv,
+          R_AUDIO_VIDEO_MODEL: mediaPrimary,
+          R_AUDIO_VIDEO_MODEL_FALLBACK: mediaB,
+          R_AUDIO_VIDEO_MODEL_FALLBACK_CHAIN: JSON.stringify([
+            { modelId: mediaB, reasoningEffort: null },
+            { modelId: mediaC, reasoningEffort: 'low' },
+          ]),
+        });
+      });
+
+      it('uses the audio and video list instead of the helper list', async () => {
+        provideModels({
+          [mediaPrimary]: true,
+          [mediaB]: true,
+          [mediaC]: true,
+        });
+        sessionPromptMock
+          .mockResolvedValueOnce(providerFailure(401, 'Invalid key A'))
+          .mockResolvedValueOnce(providerFailure(401, 'Invalid key B'))
+          .mockResolvedValueOnce(answer('Transcript.'));
+
+        await expect(ask({ requiredInputModality: 'audio' })).resolves.toBe(
+          'Transcript.',
+        );
+        expect(requestedModels()).toEqual([mediaPrimary, mediaB, mediaC]);
+        expect(resolvedFallbacks()).toEqual([
+          [mediaB, undefined],
+          [mediaC, 'low'],
+        ]);
+      });
+
+      it('reports an unsupported input type without trying another model', async () => {
+        provideModels({
+          [mediaPrimary]: true,
+          [mediaB]: false,
+          [mediaC]: true,
+        });
+        sessionPromptMock.mockResolvedValueOnce(
+          providerFailure(401, 'Invalid key A'),
+        );
+
+        await expect(
+          ask({ requiredInputModality: 'audio' }),
+        ).rejects.toMatchObject({
+          name: 'NonTaskInputModalityUnsupportedError',
+          modality: 'audio',
+        });
+        expect(requestedModels()).toEqual([mediaPrimary]);
+        expect(resolvedFallbacks()).toEqual([[mediaB, undefined]]);
+      });
+    });
+  });
 
   it.each([
     {

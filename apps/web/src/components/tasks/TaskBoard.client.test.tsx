@@ -89,6 +89,14 @@ describe('TaskBoard', () => {
     );
   });
 
+  it('draws the focus outline of a card inside the card', () => {
+    render(<TaskBoard tasks={[createTask()]} />);
+
+    expect(
+      screen.getByRole('link', { name: 'Open task: Active task' }),
+    ).toHaveClass('focus-inset');
+  });
+
   it('groups tasks and keeps completed work bounded', () => {
     const doneTasks = Array.from({ length: 8 }, (_, index) =>
       createTask({

@@ -233,6 +233,12 @@ export type FastAgentTurnAdapter = {
   /** Materializes any deferred provider root after the launch decision continues. */
   prepareAutomationLaunch?: () => Promise<FastAgentConversation | void>;
   postReply: (reply: FastAgentReply) => Promise<FastAgentReplyHandle | void>;
+  /**
+   * Announce a model switch with the next reply instead of in its own post.
+   * Set for turns the durable queue runs: a surface can drop a second post for
+   * the same event, and any post marks the event as answered.
+   */
+  holdModelSwitchAnnouncements?: boolean;
   /** Surfaces with a streaming API render the reply as it is written. */
   createReplyStream?: () => FastAgentReplyStream;
   /** Override the default delay before an incomplete reply opens a stream. */

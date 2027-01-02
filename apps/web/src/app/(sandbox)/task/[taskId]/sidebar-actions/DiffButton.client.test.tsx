@@ -1,37 +1,21 @@
-import { type ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { render, screen } from '@testing-library/react';
 
-vi.mock('@/components/layout/side-nav/SideNavItem', () => ({
-  SideNavItem: ({
-    children,
-    label,
-    tooltip,
-    disabled,
-  }: {
-    children: ReactNode;
-    label?: string;
-    tooltip?: string;
-    disabled?: boolean;
-  }) => (
-    <button
-      type="button"
-      aria-label={label}
-      data-tooltip={tooltip}
-      disabled={disabled}
-    >
-      {children}
-    </button>
-  ),
-}));
+import type { SideNavItem } from '@/components/layout/side-nav/SideNavItem';
 
-vi.mock('@/components/system', async () => {
-  const actual = await vi.importActual<typeof import('@/components/system')>(
-    '@/components/system',
-  );
+vi.mock('@/components/layout/side-nav/SideNavItem', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/components/layout/side-nav/SideNavItem')
+    >();
 
   return {
-    ...actual,
-    FileDiffIcon: () => <svg aria-hidden="true" />,
+    SideNavItem: ({
+      tooltip,
+      ...props
+    }: ComponentProps<typeof SideNavItem>) => (
+      <actual.SideNavItem {...props} data-tooltip={tooltip} />
+    ),
   };
 });
 
@@ -52,12 +36,24 @@ describe('DiffButton', () => {
     const badge = screen.getByText('3');
 
     expect(trigger).toHaveAttribute('data-tooltip', 'Inspect changes');
-    expect(badge).toHaveClass(
-      'bg-card',
-      'text-foreground',
-      'dark:bg-background',
-      'dark:text-foreground',
+    expect(badge).toHaveClass('bg-primary', 'text-primary-foreground');
+    expect(trigger.querySelector('svg')).toBeInTheDocument();
+  });
+
+  it('shortens a large count so that the icon stays visible', () => {
+    render(
+      <DiffButton
+        active={false}
+        onClick={() => {}}
+        changedFileCount={12}
+        isLoading={false}
+      />,
     );
+
+    expect(
+      screen.getByRole('button', { name: 'Inspect changes' }),
+    ).toBeEnabled();
+    expect(screen.getByText('9+')).toBeInTheDocument();
   });
 
   it('shows no pending changes when the button is inactive and empty', () => {

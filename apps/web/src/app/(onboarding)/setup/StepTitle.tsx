@@ -14,7 +14,7 @@ export function StepTitle({
       <span
         className={`relative flex gap-3 items-center ${showCheckbox && 'md:left-[-37px]'}`}
       >
-        <span className="absolute -left-6 border-foreground border rounded-lg w-3 hidden md:inline-block bg-accent-bright-foreground" />
+        <span className="absolute -left-6 border-primary border rounded-lg w-3 hidden md:inline-block bg-primary" />
         {text}
       </span>
     </h2>

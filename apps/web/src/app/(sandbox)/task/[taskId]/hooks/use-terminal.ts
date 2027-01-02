@@ -9,6 +9,21 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
  */
 export type GetWebSocketUrl = (cols: number, rows: number) => string | null;
 
+// The terminal is dark in both themes, and the library's own red, blue, magenta
+// and bright black are close to unreadable on it.
+const ANSI_COLORS = {
+  red: '#f7929f',
+  green: '#9dc08f',
+  yellow: '#dfb765',
+  blue: '#a9bddf',
+  magenta: '#ad7fa8',
+  brightBlack: '#bbb0a1',
+  brightRed: '#f7929f',
+  brightGreen: '#9dc08f',
+  brightYellow: '#dfb765',
+  brightBlue: '#a9bddf',
+};
+
 interface UseTerminalOptions {
   /** Background color for the terminal (default: 'transparent') */
   backgroundColor?: string;
@@ -85,7 +100,7 @@ export function useTerminal(
       cursorBlink: true,
       fontSize: 13,
       fontFamily: 'Menlo, Monaco, "Courier New", monospace',
-      theme: { background: backgroundColor },
+      theme: { ...ANSI_COLORS, background: backgroundColor },
     });
 
     const fitAddon = new FitAddon();

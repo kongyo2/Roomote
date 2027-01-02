@@ -126,12 +126,11 @@ function RequestOption({
       aria-pressed={selected}
       disabled={disabled}
       className={cn(
-        'flex max-w-full self-start items-start rounded-xl border border-border/50 bg-card px-3 py-1.5 text-left text-xs leading-5 text-foreground outline-none transition-colors focus-visible:border-accent-foreground focus-visible:ring-1 focus-visible:ring-accent-foreground',
+        'flex max-w-full self-start items-start rounded-xl border border-input bg-card px-3 py-1.5 text-left text-xs leading-5 text-foreground transition-colors',
         !disabled && 'cursor-pointer',
-        !disabled && !selected && 'hover:border-accent-foreground',
+        !disabled && !selected && 'hover:bg-accent',
         disabled && 'cursor-default opacity-50',
-        selected &&
-          'border-accent-foreground/60 shadow-sm shadow-accent-foreground/10 text-accent-foreground',
+        selected && 'border-primary bg-selected text-primary',
       )}
       onKeyDown={(event) => {
         if (event.key === 'ArrowDown') {

@@ -363,7 +363,7 @@ export function StepInferenceProvider({
           Roomote needs a model provider for, you know, AI stuff. Popular
           choices are ChatGPT subscriptions and OpenRouter.
         </p>
-        <p className="text-sm text-foreground/50">
+        <p className="text-sm text-muted-foreground">
           <Lock className="inline size-3 mr-1" />
           Credentials are encrypted in your database.
         </p>
@@ -380,7 +380,7 @@ export function StepInferenceProvider({
           >
             <SelectTrigger
               aria-label="Model provider"
-              className="min-w-44 w-full md:w-auto"
+              className="w-full md:w-auto md:min-w-48 md:max-w-64 md:shrink-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
             >
               <SelectValue placeholder="Pick your provider" />
             </SelectTrigger>
@@ -477,7 +477,7 @@ export function StepInferenceProvider({
 
         {requiresConnectionName && !hasRuntimeProviderKey ? (
           <InferenceProviderRow>
-            <span className="w-44 shrink-0 text-sm text-muted-foreground">
+            <span className="w-48 shrink-0 text-sm text-muted-foreground">
               What to call this
             </span>
             <Input
@@ -497,7 +497,7 @@ export function StepInferenceProvider({
           <p className="max-w-lg text-xs text-muted-foreground">
             {selectedProviderStatus.credentialHelp.text}{' '}
             <a
-              className="font-medium underline underline-offset-2 hover:text-foreground"
+              className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
               href={selectedProviderStatus.credentialHelp.href}
               target="_blank"
               rel="noreferrer"
@@ -526,7 +526,7 @@ export function StepInferenceProvider({
             <p className="max-w-lg text-xs text-muted-foreground">
               {selectedProviderStatus.credentialHelp.text}{' '}
               <a
-                className="font-medium underline underline-offset-2 hover:text-foreground"
+                className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
                 href={selectedProviderStatus.credentialHelp.href}
                 target="_blank"
                 rel="noreferrer"
@@ -541,7 +541,7 @@ export function StepInferenceProvider({
         {!hasRuntimeProviderKey &&
           additionalEnvFields.map((field) => (
             <InferenceProviderRow key={field.envVarName}>
-              <span className="w-44 shrink-0 text-sm text-muted-foreground">
+              <span className="w-48 shrink-0 text-sm text-muted-foreground">
                 {field.label}
                 {field.required ? '' : ' (optional)'}
               </span>
@@ -567,7 +567,7 @@ export function StepInferenceProvider({
           <p className="max-w-lg text-xs text-muted-foreground">
             {selectedProviderStatus.credentialHelp.text}{' '}
             <a
-              className="font-medium underline underline-offset-2 hover:text-foreground"
+              className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
               href={selectedProviderStatus.credentialHelp.href}
               target="_blank"
               rel="noreferrer"

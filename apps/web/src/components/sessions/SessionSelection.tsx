@@ -9,7 +9,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { useTRPC } from '@/trpc/client';
@@ -29,6 +29,7 @@ import {
 } from '@/components/system';
 import {
   getSessionDeletionFailureCause,
+  refreshSetupStatusAfterDeletion,
   SESSION_DELETION_DESCRIPTION,
 } from '@/app/(sandbox)/sessions/[sessionId]/SessionDeleteAction';
 
@@ -56,6 +57,7 @@ export function SessionSelection({
 }) {
   const router = useRouter();
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const deleteSession = useMutation(trpc.sessions.delete.mutationOptions());
   const [active, setActive] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set<string>());
@@ -104,6 +106,9 @@ export function SessionSelection({
         // Continue processing the other selected sessions.
       }
     }
+    if (deleted.size > 0) {
+      await refreshSetupStatusAfterDeletion(queryClient, trpc);
+    }
     const failedCount = selected.size - deleted.size;
     if (deleted.size > 0) {
       toast.success(
@@ -131,7 +136,7 @@ export function SessionSelection({
     <SessionSelectionContext.Provider
       value={{ active, pending, selected, toggle }}
     >
-      <div className="flex flex-wrap items-center gap-3 border-b-4 border-b-card bg-background p-4">
+      <div className="flex flex-wrap items-center gap-3 border-b border-border bg-background p-4">
         <div className="min-w-0 flex-1">{toolbar}</div>
         {active ? (
           <div
@@ -241,7 +246,7 @@ export function SessionSelectionRow({
     <div
       className={cn(
         className,
-        selection?.selected.has(sessionId) && 'bg-accent-foreground/10',
+        selection?.selected.has(sessionId) && 'selected-surface!',
       )}
     >
       {children}
@@ -278,7 +283,7 @@ export function SessionSelectionLink({
     );
   }
   return (
-    <Link href={href} className={className}>
+    <Link href={href} className={className} data-session-board-drag-surface>
       {children}
     </Link>
   );

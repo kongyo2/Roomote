@@ -9,6 +9,7 @@ import {
   isProductVersionNewer,
   toReleaseTag,
 } from '@/lib/product-version';
+import { cn } from '@/lib/utils';
 import { useTRPC } from '@/trpc/client';
 
 import { SideNavItem } from '../side-nav/SideNavItem';
@@ -121,7 +122,7 @@ export function ReleaseNoticeSideNavItem({
       {noticeKind && iconVersion ? (
         <SideNavItem
           icon={noticeKind === 'whats-new' ? Sparkles : Astroid}
-          className="relative -left-0.5 [&_svg]:stroke-1"
+          className={cn('relative [&_svg]:stroke-1', expanded && '-left-0.5')}
           label={noticeKind === 'whats-new' ? "What's new" : 'Update available'}
           tooltip={
             noticeKind === 'whats-new'

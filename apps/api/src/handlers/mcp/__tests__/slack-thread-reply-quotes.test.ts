@@ -135,7 +135,7 @@ vi.mock('@roomote/communication', async (importOriginal) => ({
 
 vi.mock('@roomote/sdk/server', () => ({
   buildAutomationIconUrl: (icon: string) =>
-    `https://app.example.com/automation-icons/${icon}.png`,
+    `https://app.example.com/automation-icons/${icon}.png?v=2`,
   buildCustomAutomationSettingsUrl: (id: string) =>
     `https://app.example.com/automations#custom-automation-${id}`,
   buildManagerSlackSettingsUrl: () => 'https://app.example.com/automations',

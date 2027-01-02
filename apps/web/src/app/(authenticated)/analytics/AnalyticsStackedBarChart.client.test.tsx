@@ -278,6 +278,36 @@ describe('AnalyticsStackedBarChart', () => {
     ).toBeInTheDocument();
   });
 
+  it('names every series in a legend with its bar color', () => {
+    mockRechartsState.barProps = [];
+    render(
+      <AnalyticsStackedBarChart
+        axisLabel="PRs"
+        chart={STATUS_CHART}
+        granularity="day"
+        isLoading={false}
+        isError={false}
+        isRetrying={false}
+        onRetry={vi.fn()}
+        onResetFilters={vi.fn()}
+        onSelectSegment={vi.fn()}
+      />,
+    );
+
+    const items = screen.getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Closed',
+      'Draft',
+      'Open',
+      'Merged',
+    ]);
+    items.forEach((item, index) => {
+      expect(item.querySelector('span')?.getAttribute('style')).toContain(
+        String(mockRechartsState.barProps[index]?.fill),
+      );
+    });
+  });
+
   it('stops tooltip pointer events from bubbling back into the chart container', () => {
     const onWrapperClick = vi.fn();
     const onWrapperMouseMove = vi.fn();
@@ -397,7 +427,7 @@ describe('AnalyticsStackedBarChart', () => {
       'var(--color-chart-4)',
       'var(--color-chart-5)',
       'var(--color-chart-7)',
-      'var(--color-chart-1)',
+      'color-mix(in oklab, var(--color-chart-1), var(--color-foreground) 45%)',
     ]);
   });
 

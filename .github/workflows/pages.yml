@@ -1,0 +1,97 @@
+name: Pages
+
+# Publishes the installer and migration site for the newest develop build whose
+# images anyone can pull. Needs Settings > Pages > Source: GitHub Actions.
+on:
+  workflow_run:
+    workflows: [Publish GHCR Images]
+    types: [completed]
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy installer site
+    if: >-
+      github.repository != 'RooCodeInc/Roomote' &&
+      (github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success')
+    # Deploying and the live check may take ten and thirteen minutes.
+    timeout-minutes: 40
+    runs-on: ${{ vars.CI_RUNNER_AMD64 || 'ubuntu-24.04' }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: develop
+          fetch-depth: 60
+      - name: Check the Pages source
+        id: site
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fix="Open $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/settings/pages and, under \"Build and deployment\", set Source to \"GitHub Actions\". Then run this workflow again."
+          if ! site="$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type + " " + .html_url')"; then
+            echo "::error::GitHub Pages is not enabled, or its settings could not be read. $fix"
+            exit 1
+          fi
+          if [ "${site%% *}" != workflow ]; then
+            echo "::error::GitHub Pages is not set to deploy from GitHub Actions. $fix"
+            exit 1
+          fi
+          echo "url=${site#* }" >>"$GITHUB_OUTPUT"
+      - name: Build the site
+        env:
+          SITE_URL: ${{ steps.site.outputs.url }}
+        run: bash deploy/pages/build-site.sh "$GITHUB_REPOSITORY" "$SITE_URL" _site
+      # The attempt number keeps a re-run from finding two artifacts of one name.
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: _site
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Verify the live site
+        shell: bash
+        env:
+          SITE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          set -euo pipefail
+          # Pages caches files for ten minutes.
+          for _attempt in $(seq 1 26); do
+            stale=''
+            while IFS= read -r file; do
+              if ! curl -fsSL --max-time 30 "${SITE_URL%/}/$file" 2>/dev/null |
+                cmp -s - "_site/$file"; then
+                stale="$file"
+                break
+              fi
+            done < <(find _site -type f -printf '%P\n')
+            if [ -z "$stale" ]; then
+              echo "$SITE_URL serves $(cat _site/latest-version)"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::$SITE_URL does not serve the new $stale yet. Run this workflow again if it stays that way."
+          exit 1

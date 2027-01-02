@@ -1,8 +1,7 @@
 'use client';
 
-import { AlertCircle } from 'lucide-react';
-
 import {
+  AlertCircle,
   Button,
   Dialog,
   DialogContent,

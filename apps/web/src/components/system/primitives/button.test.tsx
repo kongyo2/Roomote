@@ -17,6 +17,24 @@ describe('Button', () => {
     expect(button.firstElementChild).toHaveClass('animate-spin');
   });
 
+  it('keeps the fill while loading and drops it when disabled', () => {
+    render(
+      <>
+        <Button loading>Save</Button>
+        <Button disabled>Send</Button>
+      </>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveClass(
+      'bg-primary',
+      'disabled:bg-primary',
+    );
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveClass(
+      'bg-primary',
+      'disabled:bg-muted',
+    );
+  });
+
   it('stays disabled when loading is combined with disabled', () => {
     render(
       <Button loading disabled>

@@ -36,6 +36,9 @@ export const INHERITED_MODEL_RUNTIME_ENV_VAR_NAMES: ReadonlySet<string> =
     ...Object.values(TASK_MODEL_ROLE_DESCRIPTORS).flatMap((descriptor) => [
       descriptor.modelEnvVar,
       descriptor.reasoningEnvVar,
+      descriptor.fallbackModelEnvVar,
+      descriptor.fallbackReasoningEnvVar,
+      descriptor.fallbackChainEnvVar,
       `ROOMOTE_${descriptor.modelEnvVar.slice(2)}`,
       `ROOMOTE_${descriptor.reasoningEnvVar.slice(2)}`,
     ]),

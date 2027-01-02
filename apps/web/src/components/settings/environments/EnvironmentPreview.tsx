@@ -187,7 +187,7 @@ function PreviewSection({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-md bg-card p-4">
+    <section className="rounded-xl border border-border bg-card p-4">
       <div className="mb-4 flex items-center gap-2 text-sm font-medium">
         <Icon className="size-4 text-muted-foreground" />
         <span>{title}</span>

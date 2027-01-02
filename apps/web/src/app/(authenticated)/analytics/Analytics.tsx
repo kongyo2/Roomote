@@ -385,7 +385,7 @@ export function Analytics({
         }
         onItemSelect={handleObjectChange}
       >
-        <div className="space-y-0.5 rounded-lg overflow-clip">
+        <div className="space-y-0.5 rounded-xl border border-border overflow-clip">
           <div className="overflow-hidden bg-card flex flex-row flex-wrap items-center gap-2 px-4 py-2">
             <AnalyticsFilterBar
               object={object}
@@ -395,20 +395,20 @@ export function Analytics({
               onResetFilters={handleResetFilters}
             />
 
-            <div className="hidden grow md:block" />
-
-            <AnalyticsControlRow
-              object={object}
-              viewBy={chart?.viewBy ?? viewBy}
-              metric={chart?.metric ?? metric}
-              timePeriod={timePeriod}
-              granularity={granularity}
-              availableGranularities={availableGranularities}
-              onViewByChange={handleViewByChange}
-              onMetricChange={handleMetricChange}
-              onTimePeriodChange={handleTimePeriodChange}
-              onGranularityChange={handleGranularityChange}
-            />
+            <div className="contents md:ml-auto md:flex md:flex-wrap md:items-center md:gap-2">
+              <AnalyticsControlRow
+                object={object}
+                viewBy={chart?.viewBy ?? viewBy}
+                metric={chart?.metric ?? metric}
+                timePeriod={timePeriod}
+                granularity={granularity}
+                availableGranularities={availableGranularities}
+                onViewByChange={handleViewByChange}
+                onMetricChange={handleMetricChange}
+                onTimePeriodChange={handleTimePeriodChange}
+                onGranularityChange={handleGranularityChange}
+              />
+            </div>
           </div>
           {object === 'pullRequests' ? (
             <PullRequestSummaryCards

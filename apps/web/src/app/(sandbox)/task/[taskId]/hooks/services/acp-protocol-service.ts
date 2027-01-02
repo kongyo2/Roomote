@@ -22,6 +22,7 @@ import {
   getDataVisualizationBlocks,
   getImageUrisFromContentBlocks,
   getProviderRetryNoticeFromMessageData,
+  getSubagentModelsFailedFromMessageData,
   inferAcpMessageKind,
   normalizeAcpReasoningText,
   normalizeTranscriptUserText,
@@ -1225,6 +1226,11 @@ export class AcpProtocolService {
         continue;
       }
 
+      // A background subagent can fail after the agent's answer.
+      if (getSubagentModelsFailedFromMessageData(message.data)) {
+        continue;
+      }
+
       return this.markMessageAsTurnCompletion(messages, message.id);
     }
 
@@ -1870,7 +1876,10 @@ export class AcpProtocolService {
 
         acpMessages = this.appendPersistedMessage(acpMessages, message);
 
-        if (envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantMessage) {
+        if (
+          envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantMessage &&
+          !getSubagentModelsFailedFromMessageData(asRecord(envelope.payload))
+        ) {
           pendingCompletionMessageIdBySession.set(
             getSessionKey(message.sessionId),
             message.id,

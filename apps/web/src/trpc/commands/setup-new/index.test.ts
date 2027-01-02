@@ -320,6 +320,7 @@ import {
   importTrialInferenceKeyIfNeeded,
 } from './index';
 import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
   DEFAULT_MODEL_PROVIDER_CREDENTIAL_ENV_VAR_NAMES,
   TASK_MODEL_ROLE_DESCRIPTORS,
   TASK_MODEL_ROLES,
@@ -1171,7 +1172,7 @@ describe('setup-new compute config commands', () => {
         values: expect.arrayContaining([
           expect.objectContaining({
             name: 'MODAL_BASE_IMAGE_REF',
-            value: 'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+            value: `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
           }),
         ]),
       }),

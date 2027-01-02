@@ -151,7 +151,7 @@ describe('buildTeamsAppManifest', () => {
     expect(manifest.manifestVersion).toBe('1.25');
     expect(manifest.id).toBe('5037b551-0000-0000-0000-000000000000');
     expect(manifest.packageName).toBeUndefined();
-    expect(manifest.accentColor).toBe('#d6ee26');
+    expect(manifest.accentColor).toBe('#a5604e');
     expect(manifest.bots[0]).toMatchObject({
       botId: '5037b551-0000-0000-0000-000000000000',
       scopes: ['personal', 'team', 'groupChat'],

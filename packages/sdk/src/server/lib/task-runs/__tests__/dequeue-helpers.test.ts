@@ -1443,6 +1443,30 @@ describe('fetchResolvedRuntimeEnvVars', () => {
     for (const key of Object.keys(stale)) expect(empty).not.toHaveProperty(key);
     expect(env).not.toHaveProperty('ROOMOTE_ORCHESTRATION_MODEL');
   });
+  it('drops operator fallback chains and keeps the resolved ones', async () => {
+    const chainEnvVars = TASK_MODEL_ROLES.map(
+      (role) => TASK_MODEL_ROLE_DESCRIPTORS[role].fallbackChainEnvVar,
+    );
+    const operatorEnv = Object.fromEntries(
+      chainEnvVars.map((name) => [name, '[{"modelId":"openai/operator"}]']),
+    );
+    const resolvedChain =
+      '[{"modelId":"openai/first"},{"modelId":"openai/second"}]';
+
+    mockResolveSandboxModelRuntimeEnv.mockResolvedValueOnce({
+      R_MODEL_FALLBACK_CHAIN: resolvedChain,
+    });
+    const env = await fetchResolvedRuntimeEnvVars(operatorEnv);
+
+    expect(env.R_MODEL_FALLBACK_CHAIN).toBe(resolvedChain);
+    for (const name of chainEnvVars) {
+      if (name !== 'R_MODEL_FALLBACK_CHAIN') {
+        expect(env).not.toHaveProperty(name);
+      }
+    }
+    expect(env).not.toHaveProperty('ROOMOTE_MODEL_FALLBACK_CHAIN');
+  });
+
   it('withholds the sandbox OpenRouter key from ordinary tasks', async () => {
     mockResolveSandboxModelRuntimeEnv.mockResolvedValueOnce({});
 

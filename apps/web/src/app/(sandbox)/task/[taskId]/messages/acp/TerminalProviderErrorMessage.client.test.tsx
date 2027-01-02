@@ -22,9 +22,30 @@ describe('TerminalProviderErrorMessage', () => {
     );
 
     expect(screen.getByRole('alert')).toHaveTextContent('Provider error');
+    expect(screen.getByRole('alert')).toHaveClass('callout-destructive');
     expect(
       screen.getByTestId('terminal-provider-error-summary'),
     ).toHaveTextContent('The provider returned an error: API key is invalid.');
+    expect(
+      screen.queryByTestId('terminal-provider-error-models'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('names the models that were tried', () => {
+    render(
+      <TerminalProviderErrorMessage
+        data={{
+          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: {
+            errorSummary: 'The provider returned an error: API key is invalid.',
+            modelsTried: ['openai/a', 'anthropic/b', 'google/c'],
+          },
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByTestId('terminal-provider-error-models'),
+    ).toHaveTextContent('Models tried: openai/a, anthropic/b, google/c.');
   });
 
   it('does not render malformed terminal error data', () => {

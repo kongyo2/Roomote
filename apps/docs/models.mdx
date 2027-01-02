@@ -464,32 +464,50 @@ override.
 
 ## Fallback models
 
-Admins can turn on **Fallback config** in **Settings > Models** and choose one
-enabled fallback model and reasoning level for each role. A fallback must differ
-from that role's effective default. Mapping presets change only the **Default**
-rows; they do not replace saved fallbacks.
+Admins can turn on **Fallback config** in **Settings > Models** and build an
+ordered list of up to five enabled fallback models for each role, each with its
+own reasoning level. Fallbacks must differ from that role's effective default and
+from each other. Mapping presets change only the **Default** rows; they do not
+replace saved fallbacks. An entry is removed, and the ones after it move up, when
+its model becomes that role's default (including through a preset), is disabled,
+or loses its provider.
+
+When the active model fails, Roomote moves to the next model in the list. After
+the last entry it continues from the top, so a task that is already on a
+fallback can still reach the earlier ones. A model that failed is not tried again
+for the same request. Work stops when every listed model failed; task and session
+errors then name the models that were tried, and a failed subagent gets its own
+transcript row with that list.
 
 Roomote switches immediately when the active provider runs out of credits or
 quota, rejects credentials with a 401 or 403 response, or reports the model as
 unavailable with a 404 response. Other retryable provider failures, including
-rate limits and transient server errors, switch after three Roomote-level
-attempts. Safety refusals, context-length failures, output-length failures, and
-user aborts do not trigger a fallback. An HTML gateway or WAF 403 is treated as
-a transient provider failure rather than a credential rejection.
+rate limits and transient server errors, switch after three retries, or at once
+when the provider asks for a wait of five minutes or more. Safety
+refusals, context-length failures, output-length failures, and user aborts do
+not trigger a fallback. An HTML gateway or WAF 403 is treated as a transient
+provider failure rather than a credential rejection. When providers return
+temporary errors, each model in the list adds its own retries to the waiting
+time.
 
-After a switch, the task or session stays on the fallback for the rest of its
-life, including snapshot resumes. New tasks and sessions start on their defaults.
+After a switch, a task stays on the fallback for the rest of its life, including
+snapshot resumes, unless a later failure moves it to another entry. A session does
+too, until a turn fails on it with no other model to switch to: its next message
+then starts on the model it used before the first switch. New tasks and sessions start on their
+defaults.
 Choosing another model manually takes precedence and re-arms fallback protection
-for that model. The transcript shows an expandable fallback row, and work started
-from a communications provider also receives one notice in its originating
-thread.
+for that model. The transcript shows an expandable row for each switch, and work
+started from a communications provider also receives one notice per switch in its
+originating thread.
 
 Fallbacks cover task coding and review models, visual, explore, and advisor
 subagents, session orchestration, and Roomote's helper calls for titles,
-summaries, and routing. OpenCode's private helper calls inside a task sandbox,
-such as OpenCode-generated session titles, are not observable to Roomote and
-cannot trigger fallback. This error fallback is separate from **Same as coding
-model**, which only makes a role inherit the coding model before a request starts.
+summaries, and routing. Audio transcription and video description use the audio
+and video model's list. Helper and media calls make one attempt per fallback.
+OpenCode's private helper calls inside a task sandbox, such as OpenCode-generated
+session titles, are not observable to Roomote and cannot trigger fallback. This
+error fallback is separate from **Same as coding model**, which only makes a role
+inherit the coding model before a request starts.
 
 ### Coding model routing rules
 
@@ -777,12 +795,16 @@ deployment. It helps admins compare models without relying on stale defaults.
   model handles images separately.
 - **A model works from one provider but not another.** Check provider-specific
   credentials, rate limits, model availability, and model ID prefix.
-- **A task switched to a fallback model.** Check the failed provider's credits,
-  credentials, and model availability. The current task stays on the fallback;
-  a new task starts on the configured default.
+- **A task switched to a fallback model.** The transcript has one row per switch.
+  Expand a row to see which role switched, the model that failed, and its
+  replacement. A switch of a subagent role, such as explore, leaves the task's own
+  model unchanged: the newest row for the coding model, or the code review model
+  in a review, shows the active one unless someone changed it since. Check the
+  credits, credentials, and model availability of each provider that failed. The
+  current task stays on the fallback; a new task starts on the configured default.
 - **Work stops with "You seem to have run out of credits".** The provider
   reported that the account has no remaining credits or quota, or that a
   ChatGPT subscription reached its usage limit. If that role has an enabled
-  fallback, Roomote switches immediately; otherwise add credits, wait for the
-  subscription limit to reset, or switch to another provider. Temporary rate
-  limits are retried before fallback.
+  fallback, Roomote switches immediately to the next available fallback;
+  otherwise add credits, wait for the subscription limit to reset, or switch to
+  another provider. Temporary rate limits are retried before fallback.

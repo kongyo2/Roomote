@@ -2,6 +2,12 @@ import { resolve } from 'path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
+// Suites that replace the shared 'default' deployment settings row.
+const globalDbStateTests = [
+  'src/trpc/commands/snapshots/provider-cleanup.db.test.ts',
+  'src/trpc/commands/task-models/model-fallbacks.db.test.ts',
+];
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -28,7 +34,7 @@ export default defineConfig({
             '!src/{hooks,components}/**/*.test.{js,jsx,ts,tsx}',
           ],
           environment: 'node',
-          exclude: ['src/trpc/commands/snapshots/provider-cleanup.db.test.ts'],
+          exclude: globalDbStateTests,
           // Keep DB-backed server tests below the local Postgres connection limit.
           maxWorkers: 4,
           globalSetup: './vitest.setup.server.ts',
@@ -39,12 +45,12 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'server-global-db-state',
-          include: ['src/trpc/commands/snapshots/provider-cleanup.db.test.ts'],
+          include: globalDbStateTests,
           environment: 'node',
           globalSetup: './vitest.setup.server.ts',
           setupFiles: './vitest.setup.mocks.ts',
-          // The no-eligible-provider fixture temporarily changes the shared
-          // deployment default; run it after ordinary server/client suites.
+          // These fixtures temporarily change the shared deployment default;
+          // run them after ordinary server/client suites, one at a time.
           sequence: { groupOrder: 1 },
           fileParallelism: false,
           maxWorkers: 1,

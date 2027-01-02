@@ -2,6 +2,7 @@ import {
   ACP_ENVELOPE_EVENT_TYPES,
   asRecord,
   asString,
+  getSubagentModelsFailedFromMessageData,
   normalizePlanPayload,
   parseAcpRequestUserInputPayload,
   parseAcpRequestUserInputResponsePayload,
@@ -52,6 +53,11 @@ export function fromRuntimeEnvelope(
   }
 
   if (envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantMessage) {
+    // A transcript row, not something the agent said: the task continues.
+    if (getSubagentModelsFailedFromMessageData(payload)) {
+      return [];
+    }
+
     const text =
       getTextFromBlocks(envelope.contentBlocks) ?? asString(payload.text) ?? '';
 

@@ -154,7 +154,7 @@ export function SetupOnboardingTaskQueue({
 
   return (
     <section className="space-y-4">
-      <div className="space-y-2 rounded-xl bg-card py-2 divide-y">
+      <div className="space-y-2 rounded-xl border border-border bg-card py-2 divide-y">
         {suggestions.map((suggestion) => {
           const checked = selectedSuggestionIds.includes(suggestion.id);
           const expanded = expandedIds.has(suggestion.id);

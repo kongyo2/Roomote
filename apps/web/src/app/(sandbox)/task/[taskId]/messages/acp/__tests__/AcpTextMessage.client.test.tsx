@@ -1,6 +1,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { ACP_ENVELOPE_EVENT_TYPES } from '@roomote/types';
+import {
+  ACP_ENVELOPE_EVENT_TYPES,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
+  SUBAGENT_MODELS_FAILED_PAYLOAD_KEY,
+} from '@roomote/types';
 
 import { SlackMentionProvider } from '@/components/ai-elements/slack-mention-context';
 
@@ -95,6 +99,11 @@ vi.mock('@/components/ai-elements', () => ({
   MessageTimestamp: ({ ts, anchorId }: { ts: number; anchorId?: string }) => (
     <time data-anchor-id={anchorId}>{String(ts)}</time>
   ),
+  Tool: ({ children, ...props }: { children: ReactNode }) => (
+    <div {...props}>{children}</div>
+  ),
+  ToolContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  ToolHeader: ({ action }: { action: string }) => <div>{action}</div>,
 }));
 
 vi.mock('@/components/ai-elements/slack-message-response', () => ({
@@ -164,12 +173,116 @@ vi.mock('../../../useInternalTranscriptRowsVisible', () => ({
 }));
 
 import { AcpTextMessage } from '../AcpTextMessage';
+import type { AcpUiMessage } from '../types';
 
 describe('AcpTextMessage', () => {
   beforeEach(() => {
     transcriptVisibilityState.enabled = false;
     reviewActionMutate.mockReset();
     slackUsersState.users = {};
+  });
+
+  const noticeMessage = (
+    id: string,
+    data: Record<string, unknown>,
+  ): AcpUiMessage => ({
+    id,
+    ts: 123,
+    role: 'assistant',
+    kind: 'text',
+    partial: false,
+    isTurnCompletion: true,
+    sessionId: 'session-1',
+    updateType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+    text: 'Plain text for older releases.',
+    data,
+  });
+
+  it('renders each model switch as its own row, in order', () => {
+    const fallbackNotice = (
+      role: 'coding' | 'explore',
+      from: string,
+      to: string,
+    ) =>
+      noticeMessage(`${from}-${to}`, {
+        [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: {
+          role,
+          trigger: 'immediate',
+          fromProvider: from,
+          fromModelId: `${from}/model`,
+          errorSummary: 'Invalid API key',
+          toProvider: to,
+          toModelId: `${to}/model`,
+          toReasoningEffort: null,
+        },
+      });
+
+    render(
+      <>
+        <AcpTextMessage msg={fallbackNotice('coding', 'a', 'b')} />
+        <AcpTextMessage msg={fallbackNotice('explore', 'b', 'c')} />
+      </>,
+    );
+
+    const rows = screen.getAllByTestId('model-fallback-notice');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Role: coding');
+    expect(rows[0]).toHaveTextContent('Failed model: a/model');
+    expect(rows[0]).toHaveTextContent('Switched to: b/model');
+    expect(rows[1]).toHaveTextContent('Role: explore');
+    expect(rows[1]).toHaveTextContent('Failed model: b/model');
+    expect(rows[1]).toHaveTextContent('Switched to: c/model');
+  });
+
+  it('shows a failed fast-session reply as an error', () => {
+    const { rerender } = render(
+      <AcpTextMessage msg={noticeMessage('failed', { failedReply: true })} />,
+    );
+
+    const callout = screen.getByTestId('failed-reply');
+    expect(callout).toHaveClass('callout-destructive');
+    expect(callout).toHaveTextContent('Plain text for older releases.');
+
+    rerender(<AcpTextMessage msg={noticeMessage('normal', {})} />);
+    expect(screen.queryByTestId('failed-reply')).not.toBeInTheDocument();
+    expect(screen.getByTestId('message-response')).toBeInTheDocument();
+  });
+
+  it('shows the retry notice of a fast session as a quiet status', () => {
+    const { rerender } = render(
+      <AcpTextMessage msg={noticeMessage('retry', { retryNotice: true })} />,
+    );
+
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveClass('text-warning');
+    expect(notice).toHaveTextContent('Plain text for older releases.');
+    expect(screen.queryByTestId('message-response')).not.toBeInTheDocument();
+
+    rerender(<AcpTextMessage msg={noticeMessage('normal', {})} />);
+    expect(screen.queryByTestId('retry-notice')).not.toBeInTheDocument();
+    expect(screen.getByTestId('message-response')).toBeInTheDocument();
+  });
+
+  it('names the models a failed subagent tried', () => {
+    render(
+      <AcpTextMessage
+        msg={noticeMessage('subagent-failed', {
+          [SUBAGENT_MODELS_FAILED_PAYLOAD_KEY]: {
+            agentType: 'explore',
+            errorSummary: 'Invalid API key',
+            modelsTried: ['a/model', 'b/model'],
+          },
+        })}
+      />,
+    );
+
+    const row = screen.getByTestId('subagent-models-failed');
+    expect(row).toHaveTextContent('Subagent failed');
+    expect(row).toHaveTextContent('Subagent: explore');
+    expect(row).toHaveTextContent('Error: Invalid API key');
+    expect(row).toHaveTextContent('Models tried: a/model, b/model.');
+    expect(screen.queryByTestId('message-response')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
   const reviewOfferMessage = (status = 'pending') => ({

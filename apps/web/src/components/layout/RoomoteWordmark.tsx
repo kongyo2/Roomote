@@ -16,7 +16,7 @@ export function RoomoteWordmark({
       role="img"
       aria-label={ariaLabel}
       className={cn(
-        'block h-10 aspect-[1226/458] bg-current text-foreground',
+        'block h-5 aspect-[1226/230] bg-current text-foreground',
         className,
       )}
       style={{

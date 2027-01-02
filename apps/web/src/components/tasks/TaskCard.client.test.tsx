@@ -55,9 +55,6 @@ vi.mock('@/components/system', () => ({
   Checkbox: (props: React.InputHTMLAttributes<HTMLInputElement>) => (
     <input type="checkbox" {...props} />
   ),
-  Spinner: (props: React.SVGProps<SVGSVGElement>) => (
-    <svg aria-hidden="true" {...props} />
-  ),
   FileText: (props: React.SVGProps<SVGSVGElement>) => (
     <svg aria-hidden="true" {...props} />
   ),
@@ -120,6 +117,10 @@ vi.mock('@/components/sandbox', () => ({
       {repo}#{prNumber}
     </span>
   ),
+}));
+
+vi.mock('@/components/sessions/SessionStatusBadge', () => ({
+  SessionStatusBadge: ({ status }: { status: string }) => <span>{status}</span>,
 }));
 
 vi.mock('./TaskAutomationIcon', () => ({
@@ -327,6 +328,54 @@ describe('TaskCard', () => {
     expect(screen.getByText('38 minutes ago')).toBeInTheDocument();
   });
 
+  it('marks the selected task in selection mode', () => {
+    const props = {
+      task: createTask(),
+      filterState: { hasSpecificUserFilter: false },
+      inSelectionMode: true,
+      onSelectionChange: vi.fn(),
+    };
+    const { container, rerender } = render(<TaskCard {...props} />);
+    expect(container.firstElementChild).not.toHaveClass('selected-surface');
+
+    rerender(<TaskCard {...props} isSelected />);
+    expect(container.firstElementChild).toHaveClass('selected-surface');
+  });
+
+  it('tints hovered rows in selection mode unless they are selected', () => {
+    const props = {
+      task: createTask(),
+      filterState: { hasSpecificUserFilter: false },
+      inSelectionMode: true,
+      onSelectionChange: vi.fn(),
+    };
+    const { container, rerender } = render(<TaskCard {...props} />);
+    expect(container.firstElementChild).toHaveClass('hover:bg-accent/60');
+    expect(container.firstElementChild).not.toHaveClass('cursor-pointer');
+
+    rerender(<TaskCard {...props} isSelected />);
+    expect(container.firstElementChild).not.toHaveClass('hover:bg-accent/60');
+  });
+
+  it('names the state of running tasks only', () => {
+    const task = createTask();
+    const filterState = { hasSpecificUserFilter: false };
+    const { rerender } = render(
+      <TaskCard task={task} filterState={filterState} />,
+    );
+    expect(screen.queryByText('active')).not.toBeInTheDocument();
+
+    rerender(
+      <TaskCard
+        task={createTask({
+          taskRun: { ...task.taskRun, status: RunStatus.Running },
+        })}
+        filterState={filterState}
+      />,
+    );
+    expect(screen.getByText('active')).toBeInTheDocument();
+  });
+
   it('opens the task when the card is clicked outside selection mode', () => {
     const { container } = render(
       <TaskCard
@@ -427,7 +476,7 @@ describe('TaskCard', () => {
     );
 
     const metadataRow = container.querySelector(
-      '.text-muted-foreground.text-xs',
+      '.flex-wrap.text-muted-foreground.text-xs',
     );
 
     expect(metadataRow?.textContent).toContain(

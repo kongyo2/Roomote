@@ -1,0 +1,68 @@
+name: Migration Rehearsal
+
+# Installs upstream's v1.25.3 on a clean runner with systemd, moves it to this
+# repository's published images with deploy/migrate.sh, and moves it back.
+# A pull request that touches the installer or the migration tries its own files
+# with the newest published images. A manual run tries exactly what the
+# installer site hands out.
+on:
+  pull_request:
+    paths:
+      - deploy/migrate.sh
+      - deploy/install.sh
+      - deploy/host/roomote
+      - deploy/pages/**
+      - deploy/compose/**
+      - deploy/caddy/**
+      - deploy/ci/migration-rehearsal.sh
+      - .github/workflows/migration-rehearsal.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearse:
+    name: Upstream v1.25.3 to this repository and back
+    if: github.repository != 'RooCodeInc/Roomote'
+    # Not vars.CI_RUNNER_AMD64: the script takes over the whole machine, so it
+    # must be one that GitHub throws away.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Require a disposable runner
+        if: runner.environment != 'github-hosted'
+        run: |
+          echo "::error::This check takes over the whole machine and runs only on GitHub-hosted runners."
+          exit 1
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          # build-site.sh looks for published images among the newest commits.
+          fetch-depth: 60
+          persist-credentials: false
+      - name: Free runner disk space
+        uses: ./.github/actions/free-disk-space
+      - name: Migrate and return
+        # Below the job's limit, so that the report below still runs.
+        timeout-minutes: 50
+        env:
+          SITE_FILES_REF: ${{ github.event_name == 'pull_request' && 'HEAD' || '' }}
+        run: >-
+          sudo SITE_FILES_REF="$SITE_FILES_REF"
+          bash deploy/ci/migration-rehearsal.sh --disposable-host "$GITHUB_REPOSITORY"
+      # The script reports a failure itself, but not when it is cut off.
+      - name: Report the state
+        if: (failure() || cancelled()) && runner.environment == 'github-hosted'
+        timeout-minutes: 5
+        run: |
+          set +e
+          df -h /
+          docker ps -a
+          sudo docker compose --env-file /opt/roomote/.env -f /opt/roomote/docker-compose.prod.yml logs --no-color --tail 80
+          sudo sh -c 'tail -n 40 /opt/roomote/backups/switch-*/recovery.log /opt/roomote/backups/switch-*/failed-release.log'
+          exit 0

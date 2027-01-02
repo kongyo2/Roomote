@@ -32,6 +32,7 @@ import {
   NO_REPOSITORIES,
   ROOMOTE_MCP_ID,
   REASONING_EFFORT_VALUES,
+  resolveTaskModelIdAlias,
   activeRunStatuses,
   buildInferenceProviderRecoveryPrompt,
   buildEnvironmentVerificationPrompt,
@@ -69,8 +70,14 @@ import {
   LIST_REPOSITORIES_MAX_LIMIT,
   matchIntegrationTools,
   classifyModelFallbackTrigger,
+  isRequestBoundInferenceError,
+  formatTriedModelsText,
   getDisplayModelProviderId,
   MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
+  MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
+  readModelFallbackChain,
+  resolveNextModelFallback,
+  stripTriedModelsText,
 } from '@roomote/types';
 import {
   and,
@@ -104,7 +111,6 @@ import {
   withEnvironmentVerificationRetryLock,
   resolveEffectiveModelRuntimeEnv,
   resolveSessionIntegrationToolAutoOwner,
-  fastAgentConversations,
 } from '@roomote/db/server';
 import { captureInstanceEvent } from '@roomote/telemetry/server';
 import {
@@ -233,7 +239,13 @@ import {
   type FastAgentTurnAttemptReply,
   type FastAgentTurnAttemptSummary,
   type FastAgentUnresolvedRequest,
+  type FastAgentModelSelection,
+  loadFastAgentModelFallbackOrigin,
+  INFERENCE_RETRY_STATE_METADATA_KEY,
+  type FastAgentInferenceRetryState,
   loadFastAgentTurnAttemptSummary,
+  restoreFastAgentConversationModel,
+  switchFastAgentConversationModel,
 } from './fast-agent-conversation-repository';
 import {
   bindFastAgentNativeToolExecutor,
@@ -281,6 +293,7 @@ import { getFastAgentUserIdentity } from './fast-agent-user-identity';
 import { FastAgentTurnDiagnostics } from './fast-agent-turn-diagnostics';
 import {
   FastAgentProcessShutdownError,
+  FastAgentSessionStoppedError,
   FastAgentTurnLockLostError,
   markFastAgentShutdownCloseoutPending,
   markFastAgentShutdownCloseoutSettled,
@@ -1034,6 +1047,11 @@ export function findFastAgentDurableRetryScheduledError(
 class FastAgentInferenceError extends Error {
   /** Provider status and message, redacted and bounded, for the closeout. */
   public readonly detail: string | undefined;
+  /**
+   * An earlier model of the turn failed only temporarily, so a later attempt
+   * can succeed even when this failure of the last model is permanent.
+   */
+  public earlierModelMayRecover = false;
 
   constructor(
     public readonly failure: FastAgentInferenceFailure,
@@ -1062,12 +1080,30 @@ const TERMINAL_INFERENCE_FAILURE_REASONS: ReadonlySet<string> = new Set([
   'content_filter',
 ]);
 
-function isTerminalInferenceFailure(
-  failure: FastAgentInferenceFailure,
-): boolean {
+function isTerminalInferenceFailure({
+  failure,
+  earlierModelMayRecover,
+}: FastAgentInferenceError): boolean {
   return (
-    !failure.retryable && TERMINAL_INFERENCE_FAILURE_REASONS.has(failure.reason)
+    !earlierModelMayRecover &&
+    !failure.retryable &&
+    TERMINAL_INFERENCE_FAILURE_REASONS.has(failure.reason)
   );
+}
+
+/**
+ * What a repeated platform failure is compared by. The models tried and the
+ * provider that ran out of credits depend on where the turn started, so an
+ * outage that names different ones is still the same outage.
+ */
+function normalizePlatformFailureText(text: string): string {
+  const [beforeProvider, afterProvider] =
+    formatInferenceCreditsExhaustedMessage('{provider}').split('{provider}');
+  const comparable = stripTriedModelsText(text);
+  return comparable.startsWith(beforeProvider!) &&
+    comparable.endsWith(afterProvider!)
+    ? formatInferenceCreditsExhaustedMessage()
+    : comparable;
 }
 
 /**
@@ -1081,9 +1117,7 @@ export function findTerminalFastAgentInferenceFailure(
   let current: unknown = error;
   for (let depth = 0; depth < 6 && current; depth += 1) {
     if (current instanceof FastAgentInferenceError) {
-      return isTerminalInferenceFailure(current.failure)
-        ? current.failure
-        : null;
+      return isTerminalInferenceFailure(current) ? current.failure : null;
     }
     if (typeof current !== 'object') return null;
     current = (current as { cause?: unknown }).cause;
@@ -1323,7 +1357,7 @@ function waitForFastAgentInferenceRetry(
 }
 
 async function runFastAgentInferenceWithRetries<T>(
-  run: () => Promise<T>,
+  run: (retriesUsed: number) => Promise<T>,
   onRetry?: (notice: FastAgentInferenceRetryNotice) => Promise<void>,
   options: FastAgentInferenceRetryOptions = {},
 ): Promise<T> {
@@ -1332,7 +1366,7 @@ async function runFastAgentInferenceWithRetries<T>(
   for (let retryNumber = 0; ; retryNumber += 1) {
     try {
       options.signal?.throwIfAborted();
-      return await run();
+      return await run(totalRetryCount);
     } catch (error) {
       // A prompt aborted because the turn parked itself on OpenCode's own
       // provider backoff is not a failure to classify or retry here.
@@ -2249,6 +2283,17 @@ export async function answerFastAgentQuestion({
   let modelAuthorizationModels: readonly TaskModelOption[] = [];
   /** Last model OpenCode resolved for this turn, for the failure closeout. */
   let lastResolvedInferenceModel: string | undefined;
+  /** Undoes a fallback that did not help. Assigned once the session loads. */
+  let restoreSessionModel: (
+    error: FastAgentInferenceError,
+  ) => Promise<void> = async () => undefined;
+  /** What a resumed run needs to count retries. Assigned with the session. */
+  let currentInferenceRetryState: () => FastAgentInferenceRetryState | null =
+    () => null;
+  /** The turn left a model that failed only temporarily. */
+  let leftModelOnTemporaryFailure = false;
+  /** Every model this turn ran on, for the failure closeout. */
+  let triedOrchestrationModels: () => string[] = () => [];
   let currentInstructionVersion = 0;
   const assistantInstructionVersions = new Map<string, number>();
   const closedInstructionVersions = new Set<number>();
@@ -2274,6 +2319,9 @@ export async function answerFastAgentQuestion({
     instructionVersion = currentInstructionVersion,
   ) => closedInstructionVersions.has(instructionVersion);
   let inferenceRetryReply: FastAgentReplyHandle | undefined;
+  // Whether the transcript shows the notice. The web posts through the
+  // transcript alone and has no message handle that could tell.
+  let inferenceRetryNoticeVisible = false;
   let inferenceRetryMessageIndex: number | undefined;
   let inferenceRetryCanonicalEvent:
     | { eventId: string; turnSeq: number }
@@ -3180,6 +3228,12 @@ export async function answerFastAgentQuestion({
             ? {
                 inferenceRetryNotice: true,
                 inferenceRetryActive: reply.purpose === 'progress',
+                ...(reply.purpose === 'progress'
+                  ? {
+                      [INFERENCE_RETRY_STATE_METADATA_KEY]:
+                        currentInferenceRetryState() ?? undefined,
+                    }
+                  : {}),
               }
             : {}),
           ...(interruptionReason ? { interruptionReason } : {}),
@@ -3464,6 +3518,8 @@ export async function answerFastAgentQuestion({
     bestEffort = false,
     onDelivered?: () => void,
     interruptionReason?: FastAgentInterruptionReason,
+    /** What the surface shows, when it differs from the recorded reply. */
+    surfaceReply = reply,
   ): Promise<boolean> => {
     if (!inferenceRetryCanonicalEvent) {
       return false;
@@ -3484,6 +3540,7 @@ export async function answerFastAgentQuestion({
       ) {
         turnVisibleMessages.splice(retryMessageIndex, 1);
       }
+      inferenceRetryNoticeVisible = false;
       await persistAssistantReply({
         reply,
         event: retryEvent,
@@ -3497,7 +3554,10 @@ export async function answerFastAgentQuestion({
 
     let replacement: FastAgentReplyHandle | void;
     try {
-      replacement = await adapter.replaceReply(inferenceRetryReply, reply);
+      replacement = await adapter.replaceReply(
+        inferenceRetryReply,
+        surfaceReply,
+      );
       onDelivered?.();
     } catch (error) {
       if (!bestEffort) {
@@ -3519,6 +3579,7 @@ export async function answerFastAgentQuestion({
       ) {
         turnVisibleMessages.splice(retryMessageIndex, 1);
       }
+      inferenceRetryNoticeVisible = false;
       await persistAssistantReply({
         reply,
         event: retryEvent,
@@ -3592,6 +3653,13 @@ export async function answerFastAgentQuestion({
   };
   signal?.addEventListener('abort', abortActivity, { once: true });
   let visibleUpdatePosted = false;
+  // Any post marks a background event as answered, so its queue would not
+  // deliver it again if the fallback fails too. Hold the announcement of a
+  // model switch until there is a reply to carry it.
+  const holdFallbackAnnouncements =
+    (platformEvent && !requiredSetupEvent) ||
+    adapter.holdModelSwitchAnnouncements === true;
+  const heldFallbackAnnouncements: string[] = [];
   let userAttention: {
     kind: 'result_ready' | 'input_needed';
     presentationKind: 'response' | 'error' | 'input';
@@ -3787,12 +3855,104 @@ export async function answerFastAgentQuestion({
     } catch {
       // A missing or unavailable fallback config preserves existing behavior.
     }
-    let orchestrationFallbackModel =
-      modelRuntimeEnv.R_ORCHESTRATION_MODEL_FALLBACK;
-    const orchestrationFallbackReasoning =
-      modelRuntimeEnv['R_ORCHESTRATION_MODEL_FALLBACK_REASONING_EFFORT'];
-    let orchestrationFallbackUsed = false;
-    const fallbackExpectedStoredModel = session.model;
+    let orchestrationFallbacks = readModelFallbackChain(
+      modelRuntimeEnv,
+      'orchestration',
+    );
+    /** Models this turn switched away from. None of them is tried again. */
+    const failedOrchestrationModels: string[] = [];
+    const resolveActiveOrchestrationModel = () => {
+      // "Same as coding model" leaves R_ORCHESTRATION_MODEL unset; the
+      // request then runs on the coding model.
+      const active =
+        model ??
+        modelRuntimeEnv.R_ORCHESTRATION_MODEL ??
+        modelRuntimeEnv.R_MODEL;
+      return active ? resolveTaskModelIdAlias(active) : undefined;
+    };
+    const nextOrchestrationFallback = () => {
+      const activeModel = resolveActiveOrchestrationModel();
+      return activeModel
+        ? resolveNextModelFallback(
+            orchestrationFallbacks,
+            activeModel,
+            failedOrchestrationModels,
+          )
+        : null;
+    };
+    triedOrchestrationModels = () => {
+      const activeModel = resolveActiveOrchestrationModel();
+      return activeModel
+        ? [...failedOrchestrationModels, activeModel]
+        : failedOrchestrationModels;
+    };
+    /** What the conversation stores, as far as this turn knows. */
+    let storedSelection: FastAgentModelSelection = {
+      model: session.model,
+      reasoningEffort: session.reasoningEffort,
+    };
+    /** Where the latest switch of this turn returns to if it fails. */
+    let latestSwitchOrigin: FastAgentModelSelection | null = null;
+    /** The latest failure called for a fallback and none was left to try. */
+    let chainExhausted = false;
+    // Retries count toward a fallback until the active model makes progress.
+    // These hold the part of the turn's durable retries, and of Roomote's
+    // in-process retries on this model, that is already settled. Progress is
+    // stored only with the next retry notice, so a resumed run can also count
+    // parks that the model recovered from, which at most moves the turn to
+    // the fallback early.
+    let settledDurableRetries = 0;
+    let settledLoopRetries = 0;
+    /** Roomote's in-process retries on this model before the current prompt. */
+    let loopRetries = 0;
+    /** OpenCode's own retry count inside the current prompt. */
+    let promptProviderRetries = 0;
+    const countActiveModelRetries = () =>
+      loopRetries -
+      settledLoopRetries +
+      (durableRetriesConsumed - settledDurableRetries) +
+      promptProviderRetries;
+    currentInferenceRetryState = () => {
+      const modelId = resolveActiveOrchestrationModel();
+      return modelId ? { modelId, settledParks: settledDurableRetries } : null;
+    };
+    restoreSessionModel = async (error) => {
+      const expectedStoredModel = storedSelection.model;
+      if (expectedStoredModel === null) return;
+      // Any failure of the fallback itself ends its turn, even one that does
+      // not call for another model, such as a timeout.
+      if (
+        !chainExhausted &&
+        (error.failure.reason === 'content_filter' ||
+          isRequestBoundInferenceError(error.cause))
+      ) {
+        return;
+      }
+      try {
+        const origin = await loadFastAgentModelFallbackOrigin({
+          conversationId: session.id,
+          activeModelId: expectedStoredModel,
+        });
+        if (!origin || origin.model === expectedStoredModel) return;
+        // A model an admin has removed since would fail every later turn.
+        // An unavailable catalog says nothing about the model.
+        const removed =
+          origin.model !== null &&
+          !degradedContextComponents.has('task_model_catalog') &&
+          !taskModelOptions.models.some(
+            ({ id }) => id === resolveTaskModelIdAlias(origin.model!),
+          );
+        await restoreFastAgentConversationModel({
+          conversationId: session.id,
+          expectedModel: expectedStoredModel,
+          ...(removed ? { model: null, reasoningEffort: null } : origin),
+        });
+      } catch (restoreError) {
+        console.error(
+          `[Fast Agent] Failed to return the session to its starting model: ${formatErrorForLog(restoreError)}`,
+        );
+      }
+    };
     currentSessionPrivacy = session.privacy ?? 'shared';
     currentPrivateOwnerUserId = session.privateOwnerUserId ?? null;
     privateSessionsExperimentEnabled =
@@ -3844,6 +4004,14 @@ export async function answerFastAgentQuestion({
       nextToolOrdinal = previousAttempt.next.toolOrdinal;
       nextRetryNoticeOrdinal = previousAttempt.next.retryNoticeOrdinal;
       nextTurnSeq = previousAttempt.next.turnSeq;
+      failedOrchestrationModels.push(
+        ...previousAttempt.failedOrchestrationModelIds,
+      );
+      // A turn that is handed over without its retry count starts at zero.
+      settledDurableRetries = Math.min(
+        previousAttempt.parksConsumedAtLastSwitch ?? 0,
+        durableRetriesConsumed,
+      );
     }
     // A resumed execution of this same turn inherits the retry notice its
     // predecessor left active, so the eventual answer edits that notice in
@@ -3872,7 +4040,20 @@ export async function answerFastAgentQuestion({
       inferenceRetryReply = inheritedRetryNotice.platformMessageId
         ? { messageId: inheritedRetryNotice.platformMessageId }
         : undefined;
+      inferenceRetryNoticeVisible = inheritedRetryNotice.visibleInTranscript;
       inferenceRecoveryEpisodeStartedAt = inheritedRetryNotice.ts;
+      const { retryState } = inheritedRetryNotice;
+      if (retryState) {
+        // Someone can choose another model while the turn is parked. That
+        // model has not failed yet.
+        settledDurableRetries =
+          retryState.modelId === resolveActiveOrchestrationModel()
+            ? Math.min(
+                Math.max(settledDurableRetries, retryState.settledParks),
+                durableRetriesConsumed,
+              )
+            : durableRetriesConsumed;
+      }
       if (inheritedRetryNotice.platformMessageId) {
         reportedInferenceNotices.add(inheritedRetryNotice.text);
       }
@@ -4203,6 +4384,14 @@ export async function answerFastAgentQuestion({
     );
     visibleUpdatePosted = resumedWithVisibleModelReply;
     let nativeToolInvoked = false;
+    const noteActiveModelProgress = () => {
+      chainExhausted = false;
+      settledDurableRetries = durableRetriesConsumed;
+      promptProviderRetries = 0;
+      // The retry loop grants a fresh budget only after tools ran. Without
+      // one, its retries keep counting, or it gives up before the switch.
+      if (nativeToolInvoked) settledLoopRetries = loopRetries;
+    };
     let retriedTaskStart = false;
     let automationWorkDelegated = Boolean(
       (platformEventKind === 'automation' || automationReport) &&
@@ -4226,6 +4415,26 @@ export async function answerFastAgentQuestion({
       }
     };
 
+    /**
+     * Opens a reply with the model switches that were held for it. They share
+     * one post because a surface can treat a second post for the same event as
+     * a duplicate. The transcript has a row for each switch, so the recorded
+     * reply stays as written.
+     */
+    const withHeldAnnouncements = (reply: FastAgentReply): FastAgentReply =>
+      heldFallbackAnnouncements.length > 0
+        ? {
+            ...reply,
+            message: [...heldFallbackAnnouncements, reply.message].join('\n\n'),
+          }
+        : reply;
+    const postReplyWithFallbackAnnouncements = async (
+      reply: FastAgentReply,
+    ) => {
+      const posted = await adapter.postReply(withHeldAnnouncements(reply));
+      heldFallbackAnnouncements.length = 0;
+      return posted;
+    };
     const postReply = async (
       reply: FastAgentReply,
       mirrorImmediately = false,
@@ -4257,12 +4466,17 @@ export async function answerFastAgentQuestion({
       const replacedRetry = await replaceInferenceRetryReply(
         replyWithImages,
         true,
-        () => diagnostics.recordVisibleReply(),
+        () => {
+          heldFallbackAnnouncements.length = 0;
+          diagnostics.recordVisibleReply();
+        },
+        undefined,
+        withHeldAnnouncements(replyWithImages),
       );
       if (!replacedRetry) {
         const posted =
           (await surfaceReplyStream.deliver(replyWithImages)) ??
-          (await adapter.postReply(replyWithImages));
+          (await postReplyWithFallbackAnnouncements(replyWithImages));
         diagnostics.recordVisibleReply();
         turnVisibleMessages.push(
           buildAssistantTextMessage(replyWithImages.message),
@@ -4385,6 +4599,8 @@ export async function answerFastAgentQuestion({
 
     const reportInferenceRetry = async (
       notice: FastAgentInferenceRetryNotice,
+      /** The turn leaves this model now, so no retry is worth announcing. */
+      switchingModel = false,
     ) => {
       inferenceRetryAttempted = true;
       const message = formatFastAgentInferenceRetryNotice(notice);
@@ -4405,17 +4621,21 @@ export async function answerFastAgentQuestion({
       // The upsert replaces metadata, so a notice that is already visible
       // (posted by this run or inherited from a parked predecessor) keeps
       // its message id and visibility; otherwise a later run could not
-      // find the message to edit and would post a second notice.
+      // find the message to edit and would post a second notice. Without a
+      // message to edit, a model switch leaves nothing for it to announce.
+      inferenceRetryNoticeVisible =
+        Boolean(inferenceRetryReply) ||
+        (inferenceRetryNoticeVisible && !switchingModel);
       await persistAssistantReply({
         reply,
         event: inferenceRetryCanonicalEvent,
         inferenceRetryNotice: true,
-        visibleInTranscript: Boolean(inferenceRetryReply),
+        visibleInTranscript: inferenceRetryNoticeVisible,
         platformMessageId: inferenceRetryReply?.messageId,
         ts: inferenceRecoveryEpisodeStartedAt,
       });
 
-      if (platformEvent) return;
+      if (platformEvent || switchingModel) return;
 
       // Stay silent while recovery is short enough that a standard task
       // would absorb it invisibly. A notice is only worth interrupting the
@@ -4451,11 +4671,13 @@ export async function answerFastAgentQuestion({
           inferenceRetryNotice: true,
           ts: inferenceRecoveryEpisodeStartedAt,
         });
+        inferenceRetryNoticeVisible = true;
       }
       diagnostics.recordVisibleReply({ assistantResponse: false });
     };
     const reportProviderRetryEvent = async (
       event: NonTaskProviderRetryEvent,
+      switchingModel: boolean,
     ) => {
       diagnostics.recordOpenCodeProviderRetry(event.attempt, event.message);
       // OpenCode schedules its own internal backoff; include that pending
@@ -4465,11 +4687,14 @@ export async function answerFastAgentQuestion({
         event.nextRetryAtMs !== undefined
           ? Math.max(0, event.nextRetryAtMs - Date.now())
           : undefined;
-      await reportInferenceRetry({
-        failure: classifyNonTaskInferenceError(new Error(event.message)),
-        attemptNumber: event.attempt,
-        ...(pendingDelayMs !== undefined ? { delayMs: pendingDelayMs } : {}),
-      });
+      await reportInferenceRetry(
+        {
+          failure: classifyNonTaskInferenceError(new Error(event.message)),
+          attemptNumber: event.attempt,
+          ...(pendingDelayMs !== undefined ? { delayMs: pendingDelayMs } : {}),
+        },
+        switchingModel,
+      );
     };
     const reportRoomoteInferenceRetry = async (
       notice: FastAgentInferenceRetryNotice,
@@ -4727,6 +4952,7 @@ export async function answerFastAgentQuestion({
         if (ownershipError) return ownershipError;
         nativeToolInvoked = true;
         turnProgressMarker += 1;
+        noteActiveModelProgress();
 
         if (platformEventHandling === 'present_only') {
           return {
@@ -5039,6 +5265,7 @@ export async function answerFastAgentQuestion({
         if (ownershipError) return ownershipError;
         nativeToolInvoked = true;
         turnProgressMarker += 1;
+        noteActiveModelProgress();
         // No replay withdrawal here: every call is recorded before it runs and
         // its result after, and a resumed run is handed that record, so an
         // interrupted turn continues instead of failing closed.
@@ -6870,12 +7097,34 @@ export async function answerFastAgentQuestion({
           nativeRuntime.mcpCapability,
           executeMcpTool,
         );
+        // OpenCode owns retries while a provider turn remains active.
+        // After a terminal failure, continue an intact session when
+        // tools already ran; otherwise rebuild from visible history so
+        // the original user turn is not appended twice.
+        const canRetryInference = (error: unknown) =>
+          !signal?.aborted &&
+          !isInstructionClosed() &&
+          (!nativeToolInvoked || openCodeSession.id !== undefined) &&
+          !isNonTaskOpenCodePromptTimeoutError(error) &&
+          !isNonTaskOpenCodeSessionValidationError(error);
+        /**
+         * The provider failure that ended the current prompt so that the
+         * turn can move to a fallback. The prompt itself may only report
+         * that it was aborted.
+         */
+        let pendingFallback: { error: Error; retriesUsed: number } | null =
+          null;
         try {
           if (signal) {
             markFastAgentShutdownCloseoutPending(signal);
           }
+          // The session manager can start this over on a new session. The
+          // loop counts from zero again then.
+          settledLoopRetries = 0;
           const result = await runFastAgentInferenceWithRetries(
-            async () => {
+            async (retriesUsed) => {
+              loopRetries = retriesUsed;
+              promptProviderRetries = 0;
               const providerRetryAbortController = new AbortController();
               const closeoutAbortController = new AbortController();
               const promptSignal = AbortSignal.any([
@@ -6887,6 +7136,60 @@ export async function answerFastAgentQuestion({
                 | ReturnType<typeof setTimeout>
                 | undefined;
               const attemptStartedAt = Date.now();
+              // When this prompt is ended for taking too long. An initial
+              // prompt has no deadline until the provider asks to wait.
+              let attemptDeadlineMs =
+                promptTimeoutMs === null
+                  ? null
+                  : attemptStartedAt + promptTimeoutMs;
+              // A retry report can still be under way when the prompt ends.
+              // It must not act on the turn then, or on a later prompt.
+              let attemptSettled = false;
+              /**
+               * The failure to leave the current model for, if the provider's
+               * error calls for another model and one is left.
+               */
+              const findFailureForFallback = (
+                providerMessage: string,
+                waitIsTooLong: boolean,
+              ): typeof pendingFallback => {
+                const error = new Error(providerMessage);
+                if (
+                  orchestrationFallbacks.length === 0 ||
+                  !canRetryInference(error)
+                ) {
+                  return null;
+                }
+                const activeModelRetries = countActiveModelRetries();
+                const retriesUsed = waitIsTooLong
+                  ? Math.max(
+                      activeModelRetries,
+                      MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
+                    )
+                  : activeModelRetries;
+                if (!classifyModelFallbackTrigger(error, { retriesUsed })) {
+                  return null;
+                }
+                if (!nextOrchestrationFallback()) {
+                  chainExhausted = true;
+                  return null;
+                }
+                return { error, retriesUsed };
+              };
+              /** End the prompt so that the turn moves to the next model. */
+              const endPromptForFallback = (
+                providerMessage: string,
+                waitIsTooLong: boolean,
+              ): boolean => {
+                const failure = findFailureForFallback(
+                  providerMessage,
+                  waitIsTooLong,
+                );
+                if (!failure) return false;
+                pendingFallback = failure;
+                providerRetryAbortController.abort(failure.error);
+                return true;
+              };
               let promptStarted = false;
               let providerRetryEventCount = 0;
               try {
@@ -7018,6 +7321,9 @@ export async function answerFastAgentQuestion({
                           promptTimeoutMs === null &&
                           providerRetryTimeout === undefined
                         ) {
+                          attemptDeadlineMs =
+                            Date.now() +
+                            FAST_AGENT_INFERENCE_RETRY_ATTEMPT_TIMEOUT_MS;
                           providerRetryTimeout = setTimeout(() => {
                             providerRetryAbortController.abort(
                               new NonTaskOpenCodePromptTimeoutError(
@@ -7027,7 +7333,36 @@ export async function answerFastAgentQuestion({
                           }, FAST_AGENT_INFERENCE_RETRY_ATTEMPT_TIMEOUT_MS);
                           providerRetryTimeout.unref();
                         }
-                        await reportProviderRetryEvent(event);
+                        promptProviderRetries = event.attempt;
+                        const waitIsTooLong =
+                          event.nextRetryAtMs !== undefined &&
+                          event.nextRetryAtMs - Date.now() >=
+                            FAST_AGENT_INFERENCE_RETRY_ATTEMPT_TIMEOUT_MS;
+                        try {
+                          await reportProviderRetryEvent(
+                            event,
+                            findFailureForFallback(
+                              event.message,
+                              waitIsTooLong,
+                            ) !== null,
+                          );
+                        } catch (noticeError) {
+                          // A wait this prompt does not outlive is reported
+                          // once, so this may be the only chance to act on it.
+                          console.warn(
+                            `[Fast Agent] Failed to post provider retry notice: ${formatErrorForLog(noticeError)}`,
+                          );
+                        }
+                        if (attemptSettled || promptSignal.aborted) return;
+                        // A rate limit or temporary error that persists
+                        // calls for the next model. This comes before the
+                        // park below, which would end this process and keep
+                        // the turn waiting for the same provider.
+                        if (
+                          endPromptForFallback(event.message, waitIsTooLong)
+                        ) {
+                          return;
+                        }
                         // OpenCode is about to sleep out its own backoff
                         // inside this process, which is the wait a restart
                         // interrupts most often. A replay-safe turn parks
@@ -7054,6 +7389,15 @@ export async function answerFastAgentQuestion({
                                 parkedUntil,
                               ),
                             );
+                            return;
+                          }
+                          // The wait stays in this prompt, whose deadline
+                          // would end the turn before the wait is over.
+                          if (
+                            attemptDeadlineMs !== null &&
+                            event.nextRetryAtMs >= attemptDeadlineMs
+                          ) {
+                            endPromptForFallback(event.message, true);
                           }
                         }
                       },
@@ -7112,6 +7456,7 @@ export async function answerFastAgentQuestion({
                         // it restarts the silent-recovery window and lets a
                         // later failure earn a refreshed retry budget.
                         turnProgressMarker += 1;
+                        noteActiveModelProgress();
                         noteInferenceRecoveryProgress();
                       },
                       onAssistantMessageStarted: async (
@@ -7231,7 +7576,10 @@ export async function answerFastAgentQuestion({
                       onAssistantTextUpdated,
                     },
                   );
-                const result = await resultPromise;
+                const result = await resultPromise.finally(() => {
+                  attemptSettled = true;
+                });
+                noteActiveModelProgress();
                 noteInferenceRecoveryProgress();
                 captureFastAgentInferenceAttemptOutcome({
                   userId,
@@ -7252,7 +7600,7 @@ export async function answerFastAgentQuestion({
                   providerRetryEventCount,
                 });
                 return result;
-              } catch (error) {
+              } catch (promptError) {
                 if (closeoutAbortController.signal.aborted) {
                   // The visible closeout already went out; the aborted
                   // request was the trailing one. The turn is complete.
@@ -7274,8 +7622,10 @@ export async function answerFastAgentQuestion({
                 }
                 // A parked turn ended this prompt on purpose; the outer
                 // handler records the outcome, not a failed attempt.
-                const parked = findFastAgentDurableRetryScheduledError(error);
+                const parked =
+                  findFastAgentDurableRetryScheduledError(promptError);
                 if (parked) throw parked;
+                const error = pendingFallback?.error ?? promptError;
                 if (
                   imageFilesForAttempt.length > 0 &&
                   !nativeToolInvoked &&
@@ -7338,16 +7688,7 @@ export async function answerFastAgentQuestion({
             },
             reportRoomoteInferenceRetry,
             {
-              // OpenCode owns retries while a provider turn remains active.
-              // After a terminal failure, continue an intact session when
-              // tools already ran; otherwise rebuild from visible history so
-              // the original user turn is not appended twice.
-              canRetry: (error) =>
-                !signal?.aborted &&
-                !isInstructionClosed() &&
-                (!nativeToolInvoked || openCodeSession.id !== undefined) &&
-                !isNonTaskOpenCodePromptTimeoutError(error) &&
-                !isNonTaskOpenCodeSessionValidationError(error),
+              canRetry: canRetryInference,
               // A rejected request is retried once from a fresh start, the
               // way a human "try again" would run it: before tools ran, an
               // in-process rebuild from visible history; after tools ran, a
@@ -7379,33 +7720,36 @@ export async function answerFastAgentQuestion({
                 noteInferenceRecoveryProgress();
                 return true;
               },
-              switchToFallback: async (error, _failure, retriesUsed) => {
-                if (orchestrationFallbackUsed || !orchestrationFallbackModel) {
-                  return false;
-                }
-                // "Same as coding model" leaves R_ORCHESTRATION_MODEL unset;
-                // the request then runs on the coding model.
-                const fromModel =
-                  model ??
-                  modelRuntimeEnv.R_ORCHESTRATION_MODEL ??
-                  modelRuntimeEnv.R_MODEL;
-                if (!fromModel || fromModel === orchestrationFallbackModel) {
-                  return false;
-                }
+              switchToFallback: async (error, _failure, turnRetries) => {
+                // At the turn's retry cap the loop gives up after this, no
+                // matter how many of the retries the model recovered from.
+                const retriesUsed =
+                  pendingFallback?.retriesUsed ??
+                  (turnRetries >= FAST_AGENT_MAX_INFERENCE_RETRIES_PER_TURN
+                    ? turnRetries
+                    : countActiveModelRetries());
+                pendingFallback = null;
+                chainExhausted = false;
+                if (orchestrationFallbacks.length === 0) return false;
+                const fromModel = resolveActiveOrchestrationModel();
+                if (!fromModel) return false;
                 const trigger = classifyModelFallbackTrigger(error, {
                   retriesUsed,
                 });
                 if (!trigger) return false;
-                const nextReasoning = REASONING_EFFORT_VALUES.includes(
-                  orchestrationFallbackReasoning as ReasoningEffort,
-                )
-                  ? (orchestrationFallbackReasoning as ReasoningEffort)
-                  : null;
+                const fallback = nextOrchestrationFallback();
+                if (!fallback) {
+                  chainExhausted = true;
+                  return false;
+                }
+                const nextSelection = {
+                  model: fallback.modelId,
+                  reasoningEffort: fallback.reasoningEffort,
+                };
                 const fromProvider =
                   getDisplayModelProviderId(fromModel) ?? 'opencode';
                 const toProvider =
-                  getDisplayModelProviderId(orchestrationFallbackModel) ??
-                  'opencode';
+                  getDisplayModelProviderId(fallback.modelId) ?? 'opencode';
                 const errorSummary = redactSecrets(
                   classifyNonTaskInferenceError(error).message,
                 ).slice(0, 280);
@@ -7416,32 +7760,38 @@ export async function answerFastAgentQuestion({
                   fromModelId: fromModel,
                   errorSummary,
                   toProvider,
-                  toModelId: orchestrationFallbackModel,
-                  toReasoningEffort: nextReasoning,
+                  toModelId: fallback.modelId,
+                  toReasoningEffort: fallback.reasoningEffort,
                 };
-                const [updatedConversation] = await db
-                  .update(fastAgentConversations)
-                  .set({
-                    model: orchestrationFallbackModel,
-                    reasoningEffort: nextReasoning,
-                    updatedAt: new Date(),
-                  })
-                  .where(
-                    and(
-                      eq(fastAgentConversations.id, session.id),
-                      sql`${fastAgentConversations.model} is not distinct from ${fallbackExpectedStoredModel}`,
-                    ),
-                  )
-                  .returning({ id: fastAgentConversations.id });
-                if (!updatedConversation) return false;
+                // An earlier switch may have put the session on a fallback.
+                // Keep pointing at the model it used before that one.
+                let origin = storedSelection;
+                if (storedSelection.model !== null) {
+                  try {
+                    origin =
+                      (await loadFastAgentModelFallbackOrigin({
+                        conversationId: session.id,
+                        activeModelId: storedSelection.model,
+                      })) ?? origin;
+                  } catch (originError) {
+                    origin = latestSwitchOrigin ?? origin;
+                    console.warn(
+                      `[Fast Agent] Failed to load the session's starting model: ${formatErrorForLog(originError)}`,
+                    );
+                  }
+                }
+                let switched: boolean;
                 try {
-                  await upsertFastAgentMessage({
-                    sessionId: session.id,
-                    insertOnly: true,
-                    message: {
-                      eventId: `${turnId}:model-fallback:0`,
+                  switched = await switchFastAgentConversationModel({
+                    conversationId: session.id,
+                    expectedModel: storedSelection.model,
+                    ...nextSelection,
+                    notice: {
+                      // The same turn can enter this model again when its
+                      // event is delivered again; each switch keeps a row.
+                      eventId: `${turnId}:model-fallback:${randomUUID()}`,
                       turnId,
-                      turnSeq: 1_999_999_999,
+                      turnSeq: nextTurnSeq++,
                       ts: Date.now(),
                       eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
                       role: 'assistant',
@@ -7458,26 +7808,71 @@ export async function answerFastAgentQuestion({
                       },
                       source: 'roomote',
                     },
+                    fallbackState: {
+                      origin,
+                      parksConsumed: durableRetriesConsumed,
+                    },
                   });
-                  await adapter.postReply({
-                    purpose: 'progress',
-                    message: `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${orchestrationFallbackModel}.`,
-                  });
-                } catch (noticeError) {
-                  console.warn(
-                    `[Fast Agent] Failed to persist or post model fallback notice: ${formatErrorForLog(noticeError)}`,
+                } catch (switchError) {
+                  console.error(
+                    `[Fast Agent] Failed to store the switch to the fallback model: ${formatErrorForLog(switchError)}`,
                   );
+                  return false;
+                }
+                if (!switched) {
+                  // Someone chose another model during this turn.
+                  orchestrationFallbacks = [];
+                  return false;
+                }
+                const announcement = `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${fallback.modelId}.`;
+                let announced = false;
+                try {
+                  // A visible retry notice says something that is no longer
+                  // true. It becomes the announcement, and later the reply.
+                  const replacedNotice =
+                    (inferenceRetryReply !== undefined ||
+                      inferenceRetryNoticeVisible) &&
+                    (await replaceInferenceRetryReply(
+                      { purpose: 'progress', message: announcement },
+                      true,
+                    ));
+                  if (!replacedNotice && !holdFallbackAnnouncements) {
+                    await adapter.postReply({
+                      purpose: 'progress',
+                      message: announcement,
+                    });
+                    announced = true;
+                  }
+                } catch (announcementError) {
+                  announced = !holdFallbackAnnouncements;
+                  console.warn(
+                    `[Fast Agent] Failed to announce the switch to the fallback model: ${formatErrorForLog(announcementError)}`,
+                  );
+                }
+                // An automation's report goes out as the automation wrote it;
+                // only its transcript mentions the switch. So does an email:
+                // its body identifies it, and a resumed turn repeats only the
+                // recorded reply.
+                if (
+                  !announced &&
+                  !automationReply &&
+                  conversation.surface !== 'agentmail'
+                ) {
+                  heldFallbackAnnouncements.push(announcement);
                 }
                 void captureInstanceEvent('model_fallback_switched', {
                   fromProvider,
                   fromModel,
                   toProvider,
-                  toModel: orchestrationFallbackModel,
+                  toModel: fallback.modelId,
                 });
-                model = orchestrationFallbackModel;
-                reasoningEffort = nextReasoning;
-                orchestrationFallbackUsed = true;
-                orchestrationFallbackModel = undefined;
+                leftModelOnTemporaryFailure ||= trigger === 'after_retries';
+                failedOrchestrationModels.push(fromModel);
+                ({ model, reasoningEffort } = nextSelection);
+                storedSelection = nextSelection;
+                latestSwitchOrigin = origin;
+                settledDurableRetries = durableRetriesConsumed;
+                settledLoopRetries = 0;
                 return true;
               },
               prepareRetry: () => {
@@ -7841,6 +8236,14 @@ export async function answerFastAgentQuestion({
       }
       throw signal.reason instanceof Error ? signal.reason : error;
     }
+    if (error instanceof FastAgentInferenceError) {
+      error.earlierModelMayRecover = leftModelOnTemporaryFailure;
+      if (!isInstructionClosed()) {
+        // Before any rethrow: a redelivered event must not start on the model
+        // that just failed either. A turn that already answered did not fail.
+        await restoreSessionModel(error);
+      }
+    }
     if (
       automationLaunchGateRequired &&
       automationLaunchGateState === 'pending' &&
@@ -7869,13 +8272,17 @@ export async function answerFastAgentQuestion({
     // nowhere to show that error, so the queue still owns the event.
     const terminalInferenceFailure =
       error instanceof FastAgentInferenceError &&
-      isTerminalInferenceFailure(error.failure);
+      isTerminalInferenceFailure(error);
     const settlesSetupEvent = requiredSetupEvent && canonicalConversationId;
     if (platformEvent && !terminalInferenceFailure && !settlesSetupEvent) {
       throw error;
     }
 
-    const failureMessage = storageFull
+    const modelsTried =
+      !storageFull && error instanceof FastAgentInferenceError
+        ? formatTriedModelsText(triedOrchestrationModels())
+        : '';
+    const failureSummary = storageFull
       ? formatFastAgentStorageFullMessage(storageDiagnostic?.kind ?? 'unknown')
       : error instanceof FastAgentInferenceError
         ? formatFastAgentInferenceFailure(
@@ -7894,6 +8301,9 @@ export async function answerFastAgentQuestion({
             },
           )
         : 'I hit an error while handling that request. Please try again in a moment.';
+    const failureMessage = modelsTried
+      ? `${failureSummary}\n\n${modelsTried}`
+      : failureSummary;
     // Setup has just connected the provider, so its admin can act on an
     // inference failure. A content filter block is about the request instead.
     const message =
@@ -7910,7 +8320,11 @@ export async function answerFastAgentQuestion({
     // way; the conversation only needs to hear it once. A setup event is the
     // exception: the user just acted, and silence would look like a stall.
     const repeatedPlatformFailure =
-      platformEvent && !requiredSetupEvent && priorAssistantMessage === message;
+      platformEvent &&
+      !requiredSetupEvent &&
+      priorAssistantMessage !== undefined &&
+      normalizePlatformFailureText(priorAssistantMessage) ===
+        normalizePlatformFailureText(message);
     setupTurnFailed = setupSession;
     if (!isInstructionClosed() && !repeatedPlatformFailure) {
       try {
@@ -8009,7 +8423,16 @@ export async function answerFastAgentQuestion({
         await reconcileFastAgentInferenceRetryNotices(
           canonicalConversationId,
           'turn_settled_reconcile',
-          durableAdmission ? { excludeEventId: durableAdmission.eventId } : {},
+          {
+            ...(durableAdmission
+              ? { excludeEventId: durableAdmission.eventId }
+              : {}),
+            // Leaving setup stops its turn on purpose. A retry nobody saw
+            // must not then ask for the request to be sent again.
+            keepHidden:
+              setupSession &&
+              signal?.reason instanceof FastAgentSessionStoppedError,
+          },
         ).catch((error) => {
           console.warn(
             `[Fast Agent] Failed to reconcile settled inference retry notices: ${formatErrorForLog(error)}`,

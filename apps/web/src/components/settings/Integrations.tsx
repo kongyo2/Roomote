@@ -3033,6 +3033,7 @@ export function Integrations({
                     <Button
                       type="button"
                       size="sm"
+                      variant="outline"
                       aria-label={`Add ${item.name}`}
                       onClick={() => {
                         setIsCatalogOpen(false);
@@ -3161,10 +3162,10 @@ export function Integrations({
                     <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-3 px-4 py-6">
                       <Image
                         src="/elements/integrations.png"
-                        width={778}
-                        height={685}
+                        width={1400}
+                        height={550}
                         alt=""
-                        className="max-h-32 w-auto object-contain"
+                        className="max-h-24 w-auto max-w-full object-contain"
                       />
                       <p className="text-sm text-muted-foreground">
                         No active integrations yet.

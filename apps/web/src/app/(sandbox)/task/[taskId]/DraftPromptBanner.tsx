@@ -20,7 +20,7 @@ export function DraftPromptBanner({
   const banner = (
     <div className="mx-auto w-full max-w-4xl px-4 pb-5 pt-4">
       <div
-        className={`flex gap-3 items-start ${interactive ? 'cursor-pointer hover:opacity-50' : ''}`}
+        className={`flex gap-3 items-start ${interactive ? '-mx-3 -my-2 cursor-pointer rounded-xl px-3 py-2 hover:bg-accent' : ''}`}
         role={interactive ? 'button' : undefined}
         tabIndex={interactive ? 0 : undefined}
         onClick={onClick}
@@ -34,7 +34,7 @@ export function DraftPromptBanner({
             : undefined
         }
       >
-        <div className="resize-none font-mono rounded-xl text-sm text-muted-foreground opacity-70 pointer-events-none">
+        <div className="resize-none font-mono rounded-xl text-sm text-muted-foreground pointer-events-none">
           {draftPrompt}
         </div>
         {interactive && (

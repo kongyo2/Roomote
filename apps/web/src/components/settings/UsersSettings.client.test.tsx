@@ -317,6 +317,11 @@ describe('UsersSettings', () => {
       expect(
         screen.getByText('Enter a whole number from 1 to 1,000.'),
       ).toBeInTheDocument();
+      expect(
+        screen
+          .getByText('Enter a whole number from 1 to 1,000.')
+          .querySelector('svg[aria-hidden]'),
+      ).toBeInTheDocument();
     }
 
     expect(mockCreateInvite).not.toHaveBeenCalled();

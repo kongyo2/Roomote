@@ -93,7 +93,7 @@ export function ConnectionStatusBanner({ session }: { session: TaskSession }) {
 
   if (showInitialConnectionState && showError) {
     return (
-      <div className="bg-destructive/10 border-card border-b">
+      <div className="bg-destructive-soft border-b border-border">
         <div className="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 py-3">
           <AlertCircle className="text-destructive size-4 shrink-0" />
           <span className="text-destructive min-w-0 flex-1 text-sm">
@@ -132,7 +132,7 @@ export function ConnectionStatusBanner({ session }: { session: TaskSession }) {
 
   if (showInitialConnectionState || showReconnectState) {
     return (
-      <div className="border-card border-b">
+      <div className="border-b border-border">
         <div className="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 py-3">
           <Spinner />
           <span className="text-sm">Trying to connect to the sandbox...</span>
@@ -146,7 +146,7 @@ export function ConnectionStatusBanner({ session }: { session: TaskSession }) {
   }
 
   return (
-    <div className="bg-destructive/10 border-card border-b">
+    <div className="bg-destructive-soft border-b border-border">
       <div className="mx-auto flex w-full max-w-4xl items-center gap-3 px-4 py-3">
         <AlertCircle className="text-destructive size-4 shrink-0" />
         <span className="text-destructive min-w-0 flex-1 text-sm">

@@ -1,10 +1,9 @@
 'use client';
 
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
-import { toast } from 'sonner';
+import { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type { SetupModelProviderId } from '@roomote/types';
 
 import { useUser } from '@/hooks/useUser';
@@ -18,19 +17,26 @@ import { Button } from '@/components/system';
 import { StepWelcome } from './StepWelcome';
 import { StepInferenceProvider } from './StepInferenceProvider';
 import { StepConfigureInference } from './StepConfigureInference';
+import { StepSetupMode } from './StepSetupMode';
+import { ManualSetupChecklist } from './ManualSetupChecklist';
+import { FinishSetupButton } from './FinishSetupButton';
 import { useSetupFlow } from './hooks';
+import { useStartGuidedSetup } from './useStartGuidedSetup';
+import { withoutInferenceSetupParams } from './types';
 import { LoadingSetupFlow, stepTransitionVariants } from './SetupBootstrapFlow';
 
 /**
- * Signed-in bootstrap for the conversational setup session.
+ * Signed-in first-run setup, up to the setup session.
  *
- * This page intentionally stops once inference is usable. Repository access,
- * starter work, sandbox configuration, and recommended automations belong to
- * the setup conversation itself.
+ * Once inference is usable, this page asks how to continue and starts nothing
+ * by itself. In guided setup, repository access, starter work, sandbox
+ * configuration, and recommended automations belong to the setup conversation.
+ * In manual setup, this page is the checklist.
  */
 export function SetupSignedInFlow() {
   const router = useRouter();
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const { authStatus, isSignedIn, user } = useUser();
   const isAdmin = user?.isAdmin === true;
   const [pendingModelProvider, setPendingModelProvider] =
@@ -38,18 +44,30 @@ export function SetupSignedInFlow() {
   const trackWelcomeSeen = useMutation(
     trpc.setupNew.trackWelcomeSeen.mutationOptions(),
   );
-  const createSession = useMutation(
-    trpc.setup.getOrCreateSession.mutationOptions({
-      onSuccess: ({ sessionId }) => router.replace(`/sessions/${sessionId}`),
-      onError: (error) => toast.error(error.message),
-    }),
-  );
+  const startGuided = useStartGuidedSetup();
+  const openingSession = startGuided.isPending || startGuided.isSuccess;
   const setupStatus = useQuery(
     trpc.setup.status.queryOptions(undefined, {
       enabled: isSignedIn && isAdmin,
       staleTime: 30_000,
     }),
   );
+  // Always checked on arrival: a cached status may name a deleted session.
+  const sessionStatus = useQuery(
+    trpc.setup.sessionStatus.queryOptions(undefined, {
+      enabled:
+        isSignedIn && isAdmin && setupStatus.data?.setupCompletedAt == null,
+      staleTime: 0,
+      refetchOnMount: 'always',
+    }),
+  );
+  // A failed refresh keeps the open step, and what is typed in it. A cached
+  // session still has to be checked before it is opened.
+  const sessionStatusFailed =
+    sessionStatus.isError &&
+    sessionStatus.data?.mode !== 'choice' &&
+    sessionStatus.data?.mode !== 'manual';
+  const mode = sessionStatusFailed ? undefined : sessionStatus.data?.mode;
   const {
     step,
     transitionDirection,
@@ -63,16 +81,20 @@ export function SetupSignedInFlow() {
     syncUrl,
     status,
     isLoading,
-    isError,
+    isError: flowStatusIsError,
   } = useSetupFlow({
     enabled: isSignedIn && isAdmin,
     // setup.status drives the redirect Home below and is cached separately
     // from the flow status, so its completion signal gates URL sync too.
     // Wait for it to settle so a stale flow status cannot rewrite /setup
-    // while that redirect is starting.
+    // while that redirect is starting. The same goes for the setup session.
     syncUrl:
-      !setupStatus.isLoading && setupStatus.data?.setupCompletedAt == null,
+      !setupStatus.isLoading &&
+      setupStatus.data?.setupCompletedAt == null &&
+      mode === 'choice',
   });
+  // A failed refresh keeps what is shown; the status is polled.
+  const isError = flowStatusIsError && !status;
 
   const selectedModelProvider =
     pendingModelProvider ?? status?.setupNewState.modelProvider;
@@ -124,21 +146,16 @@ export function SetupSignedInFlow() {
       }
       // Leave the hand-off to the setup Session alone when it is in flight;
       // otherwise a completed deployment goes Home.
-      if (
-        setupRedirectPath === null &&
-        !createSession.isPending &&
-        !createSession.data
-      ) {
+      if (setupRedirectPath === null && !openingSession) {
         router.replace('/');
       }
     }
     if (isError) router.replace('/');
   }, [
-    createSession.data,
-    createSession.isPending,
     authStatus,
     isAdmin,
     isError,
+    openingSession,
     router,
     setupRedirectPath,
     setupStatus.data,
@@ -151,20 +168,42 @@ export function SetupSignedInFlow() {
     if (status?.setupNewState.modelProvider) setPendingModelProvider(null);
   }, [status?.setupNewState.modelProvider]);
 
-  const conversationalSetupReady =
-    status?.modelSetup.setupSatisfied === true &&
-    status.setupCompletedAt == null;
-
+  // setup.status is cached for longer, so it may not know yet.
+  const completedElsewhere = !setupAlreadyCompleted && mode === 'completed';
   useEffect(() => {
-    if (
-      conversationalSetupReady &&
-      !createSession.isPending &&
-      !createSession.isError &&
-      !createSession.data
-    ) {
-      createSession.mutate();
-    }
-  }, [conversationalSetupReady, createSession]);
+    if (!completedElsewhere) return;
+    void queryClient.invalidateQueries({
+      queryKey: trpc.setup.status.queryKey(),
+    });
+    router.replace('/');
+  }, [completedElsewhere, queryClient, router, trpc]);
+
+  const guidedSessionId =
+    mode === 'guided' && !sessionStatus.isFetching && !openingSession
+      ? sessionStatus.data?.sessionId
+      : null;
+  useEffect(() => {
+    if (guidedSessionId) router.replace(`/sessions/${guidedSessionId}`);
+  }, [guidedSessionId, router]);
+
+  // The checklist does not depend on inference, so it stays available when the
+  // provider is removed later.
+  const inferenceStepsOver =
+    !setupAlreadyCompleted &&
+    (mode === 'manual' ||
+      (mode === 'choice' && status?.modelSetup.setupSatisfied === true));
+  // The inference steps are over, so their docs and results no longer apply.
+  const searchParams = useSearchParams();
+  const cleanedSearchParams = useMemo(
+    () =>
+      inferenceStepsOver
+        ? withoutInferenceSetupParams(new URLSearchParams(searchParams))
+        : null,
+    [inferenceStepsOver, searchParams],
+  );
+  useEffect(() => {
+    if (cleanedSearchParams) commitSetupUrl(cleanedSearchParams);
+  }, [cleanedSearchParams, commitSetupUrl]);
 
   if (!isSignedIn || !isAdmin) return null;
   if (isError) {
@@ -189,21 +228,37 @@ export function SetupSignedInFlow() {
     return <LoadingSetupFlow />;
   }
 
-  if (conversationalSetupReady) {
-    if (createSession.isError) {
-      return (
-        <div className="mx-auto max-w-md space-y-4 text-center">
-          <p className="font-semibold">I couldn’t start the setup session.</p>
-          <p className="text-sm text-muted-foreground">
-            {createSession.error.message}
-          </p>
-          <Button type="button" onClick={() => createSession.mutate()}>
+  if (sessionStatusFailed) {
+    return (
+      <div className="mx-auto max-w-md space-y-4 text-center">
+        <p className="font-semibold">Setup progress could not be loaded.</p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button
+            type="button"
+            loading={sessionStatus.isFetching}
+            onClick={() => void sessionStatus.refetch()}
+          >
             Try again
           </Button>
+          <FinishSetupButton variant="outline" />
         </div>
-      );
-    }
-    return <LoadingSetupFlow />;
+      </div>
+    );
+  }
+  // Loading, or on the way Home or to the setup session.
+  if (mode !== 'choice' && mode !== 'manual') return <LoadingSetupFlow />;
+
+  if (inferenceStepsOver) {
+    if (cleanedSearchParams) return <LoadingSetupFlow />;
+    return mode === 'manual' ? (
+      <ManualSetupChecklist startGuided={startGuided} />
+    ) : (
+      <StepSetupMode
+        modelSetup={status.modelSetup}
+        savedProvider={status.setupNewState.modelProvider}
+        startGuided={startGuided}
+      />
+    );
   }
 
   return (

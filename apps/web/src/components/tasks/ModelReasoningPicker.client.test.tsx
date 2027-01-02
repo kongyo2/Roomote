@@ -461,6 +461,39 @@ describe('ModelReasoningPicker', () => {
     expect(label).toHaveAttribute('data-transition-direction', 'down');
   });
 
+  it('draws the step marks above the chosen level for the empty track', () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
+
+    const slider = screen.getByRole('slider', { name: 'Reasoning level' });
+    const marksOnEmptyTrack = () =>
+      screen
+        .getByRole('listbox')
+        .parentElement!.parentElement!.querySelectorAll('.bg-foreground\\/40')
+        .length;
+    const stepCount = Number(slider.getAttribute('aria-valuemax'));
+
+    fireEvent.keyDown(slider, { key: 'Home' });
+    expect(marksOnEmptyTrack()).toBe(stepCount);
+    fireEvent.keyDown(slider, { key: 'End' });
+    expect(marksOnEmptyTrack()).toBe(0);
+  });
+
+  it.each([
+    ['the selected option', 'provider/beta', 'Beta'],
+    ['the first option without a selection', '', 'Alpha'],
+  ])('makes only %s tabbable', (_case, initialModel, tabbable) => {
+    render(<Harness initialModel={initialModel} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
+
+    expect(
+      screen
+        .getAllByRole('option')
+        .filter((option) => option.tabIndex === 0)
+        .map((option) => option.textContent),
+    ).toEqual([tabbable]);
+  });
+
   it('supports list keyboard navigation and no-reasoning models', async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));

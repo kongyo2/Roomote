@@ -49,6 +49,7 @@ const {
   recordChatTurnStartMock,
   writeFileSyncMock,
   installZeroCliMock,
+  persistModelFallbackMock,
 } = vi.hoisted(() => ({
   activateSkillsFolderMock: vi.fn(() => false),
   listInstanceSkillsMock: vi.fn().mockResolvedValue([]),
@@ -117,6 +118,7 @@ const {
   recordChatTurnStartMock: vi.fn(),
   writeFileSyncMock: vi.fn(),
   installZeroCliMock: vi.fn().mockResolvedValue(undefined),
+  persistModelFallbackMock: vi.fn(),
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -296,6 +298,10 @@ vi.mock('../agent-home', () => ({
   readConfiguredSkillsFolder: vi.fn(() => undefined),
   resolvePackagedSkillsFolder: resolvePackagedSkillsFolderMock,
   seedRuntimeHomeMiseGlobalConfig: vi.fn(() => false),
+}));
+
+vi.mock('../persist-model-fallback', () => ({
+  persistModelFallback: persistModelFallbackMock,
 }));
 
 vi.mock('../create-harness', () => ({
@@ -564,6 +570,123 @@ describe('runTask', () => {
         }),
       }),
     );
+  });
+
+  it('drops fallback models of disabled providers from the harness runtime environment', async () => {
+    await runTask({
+      taskRun: {
+        id: 152,
+        taskId: 'task-152',
+        payloadKind: TaskPayloadKind.StandardTask,
+        harness: 'opencode-server',
+        payload: {},
+        result: null,
+      } as never,
+      envVars: {
+        R_MODEL: 'openrouter/openai/gpt-5.6-terra',
+        R_MODEL_FALLBACK: 'mistral/mistral-large-latest',
+        R_MODEL_FALLBACK_CHAIN: JSON.stringify([
+          { modelId: 'mistral/mistral-large-latest', reasoningEffort: null },
+          { modelId: 'openrouter/z-ai/glm-5.2', reasoningEffort: 'low' },
+        ]),
+      },
+      workspacePath: '/tmp/workspace',
+      prompt: '',
+      harnessInstructions: undefined,
+      orgAgentInstructions: undefined,
+      agentInstructions: undefined,
+      environmentConfig: undefined,
+      callbacks: {},
+      context: {},
+      logger: {
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+        log: vi.fn(),
+      } as never,
+      harnessSessionId: undefined,
+      workerEnv: {
+        authToken: 'cloud-token',
+        roomoteAppUrl: 'https://api.example.test',
+        trpcUrl: 'https://web.example.test',
+        buildUserFacingEnv: vi.fn(() => ({
+          HOME: '/tmp/home',
+          PATH: '/usr/bin',
+        })),
+      } as never,
+    });
+
+    const runtimeEnv = createHarnessMock.mock.calls[0]?.[0]?.runtimeEnv;
+    expect(runtimeEnv).toMatchObject({
+      R_MODEL: 'openrouter/openai/gpt-5.6-terra',
+      R_MODEL_FALLBACK: 'openrouter/z-ai/glm-5.2',
+      R_MODEL_FALLBACK_REASONING_EFFORT: 'low',
+    });
+    expect(runtimeEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
+  });
+
+  it('keeps a saved single fallback when the environment sets its own fallback chain', async () => {
+    const environmentChain = JSON.stringify([
+      { modelId: 'openai/environment', reasoningEffort: null },
+      { modelId: 'openai/environment-second', reasoningEffort: null },
+    ]);
+    const savedReviewChain = JSON.stringify([
+      { modelId: 'openrouter/z-ai/review', reasoningEffort: null },
+      { modelId: 'openrouter/z-ai/review-second', reasoningEffort: 'low' },
+    ]);
+
+    await runTask({
+      taskRun: {
+        id: 153,
+        taskId: 'task-153',
+        payloadKind: TaskPayloadKind.StandardTask,
+        harness: 'opencode-server',
+        payload: {},
+        result: null,
+      } as never,
+      envVars: {
+        R_MODEL: 'openrouter/openai/gpt-5.6-terra',
+        R_MODEL_FALLBACK: 'openrouter/z-ai/saved',
+        R_CODE_REVIEW_MODEL_FALLBACK: 'openrouter/z-ai/review',
+        R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: savedReviewChain,
+      },
+      workspacePath: '/tmp/workspace',
+      prompt: '',
+      harnessInstructions: undefined,
+      orgAgentInstructions: undefined,
+      agentInstructions: undefined,
+      environmentConfig: undefined,
+      callbacks: {},
+      context: {},
+      logger: {
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+        log: vi.fn(),
+      } as never,
+      harnessSessionId: undefined,
+      workerEnv: {
+        authToken: 'cloud-token',
+        roomoteAppUrl: 'https://api.example.test',
+        trpcUrl: 'https://web.example.test',
+        buildUserFacingEnv: vi.fn(() => ({
+          HOME: '/tmp/home',
+          PATH: '/usr/bin',
+          R_MODEL_FALLBACK_CHAIN: environmentChain,
+          R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: environmentChain,
+          R_PLANNING_MODEL_FALLBACK_CHAIN: environmentChain,
+        })),
+      } as never,
+    });
+
+    const runtimeEnv = createHarnessMock.mock.calls[0]?.[0]?.runtimeEnv;
+    expect(runtimeEnv).toMatchObject({
+      R_MODEL_FALLBACK: 'openrouter/z-ai/saved',
+      R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: savedReviewChain,
+      // No saved fallback for this role, so the environment's own list stays.
+      R_PLANNING_MODEL_FALLBACK_CHAIN: environmentChain,
+    });
+    expect(runtimeEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
   });
 
   it('passes the built-in Roomote MCP task env into harness startup', async () => {
@@ -5056,6 +5179,235 @@ describe('runTask', () => {
 
       await runTask(buildCrashTestOptions(7104));
       expect(process.listenerCount('uncaughtException')).toBe(uncaughtBefore);
+    });
+  });
+
+  describe('model fallback requests', () => {
+    const request = {
+      role: 'coding',
+      fromModelId: 'provider-a/a',
+      toModelId: 'provider-b/b',
+      toReasoningEffort: null,
+      errorSummary: 'Invalid API key',
+      trigger: 'immediate',
+      sessionId: 'ses_1',
+    };
+    const storedPayload = {
+      harnessModelOverrides: { 'opencode-server': 'provider-b/b' },
+    };
+
+    async function startTask() {
+      const requestReconnect = vi.fn().mockResolvedValue(undefined);
+      const sendCommand = vi.fn(() => true);
+      const markFallbackTargetUnavailable = vi.fn();
+      const harness = Object.assign(new EventEmitter(), {
+        isConnected: false,
+        requestReconnect,
+        sendCommand,
+      });
+      createHarnessMock.mockResolvedValueOnce({
+        harness,
+        getSubprocess: vi.fn(() => ({})),
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+        flushPendingCompletionEvents: vi.fn().mockResolvedValue(undefined),
+        markFallbackTargetUnavailable,
+      });
+      await runTask(
+        createFollowUpRunTaskInput({ id: 801, taskId: 'task-801' }),
+      );
+      const taskRun = createHarnessMock.mock.lastCall?.[0].taskRun;
+
+      return {
+        taskRun,
+        requestReconnect,
+        sendCommand,
+        markFallbackTargetUnavailable,
+        emitRequest: (overrides: Record<string, unknown> = {}) =>
+          harness.emit('modelFallbackRequested', { ...request, ...overrides }),
+        async fail(overrides: Record<string, unknown> = {}) {
+          sendCommand.mockClear();
+          harness.emit('modelFallbackRequested', { ...request, ...overrides });
+          await vi.waitFor(() => expect(sendCommand).toHaveBeenCalledTimes(1));
+          return (
+            sendCommand.mock.lastCall as unknown as [{ data: { text: string } }]
+          )[0].data.text;
+        },
+      };
+    }
+
+    beforeEach(() => {
+      persistModelFallbackMock.mockReset();
+    });
+
+    it('continues on the stored fallback model', async () => {
+      persistModelFallbackMock.mockResolvedValue({
+        saved: true,
+        payload: storedPayload,
+      });
+      const task = await startTask();
+      await task.fail();
+
+      expect(persistModelFallbackMock).toHaveBeenCalledWith(
+        expect.objectContaining({ request, runId: 801, taskId: 'task-801' }),
+      );
+      expect(task.taskRun.payload).toEqual(storedPayload);
+      expect(task.requestReconnect).toHaveBeenCalledExactlyOnceWith({
+        reason: 'Switching to fallback model',
+      });
+      expect(task.markFallbackTargetUnavailable).not.toHaveBeenCalled();
+      await expect(
+        task.fail({ role: 'explore', agentType: 'explore' }),
+      ).resolves.toContain('The explore delegation failed');
+    });
+
+    it('skips a fallback that could not be saved and continues on the old model', async () => {
+      persistModelFallbackMock.mockResolvedValue({
+        saved: false,
+        payload: null,
+      });
+      const task = await startTask();
+      task.requestReconnect.mockImplementation(async () => {
+        expect(task.markFallbackTargetUnavailable).toHaveBeenCalledWith(
+          'coding',
+          'provider-b/b',
+        );
+      });
+      await task.fail();
+
+      expect(task.taskRun.payload).toEqual({});
+      expect(task.requestReconnect).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['stopped', 'shutting_down'])(
+      'does not resume work that is %s when the switch finishes',
+      async (phase) => {
+        persistModelFallbackMock.mockImplementation(async () => {
+          harnessManagerInstances.at(-1)!.currentPhase = phase;
+          return { saved: true, payload: storedPayload };
+        });
+        const task = await startTask();
+        task.emitRequest();
+        await vi.waitFor(() =>
+          expect(task.requestReconnect).toHaveBeenCalledTimes(1),
+        );
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect(task.sendCommand).not.toHaveBeenCalled();
+        expect(task.taskRun.payload).toEqual(storedPayload);
+
+        // A message sent after the stop makes the task run again.
+        persistModelFallbackMock.mockImplementation(async () => {
+          harnessManagerInstances.at(-1)!.currentPhase = 'running';
+          return { saved: true, payload: storedPayload };
+        });
+        await task.fail();
+      },
+    );
+
+    it('skips a saved fallback only after its run could not be reread twice', async () => {
+      persistModelFallbackMock.mockResolvedValue({
+        saved: true,
+        payload: null,
+      });
+      const task = await startTask();
+      await task.fail();
+      expect(task.markFallbackTargetUnavailable).not.toHaveBeenCalled();
+      expect(task.requestReconnect).toHaveBeenCalledTimes(1);
+
+      await task.fail({ toModelId: 'provider-c/c' });
+      expect(task.markFallbackTargetUnavailable).not.toHaveBeenCalled();
+
+      await task.fail();
+      expect(task.markFallbackTargetUnavailable.mock.calls).toEqual([
+        ['coding', 'provider-b/b'],
+      ]);
+    });
+
+    it('stores switches that fail together before one reconnect and prompt', async () => {
+      const resolveSaves: Array<() => void> = [];
+      const payloads = [
+        { modelRoleOverrides: { explore: { model: 'provider-b/b' } } },
+        {
+          modelRoleOverrides: {
+            explore: { model: 'provider-b/b' },
+            planning: { model: 'provider-b/b' },
+          },
+        },
+      ];
+      persistModelFallbackMock.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            const payload = payloads[resolveSaves.length];
+            resolveSaves.push(() => resolve({ saved: true, payload }));
+          }),
+      );
+      const task = await startTask();
+      task.requestReconnect.mockImplementation(async () => {
+        expect(task.taskRun.payload).toEqual(payloads[1]);
+      });
+
+      task.emitRequest({ role: 'explore', agentType: 'explore' });
+      task.emitRequest({ role: 'planning', agentType: 'advisor' });
+      expect(resolveSaves).toHaveLength(1);
+      resolveSaves[0]!();
+      await vi.waitFor(() => expect(resolveSaves).toHaveLength(2));
+      expect(task.requestReconnect).not.toHaveBeenCalled();
+      resolveSaves[1]!();
+      await vi.waitFor(() => expect(task.sendCommand).toHaveBeenCalled());
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(task.requestReconnect).toHaveBeenCalledTimes(1);
+      expect(task.sendCommand).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            text: expect.stringMatching(
+              /The explore delegation failed[^]*The advisor delegation failed/,
+            ),
+          }),
+        }),
+      );
+    });
+
+    it('reconnects again for a switch requested during a reconnect', async () => {
+      persistModelFallbackMock.mockResolvedValue({
+        saved: true,
+        payload: storedPayload,
+      });
+      const task = await startTask();
+      let finishReconnect!: () => void;
+      task.requestReconnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishReconnect = resolve;
+          }),
+      );
+
+      task.emitRequest({ role: 'explore', agentType: 'explore' });
+      await vi.waitFor(() =>
+        expect(task.requestReconnect).toHaveBeenCalledTimes(1),
+      );
+      task.emitRequest();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(persistModelFallbackMock).toHaveBeenCalledTimes(1);
+
+      finishReconnect();
+      await vi.waitFor(() => expect(task.sendCommand).toHaveBeenCalled());
+      expect(persistModelFallbackMock).toHaveBeenCalledTimes(2);
+      expect(task.requestReconnect).toHaveBeenCalledTimes(2);
+      expect(task.sendCommand).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a failed reconnect without skipping the fallback', async () => {
+      persistModelFallbackMock.mockResolvedValue({
+        saved: true,
+        payload: storedPayload,
+      });
+      const task = await startTask();
+      task.requestReconnect.mockRejectedValueOnce(new Error('spawn failed'));
+      await task.fail();
+
+      expect(task.requestReconnect).toHaveBeenCalledTimes(2);
+      expect(task.markFallbackTargetUnavailable).not.toHaveBeenCalled();
     });
   });
 });

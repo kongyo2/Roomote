@@ -3,10 +3,38 @@
 > **Unofficial, modified personal fork** of
 > [RooCodeInc/Roomote](https://github.com/RooCodeInc/Roomote), not affiliated
 > with or endorsed by Roo Code, Inc. The deploy buttons, deployment templates,
-> `get.roomote.dev`, and docs.roomote.dev below are for upstream builds and do
-> not install this fork. To run it, see
+> `get.roomote.dev`, and docs.roomote.dev are for upstream builds and do not
+> install this fork. To run it, use the commands below or read
 > [Running this fork](SELF_HOSTING.md#running-this-fork). Report problems with it
 > in [this fork's issues](https://github.com/kongyo2/Roomote/issues).
+>
+> **Move a server from upstream to this fork.** Data, secrets, and domain stay in
+> place. Read [Move from upstream](SELF_HOSTING.md#move-from-upstream) first; it
+> also covers the way back and deployments built from a git checkout. This shows
+> what would change, then stops:
+>
+> ```sh
+> curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash -s -- --check
+> ```
+>
+> This asks for confirmation, takes a backup, then switches:
+>
+> ```sh
+> curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash
+> ```
+>
+> **Install on a new server:**
+>
+> ```sh
+> curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash -s -- --domain roomote.example.com
+> ```
+>
+> **Update:** `sudo roomote upgrade`. Roomote is offline during the backup that it
+> takes first, and running tasks are stopped, so let them finish.
+>
+> The commands come from this fork's [installer page](https://kongyo2.github.io/Roomote/).
+> They work once its **Publish GHCR Images** and **Pages** workflows have
+> succeeded; until then the addresses answer 404.
 
 **A cloud coding agent you deploy in minutes and actually own.**
 
@@ -133,10 +161,11 @@ You now have a working cloud coding agent. Total time: ~6 minutes.
 
 ### Self-host on your own server
 
-SSH into a fresh Ubuntu/Debian machine (4 GB RAM recommended) and run:
+SSH into a fresh Ubuntu/Debian machine (4 GB RAM recommended) and run this
+fork's installer (the one-click deploys above run upstream's images):
 
 ```sh
-curl -fsSL https://get.roomote.dev | sudo bash
+curl -fsSL https://kongyo2.github.io/Roomote/install.sh | sudo bash
 ```
 
 The installer handles Docker, secrets, and the Compose stack. It prints a setup

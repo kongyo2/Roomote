@@ -13,11 +13,11 @@ type InputProps = React.ComponentProps<'input'> & {
 const zxcvbn = new ZxcvbnFactory();
 
 const PASSWORD_STRENGTH_CLASSES = [
-  'bg-chart-6',
-  'bg-chart-6',
-  'bg-chart-7',
-  'bg-chart-2',
-  'bg-chart-2',
+  'bg-destructive',
+  'bg-destructive',
+  'bg-warning',
+  'bg-success',
+  'bg-success',
 ] as const;
 
 const CREDENTIAL_AUTOCOMPLETE_TOKENS = new Set([
@@ -125,11 +125,10 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
         className={cn(
           'bg-card border border-input flex h-9 w-full min-w-0 rounded-md px-3 py-1 text-sm transition-[color,box-shadow,border,background] outline-none',
           'selection:bg-primary selection:text-primary-foreground',
-          'placeholder:text-muted-foreground/70',
+          'placeholder:text-muted-foreground',
           'disabled:cursor-not-allowed disabled:bg-foreground/5 disabled:text-foreground/50',
-          'focus-visible:border-foreground dark:focus-visible:border-accent-bright-foreground',
           'file:text-foreground file:inline-flex file:h-7 file:border-0 file:border-r-1 file:border-border file:bg-transparent file:font-medium file:mr-2 file:pr-2',
-          'aria-invalid:ring-2 aria-invalid:ring-destructive/50',
+          'aria-invalid:border-destructive aria-invalid:ring-1 aria-invalid:ring-destructive',
           secret && 'pr-10',
           className,
         )}

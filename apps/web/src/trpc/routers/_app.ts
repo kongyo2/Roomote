@@ -18,6 +18,7 @@ import {
   computeProviders,
   environmentConfigSchema,
   workspaceRoutingSettingsSchema,
+  MAX_MODEL_FALLBACKS_PER_ROLE,
   REASONING_EFFORT_VALUES,
   AUTOMATION_RESULT_PRIORITIES,
   CUSTOM_AUTOMATION_LAUNCH_CRITERIA_MAX_LENGTH,
@@ -384,10 +385,13 @@ import {
 import {
   batchCreateEnvironmentsCommand,
   autoCreateAgentsCommand,
-  completeSetupCommand,
   getSetupStatusCommand,
 } from '../commands/setup';
 import { completeSetupWithStarterTasksCommand } from '../commands/setup/starter-tasks';
+import {
+  listStartedStarterTasksCommand,
+  startManualStarterTasksCommand,
+} from '../commands/setup/manual-starter-tasks';
 import {
   getOrCreateSetupSessionCommand,
   getSetupSessionStatusCommand,
@@ -397,6 +401,11 @@ import {
   skipSetupSourceControlCommand,
   submitSetupSessionUserInputCommand,
 } from '../commands/setup/setup-session';
+import {
+  chooseManualSetupCommand,
+  continueGuidedSetupCommand,
+  finishSetupCommand,
+} from '../commands/setup/setup-mode';
 import { SETUP_STARTER_TASK_IDS } from '@/lib/setup-starter-tasks';
 import {
   getSetupNewStatusCommand,
@@ -1181,6 +1190,11 @@ const automationsRouter = createRouter({
     .mutation(({ ctx: { auth }, input }) =>
       resolveCustomAutomationScheduleCommand(auth, input),
     ),
+});
+
+const modelFallbackEntrySchema = z.object({
+  modelId: z.string().trim().min(1),
+  reasoningEffort: z.enum(REASONING_EFFORT_VALUES).nullable(),
 });
 
 export const appRouter = createRouter({
@@ -2900,10 +2914,14 @@ export const appRouter = createRouter({
           enabled: z.boolean(),
           roles: z.partialRecord(
             z.enum(TASK_MODEL_ROLES as [TaskModelRole, ...TaskModelRole[]]),
-            z.object({
-              modelId: z.string().trim().min(1),
-              reasoningEffort: z.enum(REASONING_EFFORT_VALUES).nullable(),
-            }),
+            z.union([
+              // Pages loaded before an upgrade still send one entry per role.
+              modelFallbackEntrySchema,
+              z
+                .array(modelFallbackEntrySchema)
+                .min(1)
+                .max(MAX_MODEL_FALLBACKS_PER_ROLE),
+            ]),
           ),
         }),
       )
@@ -3035,9 +3053,7 @@ export const appRouter = createRouter({
           })
           .optional(),
       )
-      .mutation(({ ctx: { auth }, input }) =>
-        completeSetupCommand(auth, input),
-      ),
+      .mutation(({ ctx: { auth }, input }) => finishSetupCommand(auth, input)),
 
     completeWithStarterTasks: protectedProcedure
       .input(
@@ -3053,8 +3069,34 @@ export const appRouter = createRouter({
         completeSetupWithStarterTasksCommand(auth, input),
       ),
 
-    getOrCreateSession: protectedProcedure.mutation(({ ctx: { auth } }) =>
+    startGuided: protectedProcedure.mutation(({ ctx: { auth } }) =>
       getOrCreateSetupSessionCommand(auth),
+    ),
+
+    chooseManual: protectedProcedure.mutation(({ ctx: { auth } }) =>
+      chooseManualSetupCommand(auth),
+    ),
+
+    continueGuided: protectedProcedure.mutation(({ ctx: { auth } }) =>
+      continueGuidedSetupCommand(auth),
+    ),
+
+    startStarterTasks: protectedProcedure
+      .input(
+        z.object({
+          requestId: z.guid(),
+          taskIds: z
+            .array(z.enum(SETUP_STARTER_TASK_IDS))
+            .min(1)
+            .max(SETUP_STARTER_TASK_IDS.length),
+        }),
+      )
+      .mutation(({ ctx: { auth }, input }) =>
+        startManualStarterTasksCommand(auth, input),
+      ),
+
+    startedStarterTasks: protectedProcedure.query(({ ctx: { auth } }) =>
+      listStartedStarterTasksCommand(auth),
     ),
 
     sessionStatus: protectedProcedure.query(({ ctx: { auth } }) =>

@@ -23,10 +23,12 @@ export function SandboxProviderPicker({
   computeSetup,
   onContinue,
   disabled = false,
+  question = 'Where should I run your tasks?',
 }: {
   computeSetup: SetupComputeStatus;
   onContinue: (provider: ComputeProvider) => void;
   disabled?: boolean;
+  question?: string;
 }) {
   // Hosted providers whose worker image is not yet available remain selectable:
   // their config step can collect or provision the missing infrastructure.
@@ -44,7 +46,7 @@ export function SandboxProviderPicker({
 
   return (
     <div className="max-w-xl space-y-3">
-      <p className="font-medium">Where should I run your tasks?</p>
+      <p className="font-medium">{question}</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {availableProviders.map((provider) => {
           return (
@@ -53,9 +55,9 @@ export function SandboxProviderPicker({
               type="button"
               onClick={() => onContinue(provider.provider)}
               disabled={disabled}
-              variant="default"
+              variant="outline"
               size="sm"
-              className="w-full justify-start gap-3 text-left"
+              className="w-full justify-start gap-3 bg-card text-left"
             >
               <BrandIcon
                 icon={BRAND_ICON_BY_PROVIDER[provider.provider]}
@@ -66,7 +68,9 @@ export function SandboxProviderPicker({
                 <span className="block font-medium">{provider.label}</span>
               </span>
               {provider.comment ? (
-                <span className="text-xs opacity-60">{provider.comment}</span>
+                <span className="text-xs text-muted-foreground">
+                  {provider.comment}
+                </span>
               ) : null}
             </Button>
           );

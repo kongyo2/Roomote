@@ -1,4 +1,5 @@
 import type { UserAuthSuccess } from '@/types';
+import { registerExclusiveAutomationSettingsDatabaseLock } from '@/testing/exclusive-automation-settings-database-lock';
 
 import {
   getDeploymentExperimentsCommand,
@@ -7,6 +8,8 @@ import {
   setDeploymentExperimentCommand,
   setNightlyExperimentCommand,
 } from './index';
+
+registerExclusiveAutomationSettingsDatabaseLock();
 
 function auth(
   userId: string,

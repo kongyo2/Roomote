@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useTheme } from 'next-themes';
 
 import { basicSetup, EditorView } from 'codemirror';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Prec } from '@codemirror/state';
 import { yaml } from '@codemirror/lang-yaml';
 import { MergeView } from '@codemirror/merge';
 import { githubDark, githubLight } from '@uiw/codemirror-theme-github';
@@ -12,9 +12,6 @@ import { githubDark, githubLight } from '@uiw/codemirror-theme-github';
 import { Lock, Pencil } from '@/components/system';
 import { cn } from '@/lib/utils';
 
-// githubLight/githubDark already provide full editor chrome (background,
-// gutters, selection, syntax colors) matching the same GitHub palette the
-// shiki-based code blocks elsewhere in the app use.
 const fontTheme = EditorView.theme({
   '&': { height: '100%' },
   '.cm-scroller': {
@@ -23,8 +20,41 @@ const fontTheme = EditorView.theme({
   },
 });
 
+// githubLight/githubDark supply the syntax and selection colors, matching the
+// shiki-based code blocks elsewhere in the app. The editor surface itself uses
+// the app's own tokens so that it sits on the page like the YAML field does.
+// The active line is translucent because the selection is painted beneath it.
+const ACTIVE_LINE_BACKGROUND =
+  'color-mix(in oklab, var(--accent) 60%, transparent)';
+
+const surfaceTheme = Prec.highest(
+  EditorView.theme({
+    '&': {
+      backgroundColor: 'var(--card)',
+      color: 'var(--foreground)',
+    },
+    '.cm-gutters': {
+      backgroundColor: 'var(--card)',
+      color: 'var(--muted-foreground)',
+      borderRight: '1px solid var(--border)',
+    },
+    '.cm-activeLine, .cm-activeLineGutter': {
+      backgroundColor: ACTIVE_LINE_BACKGROUND,
+    },
+    '.cm-activeLineGutter': { color: 'var(--foreground)' },
+    '.cm-content': { caretColor: 'var(--foreground)' },
+    '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--foreground)' },
+  }),
+);
+
 function sideExtensions(dark: boolean) {
-  return [basicSetup, yaml(), fontTheme, dark ? githubDark : githubLight];
+  return [
+    basicSetup,
+    yaml(),
+    fontTheme,
+    surfaceTheme,
+    dark ? githubDark : githubLight,
+  ];
 }
 
 interface EnvironmentDiffMergeViewProps {

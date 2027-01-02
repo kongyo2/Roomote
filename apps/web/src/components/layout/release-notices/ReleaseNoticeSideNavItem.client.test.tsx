@@ -64,12 +64,14 @@ vi.mock('./ReleaseNotesDialog', () => ({
 vi.mock('../side-nav/SideNavItem', () => ({
   SideNavItem: ({
     label,
+    className,
     onClick,
   }: {
     label?: string;
+    className?: string;
     onClick?: () => void;
   }) => (
-    <button type="button" onClick={onClick}>
+    <button type="button" className={className} onClick={onClick}>
       {label}
     </button>
   ),
@@ -165,5 +167,21 @@ describe('ReleaseNoticeSideNavItem', () => {
     expect(
       await screen.findByRole('button', { name: 'Update available' }),
     ).toBeTruthy();
+  });
+
+  it('shifts left only while the navigation is expanded', async () => {
+    mockReadWhatsNewSeenVersion.mockReturnValue('0.14.0');
+    mockStatusData.mockReturnValue({
+      runningVersion: '0.15.0',
+      latestKnownVersion: null,
+      updateAvailable: false,
+    });
+
+    const { rerender } = render(<ReleaseNoticeSideNavItem />);
+    const item = await screen.findByRole('button', { name: "What's new" });
+    expect(item.className).not.toContain('-left-0.5');
+
+    rerender(<ReleaseNoticeSideNavItem expanded />);
+    expect(item.className).toContain('-left-0.5');
   });
 });

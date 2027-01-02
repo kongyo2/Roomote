@@ -19,6 +19,7 @@ import {
   SETUP_RECEIPT_INPUT_KIND,
   formatRequestUserInputResponseText,
   getImageUrisFromContentBlocks,
+  getModelFallbackNoticeFromMessageData,
   getTextFromContentBlocks,
   inferAcpMessageKind,
   parseAcpRequestUserInputPayload,
@@ -48,6 +49,7 @@ import {
   MessageContent,
   MessageUiOptionsProvider,
   Shimmer,
+  type PromptInputMessage,
 } from '@/components/ai-elements';
 import { type SlackMentionScope } from '@/components/ai-elements/slack-mention-context';
 import {
@@ -66,11 +68,7 @@ import { useLiveVoice } from '@/hooks/useLiveVoice';
 import { useSessionVoiceCallLease } from '@/hooks/useSessionVoiceCallLease';
 import { useSessionNavigationState } from '@/hooks/useSessionNavigationState';
 import { useVoiceEnabled } from '@/hooks/useVoiceEnabled';
-import {
-  SessionPromptInput,
-  type SessionModelSelection,
-  type SessionPromptSubmission,
-} from './SessionPromptInput';
+import { SessionPromptInput } from './SessionPromptInput';
 import {
   SessionQueuedMessageList,
   type SessionQueuedMessage,
@@ -102,6 +100,7 @@ import {
   findPendingSessionInputRequest,
   SessionUserInputCard,
 } from './SessionUserInputCard';
+import { isActiveRetryNotice, isFailedFastReply } from './failed-fast-reply';
 import { SetupStarterTasksCard } from './setup/SetupStarterTasksCard';
 import { SetupIntegrationsCard } from './setup/SetupIntegrationsCard';
 import { SESSION_HEADER_CONTENT_CLASS_NAME } from './session-header-layout';
@@ -112,6 +111,7 @@ import { PendingIntegrationKeys } from '@/components/sessions/PendingIntegration
 import { PendingIntegrationToolApprovals } from '@/components/sessions/PendingIntegrationToolApprovals';
 import { useSessionIntegrationToolApprovals } from '@/hooks/useSessionIntegrationToolApprovals';
 import { openIntegrationKeyDialog } from '@/components/sessions/integration-key-dialog';
+import { useSessionModelSelection } from './use-session-model-selection';
 import { useSessionTitlePropagation } from './use-session-title-propagation';
 import { MemorySavedMessage } from '@/components/ai-elements/MemorySavedMessage';
 
@@ -242,6 +242,7 @@ type PendingResponseAction =
   | { type: 'optimistic'; message: TranscriptOrder }
   | { type: 'commitOptimistic'; optimisticId: string }
   | { type: 'rollbackOptimistic'; optimisticId: string }
+  | { type: 'turnPending'; since: number }
   | { type: 'settled' };
 
 function compareTranscriptOrder(a: TranscriptOrder, b: TranscriptOrder) {
@@ -323,7 +324,11 @@ function getInitialOptimisticMessage(
 
 function isVisibleResponseActivity(message: TranscriptMessage) {
   return (
-    message.role !== 'user' && message.metadata?.visibleInTranscript !== false
+    message.role !== 'user' &&
+    message.metadata?.visibleInTranscript !== false &&
+    // Both of these say that the answer is still to come.
+    message.metadata?.inferenceRetryActive !== true &&
+    !getModelFallbackNoticeFromMessageData(message.metadata)
   );
 }
 
@@ -333,6 +338,21 @@ export function pendingResponseReducer(
 ): PendingResponseState {
   if (action.type === 'settled') {
     return { ...state, pendingAfter: null, optimisticRollback: null };
+  }
+  if (action.type === 'turnPending') {
+    // A turn nobody typed has no visible row, so only the server knows that
+    // the newest row on the page is older than the turn.
+    if (
+      state.pendingAfter !== null ||
+      (state.latestVisibleResponse !== null &&
+        state.latestVisibleResponse.ts >= action.since)
+    ) {
+      return state;
+    }
+    return {
+      ...state,
+      pendingAfter: { id: 'pending-turn', ts: action.since, turnSeq: -1 },
+    };
   }
   if (action.type === 'hydrate' || action.type === 'messages') {
     let pendingAfter =
@@ -420,11 +440,11 @@ function RunningTasksMessage({
 
   return (
     <Message from="assistant" className="chat-reasoning-message">
-      <MessageContent>
+      <MessageContent className="overflow-visible">
         <span role="status" aria-live="polite">
           <button
             type="button"
-            className="w-fit cursor-pointer rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="w-fit cursor-pointer rounded-sm text-left"
             aria-label={`${label}. Open ${count === 1 ? 'task' : 'tasks'}`}
             onClick={onOpenTasks}
           >
@@ -617,6 +637,7 @@ export function FastSessionTranscript({
   initialQueuedMessages = [],
   initialMessagesCursor = null,
   initialStreamCursor = null,
+  initialPendingTurnSince = null,
   canReply,
   initialTitle = null,
   fallbackTitle = 'New session',
@@ -639,6 +660,8 @@ export function FastSessionTranscript({
   initialQueuedMessages?: FastSessionQueuedMessage[];
   initialMessagesCursor?: FastSessionMessageCursor | null;
   initialStreamCursor?: number | null;
+  /** When the turn still running or waiting to retry was admitted, if any. */
+  initialPendingTurnSince?: number | null;
   canReply?: boolean;
   initialTitle?: string | null;
   fallbackTitle?: string;
@@ -705,7 +728,17 @@ export function FastSessionTranscript({
   const taskStateRevision = useSessionTaskStateRevision();
   const { enabled: narrationModeEnabled } = useNarrationMode();
   const displayMode = narrationModeEnabled ? 'narration' : 'default';
-  const effectiveSessionModel = sessionModel ?? defaultModelId;
+  const {
+    selection: modelSelection,
+    isSaving: isSavingModelSelection,
+    updateSelection: updateModelSelection,
+    refresh: refreshModelSelection,
+  } = useSessionModelSelection({
+    sessionId,
+    model: sessionModel,
+    reasoningEffort: sessionReasoningEffort,
+  });
+  const effectiveSessionModel = modelSelection.model ?? defaultModelId;
   const slackMentionScope = useMemo<SlackMentionScope>(
     () => ({ kind: 'session', sessionId }),
     [sessionId],
@@ -755,15 +788,22 @@ export function FastSessionTranscript({
     initialOptimisticMessage
       ? [...initialMessages, initialOptimisticMessage]
       : initialMessages,
-    (messages) =>
-      pendingResponseReducer(
+    (messages) => {
+      const hydrated = pendingResponseReducer(
         {
           pendingAfter: null,
           latestVisibleResponse: null,
           optimisticRollback: null,
         },
         { type: 'hydrate', messages },
-      ),
+      );
+      return initialPendingTurnSince === null
+        ? hydrated
+        : pendingResponseReducer(hydrated, {
+            type: 'turnPending',
+            since: initialPendingTurnSince,
+          });
+    },
   );
   const [replyError, setReplyError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<unknown>(null);
@@ -772,7 +812,7 @@ export function FastSessionTranscript({
   const [goal, setGoal] = useState<SessionGoal | null>(sessionGoal ?? null);
   const [conversationResponding, setConversationResponding] = useState<
     boolean | null
-  >(null);
+  >(initialPendingTurnSince === null ? null : true);
   usePageTitle(truncatePageTitle(title ?? fallbackTitle));
   const streamServiceRef = useRef<AcpProtocolService | null>(null);
   const getStreamService = useCallback(
@@ -826,10 +866,13 @@ export function FastSessionTranscript({
     };
     const onMessages = (event: MessageEvent) => {
       try {
-        const { messages, conversationResponding: responding } = JSON.parse(
-          event.data,
-        ) as {
+        const {
+          messages,
+          removedEventIds = [],
+          conversationResponding: responding,
+        } = JSON.parse(event.data) as {
           messages: TranscriptMessage[];
+          removedEventIds?: string[];
           conversationResponding?: boolean | null;
         };
         const previous = serverMessagesRef.current;
@@ -845,11 +888,23 @@ export function FastSessionTranscript({
         ) {
           setConversationResponding(responding);
         }
+        // A turn can keep running long after the session moved to a fallback
+        // model, so the picker follows the notice, not the end of the turn.
+        if (
+          canonicalMessages.some(
+            (message) =>
+              getModelFallbackNoticeFromMessageData(message.metadata)?.role ===
+              'orchestration',
+          )
+        ) {
+          refreshModelSelection();
+        }
         const canonicalUserMessages = canonicalMessages.filter(
           (message) => message.role === 'user',
         );
         const pendingOptimistic = [...optimisticMessagesRef.current];
         const next = new Map(previous);
+        for (const eventId of removedEventIds) next.delete(eventId);
         for (const message of messages) {
           const existing = previous.get(message.eventId);
           let renderId = existing?.id;
@@ -968,6 +1023,7 @@ export function FastSessionTranscript({
         const update = JSON.parse(event.data) as {
           title?: string;
           conversationResponding?: boolean | null;
+          pendingTurnSince?: number | null;
           goal?: SessionGoal | null;
         };
         if (update.title !== undefined) {
@@ -979,11 +1035,25 @@ export function FastSessionTranscript({
         const isInitialSessionState =
           !hasReceivedInitialSessionStateRef.current;
         hasReceivedInitialSessionStateRef.current = true;
+        const pendingTurnSince = update.pendingTurnSince ?? null;
+        // The lease the page connects to can be stale, so it counts only with
+        // a turn that is known to be pending.
         if (
           update.conversationResponding !== undefined &&
-          (!isInitialSessionState || update.conversationResponding !== true)
+          (!isInitialSessionState ||
+            update.conversationResponding !== true ||
+            pendingTurnSince !== null)
         ) {
           setConversationResponding(update.conversationResponding);
+        }
+        if (
+          update.conversationResponding === true &&
+          pendingTurnSince !== null
+        ) {
+          dispatchPendingResponse({
+            type: 'turnPending',
+            since: pendingTurnSince,
+          });
         }
         if (update.conversationResponding === false) {
           // The turn is over: any text no reply delivered is withdrawn.
@@ -1092,6 +1162,7 @@ export function FastSessionTranscript({
     initialStreamCursor,
     clearStreamMessages,
     getStreamService,
+    refreshModelSelection,
     replaceOptimisticMessages,
     replaceStreamMessages,
   ]);
@@ -1324,7 +1395,11 @@ export function FastSessionTranscript({
         kind: inferAcpMessageKind(message.eventType),
         contentBlocks: message.contentBlocks,
         metadata: message.metadata,
-        payload: message.payload,
+        payload: isFailedFastReply(message, getTranscriptMessageText(message))
+          ? { ...message.payload, failedReply: true }
+          : isActiveRetryNotice(message)
+            ? { ...message.payload, retryNotice: true }
+            : message.payload,
         text: getTranscriptMessageText(message),
         userName: message.userName,
         userEmail: message.userEmail,
@@ -1610,7 +1685,7 @@ export function FastSessionTranscript({
   const streamTurnIdsRef = useRef(new Map<string, string>());
   const sendReply = useCallback(
     async (
-      message: SessionPromptSubmission,
+      message: PromptInputMessage,
       options?: {
         voiceDelegationId?: string | null;
         clientMessageId?: string;
@@ -1669,6 +1744,8 @@ export function FastSessionTranscript({
           userImageUrl: currentUser?.imageUrl ?? null,
           createdAt: new Date(),
         };
+        // The reply carries no model: the session's stored choice applies,
+        // which the server may have changed since this page loaded.
         const result = await trpcClient.fastSessions.reply.mutate({
           sessionId,
           clientMessageId,
@@ -1680,8 +1757,6 @@ export function FastSessionTranscript({
           ...(prepared.attachmentTexts?.length
             ? { attachmentTexts: prepared.attachmentTexts }
             : {}),
-          model: message.model ?? null,
-          reasoningEffort: message.reasoningEffort ?? null,
         });
 
         if (result?.admission === 'queued') {
@@ -1843,10 +1918,6 @@ export function FastSessionTranscript({
   // --- Live voice conversation -------------------------------------------
 
   const voiceEnabled = useVoiceEnabled();
-  const modelSelectionRef = useRef<SessionModelSelection>({
-    model: sessionModel,
-    reasoningEffort: sessionReasoningEffort,
-  });
   /** Assistant messages at or before this ts predate the conversation. */
   const voiceCutoffTsRef = useRef(0);
   /** Persisted assistant messages already returned to the Live conversation. */
@@ -1906,9 +1977,10 @@ export function FastSessionTranscript({
   );
 
   // Utterances queue rather than dropping when one lands while the previous
-  // reply is still in flight; the queue drains as each send settles.
+  // reply is still in flight; the queue drains as each send settles. A model
+  // choice still being saved holds the queue too, so the request runs on it.
   useEffect(() => {
-    if (isSending) {
+    if (isSending || isSavingModelSelection) {
       return;
     }
 
@@ -1921,21 +1993,27 @@ export function FastSessionTranscript({
     void waitForVoiceCallLease()
       .then(() =>
         sendReply(
-          {
-            text: next.text,
-            files: [],
-            model: modelSelectionRef.current.model,
-            reasoningEffort: modelSelectionRef.current.reasoningEffort,
-          },
+          { text: next.text, files: [] },
           { voiceDelegationId: next.delegationId },
         ),
       )
       .finally(() => {
         setVoiceRequestsInFlight((count) => Math.max(0, count - 1));
       });
-  }, [isSending, utteranceQueueVersion, sendReply, waitForVoiceCallLease]);
+  }, [
+    isSending,
+    isSavingModelSelection,
+    utteranceQueueVersion,
+    sendReply,
+    waitForVoiceCallLease,
+  ]);
 
   const agentWorking = transcriptWorking;
+  const wasAgentWorkingRef = useRef(agentWorking);
+  useEffect(() => {
+    if (wasAgentWorkingRef.current && !agentWorking) refreshModelSelection();
+    wasAgentWorkingRef.current = agentWorking;
+  }, [agentWorking, refreshModelSelection]);
   const liveVoiceActive = liveVoice.active;
   const speakRef = useRef(liveVoice.speak);
   speakRef.current = liveVoice.speak;
@@ -2390,15 +2468,10 @@ export function FastSessionTranscript({
                   type="button"
                   variant="outline"
                   size="sm"
+                  disabled={isSavingModelSelection}
                   onClick={() =>
                     void sendReply(
-                      {
-                        text: 'Try that setup step again.',
-                        files: [],
-                        model: modelSelectionRef.current.model,
-                        reasoningEffort:
-                          modelSelectionRef.current.reasoningEffort,
-                      },
+                      { text: 'Try that setup step again.', files: [] },
                       // The failed row's own id (a GUID, as the reply input
                       // requires), so repeated attempts to send the same retry
                       // are admitted once.
@@ -2436,7 +2509,7 @@ export function FastSessionTranscript({
           <ConversationScrollButton />
         </Conversation>
         {canReply && !pendingInputRequest?.preset ? (
-          <div className="mx-auto w-full shrink-0 overflow-clip rounded-t-md rounded-b-3xl border-2 border-background bg-card outline-0 outline-offset-[-2px] outline-accent-foreground transition-[background-color,border-color,outline-width] has-[textarea:focus]:outline-2 @[56rem]:rounded-t-lg">
+          <div className="composer-frame mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[58rem] shrink-0">
             <SessionPromptInput
               sessionId={sessionId}
               isBusy={isSending}
@@ -2452,8 +2525,11 @@ export function FastSessionTranscript({
               onSteerQueuedMessage={steerQueuedMessage}
               onStop={() => void stopSession()}
               isStopping={isStopping}
-              initialModel={sessionModel}
-              initialReasoningEffort={sessionReasoningEffort}
+              modelSelection={modelSelection}
+              isSavingModelSelection={isSavingModelSelection}
+              onModelSelectionChange={(changes) =>
+                void updateModelSelection(changes)
+              }
               defaultModelId={defaultModelId}
               defaultReasoningEffort={defaultReasoningEffort}
               voice={
@@ -2477,9 +2553,6 @@ export function FastSessionTranscript({
                     }
                   : undefined
               }
-              onModelSelectionChange={(selection) => {
-                modelSelectionRef.current = selection;
-              }}
               toolApprovalsSessionId={secretSessionId}
             />
             {replyError ? (
@@ -2500,7 +2573,7 @@ export function FastSessionTranscript({
             />
           </div>
         ) : queuedMessages.length > 0 ? (
-          <div className="mx-auto w-full max-w-4xl shrink-0 overflow-clip rounded-t-md rounded-b-3xl border-2 border-background bg-card @[56rem]:rounded-t-lg">
+          <div className="composer-frame mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[58rem] shrink-0">
             <SessionQueuedMessageList
               queuedMessages={queuedMessages}
               currentUserId={currentUser?.userId ?? null}

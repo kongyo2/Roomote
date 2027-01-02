@@ -53,7 +53,7 @@ export function TaskLogViewer({ lines, error }: TaskLogViewerProps) {
         </div>
       ) : null}
 
-      <div className="relative min-h-0 flex-1 px-2">
+      <div className="task-log relative min-h-0 flex-1 px-2">
         <ScrollFollow
           startFollowing
           render={({ follow, onScroll }) => (
@@ -71,13 +71,13 @@ export function TaskLogViewer({ lines, error }: TaskLogViewerProps) {
               selectableLines
               wrapLines
               style={{
-                backgroundColor: '#27272a',
+                backgroundColor: '#282623',
                 color: '#e2e8f0',
                 height: '100%',
                 width: '100%',
               }}
               containerStyle={{
-                backgroundColor: '#27272a',
+                backgroundColor: '#282623',
                 fontFamily:
                   'var(--font-geist-mono, ui-monospace, SFMono-Regular, monospace)',
                 fontSize: '12px',

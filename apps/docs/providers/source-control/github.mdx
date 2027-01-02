@@ -13,7 +13,7 @@ Use `<public-url>` below for your stable public Roomote URL.
 ## Session path
 
 Open `/setup` and complete the short account and inference bootstrap. In the
-setup conversation, choose GitHub in the source-control card, open its
+setup conversation or checklist, choose GitHub for source control, open its
 configuration dialog, and click **Create GitHub App**. Roomote sends GitHub a
 manifest with the callback, webhook, permissions, and events preconfigured.
 After GitHub redirects back, Roomote saves the generated app ID, app slug,
@@ -183,8 +183,14 @@ awk 'NF {sub(/\r/, ""); printf "%s\\n",$0;}' ~/Downloads/<your-key>.private-key.
 ```
 
 Install the GitHub App on the repositories Roomote should use. Then sign in,
-complete the GitHub card in the setup conversation, and confirm repository
-sync sees the expected repositories.
+choose GitHub in the setup conversation or checklist, and click **Use the
+configured GitHub App**. This button appears once all GitHub App values,
+including `R_GITHUB_APP_SLUG`, are configured. Click **Connect to GitHub** and
+confirm repository sync sees the expected repositories. **Configure GitHub**
+creates a new app and replaces the saved credentials instead. Values set as
+process environment variables stay in effect over saved ones, so this button is
+hidden when the configured app uses any of them; change those variables to use
+another app.
 
 If a repository stamped onto an existing task is later deleted or removed from
 the GitHub App, Roomote can resume the task using the stamped repositories that

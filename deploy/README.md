@@ -5,15 +5,18 @@ shape (`/opt/roomote`, `compose/docker-compose.prod.yml`, Caddy,
 `roomote-compose.service`):
 
 - **Self-serve one-command install** — a user runs [`install.sh`](install.sh)
-  on their own server and finishes setup in the browser. Download it from
-  `https://raw.githubusercontent.com/kongyo2/Roomote/develop/deploy/install.sh`
-  and pass `--version`, as described in
+  on their own server and finishes setup in the browser. It is served at
+  `https://kongyo2.github.io/Roomote/install.sh`, as described in
   [Running this fork](../SELF_HOSTING.md#running-this-fork). The
   [`host/roomote`](host/roomote) CLI is installed alongside it for day-2 operations (`status`, `logs`, `upgrade`,
   `backup`, `restore`). See the One-Command Install section in
   [SELF_HOSTING.md](../SELF_HOSTING.md). `get.roomote.dev` installs upstream
   Roomote, not this fork. It is a small Vercel proxy in
   [`get-roomote/`](get-roomote/README.md) that serves the installer and mirrors its GitHub fetches while the source repo is private.
+  [`migrate.sh`](migrate.sh) moves such a host from upstream to this fork and back;
+  see [Move from upstream](../SELF_HOSTING.md#move-from-upstream).
+  [`pages/`](pages/) builds the GitHub Pages site that serves both scripts, names
+  the newest published `develop` build, and holds its deployment files.
 - **Operator-run deployer** — the rest of this README: provisions one
   DigitalOcean VM per customer with Terraform, installs Docker through
   cloud-init, pulls immutable GHCR image tags, runs the stack with Docker
@@ -83,7 +86,9 @@ reachable only from the controller service.
 
 Do not deploy `latest`. Pushes to `develop` automatically publish
 `develop-<short-sha>` image tags built with `R_APP_ENV=preview` for preview soak
-deployments. Production releases use immutable `v*` tags; pushing a `v*` tag or
+deployments. The self-serve installer of this fork also uses these tags and sets
+`R_APP_ENV=production` in `.env`, which wins over the image's value.
+Production releases use immutable `v*` tags; pushing a `v*` tag or
 manually dispatching the GHCR workflow publishes that explicit version. Use the
 same tag for create and upgrade commands.
 
@@ -116,8 +121,9 @@ version baked into the app image — the publish workflow tags the app and
 worker images in lockstep. The worker repository is
 `ROOMOTE_WORKER_IMAGE_REPO`: an app image built with the build argument of that
 name carries it as the default, a runtime value overrides it (for example for a
-registry mirror), and `ghcr.io/roocodeinc/roomote-worker` applies when it is
-empty. Explicit values always win over the derived default.
+registry mirror), and the repository of this distribution applies when it is
+empty, for example `ghcr.io/kongyo2/roomote-worker` in this fork. Explicit
+values always win over the derived default.
 
 The optional Memory service follows the same release convention. With the
 `brain` Compose profile enabled and `GBRAIN_IMAGE` unset, production Compose

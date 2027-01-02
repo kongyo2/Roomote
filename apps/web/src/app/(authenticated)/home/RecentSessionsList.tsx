@@ -80,12 +80,12 @@ export function RecentSessionsList({ enabled }: RecentSessionsListProps) {
   }
 
   return (
-    <div className="divide-y divide-background">
+    <div className="divide-y divide-border">
       {sessions.map((session) => (
         <div key={session.id}>
           <Link
             href={`/sessions/${session.id}`}
-            className="flex items-center px-4 py-3 hover:bg-muted/40"
+            className="focus-inset flex items-center px-4 py-3 hover:bg-accent/60"
           >
             <div className="min-w-0 flex-1 flex gap-2">
               <p className="truncate text-sm grow">{session.title}</p>

@@ -62,6 +62,7 @@ describe('DelegatedTaskCard', () => {
     expect(
       document.querySelector('[data-task-robot-icon]'),
     ).toBeInTheDocument();
+    expect(document.querySelector('picture')).toBeInTheDocument();
     fireEvent.click(
       screen.getByRole('button', { name: 'View coding task: Fix checkout' }),
     );
@@ -179,6 +180,8 @@ describe('DelegatedTaskCard', () => {
     );
 
     expect(screen.getByLabelText('Error')).toBeInTheDocument();
+    // The character moves only while the run works.
+    expect(document.querySelector('picture')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Stop coding task' }),
     ).not.toBeInTheDocument();

@@ -215,6 +215,11 @@ const LEGACY_MODEL_RUNTIME_ENV_ALIASES: Record<string, string> =
 const MODEL_RUNTIME_ENV_VAR_NAMES: ReadonlySet<string> = new Set([
   ...Object.keys(LEGACY_MODEL_RUNTIME_ENV_ALIASES),
   ...Object.values(LEGACY_MODEL_RUNTIME_ENV_ALIASES),
+  // The resolver omits the chain for a single fallback, so a deployment
+  // variable with this name would otherwise replace the saved fallback.
+  ...Object.values(TASK_MODEL_ROLE_DESCRIPTORS).map(
+    (descriptor) => descriptor.fallbackChainEnvVar,
+  ),
   ...DEFAULT_MODEL_PROVIDER_CREDENTIAL_ENV_VAR_NAMES,
   ...DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES,
   INFERENCE_GATEWAY_KEYS_ENV_VAR_NAME,

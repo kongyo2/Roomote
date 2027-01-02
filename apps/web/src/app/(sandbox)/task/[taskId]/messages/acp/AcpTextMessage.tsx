@@ -5,6 +5,7 @@ import {
   type AcpRequestUserInputPayload,
   getProviderRetryNoticeFromMessageData,
   getModelFallbackNoticeFromMessageData,
+  getSubagentModelsFailedFromMessageData,
   getTerminalProviderErrorFromMessageData,
   parseLinkedReviewResults,
   parsePrReviewActionOffer,
@@ -22,6 +23,8 @@ import {
   ChevronDownIcon,
   MediaViewerDialog,
   MediaViewerImage,
+  OctagonAlert,
+  RefreshCw,
 } from '@/components/system';
 import {
   type CollapsibleToggleRenderProps,
@@ -45,6 +48,7 @@ import type { AcpUiMessage } from './types';
 import { ProviderRetryNoticeMessage } from './ProviderRetryNoticeMessage';
 import { TerminalProviderErrorMessage } from './TerminalProviderErrorMessage';
 import { ModelFallbackNoticeMessage } from './ModelFallbackNoticeMessage';
+import { SubagentModelsFailedMessage } from './SubagentModelsFailedMessage';
 import { AcpDataVisualizations } from './AcpDataVisualizations';
 import { PrReviewActionOffer } from '@/components/ai-elements/pr-review-action-offer';
 import { useMessageUiOptions } from '@/components/ai-elements/message-ui-options';
@@ -70,7 +74,7 @@ const UserMessageToggle = ({
     >
       <ChevronDownIcon
         className={cn(
-          'size-3.5 transition-transform hover:text-accent-foreground dark:hover:text-foreground',
+          'size-3.5 transition-transform',
           isExpanded && 'rotate-180',
         )}
       />
@@ -230,6 +234,12 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
           msg.data as Record<string, unknown>,
         )
       : null;
+  const subagentModelsFailed =
+    !isUser && msg.kind === 'text'
+      ? getSubagentModelsFailedFromMessageData(
+          msg.data as Record<string, unknown>,
+        )
+      : null;
   const requestUserInputResponse =
     isUser &&
     msg.updateType === ACP_ENVELOPE_EVENT_TYPES.RequestUserInputResponse
@@ -252,6 +262,7 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
       msg.isTurnCompletion === true &&
       !providerRetryNotice &&
       !modelFallbackNotice &&
+      !subagentModelsFailed &&
       !terminalProviderError;
   const messageContentClassName = cn(
     'min-w-0 flex-1',
@@ -317,7 +328,7 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
               <Link
                 href={{ pathname: '/sessions', query: { user: msg.userId } }}
                 aria-label={`View sessions by ${msg.userName?.trim() || msg.userEmail?.trim() || 'user'}`}
-                className="shrink-0 pt-1 mt-8 cursor-pointer"
+                className="mt-9 shrink-0 cursor-pointer rounded-full"
               >
                 <Avatar
                   imageUrl={msg.userImageUrl}
@@ -401,6 +412,10 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
             <ModelFallbackNoticeMessage
               data={msg.data as Record<string, unknown>}
             />
+          ) : subagentModelsFailed ? (
+            <SubagentModelsFailedMessage
+              data={msg.data as Record<string, unknown>}
+            />
           ) : terminalProviderError ? (
             <TerminalProviderErrorMessage
               data={msg.data as Record<string, unknown>}
@@ -440,6 +455,28 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
                 )}
               </MessagePlainText>
             </CollapsibleContent>
+          ) : msg.kind === 'text' && msg.data.failedReply === true ? (
+            <div
+              className="callout-destructive my-1 flex min-w-0 items-start gap-2 rounded-lg px-3.5 py-2.5"
+              data-testid="failed-reply"
+            >
+              <OctagonAlert
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0 text-destructive"
+              />
+              <div className="min-w-0 flex-1 [&_p:first-child]:mt-0! [&_p:last-child]:mb-0!">
+                <SlackMessageResponse text={content} />
+              </div>
+            </div>
+          ) : msg.kind === 'text' && msg.data.retryNotice === true ? (
+            <div
+              role="status"
+              className="flex min-w-0 items-start gap-2 py-1 font-medium text-warning"
+              data-testid="retry-notice"
+            >
+              <RefreshCw aria-hidden="true" className="mt-1 size-3 shrink-0" />
+              <p className="my-0! min-w-0 flex-1 break-words">{content}</p>
+            </div>
           ) : (
             <SlackMessageResponse text={content} />
           )}
