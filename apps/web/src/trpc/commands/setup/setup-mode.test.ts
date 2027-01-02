@@ -176,6 +176,24 @@ describe('setup mode commands', () => {
       .where(eq(fastAgentMessages.conversationId, conversationId));
     return notice!;
   }
+  async function setLease(respondingUntil: Date) {
+    await db
+      .update(sessions)
+      .set({ respondingUntil })
+      .where(eq(sessions.id, sessionId));
+  }
+  async function readLease() {
+    const [session] = await db
+      .select({ respondingUntil: sessions.respondingUntil })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    return session!.respondingUntil;
+  }
+  const PARKED_RETRY: Row = {
+    admission: 'inline',
+    inferenceRetries: 1,
+    retryAt: fromNow(60 * MINUTE_MS),
+  };
   /** Runs what the command left for after the response. */
   async function runAfterCallbacks() {
     for (const [callback] of mocks.after.mock.calls) await callback();
@@ -378,6 +396,27 @@ describe('setup mode commands', () => {
       purpose: 'closeout',
       inferenceRetryActive: false,
     });
+  });
+
+  it('ends the responding state of a discarded turn', async () => {
+    await addRow(SETUP, PARKED_RETRY);
+    await setLease(fromNow(10 * MINUTE_MS));
+
+    await finishSetupCommand(auth);
+
+    expect(await readLease()).toBeNull();
+  });
+
+  it('keeps the responding state while another turn may be running', async () => {
+    const parked = await addRow(SETUP, PARKED_RETRY);
+    await addRow({ type: 'task_settled' }, { attempts: 1 });
+    const lease = fromNow(10 * MINUTE_MS);
+    await setLease(lease);
+
+    await finishSetupCommand(auth);
+
+    expect((await readRow(parked)).discardedAt).toBeInstanceOf(Date);
+    expect(await readLease()).toEqual(lease);
   });
 
   it.each<[string, Row]>([

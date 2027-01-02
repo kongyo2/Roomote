@@ -1,8 +1,8 @@
 import { after } from 'next/server';
 
 import {
-  reconcileFastAgentInferenceRetryNotices,
   requestFastAgentTurnStop,
+  settleDiscardedFastAgentTurns,
 } from '@roomote/cloud-agents/server';
 import {
   and,
@@ -106,6 +106,21 @@ async function discardWaitingTurn(
 }
 
 /**
+ * Settle the session after some of its setup turns were discarded: close what
+ * a parked turn left open for its resumed run. Best effort, because the turns
+ * are already gone.
+ */
+async function settleDiscardedSetupTurns(
+  fastConversationId: string,
+): Promise<void> {
+  await settleDiscardedFastAgentTurns(fastConversationId).catch((error) => {
+    console.error(
+      `[Setup] Failed to settle the session of discarded setup turns: ${formatErrorForLog(error)}`,
+    );
+  });
+}
+
+/**
  * Whether a turn that has been pending since `since` may be answering a reply
  * that is not setup's own. A running turn takes queued replies in and marks
  * their rows delivered at once, so such a reply is lost if that turn stops.
@@ -177,11 +192,7 @@ async function discardWaitingSetupTurns(
   }
 
   if (discardedCount > 0) {
-    // The transcript may still announce a retry of a turn that is now gone.
-    await reconcileFastAgentInferenceRetryNotices(
-      fastConversationId,
-      'turn_settled_reconcile',
-    );
+    await settleDiscardedSetupTurns(fastConversationId);
   }
   return result;
 }
@@ -317,16 +328,7 @@ async function replaceWaitingSetupTurns(
   }
 
   if (discardedCount > 0) {
-    // The transcript may still announce a retry of a turn that is now gone.
-    // That must not keep the new turn from starting.
-    await reconcileFastAgentInferenceRetryNotices(
-      fastConversationId,
-      'turn_settled_reconcile',
-    ).catch((error) => {
-      console.error(
-        `[Setup] Failed to close the retry notices of replaced setup turns: ${formatErrorForLog(error)}`,
-      );
-    });
+    await settleDiscardedSetupTurns(fastConversationId);
   }
   return replaced;
 }

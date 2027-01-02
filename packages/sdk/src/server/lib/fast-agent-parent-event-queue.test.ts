@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
     acquireLock: vi.fn(),
     publishRefresh: vi.fn(),
     postAbandonedSetupNotice: vi.fn(),
+    settleDiscardedTurns: vi.fn(),
     releaseLock: Object.assign(vi.fn(), {
       signal: new AbortController().signal,
     }),
@@ -70,6 +71,7 @@ vi.mock('@roomote/cloud-agents/server', () => ({
   },
   publishFastAgentSessionRefresh: mocks.publishRefresh,
   postFastAgentAbandonedSetupTurnNotice: mocks.postAbandonedSetupNotice,
+  settleDiscardedFastAgentTurns: mocks.settleDiscardedTurns,
   findFastAgentDurableRetryScheduledError: (error: unknown) =>
     error instanceof Error &&
     error.name === 'FastAgentDurableRetryScheduledError'
@@ -269,6 +271,7 @@ describe('Fast parent event durable queue', () => {
     mocks.deliver.mockResolvedValue('delivered');
     mocks.publishRefresh.mockResolvedValue(undefined);
     mocks.getSetupTurnsClosedAt.mockResolvedValue(null);
+    mocks.settleDiscardedTurns.mockResolvedValue(undefined);
   });
 
   it.each(['in_progress', 'already_delivered'])(
@@ -1929,6 +1932,40 @@ describe('Fast parent event durable queue', () => {
         mocks.getSetupTurnsClosedAt.mock.invocationCallOrder[1]!,
       );
       expectDiscardedQuietly();
+    });
+
+    it('settles the session after discarding an inline setup turn', async () => {
+      await drainRow(setupTurn, { admission: 'inline' });
+
+      expect(mocks.settleDiscardedTurns).toHaveBeenCalledExactlyOnceWith(
+        parent.sessionId,
+      );
+      expect(mocks.updateWhere.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.settleDiscardedTurns.mock.invocationCallOrder[0]!,
+      );
+      expectDiscardedQuietly();
+    });
+
+    it('leaves the session alone after discarding a queued setup turn', async () => {
+      await drainRow(setupTurn);
+
+      expect(mocks.settleDiscardedTurns).not.toHaveBeenCalled();
+      expectDiscardedQuietly();
+    });
+
+    it('finishes the drain when the session cannot be settled', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.settleDiscardedTurns.mockRejectedValue(
+        new Error('database unavailable'),
+      );
+
+      await drainRow(setupTurn, { admission: 'inline' });
+
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to settle the session'),
+      );
+      expectDiscardedQuietly();
+      error.mockRestore();
     });
 
     it('goes on to the next event after discarding a setup turn', async () => {

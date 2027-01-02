@@ -270,6 +270,60 @@ export async function reconcileFastAgentInferenceRetryNotices(
 }
 
 /**
+ * Close what discarded turns left open in the session. A parked turn keeps its
+ * retry notice and the responding lease for the run that resumes it, and
+ * nothing else ends them soon once that run is off. A pending turn that may be
+ * running, or an inline one that is itself parked, still needs them.
+ */
+export async function settleDiscardedFastAgentTurns(
+  conversationId: string,
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await reconcileInferenceRetryNotices(
+      tx,
+      conversationId,
+      false,
+      'turn_settled_reconcile',
+    );
+
+    const now = new Date();
+    const [leaseOwner] = await tx
+      .select({ id: fastAgentParentEvents.id })
+      .from(fastAgentParentEvents)
+      .where(
+        and(
+          eq(fastAgentParentEvents.conversationId, conversationId),
+          isNull(fastAgentParentEvents.deliveredAt),
+          isNull(fastAgentParentEvents.discardedAt),
+          or(
+            eq(fastAgentParentEvents.admission, 'inline'),
+            gt(fastAgentParentEvents.claimedUntil, now),
+            // The queue worker delivers its rows without a claim.
+            and(
+              gt(fastAgentParentEvents.attempts, 0),
+              or(
+                isNull(fastAgentParentEvents.retryAt),
+                lte(fastAgentParentEvents.retryAt, now),
+              ),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    if (leaseOwner) return;
+
+    const session = await getSessionForFastConversation(tx, conversationId);
+    if (!session?.respondingUntil) return;
+    await touchSessionActivity(
+      tx,
+      session.id,
+      Math.floor(now.getTime() / 1000),
+      { respondingUntil: null },
+    );
+  });
+}
+
+/**
  * Record why an active retry notice was orphaned without flipping it to a
  * terminal closeout. Used by an owner that lost the conversation lock: it is
  * fenced off from terminal writes (a successor may already own the turn), but

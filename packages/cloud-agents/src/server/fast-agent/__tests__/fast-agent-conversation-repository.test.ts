@@ -55,6 +55,7 @@ import {
   reconcileExpiredFastAgentInferenceRetryNotices,
   reconcileFastAgentInferenceRetryNotices,
   renewFastSessionRespondingLease,
+  settleDiscardedFastAgentTurns,
   switchFastAgentConversationModel,
 } from '../fast-agent-conversation-repository';
 import { FAST_AGENT_REACTION_INPUT_TYPE } from '../fast-agent-conversation';
@@ -3916,6 +3917,66 @@ describe('Fast conversation repository', () => {
       purpose: 'closeout',
       interruptionReason: 'next_turn_reconcile',
     });
+  });
+
+  it.each<{
+    name: string;
+    row?: Partial<typeof fastAgentParentEvents.$inferInsert>;
+    cleared: boolean;
+  }>([
+    { name: 'clears the lease when no turn is left', cleared: true },
+    { name: 'clears the lease beside a queued turn', row: {}, cleared: true },
+    {
+      name: 'clears the lease beside a queued turn that waits for a retry',
+      row: { attempts: 1, retryAt: new Date(Date.now() + 60_000) },
+      cleared: true,
+    },
+    {
+      name: 'keeps the lease of a turn the worker delivers',
+      row: { attempts: 1 },
+      cleared: false,
+    },
+    {
+      name: 'keeps the lease of a claimed turn',
+      row: { claimedUntil: new Date(Date.now() + 60_000) },
+      cleared: false,
+    },
+    {
+      name: 'keeps the lease of another parked inline turn',
+      row: { admission: 'inline', retryAt: new Date(Date.now() + 60_000) },
+      cleared: false,
+    },
+  ])('$name after turns were discarded', async ({ row, cleared }) => {
+    const user = await createUser();
+    const conversation = {
+      surface: 'web' as const,
+      workspaceId: user.id,
+      conversationId: crypto.randomUUID(),
+    };
+    const { id } = await fastAgentConversationRepository.getOrCreate({
+      userId: user.id,
+      conversation,
+    });
+    const respondingUntil = new Date(Date.now() + 10 * 60_000);
+    await db
+      .update(sessions)
+      .set({ respondingUntil, cachedStatus: 'active' })
+      .where(eq(sessions.fastConversationId, id));
+    if (row) {
+      await db.insert(fastAgentParentEvents).values({
+        conversationId: id,
+        eventKey: crypto.randomUUID(),
+        parent: { sessionId: id, conversation },
+        event: { type: 'human_follow_up', eventId: 'other' },
+        ...row,
+      });
+    }
+
+    await settleDiscardedFastAgentTurns(id);
+
+    const session = await getSessionForFastConversation(db, id);
+    expect(session?.respondingUntil).toEqual(cleared ? null : respondingUntil);
+    expect(session?.cachedStatus === 'active').toBe(!cleared);
   });
 
   it('renews only a live responding lease', async () => {

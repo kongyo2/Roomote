@@ -9,6 +9,7 @@ import {
   findTerminalFastAgentInferenceFailure,
   postFastAgentAbandonedSetupTurnNotice,
   publishFastAgentSessionRefresh,
+  settleDiscardedFastAgentTurns,
   type FastAgentTurnLockHandle,
 } from '@roomote/cloud-agents/server';
 import {
@@ -650,11 +651,24 @@ async function isClosedSetupRow(
   return isClosedSetupEvent(event, await getSetupTurnsClosedAt(conversationId));
 }
 
-async function discardClosedSetupRow(id: string): Promise<void> {
+async function discardClosedSetupRow(
+  conversationId: string,
+  { id, admission }: { id: string; admission: 'inline' | null },
+): Promise<void> {
   console.info(
     `[FastAgentParentEventQueue] Discarding setup turn ${id}: setup left guided mode.`,
   );
   await markDiscarded(id, 'Setup left guided mode.');
+  if (admission !== 'inline') return;
+  // Only an inline turn hands a retry notice and the responding state over to
+  // the run that is now not going to happen.
+  try {
+    await settleDiscardedFastAgentTurns(conversationId);
+  } catch (error) {
+    console.error(
+      `[FastAgentParentEventQueue] Failed to settle the session after discarding setup turn ${id}: ${formatErrorForLog(error)}`,
+    );
+  }
 }
 
 /** Drain one parent's durable inbox in creation order under one turn lock. */
@@ -714,7 +728,7 @@ export async function drainFastAgentParentEvents(
       // Checked before the attempt budget: an administrator who left guided
       // setup is not waiting for this turn, so its end is not reported.
       if (await isClosedSetupRow(request.conversationId, row.event)) {
-        await discardClosedSetupRow(row.id);
+        await discardClosedSetupRow(request.conversationId, row);
         continue;
       }
 
@@ -783,7 +797,7 @@ export async function drainFastAgentParentEvents(
       // rows; the attempt is committed first and then the choice is read
       // again. Whichever comes second sees the other, so no turn slips by.
       if (await isClosedSetupRow(request.conversationId, row.event)) {
-        await discardClosedSetupRow(row.id);
+        await discardClosedSetupRow(request.conversationId, row);
         continue;
       }
 
