@@ -205,10 +205,13 @@ again. Let it finish; this can take ten minutes. When the new release did not
 start, its last log lines are kept in
 `/opt/roomote/backups/switch-<time>/failed-release.log`. When the backup was
 already complete, the script also names it and its passphrase file. It names the
-task containers that it stopped, too; they are not started again. If the script
-or the server was stopped in the middle, run the same command again: it finds the
-unfinished switch and offers to restore the old release before it does anything
-else. Until then, this fork's installer and its `roomote upgrade` refuse to run.
+task containers that it stopped, too; they are not started again. The copies of
+the old files in `switch-<time>`, and in `replaced-<time>` after an interrupted
+switch, contain secrets; delete them once Roomote works and you are satisfied. If
+the script or the server was stopped in the middle, run the same command again: it
+finds the unfinished switch and offers to restore the old release before it does
+anything else. Until then, this fork's installer and its `roomote upgrade` refuse
+to run.
 
 To test a particular build, add `-s -- --version develop-<sha8>` after
 `sudo bash`. `-s -- --help` lists all options. The `roomote` command of a build

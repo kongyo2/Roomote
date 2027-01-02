@@ -709,6 +709,11 @@ test('a finished backup is named after a failed switch', (t) => {
   const stoppedTasks =
     /is running again[^]*were not started again: roomote-worker-1-stopped-\d+ roomote-worker-1-docker-stopped-\d+\. /;
   assert.match(early.stderr, stoppedTasks);
+  // The copy of .env is there, even without a backup.
+  assert.match(
+    early.stderr,
+    /files in \S+\/backups\/switch-[\d-]+ contain secrets\. Delete them/,
+  );
 
   const recovered = host.run(['--yes'], { FAIL_UP: 'kongyo2' });
   const bundleIn = (result) => {
@@ -847,7 +852,10 @@ test('edits made after a killed switch are kept in a copy', (t) => {
   assert.deepEqual(host.leftovers(), []);
   assert.equal(copies().length, 1);
   const copy = resolve(host.backups, copies()[0]);
-  assert.ok(result.stderr.includes(copy));
+  assert.ok(
+    result.stderr.includes(` and ${copy} contain secrets. Delete them`),
+    result.stderr,
+  );
   assert.equal(statSync(copy).mode & 0o777, 0o700);
   assert.deepEqual(readdirSync(copy).sort(), ['.env', 'Caddyfile']);
   assert.equal(readFileSync(resolve(copy, '.env'), 'utf8'), edited);

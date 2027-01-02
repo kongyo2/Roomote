@@ -317,11 +317,14 @@ restore_commands() { # <saved directory>
                  sudo roomote restore $bundle --yes --passphrase-file $bundle.passphrase
 EOF
 }
+replaced='' # set when a later run keeps a copy of edited files
 mention_backup() { # <saved directory>
-  local bundle
+  local bundle copies="$1"
   bundle="$(bundle_of "$1")"
+  [ ! -d "$replaced" ] || copies="$1 and $replaced"
   [ ! -s "$bundle" ] ||
-    warn "The backup taken before the switch is complete: $bundle, with its passphrase in $bundle.passphrase. Both, and $1, contain secrets; delete them when you no longer need them."
+    warn "The backup taken before the switch is complete: $bundle, with its passphrase in $bundle.passphrase. Both contain secrets; delete them when you no longer need them."
+  warn "The copies of the old files in $copies contain secrets. Delete them once Roomote works and you are satisfied."
 }
 mention_tasks() { # <saved directory>; nothing starts them again
   [ ! -s "$1/stopped-tasks" ] ||
