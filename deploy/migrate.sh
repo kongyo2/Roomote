@@ -300,7 +300,7 @@ mention_backup() { # <saved directory>
 }
 mention_tasks() { # <saved directory>; nothing starts them again
   [ ! -s "$1/stopped-tasks" ] ||
-    warn "These task containers were stopped for the backup and were not started again: $(paste -sd' ' "$1/stopped-tasks"). Work that was not pushed is only inside them; copy it with \"sudo docker cp\" before they are removed."
+    warn "These task containers were stopped for the backup and were not started again: $(paste -sd' ' "$1/stopped-tasks"). Work that was not pushed is only inside them; copy it out with \"sudo docker cp\", then remove them with \"sudo docker rm\"."
 }
 explain_failed_recovery() { # <saved directory> <status of recover>
   mention_tasks "$1"
@@ -742,6 +742,16 @@ if [ "$skip_backup" = 'false' ]; then
     printf '%s\n' "$tasks" >"$keep/stopped-tasks" # named after a failure
     # shellcheck disable=SC2086 # one word per container
     docker stop -t 30 $tasks || warn 'not every task container could be stopped'
+    # Roomote removes the stopped container of a task that it has given up, by
+    # its name and minutes after it runs again. Another name keeps the work.
+    for task in $tasks; do
+      if docker rename "$task" "$task-stopped-$$" 2>/dev/null; then
+        printf '%s\n' "$task-stopped-$$"
+      elif docker container inspect "$task" >/dev/null 2>&1; then
+        printf '%s\n' "$task"
+      fi
+    done >"$stage/stopped-tasks"
+    mv "$stage/stopped-tasks" "$keep/stopped-tasks"
   fi
   run_cli "$cli" backup --include-redis --passphrase-file "$bundle.passphrase.partial" --output "$bundle.partial"
   [ -s "$bundle.partial" ] || die 'the backup is empty'

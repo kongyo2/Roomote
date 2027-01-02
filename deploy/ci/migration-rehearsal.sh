@@ -232,7 +232,7 @@ check_release roocodeinc "$upstream_version"
 
 step "Switch to $repository $fork_version, answering the question on a terminal"
 # In place of a running task, outside the Compose networks like a real one.
-docker run -d --rm --init --name roomote-worker-999999999 --network none \
+docker run -d --init --name roomote-worker-999999999 --network none \
   --entrypoint sleep "$(docker inspect -f '{{.Config.Image}}' "$(compose ps -q redis)")" 3600 >/dev/null
 printf 'y\n' | script -qec "curl -fsSL '$site/migrate.sh' | sudo ROOMOTE_FETCH_BASE='$site' bash -s -- --repo '$repository'" /dev/null
 check_fork() {
@@ -244,6 +244,10 @@ check_fork() {
 }
 check_fork
 [ -z "$(docker ps -q --filter name=roomote-worker-999999999)" ] || fail 'the running task container was not stopped for the backup'
+# Under this other name Roomote does not remove the work in it.
+stopped="$(docker ps -aq --filter status=exited --filter 'name=^roomote-worker-999999999-stopped-')"
+[ -n "$stopped" ] || fail 'the stopped task container was not kept'
+docker rm "$stopped" >/dev/null
 
 step 'Stop and start through systemd, as a reboot does'
 before="$(running_containers)"

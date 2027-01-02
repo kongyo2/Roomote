@@ -140,6 +140,8 @@ case "$*" in
   'image inspect --format'*) echo id ;;
   'image inspect'*) case " \${MISSING_IMAGES:-} " in *" $3 "*) exit 1 ;; esac ;;
   'manifest inspect'*) case "$3" in *:develop-00000000) exit 1 ;; esac ;;
+  'rename roomote-worker-1-docker '*) [ -z "\${TASK_GONE:-}" ] ;;
+  'container inspect roomote-worker-1-docker') [ -z "\${TASK_GONE:-}" ] ;;
   'pull redis:7-alpine') [ -z "\${FAIL_REDIS_PULL:-}" ] ;;
   pull*|*'prod.yml pull') [ -z "\${FAIL_PULL:-}" ] ;;
   *'run --rm'*db-migrate*)
@@ -447,6 +449,11 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
     'docker stop -t 30 roomote-worker-1 roomote-worker-1-docker\n',
   );
   assert.ok(taskStop > firstStop && taskStop < order[1], log);
+  // Roomote removes the stopped container of a dead task by its name.
+  const taskRename = log.search(
+    /^docker rename roomote-worker-1 roomote-worker-1-stopped-\d+$/m,
+  );
+  assert.ok(taskRename > taskStop && taskRename < order[1], log);
   assert.ok(log.indexOf('docker pull ghcr.io/kongyo2/') < firstStop);
   const composePull = log.search(
     /^docker compose --project-directory .* pull$/m,
@@ -457,7 +464,7 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   const names = readdirSync(host.backups).sort();
   assert.match(
     result.stderr,
-    /were not started again: roomote-worker-1 roomote-worker-1-docker\. Work that was not pushed/,
+    /were not started again: roomote-worker-1-stopped-\d+ roomote-worker-1-docker-stopped-\d+\. Work that was not pushed/,
   );
   assert.match(result.stdout, /Go back +curl .* -- --back\n/);
   assert.match(result.stdout, /Update later +sudo roomote upgrade\n/);
@@ -683,13 +690,22 @@ test('the logs of a target that did not start are kept', (t) => {
   assert.equal(existsSync(savedLog()), false);
 });
 
+test('a task container that no longer exists is not named', (t) => {
+  const result = createHost(t).run(['--yes'], { TASK_GONE: '1' });
+  assert.equal(result.status, 0, result.output);
+  assert.match(
+    result.stderr,
+    /were not started again: roomote-worker-1-stopped-\d+\. /,
+  );
+});
+
 test('a finished backup is named after a failed switch', (t) => {
   const host = createHost(t);
   const early = host.run(['--yes'], { FAIL_DUMP: '1' });
   assert.notEqual(early.status, 0);
   assert.doesNotMatch(early.stderr, /before-switch-|roomote restore/);
   const stoppedTasks =
-    /is running again[^]*were not started again: roomote-worker-1 roomote-worker-1-docker\. /;
+    /is running again[^]*were not started again: roomote-worker-1-stopped-\d+ roomote-worker-1-docker-stopped-\d+\. /;
   assert.match(early.stderr, stoppedTasks);
 
   const recovered = host.run(['--yes'], { FAIL_UP: 'kongyo2' });
@@ -955,7 +971,7 @@ test('a killed switch is put back by the next run', (t) => {
   assert.match(restored.stderr, /develop-00000000 is not available/);
   assert.match(
     restored.stderr,
-    /No data was lost\.\n[^]*were not started again: roomote-worker-1 roomote-worker-1-docker\. /,
+    /No data was lost\.\n[^]*were not started again: roomote-worker-1-stopped-\d+ roomote-worker-1-docker-stopped-\d+\. /,
   );
   assert.match(host.log(), /up with roocodeinc v1\.25\.3/);
   assert.equal(host.snapshot(), before);
