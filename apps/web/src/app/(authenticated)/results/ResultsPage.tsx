@@ -431,8 +431,8 @@ export function ResultsPage() {
         ) : (
           <div
             className={cn(
-              'flex min-h-0 flex-1 overflow-hidden bg-background',
-              selectedSummary && 'rounded-xl border border-border',
+              'flex min-h-0 flex-1 overflow-hidden rounded-xl border bg-background',
+              selectedSummary ? 'border-border' : 'border-transparent',
             )}
           >
             <ResponsiveWorkspacePanels
@@ -465,7 +465,8 @@ export function ResultsPage() {
                           role="option"
                           aria-selected={isSelected}
                           className={cn(
-                            'group flex w-full cursor-pointer items-start gap-3 py-4 pr-3 pl-1.5 text-left transition-colors',
+                            'group flex w-full cursor-pointer items-start gap-3 py-4 pr-3 pl-1.5 text-left transition-colors first:rounded-tl-xl',
+                            !selectedSummary && 'first:rounded-tr-xl',
                             isSelected
                               ? 'selected-surface'
                               : 'hover:bg-accent/60',
