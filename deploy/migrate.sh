@@ -18,12 +18,14 @@ main() {
 # commands below away from it. Questions are asked on /dev/tty.
 exec </dev/null
 
-# ESTIMATE, not a measurement: unpacked size in MB of one app image plus one
-# worker image, with a margin. The app image counts as one fifth of it. Replace
-# this number once it has been measured on a real host; nothing else depends on
-# how it was obtained. Images of optional services (Brain, judgment) are not
-# included; the disk line names them when they have to be downloaded.
-images_estimate_mb=15360
+# Disk space in MB (1024 x 1024 bytes) for one app image plus one worker image.
+# Measured on x86_64 with Docker 29 and its containerd image store, which keeps
+# the downloaded layers next to the unpacked files: 2630 + 8407 = 11037 MB for
+# develop-4db204e6, and 2628 + 8349 MB for upstream's v1.25.3. The figure adds a
+# margin of 16 %. The app image counts as one quarter of it. Images of optional
+# services (Brain, judgment) are not included; the disk line names them when they
+# have to be downloaded.
+images_estimate_mb=12800
 
 usage() {
   cat <<'EOF'
@@ -460,8 +462,8 @@ old_worker_image="$(read_env_value DOCKER_WORKER_IMAGE)"
 have_image() { docker image inspect "$1" >/dev/null 2>&1; }
 target_images="$(target_compose config --images)" || die 'could not list the images of the target; nothing was changed'
 images_mb=0 other_images=''
-have_image "$app_image" || images_mb=$((images_estimate_mb / 5))
-have_image "$worker_image" || images_mb=$((images_mb + images_estimate_mb * 4 / 5))
+have_image "$app_image" || images_mb=$((images_estimate_mb / 4))
+have_image "$worker_image" || images_mb=$((images_mb + images_estimate_mb * 3 / 4))
 while read -r image; do
   [ -n "$image" ] && ! have_image "$image" || continue
   case "$image" in "$app_image" | "$worker_image") ;; *) other_images="$other_images ${image%%@*}" ;; esac
@@ -492,7 +494,7 @@ if [ "$skip_backup" = 'false' ]; then
   fi
   # The CLI's backup needs every current image, including the worker.
   if [ -n "$old_worker_image" ] && ! have_image "$old_worker_image"; then
-    images_mb=$((images_mb + images_estimate_mb * 4 / 5))
+    images_mb=$((images_mb + images_estimate_mb * 3 / 4))
   fi
 fi
 

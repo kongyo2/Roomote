@@ -161,8 +161,9 @@ domain, the disk space, the number of running tasks, and settings that need your
 attention. It stops with a reason when the switch could not work, for example
 when a service is unhealthy, an image is not available, the database is newer than
 the target, or the disk is too full. The disk figures are an estimate for your
-server: the backup part is calculated from the measured data, while the image part
-is a fixed assumption and leaves out the optional service images that the line
+server: the backup part is calculated from the measured data. The image part is a
+fixed 12800 MB for the app and the worker image, which took about 11000 MB when
+they were measured, and leaves out the optional service images that the line
 names.
 
 When the plan looks right:
@@ -203,8 +204,8 @@ To test a particular build, add `-s -- --version develop-<sha8>` after
 - Do not run upstream's `get.roomote.dev` command on this host again. It would put
   upstream's newest release back without a backup or any of these checks.
 
-The old images stay on disk. Keep them while you may want to go back. To list
-them:
+The old images stay on disk and take about 11 GB. Keep them while you may want to
+go back. To list them:
 
 ```sh
 sudo docker image ls "ghcr.io/roocodeinc/roomote-*"

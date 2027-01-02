@@ -366,7 +366,7 @@ test('--check prints the plan with the disk numbers and changes nothing', (t) =>
   assert.match(result.stdout, /To +kongyo2\/Roomote develop-4db204e6/);
   assert.match(
     result.stdout,
-    /Disk +images need about 15360 MB \(90000 MB free\), backup about \d+ MB \(90000 MB free\), on the same disk/,
+    /Disk +images need about 12800 MB \(90000 MB free\), backup about \d+ MB \(90000 MB free\), on the same disk/,
   );
   assert.match(result.stdout, /1 running task container\(s\) will be stopped/);
   assert.match(result.stdout, /Check complete; nothing was changed/);
@@ -927,7 +927,7 @@ for (const [name, args, env, message] of [
   [
     'images and backup together do not fit',
     ['--yes'],
-    { FREE_MB: '15500', MISSING_IMAGES: forkImages },
+    { FREE_MB: '12900', MISSING_IMAGES: forkImages },
     /not enough free disk space/,
   ],
   [
@@ -939,7 +939,7 @@ for (const [name, args, env, message] of [
   [
     'Docker disk too small',
     ['--yes'],
-    { ...otherDisk, FREE_DOCKER_MB: '15000' },
+    { ...otherDisk, FREE_DOCKER_MB: '12700' },
     /not enough free disk space/,
   ],
   [
@@ -962,10 +962,10 @@ test('the disk check counts only what is still needed', (t) => {
   const host = createHost(t);
   for (const [args, env] of [
     // Two disks: each part has to fit on its own.
-    [['--check'], { ...otherDisk, FREE_DOCKER_MB: '15400', FREE_MB: '2000' }],
+    [['--check'], { ...otherDisk, FREE_DOCKER_MB: '12900', FREE_MB: '2000' }],
     [
       ['--check', '--skip-backup'],
-      { FREE_MB: '15400', MISSING_IMAGES: forkImages },
+      { FREE_MB: '12900', MISSING_IMAGES: forkImages },
     ],
     // Images that are already here, as on the way back.
     [['--check'], { FREE_MB: '2000' }],
@@ -979,7 +979,12 @@ test('the disk check counts only what is still needed', (t) => {
   const worker = host.run(['--check'], {
     MISSING_IMAGES: `ghcr.io/roocodeinc/roomote-worker:${oldVersion}`,
   });
-  assert.match(worker.stdout, /images need about 12288 MB/);
+  assert.match(worker.stdout, /images need about 9600 MB/);
+  // Measured: the app image takes 2630 MB, so its share must not be smaller.
+  const app = host.run(['--check'], {
+    MISSING_IMAGES: `ghcr.io/kongyo2/roomote-app:${forkVersion}`,
+  });
+  assert.match(app.stdout, /images need about 3200 MB/);
 });
 
 test('files come from GitHub when the site does not have them', (t) => {
