@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -499,4 +500,454 @@ esac
   assert.notEqual(outage.status, 0);
   assert.equal(outage.stdout, '');
   assert.match(outage.stderr, /503 Service Unavailable/);
+});
+
+// The same rules live in the installer and in the host CLI, which ships alone.
+const scriptFunction = (path, name) => {
+  const source = readDeployFile(path).match(
+    new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}$`, 'm'),
+  )?.[0];
+  assert.ok(source, `${path} must define ${name}`);
+  return source;
+};
+
+const distributionSite = 'https://kongyo2.github.io/Roomote';
+
+// Logs every URL and answers only the ones listed in AVAILABLE_URLS with the
+// URL itself, or with LATEST_VERSION for a version pointer.
+const fakeCurl = `#!/usr/bin/env bash
+set -euo pipefail
+output=/dev/stdout
+url=''
+auth=''
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) output="$2"; shift 2 ;;
+    -H) auth=' with token'; shift 2 ;;
+    http*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+printf '%s%s\\n' "$url" "$auth" >>"$CURL_LOG"
+grep -Fxq -- "$url" <<<"$AVAILABLE_URLS" || exit 22
+case "$url" in
+  */latest-version) printf '%s\\n' "$LATEST_VERSION" >"$output" ;;
+  */releases/latest) printf '{\\n  "tag_name": "v9.9.9"\\n}\\n' >"$output" ;;
+  *) printf '%s\\n' "$url" >"$output" ;;
+esac
+`;
+
+function fakeHost(t) {
+  const workDir = mkdtempSync(resolve(tmpdir(), 'roomote-host-'));
+  t.after(() => rmSync(workDir, { recursive: true, force: true }));
+  const bin = resolve(workDir, 'bin');
+  const curlLog = resolve(workDir, 'curl.log');
+  mkdirSync(bin);
+  const addCommand = (name, source) => {
+    writeFileSync(resolve(bin, name), source);
+    chmodSync(resolve(bin, name), 0o755);
+  };
+  addCommand('curl', fakeCurl);
+  return {
+    workDir,
+    addCommand,
+    run(command, { available = [], ...extraEnv } = {}) {
+      writeFileSync(curlLog, '');
+      const result = spawnSync('bash', command, {
+        encoding: 'utf8',
+        env: {
+          PATH: `${bin}:${process.env.PATH}`,
+          TMPDIR: workDir,
+          CURL_LOG: curlLog,
+          AVAILABLE_URLS: available.join('\n'),
+          LATEST_VERSION: '',
+          ...extraEnv,
+        },
+      });
+      const urls = readFileSync(curlLog, 'utf8').split('\n').filter(Boolean);
+      return { ...result, urls };
+    },
+  };
+}
+
+test('deployment files come from the site of the selected repository', (t) => {
+  const host = fakeHost(t);
+  const installerBase = readDeployFile('install.sh').match(
+    /^fetch_base="\$\{ROOMOTE_FETCH_BASE[^\n]*$/m,
+  )?.[0];
+  assert.ok(installerBase, 'install.sh must select a fetch base');
+
+  const scripts = {
+    'install.sh': `set -euo pipefail
+${scriptFunction('install.sh', 'site_for_repo')}
+repo="$1"
+${installerBase}
+printf '%s' "$fetch_base"`,
+    'host/roomote': `set -euo pipefail
+${scriptFunction('host/roomote', 'fetch_base_for_repo')}
+fetch_base_for_repo "$1"`,
+  };
+
+  for (const [path, script] of Object.entries(scripts)) {
+    for (const [repo, fetchBase, expected] of [
+      [distributionRepository, '', distributionSite],
+      ['RooCodeInc/Roomote', '', 'https://get.roomote.dev'],
+      ['Some-Org/My.Fork', '', 'https://some-org.github.io/My.Fork'],
+      [distributionRepository, 'https://mirror.test', 'https://mirror.test'],
+      ['RooCodeInc/Roomote', 'https://mirror.test', 'https://mirror.test'],
+      // Not an owner/name pair: no site, so only GitHub is asked.
+      ['example.com/x/../y', '', ''],
+      ['no-slash', '', ''],
+    ]) {
+      const result = host.run(['-c', script, 'test', repo], {
+        ROOMOTE_FETCH_BASE: fetchBase,
+      });
+      assert.equal(result.status, 0, `${path} ${repo}: ${result.stderr}`);
+      assert.equal(result.stdout, expected, `${path} ${repo}`);
+    }
+  }
+});
+
+test('the version pointer accepts a release or a published develop build', (t) => {
+  const host = fakeHost(t);
+  const installer = `set -euo pipefail
+repo='${distributionRepository}'
+fetch_base='${distributionSite}'
+${scriptFunction('install.sh', 'github_curl')}
+${scriptFunction('install.sh', 'resolve_latest_version')}
+resolve_latest_version`;
+  const hostCli = `set -euo pipefail
+${scriptFunction('host/roomote', 'github_curl')}
+${scriptFunction('host/roomote', 'fetch_base_for_repo')}
+${scriptFunction('host/roomote', 'resolve_latest_version')}
+resolve_latest_version '${distributionRepository}'`;
+  const pointer = `${distributionSite}/latest-version`;
+  const release = `https://api.github.com/repos/${distributionRepository}/releases/latest`;
+
+  for (const script of [installer, hostCli]) {
+    for (const [served, expected] of [
+      ['v1.25.3', 'v1.25.3'],
+      ['develop-4db204e6', 'develop-4db204e6'],
+      ['develop', 'v9.9.9'],
+      ['develop-xyz', 'v9.9.9'],
+      ['develop-4db204e', 'v9.9.9'],
+      ['develop-4db204e61', 'v9.9.9'],
+      ['develop-4db204e6/../x', 'v9.9.9'],
+      ['v1.25.3<br>', 'v9.9.9'],
+      ['<!doctype html><title>develop-4db204e6</title>', 'v9.9.9'],
+      ['', 'v9.9.9'],
+    ]) {
+      const result = host.run(['-c', script], {
+        available: [pointer, release],
+        LATEST_VERSION: served,
+        GITHUB_TOKEN: 'secret',
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, expected, `served: ${served}`);
+      assert.equal(result.urls[0], pointer, 'the site never gets the token');
+    }
+    const unreachable = host.run(['-c', script], { available: [release] });
+    assert.equal(unreachable.stdout, 'v9.9.9', unreachable.stderr);
+  }
+});
+
+test('deployment files match the image they are fetched for', (t) => {
+  const host = fakeHost(t);
+  const installerFetch = readDeployFile('install.sh').match(
+    /^fetch_ref="\$roomote_version"\n[\s\S]*?^fetch_file\(\) \{[\s\S]*?^\}$/m,
+  )?.[0];
+  assert.ok(installerFetch, 'install.sh must resolve a ref and fetch files');
+  const installer = `set -euo pipefail
+${scriptFunction('install.sh', 'github_curl')}
+${scriptFunction('install.sh', 'warn')}
+repo='${distributionRepository}' fetch_base='${distributionSite}'
+source_dir='' roomote_version="$1"
+${installerFetch}
+fetch_file deploy/caddy/Caddyfile "$2"`;
+
+  const installRoot = resolve(host.workDir, 'install');
+  mkdirSync(installRoot);
+  const target = resolve(installRoot, 'docker-compose.prod.yml');
+  const hostRef = readDeployFile('host/roomote').match(
+    /^  fetch_ref="\$version"\n[^\n]*$/m,
+  )?.[0];
+  assert.ok(hostRef, 'host/roomote must resolve a ref');
+  const hostCli = `set -euo pipefail
+${['github_curl', 'warn', 'fetch_base_for_repo', 'fetch_deploy_file']
+  .map((name) => scriptFunction('host/roomote', name))
+  .join('\n')}
+version="$1"
+${hostRef}
+fetch_deploy_file '${distributionRepository}' "$fetch_ref" deploy/caddy/Caddyfile "$2"`;
+
+  const file = 'deploy/caddy/Caddyfile';
+  const site = (ref) => `${distributionSite}/raw/${ref}/${file}`;
+  const github = (ref) =>
+    `https://raw.githubusercontent.com/${distributionRepository}/${ref}/${file}`;
+
+  for (const script of [installer, hostCli]) {
+    for (const [version, urls, warning] of [
+      ['v1.25.3', [site('v1.25.3'), github('v1.25.3')]],
+      [
+        'develop-4db204e6',
+        [site('develop-4db204e6'), github('4db204e6'), github('develop')],
+        /develop-4db204e6.*may not match/,
+      ],
+      ['develop', [site('develop'), github('develop')]],
+      ['develop-xyz', [site('develop'), github('develop')]],
+      ['missing-tag', [site('develop'), github('develop')]],
+    ]) {
+      // Each place answers in turn; the ones before it answer 404.
+      for (const [index, url] of urls.entries()) {
+        const result = host.run(['-c', script, 'test', version, target], {
+          available: [url],
+          GITHUB_TOKEN: 'secret',
+        });
+        assert.equal(result.status, 0, `${version}: ${result.stderr}`);
+        assert.equal(readFileSync(target, 'utf8'), `${url}\n`);
+        assert.deepEqual(
+          result.urls,
+          urls
+            .slice(0, index + 1)
+            .map((asked) =>
+              asked.startsWith(distributionSite)
+                ? asked
+                : `${asked} with token`,
+            ),
+        );
+        if (warning && index === urls.length - 1) {
+          assert.match(result.stderr, warning);
+        } else {
+          assert.doesNotMatch(result.stderr, /may not match/);
+        }
+      }
+      const gone = host.run(['-c', script, 'test', version, target]);
+      assert.notEqual(gone.status, 0, `${version} must not continue`);
+      assert.deepEqual(gone.urls, urls);
+    }
+  }
+});
+
+test('the installer does not attach new secrets to existing data', (t) => {
+  const host = fakeHost(t);
+  const guard = readDeployFile('install.sh').match(
+    /^if \[ ! -f "\$install_root\/\.env" \]; then\n[\s\S]*?^fi$/m,
+  )?.[0];
+  assert.ok(guard, 'install.sh must check a host without an .env file');
+  host.addCommand('ss', '#!/bin/sh\n[ -z "$PORT_IN_USE" ] || echo LISTEN\n');
+  host.addCommand(
+    'docker',
+    `#!/bin/sh
+case "$*" in
+  'ps -aq --filter label=com.docker.compose.project=roomote')
+    [ -z "$DOCKER_DOWN" ] || exit 1
+    printf '%s' "$CONTAINERS" ;;
+  'volume inspect roomote_pg_data') [ -n "$VOLUME" ] ;;
+  *) exit 64 ;;
+esac
+`,
+  );
+  const installRoot = resolve(host.workDir, 'install');
+  mkdirSync(installRoot);
+  const check = (env) =>
+    host.run(
+      [
+        '-c',
+        `set -euo pipefail
+${scriptFunction('install.sh', 'die')}
+default_repo='${distributionRepository}' install_root="$1"
+${guard}
+echo passed`,
+        'test',
+        installRoot,
+      ],
+      { CONTAINERS: '', VOLUME: '', DOCKER_DOWN: '', PORT_IN_USE: '', ...env },
+    );
+
+  assert.equal(check({}).stdout, 'passed\n');
+  const port = check({ PORT_IN_USE: '1' });
+  assert.equal(port.status, 1);
+  assert.match(port.stderr, /port 80 is already in use/);
+
+  // A running source checkout also holds the ports; its message must win.
+  for (const env of [
+    { VOLUME: '1' },
+    { CONTAINERS: 'abc', PORT_IN_USE: '1' },
+  ]) {
+    const result = check(env);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /already has Roomote data/);
+    assert.match(result.stderr, /SELF_HOSTING\.md#move-a-source-checkout/);
+    assert.match(result.stderr, /docker volume rm/);
+    assert.match(result.stderr, /deletes/i);
+  }
+
+  const unknown = check({ DOCKER_DOWN: '1' });
+  assert.equal(unknown.status, 1);
+  assert.match(unknown.stderr, /could not ask Docker/);
+
+  writeFileSync(resolve(installRoot, '.env'), '');
+  assert.equal(
+    check({ VOLUME: '1', CONTAINERS: 'abc', PORT_IN_USE: '1' }).stdout,
+    'passed\n',
+    'a rerun on an installed host passes',
+  );
+});
+
+test('the installer refuses to change the image namespace of a deployment', (t) => {
+  const host = fakeHost(t);
+  const guard = readDeployFile('install.sh').match(
+    /^saved_image_namespace=''\n[\s\S]*?^fi\n[\s\S]*?^fi$/m,
+  )?.[0];
+  assert.ok(guard, 'install.sh must check the saved image namespace');
+  const installRoot = resolve(host.workDir, 'install');
+  mkdirSync(installRoot);
+  const check = (savedEnv, repo, namespace) => {
+    rmSync(resolve(installRoot, '.env'), { force: true });
+    if (savedEnv !== null)
+      writeFileSync(resolve(installRoot, '.env'), savedEnv);
+    return host.run([
+      '-c',
+      `set -euo pipefail
+${['die', 'site_for_repo', 'read_saved_env_value']
+  .map((name) => scriptFunction('install.sh', name))
+  .join('\n')}
+default_repo='${distributionRepository}'
+install_root="$1" repo="$2" image_namespace="$3"
+${guard}
+echo passed`,
+      'test',
+      installRoot,
+      repo,
+      namespace,
+    ]);
+  };
+  const upstreamEnv =
+    'ROOMOTE_REPO=RooCodeInc/Roomote\nIMAGE_NAMESPACE=roocodeinc\n';
+  const forkEnv = `ROOMOTE_REPO=${distributionRepository}\nIMAGE_NAMESPACE=${distributionNamespace}\n`;
+
+  for (const [savedEnv, repo, namespace] of [
+    [null, distributionRepository, distributionNamespace],
+    ['', distributionRepository, distributionNamespace],
+    [forkEnv, distributionRepository, distributionNamespace],
+    [upstreamEnv, 'RooCodeInc/Roomote', 'roocodeinc'],
+  ]) {
+    const result = check(savedEnv, repo, namespace);
+    assert.equal(result.status, 0, result.stderr);
+  }
+
+  const toFork = check(
+    upstreamEnv,
+    distributionRepository,
+    distributionNamespace,
+  );
+  assert.equal(toFork.status, 1);
+  assert.equal(toFork.stdout, '');
+  assert.match(toFork.stderr, /roocodeinc.*kongyo2/s);
+  assert.ok(
+    toFork.stderr.includes(
+      `curl -fsSL ${distributionSite}/migrate.sh | sudo bash\n`,
+    ),
+    toFork.stderr,
+  );
+  assert.ok(
+    toFork.stderr.includes(
+      '--repo RooCodeInc/Roomote --image-namespace roocodeinc',
+    ),
+  );
+
+  const toUpstream = check(forkEnv, 'RooCodeInc/Roomote', 'roocodeinc');
+  assert.equal(toUpstream.status, 1);
+  assert.ok(
+    toUpstream.stderr.includes(
+      `curl -fsSL ${distributionSite}/migrate.sh | sudo bash -s -- --repo RooCodeInc/Roomote\n`,
+    ),
+    toUpstream.stderr,
+  );
+});
+
+test('upgrade and rollback of the host CLI follow the published builds', (t) => {
+  const host = fakeHost(t);
+  host.addCommand('docker', '#!/bin/sh\nexit 0\n');
+  host.addCommand('systemctl', '#!/bin/sh\nexit 0\n');
+  const installRoot = resolve(host.workDir, 'install');
+  mkdirSync(resolve(installRoot, 'caddy'), { recursive: true });
+  const envFile = resolve(installRoot, '.env');
+  const composeFile = resolve(installRoot, 'docker-compose.prod.yml');
+  writeFileSync(composeFile, 'original\n');
+  const writeEnv = (extra) =>
+    writeFileSync(
+      envFile,
+      [
+        `ROOMOTE_REPO=${distributionRepository}`,
+        'ROOMOTE_APP_DOMAIN=roomote.example.com',
+        ...extra,
+        '',
+      ].join('\n'),
+    );
+  const roomote = (args, env) =>
+    host.run([resolve(deployRoot, 'host/roomote'), ...args], {
+      ROOMOTE_TEST_MODE: 'true',
+      ROOMOTE_INSTALL_ROOT: installRoot,
+      ...env,
+    });
+  const paths = [
+    'deploy/compose/docker-compose.prod.yml',
+    'deploy/caddy/Caddyfile',
+  ];
+
+  writeEnv(['ROOMOTE_VERSION=develop-11111111']);
+  const upgrade = roomote(['upgrade', '--skip-backup'], {
+    LATEST_VERSION: 'develop-22222222',
+    available: [
+      `${distributionSite}/latest-version`,
+      ...paths.map(
+        (path) => `${distributionSite}/raw/develop-22222222/${path}`,
+      ),
+    ],
+  });
+  assert.equal(upgrade.status, 0, upgrade.stderr);
+  let saved = readFileSync(envFile, 'utf8');
+  assert.match(saved, /^ROOMOTE_VERSION=develop-22222222$/m);
+  assert.match(saved, /^ROOMOTE_PREVIOUS_VERSION=develop-11111111$/m);
+
+  // The older build has left the site and its short commit id is not served.
+  const rollback = roomote(['rollback'], {
+    available: paths.map(
+      (path) =>
+        `https://raw.githubusercontent.com/${distributionRepository}/develop/${path}`,
+    ),
+  });
+  assert.equal(rollback.status, 0, rollback.stderr);
+  assert.match(rollback.stderr, /develop-11111111.*may not match/);
+  assert.match(readFileSync(composeFile, 'utf8'), /\/develop\/deploy\/compose/);
+  saved = readFileSync(envFile, 'utf8');
+  assert.match(saved, /^ROOMOTE_VERSION=develop-11111111$/m);
+
+  for (const [record, hint] of [
+    ['', false],
+    ['ROOMOTE_SWITCHED_FROM=', false],
+    [
+      'ROOMOTE_SWITCHED_FROM=RooCodeInc/Roomote|ghcr.io|roocodeinc|v1.25.3',
+      true,
+    ],
+  ]) {
+    writeEnv([
+      'ROOMOTE_VERSION=develop-22222222',
+      'ROOMOTE_PREVIOUS_VERSION=',
+      record,
+    ]);
+    const before = readFileSync(envFile, 'utf8');
+    const result = roomote(['rollback']);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /no previous release recorded/);
+    assert.equal(
+      /to return to RooCodeInc\/Roomote v1\.25\.3, run migrate\.sh --back/.test(
+        result.stderr,
+      ),
+      hint,
+      result.stderr,
+    );
+    assert.equal(readFileSync(envFile, 'utf8'), before);
+  }
 });

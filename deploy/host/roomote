@@ -19,7 +19,7 @@ Commands:
   setup-url              Print the /setup link with the setup token
   upgrade [version] [options]
                          Upgrade (or roll back) to an image tag; defaults to
-                         the latest GitHub release. Creates an encrypted
+                         the newest published build. Creates an encrypted
                          pre-upgrade backup and applies database migrations
                          before replacing services (see roomote upgrade --help)
                          Set ROOMOTE_IMAGE_RETENTION_RELEASES to control how
@@ -41,6 +41,10 @@ die() {
 
 log() {
   printf '==> %s\n' "$*"
+}
+
+warn() {
+  printf 'warning: %s\n' "$*" >&2
 }
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -239,15 +243,19 @@ github_curl() {
   fi
 }
 
-# get.roomote.dev mirrors the release lookup and the deployment-file fetches
-# so upgrades work while the source repo is private (deploy/get-roomote/).
-# It only serves the official repo; direct GitHub is always the fallback.
+# The GitHub Pages site of a repository names its newest published build and
+# serves the matching deployment files. get.roomote.dev does the same for the
+# official repo, also while that is private (deploy/get-roomote/). Direct GitHub
+# is always the fallback. Keep in step with deploy/install.sh.
 fetch_base_for_repo() {
   local repo="$1"
   if [ -n "${ROOMOTE_FETCH_BASE:-}" ]; then
     printf '%s' "$ROOMOTE_FETCH_BASE"
   elif [ "$repo" = 'RooCodeInc/Roomote' ]; then
     printf '%s' 'https://get.roomote.dev'
+  elif [[ "$repo" =~ ^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+$ ]]; then
+    printf 'https://%s.github.io/%s' \
+      "$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')" "${repo#*/}"
   fi
 }
 
@@ -256,6 +264,7 @@ fetch_deploy_file() {
   local fetch_ref="$2"
   local source_path="$3"
   local target_path="$4"
+  local github_ref="${fetch_ref#develop-}"
   local fetch_base
   fetch_base="$(fetch_base_for_repo "$repo")"
 
@@ -264,7 +273,16 @@ fetch_deploy_file() {
     return
   fi
 
-  github_curl "https://raw.githubusercontent.com/$repo/$fetch_ref/$source_path" -o "$target_path"
+  if [ "$github_ref" != "$fetch_ref" ]; then
+    # GitHub serves abbreviated commit ids here, but does not document it.
+    if github_curl "https://raw.githubusercontent.com/$repo/$github_ref/$source_path" -o "$target_path" 2>/dev/null; then
+      return
+    fi
+    warn "$source_path of $fetch_ref is not available; using the newest one, which may not match the image"
+    github_ref='develop'
+  fi
+
+  github_curl "https://raw.githubusercontent.com/$repo/$github_ref/$source_path" -o "$target_path"
 }
 
 read_env_value() {
@@ -420,10 +438,7 @@ resolve_latest_version() {
   if [ -n "$fetch_base" ]; then
     latest="$(curl -fsSL --max-time 15 "$fetch_base/latest-version" 2>/dev/null |
       tr -d '[:space:]')" || true
-    case "$latest" in
-      v[0-9]*) ;;
-      *) latest='' ;;
-    esac
+    [[ "$latest" =~ ^(v[0-9][A-Za-z0-9._-]*|develop-[0-9a-f]{8})$ ]] || latest=''
   fi
 
   if [ -z "$latest" ]; then
@@ -563,10 +578,7 @@ cmd_upgrade() {
   [ -n "$app_domain" ] || die "ROOMOTE_APP_DOMAIN is not set in $env_file"
 
   fetch_ref="$version"
-  case "$version" in
-    v[0-9]*) ;;
-    *) fetch_ref='develop' ;;
-  esac
+  [[ "$version" =~ ^(v[0-9].*|develop-[0-9a-f]{8})$ ]] || fetch_ref='develop'
 
   log "Refreshing deployment files for $version"
   fetch_deploy_file "$repo" "$fetch_ref" deploy/compose/docker-compose.prod.yml "$compose_file"
@@ -634,11 +646,15 @@ cmd_upgrade() {
 # pre-upgrade backup on purpose: the bundle from the failed upgrade already
 # exists, and a backup against an unhealthy stack could block the rollback.
 cmd_rollback() {
-  local previous_version
+  local previous_version switched_from switch_hint=''
 
   [ "$#" -eq 0 ] || die "usage: roomote rollback"
   previous_version="$(read_env_value ROOMOTE_PREVIOUS_VERSION)"
-  [ -n "$previous_version" ] || die "no previous release recorded in $env_file; run 'roomote upgrade <version>' with an explicit tag instead"
+  # Recorded as <repo>|<registry>|<namespace>|<version> by deploy/migrate.sh.
+  switched_from="$(read_env_value ROOMOTE_SWITCHED_FROM)"
+  [ -z "$switched_from" ] ||
+    switch_hint="; to return to ${switched_from%%|*} ${switched_from##*|}, run migrate.sh --back (see SELF_HOSTING.md)"
+  [ -n "$previous_version" ] || die "no previous release recorded in $env_file; run 'roomote upgrade <version>' with an explicit tag instead$switch_hint"
   log "Rolling back to the previously deployed release $previous_version"
   cmd_upgrade "$previous_version" --skip-backup
 }

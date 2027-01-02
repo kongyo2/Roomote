@@ -1,0 +1,5 @@
+---
+'@roomote/web': minor
+---
+
+The installer and `roomote upgrade` now find the newest published build and its deployment files on the GitHub Pages site of the selected repository, so `--version` is no longer needed. The installer refuses to attach new secrets to existing Roomote data or to move a deployment to another image namespace without a backup. Fixed `roomote backup` and the backup before an upgrade leaving the services stopped and a plain database dump on disk when a step failed.
