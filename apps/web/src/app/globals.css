@@ -971,6 +971,15 @@ html[data-status-banner-visible='true'] {
   @apply text-[0.75rem];
 }
 
+[data-streamdown='code-block'] button {
+  @apply rounded-sm;
+}
+
+/* Line numbers: Streamdown fades them to 50%. */
+[data-streamdown='code-block-body'] code > span::before {
+  @apply text-muted-foreground;
+}
+
 [data-streamdown='code-block-header'] svg {
   @apply size-3;
 }
@@ -1174,15 +1183,6 @@ html[data-status-banner-visible='true'] {
   @apply block h-1 w-3/5 rounded-full bg-zinc-300;
 }
 
-/* ==========================================================================
-   Permalink highlight
-   Applied via JS when scrolling to a hash-linked message.
-   ========================================================================== */
-
-@keyframes permalink-highlight {
-  0% {
-    transform: translateX(-15px);
-    width: 0px;
 /* The log viewer styles its parts itself: put them on the dark code surface. */
 .task-log :is(.react-lazylog, .react-lazylog-searchbar) {
   background-color: var(--shiki-dark-bg);
@@ -1210,6 +1210,15 @@ html[data-status-banner-visible='true'] {
   color: #bbb0a1;
 }
 
+/* ==========================================================================
+   Permalink highlight
+   Applied via JS when scrolling to a hash-linked message.
+   ========================================================================== */
+
+@keyframes permalink-highlight {
+  0% {
+    transform: translateX(-15px);
+    width: 0px;
   }
   50% {
     transform: translateX(8px);
@@ -1263,6 +1272,10 @@ html[data-status-banner-visible='true'] {
 }
 :where([role='option'], [role^='menuitem'], .focus-inset):focus-visible {
   outline-offset: -2px;
+}
+/* Radix moves the focus with the mouse; the fill is enough there. */
+[data-slot='select-item']:hover:focus-visible {
+  outline: none;
 }
 [aria-invalid='true']:focus-visible {
   outline-color: var(--destructive);

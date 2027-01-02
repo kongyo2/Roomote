@@ -94,7 +94,7 @@ export function StatusBanner() {
         <span className="truncate">{incident.name}</span>
         {detailsUrl ? (
           <a
-            className="flex shrink-0 items-center gap-0.5 underline"
+            className="flex shrink-0 items-center gap-0.5 rounded-sm underline"
             href={detailsUrl}
             target="_blank"
             rel="noopener noreferrer"

@@ -328,7 +328,7 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
               <Link
                 href={{ pathname: '/sessions', query: { user: msg.userId } }}
                 aria-label={`View sessions by ${msg.userName?.trim() || msg.userEmail?.trim() || 'user'}`}
-                className="shrink-0 pt-1 mt-8 cursor-pointer"
+                className="mt-9 shrink-0 cursor-pointer rounded-full"
               >
                 <Avatar
                   imageUrl={msg.userImageUrl}

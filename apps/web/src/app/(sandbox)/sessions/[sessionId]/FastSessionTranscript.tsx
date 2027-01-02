@@ -440,11 +440,11 @@ function RunningTasksMessage({
 
   return (
     <Message from="assistant" className="chat-reasoning-message">
-      <MessageContent>
+      <MessageContent className="overflow-visible">
         <span role="status" aria-live="polite">
           <button
             type="button"
-            className="w-fit cursor-pointer rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="w-fit cursor-pointer rounded-sm text-left"
             aria-label={`${label}. Open ${count === 1 ? 'task' : 'tasks'}`}
             onClick={onOpenTasks}
           >

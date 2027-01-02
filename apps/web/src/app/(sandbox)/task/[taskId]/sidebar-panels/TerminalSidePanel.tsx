@@ -193,6 +193,7 @@ export function TerminalSidePanel({ active, onClose }: TerminalSidePanelProps) {
               variant="ghost"
               size="icon"
               className="size-8"
+              aria-label="Clear terminal"
               onClick={clearActiveTerminal}
             >
               <Trash2 className="size-4" />
@@ -205,6 +206,7 @@ export function TerminalSidePanel({ active, onClose }: TerminalSidePanelProps) {
               variant="ghost"
               size="icon"
               className="size-7"
+              aria-label="New terminal"
               onClick={() => openTerminalTab()}
             >
               <Plus className="size-4" />
@@ -272,6 +274,7 @@ export function TerminalSidePanel({ active, onClose }: TerminalSidePanelProps) {
                   <Button
                     variant="ghost"
                     size="icon"
+                    aria-label={`Close Terminal ${index + 2}`}
                     onClick={(event) => {
                       event.stopPropagation();
                       closeExtraTerminalTab(tab.id);
