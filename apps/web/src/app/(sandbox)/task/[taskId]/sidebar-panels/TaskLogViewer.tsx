@@ -53,7 +53,7 @@ export function TaskLogViewer({ lines, error }: TaskLogViewerProps) {
         </div>
       ) : null}
 
-      <div className="relative min-h-0 flex-1 px-2">
+      <div className="task-log relative min-h-0 flex-1 px-2">
         <ScrollFollow
           startFollowing
           render={({ follow, onScroll }) => (

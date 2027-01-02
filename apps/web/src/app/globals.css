@@ -1183,6 +1183,33 @@ html[data-status-banner-visible='true'] {
   0% {
     transform: translateX(-15px);
     width: 0px;
+/* The log viewer styles its parts itself: put them on the dark code surface. */
+.task-log :is(.react-lazylog, .react-lazylog-searchbar) {
+  background-color: var(--shiki-dark-bg);
+}
+.task-log
+  :is(.react-lazylog-searchbar-matches, .react-lazylog-searchbar-filter) {
+  color: #bbb0a1;
+  fill: currentColor;
+}
+.task-log .react-lazylog-searchbar-filter {
+  padding: 3px;
+}
+.task-log .react-lazylog-searchbar-filter.active {
+  @apply rounded-sm bg-zinc-700;
+  color: #f6eee1;
+}
+.task-log .react-lazylog-searchbar-input {
+  height: 1.5rem;
+  padding-inline: 0.5rem;
+  border: 1px solid #93887a;
+  border-radius: 0.5rem;
+  background-color: transparent;
+}
+.task-log .react-lazylog-searchbar-input::placeholder {
+  color: #bbb0a1;
+}
+
   }
   50% {
     transform: translateX(8px);
