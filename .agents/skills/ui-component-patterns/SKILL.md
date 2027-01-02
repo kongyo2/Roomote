@@ -38,7 +38,7 @@ import {
   Alert, AlertDescription,
 } from '@/components/system';
 
-// Icons (re-exported from lucide-react via barrel)
+// Icons (this product's own set, under the Lucide names, via the same barrel)
 import { Settings, Users, ArrowRight, Loader2, Check } from '@/components/system';
 
 // Settings components
@@ -51,7 +51,46 @@ import { PageContainer, PageTitle } from '@/components/layout';
 import { EmptyState, ErrorState } from '@/components/system';
 ```
 
-**Never** import directly from `lucide-react` — always use the barrel.
+**Never** import an icon directly from `lucide-react` — always use the barrel, so the icon comes from this product's own set. `import type { LucideIcon } from 'lucide-react'` is fine. A Lucide name that the set does not have yet is added in `apps/web/src/components/system/primitives/icons.ts`.
+
+---
+
+## Color, Selection, Focus, and Status
+
+All colors are tokens in `apps/web/src/app/globals.css`, with a light and a dark value each. Use the token utilities; never write a hex value, a Tailwind palette color, or `text-black` / `text-white` in a component. Each level nearer to the user is lighter in both themes: `bg-sidebar` (frame and navigation), `bg-background` (page), `bg-card` (cards, inputs), `bg-popover` (menus, dialogs, toasts).
+
+| Meaning | Classes | Use for |
+|---------|---------|---------|
+| Accent (clay) | `bg-primary text-primary-foreground hover:bg-primary-hover`, `text-primary` | "press this" or "you are here": the default button, send and stop, the selected item, a control that is on, the unread dot and count |
+| Information (slate) | `bg-info-soft`, `text-info`; links `text-secondary-foreground hover:text-foreground` | the user's own message, work in progress, links |
+| Outcome | `text-success`, `text-warning`, `text-destructive`, each with its `bg-*-soft` tint | results and problems |
+| Neutral | `bg-accent` (hover), `bg-secondary`, `bg-muted` | hover, menu highlight, quiet fills |
+
+- The accent is **never** a hover, focus, link, success, warning, error, progress, chart, surface, or heading color.
+- Hover is neutral and never introduces a color: `hover:bg-accent`, or `hover:bg-sidebar-accent` on the frame. `accent-foreground` is the neutral text color on that hover, not the brand accent.
+- One filled button per view or dialog. Repeated actions use `variant="outline"`. A destructive button is a tint with a border at rest and fills only on hover.
+- Selected items use `selected-surface` (rows and options on the page), `selected-nav` (navigation), or `selected-tab` (tabs and filters), together with a heavier weight and `aria-current` or `aria-selected`. Write `selected-surface!` when another class on the element sets a background or text color.
+- Focus is one global rule in `globals.css`; do not add ring or outline classes. Add `focus-inset` to full-bleed rows inside a clipped container. On a solid status fill set `[--focus-ring:currentColor]` on the container.
+- Anything that can be operated has a `border-input` edge. `border-border` only separates.
+- Muted text is `text-muted-foreground` at full strength; never thin text with an opacity modifier, at rest or on hover.
+- Page and cards are flat. Only menus, popovers, dialogs, toasts, and the focused composer have a shadow. Every prompt composer uses `composer-frame`.
+- Agents are squircles (`rounded-[30%]`), people are circles.
+- Illustrations belong only on new, empty, or missing pages and on Home. Animate only while something runs, and keep the state readable without motion.
+- Surfaces that are dark in both themes (`bg-zinc-800`, `bg-zinc-950`) use the 200 to 400 palette steps for text instead of the theme tokens.
+
+Show a status as an icon **and** a word (or an accessible name), never as color alone:
+
+| State | Icon | Color |
+|-------|------|-------|
+| Working, Active, Running | `LoaderCircle`, spinning | `info` |
+| Ready, Finished | `CircleCheck` | `success` |
+| Needs input | `MessageCircleQuestionMark` | `warning` |
+| Waiting for provider, Queued | `Hourglass` | muted |
+| Blocked, Error | `OctagonAlert` | `destructive` |
+| Terminating | `CircleX` | `destructive` |
+| Stopped, Idle | `CircleStop` / `CircleSlash` | muted |
+
+After changing a color, check its contrast in both themes (4.5:1 for text, 3:1 for control edges, focus, and chart series) and update the values in `apps/web/src/lib/__tests__/design-guard.test.ts`, which also guards the icon imports and old color patterns.
 
 ---
 
@@ -466,7 +505,7 @@ if (isError) {
 if (data.length === 0) {
   return (
     <EmptyState
-      icon={<CircleOff className="size-6 text-muted-foreground/50" />}
+      icon={<CircleOff className="size-6 text-muted-foreground" />}
       title="No tasks found"
       description="Create your first task to get started."
     />
@@ -496,10 +535,13 @@ return <ActualContent data={data} />;
 
 | Size | Context | Example |
 |------|---------|---------|
-| `size-3` | Micro: inside xs/sm buttons, badges, status indicators | `<Check className="size-3" />` |
+| `size-3` | Micro: inside badges; only glyphs without an enclosed solid (check, alert, loader, x, info) | `<Check className="size-3" />` |
+| `size-3.5` | Small: inside sm buttons, compact status indicators | `<Plus className="size-3.5" />` |
 | `size-4` | Standard: buttons, card titles, settings, inline actions | `<Settings className="size-4" />` |
 | `size-5` | Navigation: sidebar nav, toolbar buttons | `<Home className="size-5" />` |
 | `size-6` | Hero: page headers, empty/error state icons | `<Star className="size-6" />` |
+
+An icon has the color of its text. Use a status color only on the icon beside its status.
 
 ### Auto-sizing
 
@@ -525,13 +567,14 @@ Default strokeWidth is 1.5 (set via CSS). Never specify `strokeWidth={1.5}` expl
 
 ```tsx
 // Semantic status badges
-<Badge variant="success">Active</Badge>      {/* green */}
-<Badge variant="warning">Trial</Badge>       {/* yellow */}
-<Badge variant="destructive">Failed</Badge>  {/* red */}
+<Badge variant="info"><LoaderCircle className="animate-spin" /> Active</Badge>
+<Badge variant="success"><CircleCheck /> Ready</Badge>
+<Badge variant="warning"><MessageCircleQuestionMark /> Needs input</Badge>
+<Badge variant="destructive"><OctagonAlert /> Blocked</Badge>
 
 // Standard variants
-<Badge variant="default">Cloud</Badge>       {/* primary color */}
-<Badge variant="secondary">v2.1</Badge>      {/* muted */}
+<Badge variant="default">Cloud</Badge>       {/* accent fill */}
+<Badge variant="secondary">v2.1</Badge>      {/* quiet neutral fill */}
 <Badge variant="outline">Draft</Badge>       {/* border only */}
 ```
 
@@ -635,7 +678,8 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/system';
 - Import icons directly from `lucide-react` — use the barrel from `@/components/system`
 - Override Dialog width via className — use the `size` prop
 - Override CardFooter alignment via className — use the `align` prop
-- Override Badge colors via className for status — use `variant="success"` / `variant="warning"`
+- Override Badge colors via className for status — use `variant="info"` / `variant="success"` / `variant="warning"` / `variant="destructive"`
+- Use the accent for hover, focus, links, or success — see Color, Selection, Focus, and Status
 - Use `LoadingState` or `GhostLoader` — use structural Skeleton components
 - Put raw content in Card without using CardContent subcomponent
 - Specify `strokeWidth={1.5}` on icons — it's the CSS default
