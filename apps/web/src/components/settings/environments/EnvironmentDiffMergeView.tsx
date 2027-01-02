@@ -36,7 +36,7 @@ const surfaceTheme = Prec.highest(
     '.cm-gutters': {
       backgroundColor: 'var(--card)',
       color: 'var(--muted-foreground)',
-      borderRightColor: 'var(--border)',
+      borderRight: '1px solid var(--border)',
     },
     '.cm-activeLine, .cm-activeLineGutter': {
       backgroundColor: ACTIVE_LINE_BACKGROUND,
