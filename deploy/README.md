@@ -121,8 +121,8 @@ version baked into the app image — the publish workflow tags the app and
 worker images in lockstep. The worker repository is
 `ROOMOTE_WORKER_IMAGE_REPO`: an app image built with the build argument of that
 name carries it as the default, a runtime value overrides it (for example for a
-registry mirror), and `ghcr.io/roocodeinc/roomote-worker` applies when it is
-empty. Explicit values always win over the derived default.
+registry mirror), and the repository of this distribution applies when it is
+empty, for example `ghcr.io/kongyo2/roomote-worker` in this fork. Explicit values always win over the derived default.
 
 The optional Memory service follows the same release convention. With the
 `brain` Compose profile enabled and `GBRAIN_IMAGE` unset, production Compose
