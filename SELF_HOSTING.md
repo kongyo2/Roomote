@@ -341,6 +341,15 @@ compose up -d --no-build
 If it prints nothing, the old release does not know the newer schema. Then only
 the saved dump leads back, without the data written since.
 
+To move to this fork once more after going back, do not repeat the first block: it
+stops at `git branch before-fork`, and by then it has replaced the first dump.
+Everything it prepares is still there, so this is enough, in a shell with the
+functions of the block above:
+
+```sh
+switch_to fork-develop && git pull --ff-only --autostash && test -z "$(git ls-files -u)" && compose up -d --build
+```
+
 ### Releases and upstream tags
 
 Do not push upstream's `v*` tags to this fork, for example with
