@@ -169,6 +169,7 @@ function PickerContent({
   const listRef = useRef<HTMLDivElement>(null);
   const selectedOptionRef = useRef<HTMLButtonElement>(null);
   const hasScrolledToInitialSelectionRef = useRef(false);
+  const restoreOptionFocusRef = useRef(false);
   const reasoningPanelRef = useRef<HTMLDivElement>(null);
   const previousEffortIndexRef = useRef(0);
   const [canScrollUp, setCanScrollUp] = useState(false);
@@ -202,6 +203,18 @@ function PickerContent({
     selectedOptionRef.current.scrollIntoView({ block: 'nearest' });
     hasScrolledToInitialSelectionRef.current = true;
   });
+
+  // Callers can disable the options while a model change is saved. Browsers
+  // then drop the focus to the page or the picker surface, where the arrow keys
+  // do not reach the list.
+  const optionsDisabled = Boolean(disabled || modelDisabled);
+  useEffect(() => {
+    if (optionsDisabled || !restoreOptionFocusRef.current) return;
+    restoreOptionFocusRef.current = false;
+    if (document.activeElement?.contains(listRef.current)) {
+      selectedOptionRef.current?.focus();
+    }
+  }, [optionsDisabled]);
 
   const { leadingOptions, modelGroups, options } = useMemo(() => {
     const selectableModels = emptyModelLabel
@@ -331,6 +344,7 @@ function PickerContent({
 
   const selectModel = (nextModel: string) => {
     if (nextModel === model) return;
+    restoreOptionFocusRef.current = true;
     if (disabled || reasoningDisabled) {
       applyModelSelection(nextModel, reasoningEffort);
       return;
@@ -481,7 +495,7 @@ function PickerContent({
         role="option"
         aria-selected={selected}
         tabIndex={option === tabbableOption ? 0 : -1}
-        disabled={disabled || modelDisabled}
+        disabled={optionsDisabled}
         className={cn(
           'flex h-10 w-full cursor-pointer items-center rounded-md px-3 text-left text-sm transition-colors motion-reduce:transition-none',
           'hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

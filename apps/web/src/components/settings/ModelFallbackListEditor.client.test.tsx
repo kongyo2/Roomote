@@ -384,6 +384,28 @@ describe('ModelFallbackListEditor', () => {
     expect(screen.getByRole('listbox')).toBeVisible();
   });
 
+  it.each(['page', 'picker surface'])(
+    'keeps the arrow keys working after a replacement drops the focus to the %s',
+    (focusTarget) => {
+      const { settle } = renderEditor([fallback('a')], { holdSaves: true });
+
+      fireEvent.click(button('Coding model fallback 1 model and reasoning'));
+      const option = screen.getByRole('option', { name: 'Model B' });
+      option.focus();
+      fireEvent.click(option);
+      expect(option).toBeDisabled();
+      // Browsers drop the focus of a disabled button, jsdom does not.
+      option.blur();
+      if (focusTarget === 'picker surface') screen.getByRole('dialog').focus();
+      expect(option).not.toHaveFocus();
+
+      settle();
+      expect(option).toHaveFocus();
+      fireEvent.keyDown(option, { key: 'ArrowDown' });
+      expect(screen.getByRole('option', { name: 'Model C' })).toHaveFocus();
+    },
+  );
+
   it('leaves the focus alone after a pointer click', () => {
     const { settle } = renderEditor([fallback('a'), fallback('b')], {
       holdSaves: true,

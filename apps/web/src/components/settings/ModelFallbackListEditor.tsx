@@ -235,7 +235,8 @@ export function ModelFallbackListEditor({
         buttons.find((button) => button.getAttribute('aria-label') === label),
       )
       .find((button) => button instanceof HTMLElement);
-    // An open picker keeps the focus and returns it to its trigger on closing.
+    // An open picker restores its own focus and returns it to its trigger on
+    // closing.
     if (target?.getAttribute('aria-expanded') !== 'true') target?.focus();
   }, [disabled]);
 
