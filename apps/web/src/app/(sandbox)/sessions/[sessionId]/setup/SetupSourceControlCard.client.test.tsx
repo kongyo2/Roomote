@@ -21,7 +21,9 @@ const mocks = vi.hoisted(() => ({
   connectionProps: [] as Array<{
     onContinue: () => void;
     onRemoveSyncMarker?: () => void;
+    onBack?: () => void;
     returnPath?: string;
+    sourceControlSetup: SetupSourceControlStatus;
   }>,
   configurationReturnPath: undefined as string | undefined,
   status: {
@@ -109,6 +111,9 @@ vi.mock('./SourceControlProviderPicker', () => ({
       <button type="button" onClick={() => onContinue('gitlab')}>
         Pick GitLab
       </button>
+      <button type="button" onClick={() => onContinue('github')}>
+        Pick GitHub
+      </button>
     </div>
   ),
 }));
@@ -121,7 +126,14 @@ vi.mock('./SourceControlConfiguration', () => ({
 vi.mock('./SourceControlConnection', () => ({
   SourceControlConnection: (props: (typeof mocks.connectionProps)[number]) => {
     mocks.connectionProps.push(props);
-    return <div>Connection stage</div>;
+    return (
+      <div>
+        Connection stage
+        <button type="button" onClick={props.onBack}>
+          Back from connection
+        </button>
+      </div>
+    );
   },
 }));
 
@@ -371,3 +383,112 @@ describe('SetupSessionSourceControlCardBody outside a session', () => {
     });
   });
 });
+
+describe.each(['conversation', 'checklist'] as const)(
+  'GitHub App credentials in the %s presentation',
+  (presentation) => {
+    const configuredAppButton = { name: 'Use the configured GitHub App' };
+
+    function renderCard({
+      explicitlySelectedProvider = null,
+      preferredProvider,
+      selectedProvider = explicitlySelectedProvider,
+      configured = true,
+    }: {
+      explicitlySelectedProvider?: SourceControlProvider | null;
+      preferredProvider?: SourceControlProvider;
+      selectedProvider?: SourceControlProvider | null;
+      configured?: boolean;
+    }) {
+      return render(
+        <SetupSessionSourceControlCardBody
+          sourceControlSetup={{
+            ...checklistSourceControlSetup,
+            selectedProvider,
+            providers: checklistSourceControlSetup.providers.map((status) => ({
+              ...status,
+              configStepSatisfied: configured,
+            })),
+          }}
+          explicitlySelectedProvider={explicitlySelectedProvider}
+          preferredProvider={preferredProvider}
+          buildReturnPath={() => '/setup'}
+          presentation={presentation}
+        />,
+      );
+    }
+
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mocks.searchParams = '';
+      mocks.connectionProps = [];
+    });
+
+    it('connects the configured app on load and again after Back', () => {
+      renderCard({ explicitlySelectedProvider: 'github' });
+
+      fireEvent.click(screen.getByRole('button', configuredAppButton));
+      expect(screen.getByText('Connection stage')).toBeVisible();
+
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Back from connection' }),
+      );
+      expect(screen.queryByText('Connection stage')).toBeNull();
+
+      fireEvent.click(screen.getByRole('button', configuredAppButton));
+      expect(screen.getByText('Connection stage')).toBeVisible();
+    });
+
+    it('offers the configured app after GitHub is picked', async () => {
+      renderCard({});
+
+      fireEvent.click(screen.getByRole('button', { name: 'Pick GitHub' }));
+
+      const button = await screen.findByRole('button', configuredAppButton);
+      expect(screen.queryByText('Configuration stage')).toBeNull();
+      fireEvent.click(button);
+      expect(screen.getByText('Connection stage')).toBeVisible();
+    });
+
+    it('connects GitHub when another provider is the saved choice', () => {
+      renderCard({ preferredProvider: 'github', selectedProvider: 'gitlab' });
+
+      fireEvent.click(screen.getByRole('button', configuredAppButton));
+
+      expect(
+        mocks.connectionProps.at(-1)?.sourceControlSetup.selectedProvider,
+      ).toBe('github');
+    });
+
+    it('still allows the configured credentials to be replaced', () => {
+      renderCard({ explicitlySelectedProvider: 'github' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Configure GitHub' }));
+
+      expect(screen.getByText('Configuration stage')).toBeVisible();
+    });
+
+    it.each([
+      ['github', false],
+      ['gitlab', true],
+    ] as const)(
+      'offers only configuration for %s (configured: %s)',
+      (provider, configured) => {
+        renderCard({ explicitlySelectedProvider: provider, configured });
+
+        expect(screen.queryByRole('button', configuredAppButton)).toBeNull();
+        expect(
+          screen.getByRole('button', { name: /^Configure Git/ }),
+        ).toBeVisible();
+      },
+    );
+
+    it('opens the configuration dialog when unconfigured GitHub is picked', async () => {
+      renderCard({ configured: false });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Pick GitHub' }));
+
+      expect(await screen.findByText('Configuration stage')).toBeVisible();
+    });
+  },
+);

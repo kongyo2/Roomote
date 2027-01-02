@@ -93,6 +93,12 @@ export function SetupSessionSourceControlCardBody({
   const [configOpen, setConfigOpen] = useState(false);
   const [activeProvider, setActiveProvider] =
     useState<SourceControlProvider | null>(null);
+  // The GitHub dialog can only create an app, so an app that is already
+  // configured needs its own way to the connect stage.
+  const githubAppConfigured = sourceControlSetup.providers.some(
+    (candidate) =>
+      candidate.provider === 'github' && candidate.configStepSatisfied,
+  );
   const saveSourceControlProviderChoice = useMutation(
     trpc.setupNew.saveSourceControlProviderChoice.mutationOptions({
       onSuccess: async (_result, variables) => {
@@ -101,7 +107,9 @@ export function SetupSessionSourceControlCardBody({
           queryKey: trpc.setupNew.status.queryKey(),
         });
         setStage('config');
-        setConfigOpen(true);
+        setConfigOpen(
+          !(variables.provider === 'github' && githubAppConfigured),
+        );
       },
       onError: (error) => toast.error(error.message),
     }),
@@ -128,6 +136,7 @@ export function SetupSessionSourceControlCardBody({
     explicitlySelectedProvider ??
     sourceControlSetup.runtimeConfiguredProvider ??
     sourceControlSetup.preselectedProvider;
+  const canUseConfiguredApp = provider === 'github' && githubAppConfigured;
   const providerLabel =
     sourceControlSetup.providers.find(
       (candidate) => candidate.provider === provider,
@@ -153,24 +162,48 @@ export function SetupSessionSourceControlCardBody({
       : stage === 'config'
         ? `Set up ${providerLabel}`
         : `Authorize ${providerLabel}`;
+  const configuredAppIntro =
+    'A GitHub App is already configured. Use it, or configure GitHub again to replace it.';
   const conversationIntro =
     stage === 'provider'
       ? 'Connect the service that hosts your repositories so I can work on your code.'
       : stage === 'config'
-        ? `Add the ${providerLabel} app credentials. The detailed setup opens in a separate dialog.`
+        ? canUseConfiguredApp
+          ? configuredAppIntro
+          : `Add the ${providerLabel} app credentials. The detailed setup opens in a separate dialog.`
         : `Give me access to ${providerLabel} and sync the repositories I can work with.`;
   const checklistIntro =
     stage === 'provider'
       ? 'Connect the service that hosts your repositories.'
       : stage === 'config'
-        ? `Add the ${providerLabel} app credentials.`
+        ? canUseConfiguredApp
+          ? configuredAppIntro
+          : `Add the ${providerLabel} app credentials.`
         : `Authorize ${providerLabel} and choose which repositories Roomote can use.`;
 
-  const configureButton = (
-    <Button type="button" onClick={() => setConfigOpen(true)}>
-      Configure {providerLabel}
-      <ArrowRight />
-    </Button>
+  const configureActions = (
+    <>
+      {canUseConfiguredApp ? (
+        <Button
+          type="button"
+          onClick={() => {
+            setActiveProvider('github');
+            setStage('connect');
+          }}
+        >
+          Use the configured GitHub App
+          <ArrowRight />
+        </Button>
+      ) : null}
+      <Button
+        type="button"
+        variant={canUseConfiguredApp ? 'outline' : 'default'}
+        onClick={() => setConfigOpen(true)}
+      >
+        Configure {providerLabel}
+        {canUseConfiguredApp ? null : <ArrowRight />}
+      </Button>
+    </>
   );
 
   return (
@@ -198,10 +231,12 @@ export function SetupSessionSourceControlCardBody({
           {presentation === 'checklist' ? (
             // The checklist stays open, so another provider can be chosen.
             <SetupSessionActionCardActions onBack={() => setStage('provider')}>
-              {configureButton}
+              {configureActions}
             </SetupSessionActionCardActions>
           ) : (
-            configureButton
+            <SetupSessionActionCardActions>
+              {configureActions}
+            </SetupSessionActionCardActions>
           )}
           <Dialog open={configOpen} onOpenChange={setConfigOpen}>
             <DialogContent size="2xl">
@@ -226,7 +261,12 @@ export function SetupSessionSourceControlCardBody({
         </>
       ) : (
         <SourceControlConnection
-          sourceControlSetup={sourceControlSetup}
+          // A capability offer can name a provider other than the saved choice.
+          sourceControlSetup={
+            activeProvider
+              ? { ...sourceControlSetup, selectedProvider: activeProvider }
+              : sourceControlSetup
+          }
           onContinue={refreshSetupStatus}
           onRemoveSyncMarker={removeSourceControlSyncMarker}
           onBack={() => setStage('config')}
