@@ -124,7 +124,7 @@ export function ChatWidgetSideNavItem({
       expanded={expanded}
       active={false}
       onClick={chatWidgetButton.show}
-      className="relative -left-0.5"
+      className={cn('relative', expanded && '-left-0.5')}
     />
   );
 }
