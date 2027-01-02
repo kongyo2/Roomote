@@ -557,6 +557,11 @@ cmd_upgrade() {
     esac
   done
 
+  # deploy/migrate.sh leaves this file behind when it is killed. Finishing its
+  # switch from here would skip its checks and lose the record of the way back.
+  [ "${ROOMOTE_SWITCHING:-}" = 'true' ] || [ ! -f "$install_root/backups/.switch-in-progress" ] ||
+    die "a switch to another distribution was interrupted on this host. Nothing was changed. This command puts the old release back first: curl -fsSL $(fetch_base_for_repo 'kongyo2/Roomote')/migrate.sh | sudo bash"
+
   repo="$(read_env_value ROOMOTE_REPO)"
   repo="${repo:-kongyo2/Roomote}"
 

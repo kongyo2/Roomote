@@ -747,7 +747,8 @@ set_env_value IMAGE_NAMESPACE "$namespace"
   schema_note="$version may already have applied its new database migrations, which $old_version does not know. Unless $old_version is exactly one release older, run the switch again once the cause is fixed, or return to a backup from before it."
 # The target's own CLI refreshes the files, migrates the database before it
 # replaces a service, and waits until the new services are healthy.
-ROOMOTE_FETCH_BASE="file://$stage/site" run_cli "$target_cli" upgrade "$version" --skip-backup
+# Without ROOMOTE_SWITCHING it would refuse because of the marker.
+ROOMOTE_SWITCHING=true ROOMOTE_FETCH_BASE="file://$stage/site" run_cli "$target_cli" upgrade "$version" --skip-backup
 # Compose does not notice a changed Caddyfile; Caddy reads it only on start.
 cmp -s "$keep/Caddyfile" "$caddy_file" || compose restart caddy
 install -m 755 "$target_cli" "$cli"

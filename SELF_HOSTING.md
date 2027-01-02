@@ -185,7 +185,7 @@ start, its last log lines are kept in
 already complete, the script also names it and its passphrase file. If the script
 or the server was stopped in the middle, run the same command again: it finds the
 unfinished switch and offers to restore the old release before it does anything
-else.
+else. Until then, this fork's installer and its `roomote upgrade` refuse to run.
 
 To test a particular build, add `-s -- --version develop-<sha8>` after
 `sudo bash`. `-s -- --help` lists all options. The `roomote` command of a build

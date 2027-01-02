@@ -728,12 +728,21 @@ fetch_deploy_file '${distributionRepository}' "$fetch_ref" deploy/caddy/Caddyfil
   }
 });
 
+// "Nothing was changed" is true only for a guard that runs before any write.
+const assertBeforeFirstWrite = (guard) => {
+  const source = readDeployFile('install.sh');
+  const firstWrite = source.indexOf('log "Writing deployment files to');
+  assert.notEqual(firstWrite, -1);
+  assert.ok(source.indexOf(guard) < firstWrite, 'the guard runs too late');
+};
+
 test('the installer does not attach new secrets to existing data', (t) => {
   const host = fakeHost(t);
   const guard = readDeployFile('install.sh').match(
     /^if \[ ! -f "\$install_root\/\.env" \]; then\n[\s\S]*?^fi$/m,
   )?.[0];
   assert.ok(guard, 'install.sh must check a host without an .env file');
+  assertBeforeFirstWrite(guard);
   host.addCommand('ss', '#!/bin/sh\n[ -z "$PORT_IN_USE" ] || echo LISTEN\n');
   host.addCommand(
     'docker',
@@ -743,6 +752,8 @@ case "$*" in
     [ -z "$DOCKER_DOWN" ] || exit 1
     printf '%s' "$CONTAINERS" ;;
   'volume inspect roomote_pg_data') [ -n "$VOLUME" ] ;;
+  'volume ls -q --filter label=com.docker.compose.project=roomote')
+    printf '%s' "$OTHER_VOLUMES" ;;
   *) exit 64 ;;
 esac
 `,
@@ -761,7 +772,14 @@ echo passed`,
         'test',
         installRoot,
       ],
-      { CONTAINERS: '', VOLUME: '', DOCKER_DOWN: '', PORT_IN_USE: '', ...env },
+      {
+        CONTAINERS: '',
+        VOLUME: '',
+        OTHER_VOLUMES: '',
+        DOCKER_DOWN: '',
+        PORT_IN_USE: '',
+        ...env,
+      },
     );
 
   assert.equal(check({}).stdout, 'passed\n');
@@ -772,6 +790,8 @@ echo passed`,
   // A running source checkout also holds the ports; its message must win.
   for (const env of [
     { VOLUME: '1' },
+    // An external database, and a stack that was taken down.
+    { OTHER_VOLUMES: 'roomote_minio_data' },
     { CONTAINERS: 'abc', PORT_IN_USE: '1' },
   ]) {
     const result = check(env);
@@ -800,6 +820,7 @@ test('the installer refuses to change the image namespace of a deployment', (t) 
     /^saved_image_namespace=''\n[\s\S]*?^fi\n[\s\S]*?^fi$/m,
   )?.[0];
   assert.ok(guard, 'install.sh must check the saved image namespace');
+  assertBeforeFirstWrite(guard);
   const installRoot = resolve(host.workDir, 'install');
   mkdirSync(installRoot);
   const check = (savedEnv, repo, namespace, version = '') => {
@@ -809,7 +830,7 @@ test('the installer refuses to change the image namespace of a deployment', (t) 
     return host.run([
       '-c',
       `set -euo pipefail
-${['die', 'site_for_repo', 'read_saved_env_value']
+${['die', 'site_for_repo', 'read_saved_env_value', 'read_plain_env_value']
   .map((name) => scriptFunction('install.sh', name))
   .join('\n')}
 default_repo='${distributionRepository}'
@@ -832,9 +853,38 @@ echo passed`,
     ['', distributionRepository, distributionNamespace],
     [forkEnv, distributionRepository, distributionNamespace],
     [upstreamEnv, 'RooCodeInc/Roomote', 'roocodeinc'],
+    // The same namespace to Compose, after an edit by hand.
+    ...['"kongyo2"', "'kongyo2'", 'kongyo2\r', ' "kongyo2" \r'].map((value) => [
+      `IMAGE_NAMESPACE=${value}\n`,
+      distributionRepository,
+      distributionNamespace,
+    ]),
   ]) {
     const result = check(savedEnv, repo, namespace);
     assert.equal(result.status, 0, result.stderr);
+  }
+
+  // Following the hint must change neither the release nor the registry.
+  for (const [extraEnv, options] of [
+    ['', ''],
+    ['ROOMOTE_VERSION=v1.25.3\nIMAGE_REGISTRY=ghcr.io\n', ' --version v1.25.3'],
+    [
+      'ROOMOTE_VERSION="v1.25.3"\nIMAGE_REGISTRY="registry.test:5000"\n',
+      ' --image-registry registry.test:5000 --version v1.25.3',
+    ],
+  ]) {
+    const result = check(
+      `${upstreamEnv}${extraEnv}`,
+      distributionRepository,
+      distributionNamespace,
+    );
+    assert.equal(result.status, 1);
+    assert.ok(
+      result.stderr.includes(
+        `  --repo RooCodeInc/Roomote --image-namespace roocodeinc${options}\n`,
+      ),
+      result.stderr,
+    );
   }
 
   const toFork = check(
@@ -870,6 +920,40 @@ echo passed`,
       `curl -fsSL ${distributionSite}/migrate.sh | sudo bash -s -- --repo RooCodeInc/Roomote --version v1.25.3\n`,
     ),
     toUpstream.stderr,
+  );
+});
+
+test('the installer refuses to finish an interrupted switch', (t) => {
+  const host = fakeHost(t);
+  const guard = readDeployFile('install.sh').match(
+    /^if \[ -f "\$install_root\/backups\/\.switch-in-progress" \]; then\n[\s\S]*?^fi$/m,
+  )?.[0];
+  assert.ok(guard, 'install.sh must look for an interrupted switch');
+  assertBeforeFirstWrite(guard);
+  const installRoot = resolve(host.workDir, 'install');
+  mkdirSync(resolve(installRoot, 'backups'), { recursive: true });
+  const check = () =>
+    host.run([
+      '-c',
+      `set -euo pipefail
+${['die', 'site_for_repo'].map((name) => scriptFunction('install.sh', name)).join('\n')}
+default_repo='${distributionRepository}' install_root="$1"
+${guard}
+echo passed`,
+      'test',
+      installRoot,
+    ]);
+
+  assert.equal(check().stdout, 'passed\n');
+  writeFileSync(resolve(installRoot, 'backups/.switch-in-progress'), 'x\n');
+  const refused = check();
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /was interrupted/);
+  assert.ok(
+    refused.stderr.includes(
+      `curl -fsSL ${distributionSite}/migrate.sh | sudo bash\n`,
+    ),
+    refused.stderr,
   );
 });
 

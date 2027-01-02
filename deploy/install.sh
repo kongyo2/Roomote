@@ -319,6 +319,12 @@ read_saved_env_value() {
   ' "$file"
 }
 
+# Compose ignores quotes around a value, and so must a comparison with one.
+read_plain_env_value() {
+  read_saved_env_value "$@" |
+    sed -E "s/^[[:space:]]+//; s/[[:space:]]+\$//; s/^\"(.*)\"\$/\1/; s/^'(.*)'\$/\1/"
+}
+
 detect_public_ip() {
   local ip
   for endpoint in 'https://api.ipify.org' 'https://ifconfig.me/ip' 'https://ipinfo.io/ip'; do
@@ -331,14 +337,31 @@ detect_public_ip() {
   return 1
 }
 
+# deploy/migrate.sh leaves this file behind when it is killed. Finishing its
+# switch from here would skip its checks and lose the record of the way back.
+if [ -f "$install_root/backups/.switch-in-progress" ]; then
+  die "$(cat <<EOF
+a switch to another distribution was interrupted on this host. Nothing was
+changed. This command puts the old release back first:
+
+  curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash
+EOF
+)"
+fi
+
 # A rerun must not move a deployment to another distribution: it takes no
 # backup and replaces the old files before the new images are even pulled.
 saved_image_namespace=''
 if [ -f "$install_root/.env" ]; then
-  saved_image_namespace="$(read_saved_env_value "$install_root/.env" IMAGE_NAMESPACE)"
+  saved_image_namespace="$(read_plain_env_value "$install_root/.env" IMAGE_NAMESPACE)"
 fi
 if [ -n "$saved_image_namespace" ] && [ "$saved_image_namespace" != "$image_namespace" ]; then
-  saved_repo="$(read_saved_env_value "$install_root/.env" ROOMOTE_REPO)"
+  saved_repo="$(read_plain_env_value "$install_root/.env" ROOMOTE_REPO)"
+  saved_registry="$(read_plain_env_value "$install_root/.env" IMAGE_REGISTRY)"
+  saved_version="$(read_plain_env_value "$install_root/.env" ROOMOTE_VERSION)"
+  keep_args="--repo ${saved_repo:-$repo} --image-namespace $saved_image_namespace"
+  [ "${saved_registry:-ghcr.io}" = 'ghcr.io' ] || keep_args="$keep_args --image-registry $saved_registry"
+  [ -z "$saved_version" ] || keep_args="$keep_args --version $saved_version"
   migrate_args=''
   [ "$repo" = "$default_repo" ] || migrate_args=" --repo $repo"
   [ -z "${requested_version:-}" ] || migrate_args="$migrate_args --version $requested_version"
@@ -350,9 +373,10 @@ To switch, with a backup and a way back:
 
   curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash${migrate_args:+ -s --$migrate_args}
 
-To stay with $saved_image_namespace, run the installer again with these options:
+To stay with $saved_image_namespace and its current version, run the installer again with
+these options. To update it, use "sudo roomote upgrade", which takes a backup.
 
-  --repo ${saved_repo:-$repo} --image-namespace $saved_image_namespace
+  $keep_args
 EOF
 )"
 fi
@@ -462,7 +486,10 @@ if [ ! -f "$install_root/.env" ]; then
   # Checked before the ports, which a running source checkout also holds.
   existing_containers="$(docker ps -aq --filter label=com.docker.compose.project=roomote)" ||
     die "could not ask Docker about existing containers; is the Docker daemon running?"
-  if [ -n "$existing_containers" ] || docker volume inspect roomote_pg_data >/dev/null 2>&1; then
+  # With an external database and no containers, only other volumes are left.
+  existing_volumes="$(docker volume ls -q --filter label=com.docker.compose.project=roomote)" ||
+    die "could not ask Docker about existing volumes; is the Docker daemon running?"
+  if [ -n "$existing_containers$existing_volumes" ] || docker volume inspect roomote_pg_data >/dev/null 2>&1; then
     die "$(cat <<EOF
 this host already has Roomote data or containers, but no $install_root/.env.
 New secrets would not match that data, so nothing was installed.

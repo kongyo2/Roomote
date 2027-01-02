@@ -147,6 +147,10 @@ case "$*" in
     case "$*" in *' -T '*) ;; *)
       if [ -t 1 ] && [ ! -t 0 ]; then echo 'the input device is not a TTY' >&2; exit 1; fi ;;
     esac
+    if [ -n "\${KILL_MIGRATE:-}" ]; then
+      kill -9 $(pgrep -f "deploy/host/roomote upgrade") "$(cat "$PID_FILE")"
+      exit 1
+    fi
     [ -z "\${FAIL_MIGRATE:-}" ] ;;
   *'up -d'*)
     echo "up with $(sed -n 's/^IMAGE_NAMESPACE=//p' "$env") $(sed -n 's/^ROOMOTE_VERSION=//p' "$env")" >>"$LOG"
@@ -941,6 +945,41 @@ test('a killed switch is put back by the next run', (t) => {
   assert.notEqual(restored.status, 0);
   assert.match(restored.stderr, /develop-00000000 is not available/);
   assert.match(host.log(), /up with roocodeinc v1\.25\.3/);
+  assert.equal(host.snapshot(), before);
+  assert.deepEqual(host.leftovers(), []);
+});
+
+test('the installed command does not finish a killed switch', (t) => {
+  const host = createHost(t);
+  assert.equal(host.run(['--yes']).status, 0);
+  const before = host.snapshot();
+  const killed = host.run(['--back', '--yes'], { KILL_MIGRATE: '1' });
+  assert.equal(killed.signal, 'SIGKILL');
+  assert.match(host.read('.env'), /^ROOMOTE_VERSION=v1\.25\.3$/m);
+
+  // A way back was interrupted, so this fork's command is still installed.
+  const interrupted = host.snapshot();
+  for (const args of [
+    ['upgrade', forkVersion, '--skip-backup'],
+    ['rollback'],
+  ]) {
+    const refused = host.run([], {}, [
+      'bash',
+      resolve(host.root, 'bin/roomote'),
+      ...args,
+    ]);
+    assert.notEqual(refused.status, 0);
+    assert.match(
+      refused.stderr,
+      /was interrupted .*: curl -fsSL https:\/\/kongyo2\.github\.io\/Roomote\/migrate\.sh \| sudo bash\n/,
+    );
+    assert.equal(host.log(), '');
+    assert.equal(host.snapshot(), interrupted);
+  }
+
+  const restored = host.run(['--yes']);
+  assert.equal(restored.status, 0, restored.output);
+  assert.match(restored.output, /develop-4db204e6 is running again/);
   assert.equal(host.snapshot(), before);
   assert.deepEqual(host.leftovers(), []);
 });
