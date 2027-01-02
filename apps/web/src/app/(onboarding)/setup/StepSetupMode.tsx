@@ -100,11 +100,16 @@ export function StepSetupMode({
   const queryClient = useQueryClient();
   const chooseManual = useMutation(
     trpc.setup.chooseManual.mutationOptions({
-      // The checklist replaces this page once the status says so.
-      onSuccess: () =>
-        queryClient.invalidateQueries({
-          queryKey: trpc.setup.sessionStatus.queryKey(),
-        }),
+      onSuccess: () => {
+        const queryKey = trpc.setup.sessionStatus.queryKey();
+        // The checklist replaces this page once the status says so, even when
+        // the refresh fails.
+        queryClient.setQueryData(
+          queryKey,
+          (previous) => previous && { ...previous, mode: 'manual' as const },
+        );
+        return queryClient.invalidateQueries({ queryKey });
+      },
       onError: () => {
         // Setup may have been completed elsewhere.
         void queryClient.invalidateQueries({

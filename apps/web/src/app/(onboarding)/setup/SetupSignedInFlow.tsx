@@ -61,9 +61,12 @@ export function SetupSignedInFlow() {
       refetchOnMount: 'always',
     }),
   );
-  // A failed refresh keeps the open checklist, and what is typed in it.
+  // A failed refresh keeps the open step, and what is typed in it. A cached
+  // session still has to be checked before it is opened.
   const sessionStatusFailed =
-    sessionStatus.isError && sessionStatus.data?.mode !== 'manual';
+    sessionStatus.isError &&
+    sessionStatus.data?.mode !== 'choice' &&
+    sessionStatus.data?.mode !== 'manual';
   const mode = sessionStatusFailed ? undefined : sessionStatus.data?.mode;
   const {
     step,

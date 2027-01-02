@@ -452,6 +452,59 @@ describe('SetupSignedInFlow', () => {
     expect(mocks.router.replace).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['inference step', false, 'step-inference-provider'],
+    ['choice', true, QUESTION],
+  ])(
+    'keeps the %s open when a status refresh fails',
+    async (_name, satisfied, text) => {
+      mocks.loaders.flowStatus.mockResolvedValue(
+        flowStatus({ satisfied, modelProvider: 'openrouter' }),
+      );
+      const queryClient = renderFlow();
+      const shown = await screen.findByText(text);
+      await settle();
+      mocks.router.replace.mockClear();
+
+      mocks.loaders.sessionStatus.mockRejectedValue(new Error('unavailable'));
+      await act(() =>
+        queryClient.invalidateQueries({ queryKey: ['setup.sessionStatus'] }),
+      );
+      await settle();
+
+      expect(queryClient.getQueryState(['setup.sessionStatus'])?.status).toBe(
+        'error',
+      );
+      // The same element, so nothing typed in the step is lost.
+      expect(shown).toBeInTheDocument();
+      expect(mocks.router.replace).not.toHaveBeenCalled();
+    },
+  );
+
+  it('opens the checklist even when the refresh after the choice fails', async () => {
+    mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
+    renderFlow();
+    const manual = await screen.findByRole('button', { name: /^Manual setup/ });
+    mocks.loaders.sessionStatus.mockRejectedValue(new Error('unavailable'));
+
+    fireEvent.click(manual);
+
+    expect(await screen.findByText('manual-checklist')).toBeInTheDocument();
+    await settle();
+    expect(screen.getByText('manual-checklist')).toBeInTheDocument();
+  });
+
+  it('does not open a cached setup session that cannot be checked', async () => {
+    mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
+    mocks.loaders.sessionStatus.mockRejectedValue(new Error('unavailable'));
+    renderFlow(sessionStatus('guided', 'deleted-session'));
+
+    expect(
+      await screen.findByText('Setup progress could not be loaded.'),
+    ).toBeInTheDocument();
+    expect(mocks.router.replace).not.toHaveBeenCalled();
+  });
+
   it('goes Home when a failed start finds setup completed elsewhere', async () => {
     mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
     mocks.mutations.startGuided.mockRejectedValueOnce(
