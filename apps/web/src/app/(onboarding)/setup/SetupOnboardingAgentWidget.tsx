@@ -253,7 +253,7 @@ export function SetupOnboardingAgentWidget({
                 phase={session.taskRun?.taskPhase}
                 lastErrorMessage={session.taskRun?.error}
                 compact={true}
-                className="relative top-1.5"
+                className="relative top-0.5"
               />
               <p className="text-sm text-muted-foreground">{statusCopy}</p>
             </div>
@@ -279,7 +279,7 @@ export function SetupOnboardingAgentWidget({
                 phase={session.taskRun?.taskPhase}
                 lastErrorMessage={session.taskRun?.error}
                 compact={true}
-                className="relative top-1.5"
+                className="relative top-0.5"
               />
               <p className="text-sm text-muted-foreground">{statusCopy}</p>
             </div>
