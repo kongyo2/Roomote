@@ -89,8 +89,16 @@ vi.mock('@/components/system', () => ({
       {children}
     </button>
   ),
-  DrawerContent: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
+  DrawerContent: ({
+    children,
+    className,
+  }: {
+    children: ReactNode;
+    className?: string;
+  }) => (
+    <div data-testid="drawer-content" className={className}>
+      {children}
+    </div>
   ),
   DrawerHeader: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
@@ -115,6 +123,15 @@ describe('NavbarDrawer', () => {
     expect(
       screen.getByRole('button', { name: 'Close navigation menu' }),
     ).toBeInTheDocument();
+  });
+
+  it('uses the colour of the navigation frame', () => {
+    render(<NavbarDrawer />);
+
+    expect(screen.getByTestId('drawer-content')).toHaveClass(
+      'bg-sidebar',
+      'text-sidebar-foreground',
+    );
   });
 
   it('shows a settings link for members', () => {

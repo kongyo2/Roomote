@@ -127,8 +127,44 @@ describe('RecentSessions', () => {
     expect(
       screen.getByRole('link', { name: 'Current session' }),
     ).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Current session' })).toHaveClass(
+      'selected-nav',
+      'font-semibold',
+    );
     expect(screen.getAllByLabelText('Needs attention')).toHaveLength(2);
     expect(screen.getByLabelText('Running')).toBeVisible();
+  });
+
+  it('draws a different icon for every session state', () => {
+    sessionsState.value = [
+      { id: 'a', title: 'Blocked', cachedStatus: 'blocked', unread: true },
+      { id: 'b', title: 'Asking', cachedStatus: 'needs_input', unread: true },
+      { id: 'c', title: 'Unread', cachedStatus: 'ready', unread: true },
+      { id: 'd', title: 'Working', cachedStatus: 'active', unread: false },
+      { id: 'e', title: 'Read', cachedStatus: 'ready', unread: false },
+    ];
+
+    render(
+      <SessionNavigationStateProvider>
+        <RecentSessions enabled />
+      </SessionNavigationStateProvider>,
+    );
+
+    const status = (title: string) =>
+      screen.getByRole('link', { name: title }).querySelector('[role="img"]');
+
+    expect(
+      status('Blocked')?.querySelector('.lucide-octagon-alert'),
+    ).toHaveClass('text-destructive');
+    expect(
+      status('Asking')?.querySelector('.lucide-message-circle-question-mark'),
+    ).toHaveClass('text-warning');
+    expect(status('Unread')?.querySelector('svg')).toBeNull();
+    expect(status('Unread')?.firstElementChild).toHaveClass('bg-primary');
+    expect(
+      status('Working')?.querySelector('.lucide-loader-circle'),
+    ).toHaveClass('text-info', 'animate-spin');
+    expect(status('Read')).toBeNull();
   });
 
   it('keeps recent sessions available outside a session route', () => {

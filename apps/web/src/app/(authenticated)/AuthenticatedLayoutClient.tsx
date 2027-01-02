@@ -139,13 +139,13 @@ function AuthenticatedLayoutShell({ children }: { children: React.ReactNode }) {
   return (
     <CommandPaletteProvider>
       <McpOAuthResultFeedback />
-      <div className="flex h-effective-viewport min-h-0 flex-col bg-card">
+      <div className="flex h-effective-viewport min-h-0 flex-col bg-sidebar">
         <div className="mx-2 rounded-b-2xl overflow-clip">
           <ManagedAccessBanner />
           {isManualSetupOpen ? <ManualSetupNotice /> : null}
         </div>
         <div
-          className={`md:hidden sticky top-0 ${zIndex('NAV_HEADER')} w-full bg-card`}
+          className={`md:hidden sticky top-0 ${zIndex('NAV_HEADER')} w-full bg-sidebar`}
         >
           <NavbarHeader />
         </div>

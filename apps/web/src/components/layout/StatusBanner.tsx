@@ -26,10 +26,16 @@ function getDismissedIncidentId(): string | null {
 }
 
 const impactPresentation = {
-  critical: { className: 'bg-red-700 text-white', Icon: OctagonAlert },
-  major: { className: 'bg-orange-500/75 text-black', Icon: TriangleAlert },
-  minor: { className: 'bg-yellow-500/75 text-black', Icon: CircleAlert },
-  none: { className: 'bg-blue-900 text-white', Icon: Info },
+  critical: {
+    className: 'bg-destructive text-destructive-foreground',
+    Icon: OctagonAlert,
+  },
+  major: {
+    className: 'bg-warning text-warning-foreground',
+    Icon: TriangleAlert,
+  },
+  minor: { className: 'bg-warning text-warning-foreground', Icon: CircleAlert },
+  none: { className: 'bg-info text-info-foreground', Icon: Info },
 } as const;
 
 export function StatusBanner() {
@@ -68,13 +74,13 @@ export function StatusBanner() {
 
   return (
     <div
-      className="bg-card h-(--status-banner-height) px-2"
+      className="bg-sidebar h-(--status-banner-height) px-2"
       role="alert"
       aria-live="polite"
     >
       <div
         className={cn(
-          'flex h-full items-center gap-2 rounded-b-3xl px-6 text-sm cursor-default',
+          'flex h-full items-center gap-2 rounded-b-3xl px-6 text-sm cursor-default [--focus-ring:currentColor]',
           className,
         )}
       >
@@ -100,7 +106,7 @@ export function StatusBanner() {
           type="button"
           size="icon"
           variant="ghost"
-          className="hover:bg-foreground/20 ml-auto"
+          className="hover:bg-current/15 hover:text-current ml-auto"
           aria-label="Dismiss notification"
           onClick={() => {
             localStorage.setItem(DISMISSED_INCIDENTS_KEY, incident.id);

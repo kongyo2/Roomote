@@ -1,5 +1,10 @@
 import Link from 'next/link';
 
+import {
+  LoaderCircle,
+  MessageCircleQuestionMark,
+  OctagonAlert,
+} from '@/components/system';
 import { useSessionNavigationState } from '@/hooks/useSessionNavigationState';
 import { cn } from '@/lib/utils';
 
@@ -13,16 +18,54 @@ type SideNavSessionItemProps = {
   isActive: boolean;
 };
 
+const ATTENTION_LABEL = 'Needs attention';
+
+function SessionStatusIcon({
+  session,
+}: Pick<SideNavSessionItemProps, 'session'>) {
+  const status =
+    session.cachedStatus === 'blocked'
+      ? {
+          label: ATTENTION_LABEL,
+          icon: <OctagonAlert className="size-4 text-destructive" />,
+        }
+      : session.cachedStatus === 'needs_input'
+        ? {
+            label: ATTENTION_LABEL,
+            icon: <MessageCircleQuestionMark className="size-4 text-warning" />,
+          }
+        : session.unread
+          ? {
+              label: ATTENTION_LABEL,
+              icon: <span className="size-2 rounded-full bg-primary" />,
+            }
+          : session.cachedStatus === 'active'
+            ? {
+                label: 'Running',
+                icon: (
+                  <LoaderCircle className="size-4 animate-spin text-info" />
+                ),
+              }
+            : null;
+
+  if (!status) return null;
+
+  return (
+    <span
+      role="img"
+      aria-label={status.label}
+      className="flex size-4 shrink-0 items-center justify-center"
+    >
+      {status.icon}
+    </span>
+  );
+}
+
 export function SideNavSessionItem({
   session,
   isActive,
 }: SideNavSessionItemProps) {
   const navigationState = useSessionNavigationState();
-  const needsAttention =
-    session.unread ||
-    session.cachedStatus === 'needs_input' ||
-    session.cachedStatus === 'blocked';
-  const isRunning = session.cachedStatus === 'active';
 
   return (
     <Link
@@ -33,29 +76,19 @@ export function SideNavSessionItem({
         if (!isActive) navigationState?.prepareSessionSwitch(session.id);
       }}
       className={cn(
-        'ph-no-capture flex min-h-10 w-full items-center rounded-lg pl-2 transition-all',
+        'ph-no-capture flex focus-inset min-h-10 w-full items-center gap-2 rounded-lg px-2 transition-all',
         isActive
-          ? 'pr-2 bg-foreground text-accent-bright-foreground dark:bg-accent-foreground dark:text-card'
-          : 'text-muted-foreground hover:text-accent-foreground',
+          ? 'selected-nav font-semibold'
+          : 'font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
       )}
     >
       <span
         title={session.title}
-        className="min-w-0 flex-1 line-clamp-1 text-sm font-medium leading-5 wrap-break-word"
+        className="min-w-0 flex-1 line-clamp-1 text-sm leading-5 wrap-break-word"
       >
         {session.title}
       </span>
-      {needsAttention ? (
-        <span
-          className="mr-2 size-2 shrink-0 rounded-full bg-warning"
-          aria-label="Needs attention"
-        />
-      ) : isRunning ? (
-        <span
-          className="mr-2 size-2 shrink-0 rounded-full border border-current opacity-70"
-          aria-label="Running"
-        />
-      ) : null}
+      <SessionStatusIcon session={session} />
     </Link>
   );
 }

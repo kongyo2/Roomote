@@ -89,16 +89,18 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
 
     const itemClasses = cn(
       'relative cursor-pointer flex items-center transition-all text-sm',
-      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40',
       '[&_svg]:size-5 [&_svg]:shrink-0',
       expanded
         ? 'w-full rounded-xl justify-start px-2.5'
-        : 'w-9 justify-center rounded-full ',
+        : 'w-9 justify-center rounded-xl',
+      // These items touch the edge of a container that clips.
+      (expanded || !isLeftSide) && 'focus-inset',
       disabled &&
         'cursor-not-allowed opacity-50 !bg-transparent hover:!bg-transparent',
-      isCurrentItem
-        ? '!bg-foreground !text-accent-bright-foreground dark:!bg-accent-foreground dark:!text-card'
-        : 'text-foreground hover:text-accent-foreground hover:bg-transparent',
+      isCurrentItem ? 'selected-nav! font-semibold' : 'text-sidebar-foreground',
+      !isCurrentItem &&
+        !disabled &&
+        'hover:bg-sidebar-accent! hover:text-sidebar-accent-foreground',
       className,
     );
 
@@ -108,7 +110,7 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
           <span className="relative inline-flex shrink-0 items-center justify-center">
             {children ?? (Icon ? <Icon /> : null)}
             {badgeCount > 0 ? (
-              <span className="pointer-events-none absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-bright-foreground px-1 text-[9px] font-semibold leading-none text-destructive-foreground">
+              <span className="pointer-events-none absolute -right-2.25 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold leading-none text-primary-foreground ring-2 ring-sidebar">
                 {badgeCount > 99 ? '99+' : badgeCount}
               </span>
             ) : null}
@@ -119,8 +121,8 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
                   expanded ? '-top-0.5 -right-1' : '-top-0.5 -right-0.5',
                 )}
               >
-                <span className="absolute inline-flex size-2 animate-ping rounded-full bg-accent-foreground opacity-75" />
-                <span className="relative inline-flex size-2 rounded-full bg-accent-foreground" />
+                <span className="absolute inline-flex size-2 motion-safe:animate-ping rounded-full bg-primary opacity-75" />
+                <span className="relative inline-flex size-2 rounded-full bg-primary" />
               </span>
             ) : null}
           </span>
@@ -132,7 +134,12 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
               expanded ? 'w-full pl-1 opacity-100' : 'hidden w-0 opacity-0',
             )}
           >
-            <span className="block w-full truncate text-left font-medium">
+            <span
+              className={cn(
+                'block w-full truncate text-left',
+                isCurrentItem ? 'font-semibold' : 'font-medium',
+              )}
+            >
               {resolvedLabel}
             </span>
           </span>
@@ -217,7 +224,7 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
           className={`text-sm p-3 pl-4 text-${side}`}
         >
           <p className="font-semibold">{tooltip}</p>
-          {description ? <p className="text-muted">{description}</p> : null}
+          {description ? <p className="opacity-80">{description}</p> : null}
         </TooltipContent>
       </Tooltip>
     );

@@ -33,7 +33,7 @@ export function SandboxSidePanelHeader({
   const showCloseButton = isMdOrLarger || !isSidebarVisible;
 
   return (
-    <div className="flex min-w-0 items-center gap-2 border-b-2 border-card px-4 pt-3 pb-2.5">
+    <div className="flex min-w-0 items-center gap-2 border-b border-border px-4 pt-3 pb-2.5">
       <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
         {onBack ? (
           <BasicTooltip content={backLabel}>

@@ -1,11 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 
 import { cn } from '@/lib/utils';
-import { Button, Plus, Search } from '@/components/system';
+import { BrandIcon, Button, Plus, Search } from '@/components/system';
 import { useCommandPalette } from '@/components/layout/CommandPaletteContext';
 import { NewTaskDialog } from '@/components/tasks/NewTaskDialog';
 import { useAuthorizedUser } from '@/hooks/useUser';
@@ -16,8 +15,6 @@ import { UserMenu } from '../UserMenu';
 import { NavbarDrawer } from './NavbarDrawer';
 
 type NavbarHeaderProps = Omit<React.HTMLAttributes<HTMLDivElement>, 'children'>;
-
-const MOBILE_HEADER_LOGO_SRC = '/logos/r.svg';
 
 export const NavbarHeader = ({ className, ...props }: NavbarHeaderProps) => {
   const { setOpen: openCommandPalette } = useCommandPalette();
@@ -35,13 +32,10 @@ export const NavbarHeader = ({ className, ...props }: NavbarHeaderProps) => {
       >
         <NavbarDrawer onNewSession={() => setIsNewTaskDialogOpen(true)} />
         <Link href="/" className="shrink-0">
-          <Image
-            src={MOBILE_HEADER_LOGO_SRC}
-            alt="Roomote"
-            width={28}
-            height={28}
-            priority
-            className="h-7 w-7 cursor-pointer transition-all duration-300 hover:scale-105 hover:opacity-80 dark:invert"
+          <BrandIcon
+            icon="roomote"
+            name="Roomote"
+            className="block size-7 cursor-pointer text-primary transition-all duration-300 hover:scale-105 hover:opacity-80"
           />
         </Link>
         <Button
@@ -49,7 +43,7 @@ export const NavbarHeader = ({ className, ...props }: NavbarHeaderProps) => {
           size="icon"
           onClick={() => setIsNewTaskDialogOpen(true)}
           aria-label="New Session"
-          className="size-9 text-muted-foreground"
+          className="size-9 text-muted-foreground hover:bg-sidebar-accent"
         >
           <Plus className="size-5" />
         </Button>
@@ -63,7 +57,7 @@ export const NavbarHeader = ({ className, ...props }: NavbarHeaderProps) => {
             size="icon"
             onClick={() => openCommandPalette(true)}
             aria-label="Search"
-            className="size-9 text-muted-foreground"
+            className="size-9 text-muted-foreground hover:bg-sidebar-accent"
           >
             <Search className="size-5" />
           </Button>

@@ -56,17 +56,17 @@ export function PageNavigationShell<T extends string = string>({
       )}
     >
       {!hideNavigation && (
-        <aside className="hidden lg:absolute lg:inset-y-0 lg:left-0 lg:block lg:w-60 lg:shrink-0 lg:overflow-y-auto">
+        <aside className="hidden lg:absolute lg:inset-y-0 lg:left-0 lg:block lg:w-60 lg:shrink-0 lg:overflow-y-auto lg:py-8">
           <nav className="space-y-1 pl-3">
             {items.map((item) => {
               const Icon = item.icon;
               const isActive = item.id === activeItemId;
               const itemClassName = cn(
-                'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-base transition-colors cursor-pointer',
+                'flex focus-inset w-full items-center gap-3 rounded-lg px-3 py-2 text-base transition-colors cursor-pointer',
                 item.newGroup && 'mt-6',
                 isActive
-                  ? 'bg-foreground font-medium text-accent-bright-foreground dark:bg-accent-foreground dark:text-card'
-                  : 'text-foreground hover:text-accent-foreground',
+                  ? 'selected-surface font-semibold'
+                  : 'text-foreground hover:bg-accent',
               );
 
               if (item.href) {
@@ -74,6 +74,7 @@ export function PageNavigationShell<T extends string = string>({
                   <Link
                     key={item.id}
                     href={item.href}
+                    aria-current={isActive ? 'page' : undefined}
                     className={itemClassName}
                   >
                     <Icon className="size-4" />
@@ -86,6 +87,7 @@ export function PageNavigationShell<T extends string = string>({
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   className={itemClassName}
                   onClick={() => onItemSelect(item.id)}
                 >
@@ -146,7 +148,7 @@ export function PageNavigationShell<T extends string = string>({
           )}
         >
           <div className="min-w-0 space-y-1">
-            <h1 className="text-2xl font-semibold">{title}</h1>
+            <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
             {description ? (
               <p className="max-w-3xl text-sm text-muted-foreground">
                 {description}

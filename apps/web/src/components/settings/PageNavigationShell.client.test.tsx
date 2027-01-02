@@ -74,5 +74,12 @@ describe('PageNavigationShell', () => {
       'overflow-y-auto',
     );
     expect(screen.getByText('content')).toBeInTheDocument();
+
+    const current = screen.getByRole('link', { name: 'Personal' });
+    expect(current).toHaveAttribute('aria-current', 'page');
+    expect(current).toHaveClass('selected-surface', 'font-semibold');
+    expect(
+      screen.getByRole('link', { name: 'Integrations' }),
+    ).not.toHaveAttribute('aria-current');
   });
 });

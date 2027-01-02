@@ -123,10 +123,16 @@ export function SandboxShell({
   return (
     <SessionNavigationStateProvider>
       <div className="h-viewport flex flex-col overflow-hidden">
-        {isManualSetupOpen ? <ManualSetupNotice /> : null}
+        {isManualSetupOpen ? (
+          <div className="shrink-0 bg-sidebar px-2">
+            <div className="overflow-clip rounded-b-2xl">
+              <ManualSetupNotice />
+            </div>
+          </div>
+        ) : null}
         {/* Mobile-only top bar */}
         <div
-          className={`md:hidden top-0 ${zIndex('NAV_HEADER')} w-full shrink-0 bg-card`}
+          className={`md:hidden top-0 ${zIndex('NAV_HEADER')} w-full shrink-0 bg-sidebar`}
         >
           {isSignedIn ? (
             <NavbarHeader />

@@ -41,7 +41,7 @@ export const Section = ({
     : icon;
 
   return (
-    <Card className="gap-0 p-0 border-0">
+    <Card className="gap-0 p-0">
       <CardHeader className="px-4 flex items-center w-full h-14">
         <CardTitle className="flex items-center gap-2 w-full">
           {iconElement}
@@ -49,7 +49,7 @@ export const Section = ({
           {action && <CardAction>{action}</CardAction>}
         </CardTitle>
       </CardHeader>
-      <CardContent className="border-t-2 border-background space-y-3 p-4">
+      <CardContent className="border-t border-border space-y-3 p-4">
         {children}
       </CardContent>
       {footer && <CardFooter align="start">{footer}</CardFooter>}

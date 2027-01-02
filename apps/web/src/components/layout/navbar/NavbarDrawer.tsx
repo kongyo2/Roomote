@@ -38,19 +38,23 @@ export const NavbarDrawer = ({
       <Drawer direction="left" open={open} onOpenChange={setOpen}>
         <Button
           variant="ghost"
-          className="md:hidden"
+          className="hover:bg-sidebar-accent md:hidden"
           aria-label="Open navigation menu"
           onClick={() => setOpen(true)}
         >
           <Menu />
         </Button>
 
-        <DrawerContent>
+        <DrawerContent className="bg-sidebar text-sidebar-foreground">
           <div className="flex h-full flex-col">
             <DrawerHeader>
               <DrawerTitle className="sr-only">Navigation Menu</DrawerTitle>
               <div className="flex items-center justify-end">
-                <Button variant="ghost" asChild>
+                <Button
+                  variant="ghost"
+                  className="hover:bg-sidebar-accent"
+                  asChild
+                >
                   <DrawerClose aria-label="Close navigation menu">
                     <X />
                   </DrawerClose>
@@ -62,7 +66,7 @@ export const NavbarDrawer = ({
               <Button
                 variant="ghost"
                 size="lg"
-                className="justify-start"
+                className="justify-start hover:bg-sidebar-accent"
                 aria-label="New Session"
                 onClick={() => {
                   setOpen(false);
@@ -80,7 +84,7 @@ export const NavbarDrawer = ({
                     <Button
                       variant="ghost"
                       size="lg"
-                      className="justify-start"
+                      className="justify-start hover:bg-sidebar-accent"
                       asChild
                     >
                       <Link href={item.href}>
@@ -95,7 +99,7 @@ export const NavbarDrawer = ({
               <Button
                 variant="ghost"
                 size="lg"
-                className="justify-start"
+                className="justify-start hover:bg-sidebar-accent"
                 asChild
               >
                 <Link href="/settings">

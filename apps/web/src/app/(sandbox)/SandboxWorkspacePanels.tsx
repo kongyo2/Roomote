@@ -36,7 +36,7 @@ export function SandboxSideActions({
   }
 
   return (
-    <div className="flex h-full shrink-0 flex-col gap-2 overflow-y-auto bg-card py-3 pr-2">
+    <div className="flex h-full shrink-0 flex-col gap-2 overflow-y-auto bg-sidebar py-3 pr-2">
       <SideNavItem
         side="right"
         label="Hide sidebar"
@@ -448,11 +448,11 @@ class DesktopWorkspacePanels extends Component<
                     undefined
                   }
                   className={cn(
-                    'flex min-h-0 min-w-0 flex-col border-card max-md:!grow max-md:!basis-full',
+                    'flex min-h-0 min-w-0 flex-col border-sidebar max-md:!grow max-md:!basis-full',
                     additionalPanel.id !== mobilePanelId && 'max-md:hidden',
                   )}
                 >
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-card md:border-l-2">
+                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border-sidebar md:border-l-2">
                     {additionalPanel.content}
                   </div>
                 </ResizablePanel>
