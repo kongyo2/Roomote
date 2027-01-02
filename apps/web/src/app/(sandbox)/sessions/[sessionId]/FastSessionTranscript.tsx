@@ -100,7 +100,7 @@ import {
   findPendingSessionInputRequest,
   SessionUserInputCard,
 } from './SessionUserInputCard';
-import { isFailedFastReply } from './failed-fast-reply';
+import { isActiveRetryNotice, isFailedFastReply } from './failed-fast-reply';
 import { SetupStarterTasksCard } from './setup/SetupStarterTasksCard';
 import { SetupIntegrationsCard } from './setup/SetupIntegrationsCard';
 import { SESSION_HEADER_CONTENT_CLASS_NAME } from './session-header-layout';
@@ -1397,7 +1397,9 @@ export function FastSessionTranscript({
         metadata: message.metadata,
         payload: isFailedFastReply(message, getTranscriptMessageText(message))
           ? { ...message.payload, failedReply: true }
-          : message.payload,
+          : isActiveRetryNotice(message)
+            ? { ...message.payload, retryNotice: true }
+            : message.payload,
         text: getTranscriptMessageText(message),
         userName: message.userName,
         userEmail: message.userEmail,

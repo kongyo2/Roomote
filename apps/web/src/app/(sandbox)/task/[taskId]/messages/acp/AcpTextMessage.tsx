@@ -24,6 +24,7 @@ import {
   MediaViewerDialog,
   MediaViewerImage,
   OctagonAlert,
+  RefreshCw,
 } from '@/components/system';
 import {
   type CollapsibleToggleRenderProps,
@@ -466,6 +467,15 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
               <div className="min-w-0 flex-1 [&_p:first-child]:mt-0! [&_p:last-child]:mb-0!">
                 <SlackMessageResponse text={content} />
               </div>
+            </div>
+          ) : msg.kind === 'text' && msg.data.retryNotice === true ? (
+            <div
+              role="status"
+              className="flex min-w-0 items-start gap-2 py-1 font-medium text-warning"
+              data-testid="retry-notice"
+            >
+              <RefreshCw aria-hidden="true" className="mt-1 size-3 shrink-0" />
+              <p className="my-0! min-w-0 flex-1 break-words">{content}</p>
             </div>
           ) : (
             <SlackMessageResponse text={content} />

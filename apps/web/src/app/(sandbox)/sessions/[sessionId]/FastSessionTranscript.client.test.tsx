@@ -4519,6 +4519,35 @@ describe('FastSessionTranscript', () => {
     ).toHaveLength(1);
   });
 
+  it('marks a retry notice, but not the answer that replaced one', () => {
+    const notice = (id: string, text: string, active: boolean, ts: number) => {
+      const message = textMessage({ id, role: 'assistant', text, ts });
+      return {
+        ...message,
+        metadata: {
+          ...message.metadata,
+          inferenceRetryNotice: true,
+          inferenceRetryActive: active,
+        },
+      };
+    };
+    render(
+      <FastSessionTranscript
+        sessionId="6a1f8f1e-0000-4000-8000-000000000032"
+        initialMessages={[
+          notice('replaced-notice', 'The build is green.', false, 1),
+          notice('active-notice', 'Retrying automatically...', true, 2),
+        ]}
+        canReply
+      />,
+    );
+
+    expect(screen.getByTestId('retry-notice')).toHaveTextContent(
+      'Retrying automatically...',
+    );
+    expect(screen.getByText('The build is green.')).toBeVisible();
+  });
+
   describe('failed setup turn', () => {
     const sessionId = '6a1f8f1e-0000-4000-8000-000000000030';
     const failedMessageId = '6a1f8f1e-0000-4000-8000-000000000031';

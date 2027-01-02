@@ -3,7 +3,7 @@ import {
   formatTriedModelsText,
 } from '@roomote/types';
 
-import { isFailedFastReply } from './failed-fast-reply';
+import { isActiveRetryNotice, isFailedFastReply } from './failed-fast-reply';
 
 const TRIED = formatTriedModelsText([
   'openai-compatible/qwen3-coder-30b',
@@ -56,5 +56,30 @@ describe('isFailedFastReply', () => {
         text,
       ),
     ).toBe(false);
+  });
+});
+
+describe('isActiveRetryNotice', () => {
+  const notice = {
+    ...ASSISTANT_TEXT,
+    metadata: { inferenceRetryNotice: true, inferenceRetryActive: true },
+  };
+
+  it('finds a notice that still waits for the provider', () => {
+    expect(isActiveRetryNotice(notice)).toBe(true);
+  });
+
+  it('ignores the reply that replaced the notice', () => {
+    expect(
+      isActiveRetryNotice({
+        ...notice,
+        metadata: { inferenceRetryNotice: true, inferenceRetryActive: false },
+      }),
+    ).toBe(false);
+  });
+
+  it('ignores a normal reply and a user message', () => {
+    expect(isActiveRetryNotice(ASSISTANT_TEXT)).toBe(false);
+    expect(isActiveRetryNotice({ ...notice, role: 'user' })).toBe(false);
   });
 });

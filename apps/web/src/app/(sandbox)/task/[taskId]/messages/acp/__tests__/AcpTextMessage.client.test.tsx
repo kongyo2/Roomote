@@ -248,6 +248,21 @@ describe('AcpTextMessage', () => {
     expect(screen.getByTestId('message-response')).toBeInTheDocument();
   });
 
+  it('shows the retry notice of a fast session as a quiet status', () => {
+    const { rerender } = render(
+      <AcpTextMessage msg={noticeMessage('retry', { retryNotice: true })} />,
+    );
+
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveClass('text-warning');
+    expect(notice).toHaveTextContent('Plain text for older releases.');
+    expect(screen.queryByTestId('message-response')).not.toBeInTheDocument();
+
+    rerender(<AcpTextMessage msg={noticeMessage('normal', {})} />);
+    expect(screen.queryByTestId('retry-notice')).not.toBeInTheDocument();
+    expect(screen.getByTestId('message-response')).toBeInTheDocument();
+  });
+
   it('names the models a failed subagent tried', () => {
     render(
       <AcpTextMessage
