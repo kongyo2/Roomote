@@ -8,6 +8,7 @@ import {
   DEFAULT_MANAGED_DEPLOYMENT_ACCESS,
 } from '@roomote/types';
 
+import { cn } from '@/lib/utils';
 import { preparePromptAttachments } from '@/lib/prompt-attachments';
 import { getTaskLaunchDisabledReason } from '@/lib/managed-access';
 import { useAuthorizedUser } from '@/hooks/useUser';
@@ -215,9 +216,11 @@ export function NewTaskForm({
   return (
     <div
       ref={promptContainerRef}
-      className={
-        animate ? 'animate-[enter-down_1s_1_100ms_backwards]' : undefined
-      }
+      className={cn(
+        // Painted above the character that looks out from behind the composer.
+        'relative',
+        animate && 'animate-[enter-down_1s_1_100ms_backwards]',
+      )}
     >
       <ComposerErrorDialog
         error={submitError ?? launcherError}

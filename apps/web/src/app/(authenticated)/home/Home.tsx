@@ -180,7 +180,9 @@ export function Home({
           <div
             ref={contentColumnRef}
             className={cn(
-              'flex flex-col gap-4 md:gap-3 justify-start grow flex-1 min-h-0 overflow-y-auto md:overflow-visible md:h-full md:justify-center transition-all duration-500',
+              // On phones this column scrolls and clips; the inset keeps room
+              // for the composer's focus edge and shadow.
+              '-mx-3 px-3 md:mx-0 md:px-0 flex flex-col gap-4 md:gap-3 justify-start grow flex-1 min-h-0 overflow-y-auto md:overflow-visible md:h-full md:justify-center transition-all duration-500',
               shouldDimMainForm && 'scale-90 blur-[3px] opacity-70',
             )}
           >
