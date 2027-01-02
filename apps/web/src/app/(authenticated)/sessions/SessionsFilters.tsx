@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -8,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useMediaQuery } from 'usehooks-ts';
 
 import { getSessionStatusLabel, SESSION_STATUSES } from '@roomote/types';
 
@@ -159,6 +161,9 @@ export function SessionsFilters({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const isNarrow = useMediaQuery('(max-width: 639px)', {
+    initializeWithValue: false,
+  });
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [showSearch, setShowSearch] = useState(Boolean(query));
   const [searchValue, setSearchValue] = useState(query);
@@ -212,6 +217,93 @@ export function SessionsFilters({
     })),
   ];
   const isSearchActive = showSearch;
+  // Below sm the field has a line of its own under the buttons. It moves in the
+  // DOM too, so that the focus order follows what is on screen.
+  const searchField = showSearch ? (
+    <form
+      key="search-field"
+      className="relative min-w-0 basis-full sm:basis-auto"
+      onSubmit={(event) => {
+        event.preventDefault();
+        updateNullableParam('q', searchValue.trim() || null);
+      }}
+    >
+      <Input
+        ref={searchInputRef}
+        name="q"
+        value={searchValue}
+        onChange={(event) => setSearchValue(event.target.value)}
+        aria-label="Search sessions"
+        placeholder="Search..."
+        className="h-8 w-full pr-9 sm:w-48"
+      />
+      {searchValue ? (
+        <Button
+          type="submit"
+          variant="bare"
+          size="icon"
+          aria-label="Submit session search"
+          title="Press Enter to search"
+          className="absolute top-0 right-0 size-8 text-muted-foreground"
+        >
+          <CornerDownLeftIcon />
+        </Button>
+      ) : null}
+    </form>
+  ) : null;
+  const searchControls = (
+    <Fragment key="search-controls">
+      <Button
+        variant="ghost"
+        size="sm"
+        className={cn('size-8', isSearchActive && 'selected-tab!')}
+        aria-label="Toggle session search"
+        aria-pressed={isSearchActive}
+        title="Search sessions"
+        onClick={() => {
+          if (showSearch) {
+            setShowSearch(false);
+            setSearchValue('');
+            if (searchParams.has('q')) updateNullableParam('q', null);
+            return;
+          }
+
+          setShowSearch(true);
+        }}
+      >
+        <Search />
+      </Button>
+      <div className="flex items-center rounded-lg border border-input p-0.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="List view"
+          aria-pressed={view === 'list'}
+          title="List view"
+          className={cn('rounded-r-none', view === 'list' && 'selected-tab!')}
+          onClick={() =>
+            updateParams((params) => {
+              params.delete('view');
+              if (params.get('status') === 'done') params.delete('status');
+            })
+          }
+        >
+          <List />
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Board view"
+          aria-pressed={view === 'board'}
+          title="Board view"
+          className={cn('rounded-l-none', view === 'board' && 'selected-tab!')}
+          onClick={() => updateParams((params) => params.set('view', 'board'))}
+        >
+          <Columns3 />
+        </Button>
+      </div>
+    </Fragment>
+  );
 
   return (
     <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
@@ -350,91 +442,9 @@ export function SessionsFilters({
             <SlidersHorizontal />
           </Button>
         </BasicTooltip>
-        {showSearch ? (
-          <form
-            className="relative order-last min-w-0 basis-full sm:order-none sm:basis-auto"
-            onSubmit={(event) => {
-              event.preventDefault();
-              updateNullableParam('q', searchValue.trim() || null);
-            }}
-          >
-            <Input
-              ref={searchInputRef}
-              name="q"
-              value={searchValue}
-              onChange={(event) => setSearchValue(event.target.value)}
-              aria-label="Search sessions"
-              placeholder="Search..."
-              className="h-8 w-full pr-9 sm:w-48"
-            />
-            {searchValue ? (
-              <Button
-                type="submit"
-                variant="bare"
-                size="icon"
-                aria-label="Submit session search"
-                title="Press Enter to search"
-                className="absolute top-0 right-0 size-8 text-muted-foreground"
-              >
-                <CornerDownLeftIcon />
-              </Button>
-            ) : null}
-          </form>
-        ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('size-8', isSearchActive && 'selected-tab!')}
-          aria-label="Toggle session search"
-          aria-pressed={isSearchActive}
-          title="Search sessions"
-          onClick={() => {
-            if (showSearch) {
-              setShowSearch(false);
-              setSearchValue('');
-              if (searchParams.has('q')) updateNullableParam('q', null);
-              return;
-            }
-
-            setShowSearch(true);
-          }}
-        >
-          <Search />
-        </Button>
-        <div className="flex items-center rounded-lg border border-input p-0.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="List view"
-            aria-pressed={view === 'list'}
-            title="List view"
-            className={cn('rounded-r-none', view === 'list' && 'selected-tab!')}
-            onClick={() =>
-              updateParams((params) => {
-                params.delete('view');
-                if (params.get('status') === 'done') params.delete('status');
-              })
-            }
-          >
-            <List />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Board view"
-            aria-pressed={view === 'board'}
-            title="Board view"
-            className={cn(
-              'rounded-l-none',
-              view === 'board' && 'selected-tab!',
-            )}
-            onClick={() =>
-              updateParams((params) => params.set('view', 'board'))
-            }
-          >
-            <Columns3 />
-          </Button>
-        </div>
+        {isNarrow
+          ? [searchControls, searchField]
+          : [searchField, searchControls]}
       </div>
     </div>
   );
