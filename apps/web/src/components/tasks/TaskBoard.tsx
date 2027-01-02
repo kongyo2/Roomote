@@ -72,7 +72,7 @@ function BoardTaskCard({ task }: { task: Task }) {
       <Link
         href={`/task/${task.id}`}
         aria-label={`Open task: ${stripMarkdown(stripHtmlTags(task.title))}`}
-        className="absolute inset-0 z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+        className="focus-inset absolute inset-0 z-10"
       />
       <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="truncate">Started by {actorName}</span>
@@ -161,7 +161,7 @@ function BoardTaskCard({ task }: { task: Task }) {
             </Tooltip>
           )}
           {hiddenPeopleCount > 0 && (
-            <span className="flex size-6 items-center justify-center rounded-full border border-border bg-muted text-[10px] font-medium ring-2 ring-card">
+            <span className="flex size-6 items-center justify-center rounded-full border border-border bg-muted text-[11px] font-medium ring-2 ring-card">
               +{hiddenPeopleCount}
             </span>
           )}
