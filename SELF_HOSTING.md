@@ -48,10 +48,13 @@ Update later with:
 sudo roomote upgrade
 ```
 
-The command takes a backup first, even if the newest build is already installed.
-Roomote is offline meanwhile, a few minutes or more depending on the amount of
-data, and running task containers are stopped, so let running tasks finish. To see
-whether there is a newer build, compare the one that the site names with yours:
+The command takes a backup first. Roomote is offline meanwhile, a few minutes or
+more depending on the amount of data, and running task containers are stopped, so
+let running tasks finish. If the registry does not have the images of the build,
+the command stops before the backup and changes nothing. If the newest build is
+already installed, it says so, but still takes the backup and installs that build
+again, which also repairs a deployment. To see first whether there is a newer
+build, compare the one that the site names with yours:
 
 ```sh
 curl -fsSL https://kongyo2.github.io/Roomote/latest-version

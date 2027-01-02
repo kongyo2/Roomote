@@ -502,6 +502,22 @@ pre_upgrade_backup() {
   log "Pre-upgrade backup written to $bundle"
 }
 
+# The backup takes Roomote offline, so a build without images has to be noticed
+# before it. Only a definite answer counts: where the registry cannot be asked
+# from here, the later pull by the Docker daemon may still work.
+require_published_images() {
+  local version="$1"
+  local image_registry image_namespace image answer
+  image_registry="$(read_env_value IMAGE_REGISTRY)"
+  image_namespace="$(read_env_value IMAGE_NAMESPACE)"
+  for image in roomote-app roomote-worker; do
+    image="${image_registry:-ghcr.io}/${image_namespace:-kongyo2}/$image:$version"
+    answer="$(docker manifest inspect "$image" 2>&1 >/dev/null)" ||
+      ! grep -qiE 'manifest unknown|name unknown|no such manifest|denied|unauthorized' <<<"$answer" ||
+      die "image $image is not available; nothing was changed and Roomote keeps running"
+  done
+}
+
 cleanup_upgrade() {
   # 0 when a signal ended the script, for example after a lost SSH session.
   local status="$?"
@@ -584,12 +600,15 @@ cmd_upgrade() {
 
   previous_version="$(read_env_value ROOMOTE_VERSION)"
   # Nothing here can tell which one is newer: the site can lag behind.
-  if [ "$version_given" = 'false' ] && [ -n "$previous_version" ] && [ "$previous_version" != "$version" ]; then
+  if [ "$version_given" = 'false' ] && [ "$previous_version" = "$version" ]; then
+    log "Already on the newest build, $version; installing it again, which also repairs the deployment"
+  elif [ "$version_given" = 'false' ] && [ -n "$previous_version" ]; then
     log "Moving from $previous_version to $version, which is named as the newest build"
   fi
   if [ "$skip_backup" = 'true' ]; then
     log "Skipping the pre-upgrade backup (--skip-backup)"
   else
+    require_published_images "$version"
     pre_upgrade_backup "$previous_version" "$backup_passphrase_arg"
   fi
 

@@ -1194,3 +1194,78 @@ test('upgrade and rollback of the host CLI follow the published builds', (t) => 
     assert.equal(readFileSync(envFile, 'utf8'), before);
   }
 });
+
+test('an upgrade looks for its images before the backup stops anything', (t) => {
+  const host = fakeHost(t);
+  const installRoot = resolve(host.workDir, 'install');
+  const dockerLog = resolve(host.workDir, 'docker.log');
+  mkdirSync(installRoot);
+  const files = {
+    '.env': `ROOMOTE_REPO=${distributionRepository}\nROOMOTE_VERSION=develop-11111111\nROOMOTE_APP_DOMAIN=roomote.example.com\n`,
+    'docker-compose.prod.yml': 'original\n',
+  };
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(resolve(installRoot, name), content);
+  }
+  // The backup's first step fails, which is enough to see that it began.
+  host.addCommand(
+    'docker',
+    `#!/bin/sh
+echo "$*" >>'${dockerLog}'
+case "$*" in
+  "manifest inspect ghcr.io/${distributionNamespace}/$MISSING") echo "$ANSWER" >&2; exit 1 ;;
+  'manifest inspect '*) exit 0 ;;
+esac
+exit 1
+`,
+  );
+  const upgrade = (version, missing = '', answer = '') => {
+    writeFileSync(dockerLog, '');
+    const result = host.run([resolve(deployRoot, 'host/roomote'), 'upgrade'], {
+      ROOMOTE_TEST_MODE: 'true',
+      ROOMOTE_INSTALL_ROOT: installRoot,
+      LATEST_VERSION: version,
+      available: [`${distributionSite}/latest-version`],
+      MISSING: missing,
+      ANSWER: answer,
+    });
+    assert.notEqual(result.status, 0);
+    for (const [name, content] of Object.entries(files)) {
+      assert.equal(readFileSync(resolve(installRoot, name), 'utf8'), content);
+    }
+    return {
+      ...result,
+      others: readFileSync(dockerLog, 'utf8')
+        .split('\n')
+        .filter((line) => line && !line.startsWith('manifest inspect ')),
+    };
+  };
+
+  for (const [name, answer] of [
+    ['roomote-app', 'manifest unknown'],
+    ['roomote-worker', 'no such manifest: ghcr.io/x'],
+  ]) {
+    const image = `${name}:develop-22222222`;
+    const missing = upgrade('develop-22222222', image, answer);
+    assert.ok(
+      missing.stderr.includes(`${image} is not available; nothing was changed`),
+      missing.stderr,
+    );
+    assert.deepEqual(missing.others, []);
+    assert.equal(existsSync(resolve(installRoot, 'backups')), false);
+  }
+
+  // No answer is not a missing image: the daemon can have another connection.
+  const offline = upgrade(
+    'develop-22222222',
+    'roomote-app:develop-22222222',
+    'dial tcp: i/o timeout',
+  );
+  assert.match(offline.stdout, /Creating a pre-upgrade backup/);
+  assert.notDeepEqual(offline.others, []);
+
+  const same = upgrade('develop-11111111');
+  assert.match(same.stdout, /Already on the newest build, develop-11111111;/);
+  assert.doesNotMatch(same.stdout, /Moving from/);
+  assert.match(same.stdout, /Creating a pre-upgrade backup/);
+});
