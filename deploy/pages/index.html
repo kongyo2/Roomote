@@ -29,7 +29,11 @@
       fails. Data, secrets and domain stay in place.
     </p>
     <pre><code>curl -fsSL @SITE_URL@/migrate.sh | sudo bash</code></pre>
-    <p>Return to the version you came from, keeping the data written since then:</p>
+    <p>
+      Return to the version you came from, keeping the data written since then. This is refused if
+      the database has been migrated since; <code>--check</code> warns before the switch when the new
+      build does that:
+    </p>
     <pre><code>curl -fsSL @SITE_URL@/migrate.sh | sudo bash -s -- --back</code></pre>
     <p>
       Deployments built from a git checkout use

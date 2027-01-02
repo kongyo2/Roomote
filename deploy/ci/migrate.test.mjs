@@ -423,6 +423,7 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   assert.ok(order[1] > firstStop && order[2] > order[1], log);
   assert.ok(order[4] > log.lastIndexOf('db-migrate'), log);
   const names = readdirSync(host.backups).sort();
+  assert.match(result.stdout, /Go back +curl .* -- --back\n/);
   assert.equal(names.length, 3);
   assert.match(names[0], /^before-switch-.*\.roomote$/);
   assert.equal(names[1], `${names[0]}.passphrase`);
@@ -475,6 +476,49 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   assert.notEqual(second.status, 0);
   assert.match(second.stderr, /no earlier switch is recorded/);
   assert.equal(host.snapshot(), before);
+});
+
+test('a target that migrates the database says that --back will be refused', (t) => {
+  const host = createHost(t);
+  const equal = host.run(['--check']);
+  assert.doesNotMatch(equal.output, /database migrations|--back/);
+
+  const added = '1800000000000';
+  write(
+    resolve(host.web, 'fork', forkVersion, journalFile),
+    journal.replace(
+      '"tag": "0001_b" }',
+      `"tag": "0001_b" },\n    { "idx": 2,\n      "when": ${added},\n      "tag": "0002_c" }`,
+    ),
+  );
+  const check = host.run(['--check']);
+  assert.equal(check.status, 0, check.output);
+  assert.match(check.stderr, /uses database migrations that v1\.25\.3/);
+  assert.match(check.stderr, /--back will be refused/);
+
+  const early = host.run(['--yes'], { FAIL_DUMP: '1' });
+  assert.doesNotMatch(early.stderr, /may already have applied/);
+  const failed = host.run(['--yes'], { FAIL_UP: '1' });
+  assert.match(
+    failed.stderr,
+    /v1\.25\.3 is running again[^]*may already have applied its new database/,
+  );
+
+  // The failed attempt has migrated the database already.
+  const env = { APPLIED: added };
+  const result = host.run(['--yes'], env);
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.stderr, /--back will be refused/);
+  assert.match(result.stdout, /Go back +This build has a newer database/);
+  assert.doesNotMatch(result.stdout, /--back$/m);
+
+  const before = host.snapshot();
+  const refused = host.run(['--back', '--yes'], env);
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /database is newer/);
+  assert.equal(host.snapshot(), before);
+  const back = host.run(['--back', '--yes', '--allow-newer-schema'], env);
+  assert.equal(back.status, 0, back.output);
 });
 
 test('the documented pipe works on a terminal with an old Compose', (t) => {

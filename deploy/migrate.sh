@@ -384,7 +384,7 @@ fi
   die "no published build of $repo was found (got '${version:0:40}'); pass --version with a v* or develop-<8 hex digits> tag"
 
 stage="$(mktemp -d "$root/backups/.switch-staging.XXXXXX")"
-saved=''
+saved='' schema_note=''
 finish() {
   local status="$?"
   trap '' HUP INT TERM PIPE # see recover
@@ -408,6 +408,7 @@ finish() {
     else
       explain_failed_recovery "$saved" "$?"
     fi
+    [ -z "$schema_note" ] || warn "$schema_note"
   fi
   exit "$status"
 }
@@ -515,6 +516,16 @@ known="$(sed -n 's/^ *"when": *\([0-9]*\),*$/\1/p' "$files/packages/db/drizzle/m
 if ! grep -qx "$applied" <<<"$known" && [ "$allow_newer_schema" = 'false' ]; then
   die "the database is newer than $repo $version. Nothing was changed. Choose a newer build, or restore a backup taken on the old release. If the target is exactly one release older, --allow-newer-schema continues."
 fi
+# The same check will stand in the way of --back when this switch adds migrations,
+# or when an earlier attempt, which failed later on, has already added them.
+newer_schema='false'
+if [ -n "$(awk -v applied="$applied" '$1 > applied' <<<"$known")" ]; then
+  newer_schema='true'
+elif [[ "$old_version" =~ $version_pattern ]] &&
+  download "$(site_for_repo "$old_repo")" "$old_repo" "$old_version" packages/db/drizzle/meta/_journal.json "$stage/published" &&
+  ! grep -qE "\"when\": *$applied,*\$" "$stage/published"; then
+  newer_schema='true'
+fi
 
 volume_mb() { # <service> <container path>
   local container source size
@@ -608,6 +619,8 @@ case "$old_worker_image" in
 esac
 [[ "$old_version" =~ $version_pattern ]] ||
   warn "$old_version is not a fixed release tag, so --back cannot return to it; only the backup can"
+[ "$back" = 'true' ] || [ "$newer_schema" = 'false' ] ||
+  warn "$repo $version uses database migrations that $old_version does not know. After the switch, --back will be refused, and only a backup from before it leads back, without the data written since. If $old_version is exactly one release older, --back --allow-newer-schema works as well."
 # Best effort: point out hand edits, which the switch does not carry over.
 for file in "$compose_file" "$caddy_file"; do
   path='deploy/compose/docker-compose.prod.yml'
@@ -681,6 +694,8 @@ log "Switching to $repo $version$([ "$skip_backup" = 'true' ] || echo '; the upg
 set_env_value ROOMOTE_REPO "$repo"
 set_env_value IMAGE_REGISTRY "$registry"
 set_env_value IMAGE_NAMESPACE "$namespace"
+[ "$newer_schema" = 'false' ] ||
+  schema_note="$version may already have applied its new database migrations, which $old_version does not know. Unless $old_version is exactly one release older, run the switch again once the cause is fixed, or return to a backup from before it."
 # The target's own CLI refreshes the files, migrates the database before it
 # replaces a service, and waits until the new services are healthy.
 ROOMOTE_FETCH_BASE="file://$stage/site" run_cli "$target_cli" upgrade "$version" --skip-backup
@@ -701,7 +716,17 @@ saved=''
 printf '\nRoomote now runs %s %s at https://%s\n\n' "$repo" "$version" "$(read_env_value ROOMOTE_APP_DOMAIN)"
 if [ "$back" = 'false' ]; then
   printf '  Update later   sudo roomote upgrade\n'
-  printf '  Go back        curl -fsSL %s/migrate.sh | sudo bash -s -- --back\n' "$(site_for_repo "$default_repo")"
+  go_back="curl -fsSL $(site_for_repo "$default_repo")/migrate.sh | sudo bash -s -- --back"
+  if [ "$newer_schema" = 'false' ]; then
+    printf '  Go back        %s\n' "$go_back"
+  else
+    cat <<EOF
+  Go back        This build has a newer database schema. Only if $old_version is exactly
+                 one release older:
+                 $go_back --allow-newer-schema
+                 Otherwise only a backup from before the switch leads back.
+EOF
+  fi
 fi
 if [ "$skip_backup" = 'false' ]; then
   cat <<EOF
