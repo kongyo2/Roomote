@@ -468,7 +468,9 @@ Admins can turn on **Fallback config** in **Settings > Models** and build an
 ordered list of up to five enabled fallback models for each role, each with its
 own reasoning level. Fallbacks must differ from that role's effective default and
 from each other. Mapping presets change only the **Default** rows; they do not
-replace saved fallbacks.
+replace saved fallbacks. An entry is removed, and the ones after it move up, when
+its model becomes that role's default (including through a preset), is disabled,
+or loses its provider.
 
 When the active model fails, Roomote moves to the next model in the list. After
 the last entry it continues from the top, so a task that is already on a
@@ -499,10 +501,11 @@ originating thread.
 
 Fallbacks cover task coding and review models, visual, explore, and advisor
 subagents, session orchestration, and Roomote's helper calls for titles,
-summaries, and routing. Helper calls make one attempt per fallback. OpenCode's
-private helper calls inside a task sandbox, such as OpenCode-generated session
-titles, are not observable to Roomote and cannot trigger fallback. This error
-fallback is separate from **Same as coding model**, which only makes a role
+summaries, and routing. Audio transcription and video description use the audio
+and video model's list. Helper and media calls make one attempt per fallback.
+OpenCode's private helper calls inside a task sandbox, such as OpenCode-generated
+session titles, are not observable to Roomote and cannot trigger fallback. This
+error fallback is separate from **Same as coding model**, which only makes a role
 inherit the coding model before a request starts.
 
 ### Coding model routing rules
