@@ -35,6 +35,7 @@ import {
   type ModelFallbackEntry,
   type ModelFallbackTrigger,
   type TaskModelRole,
+  type TerminalProviderError,
 } from '@roomote/types';
 import { redactSecrets } from '@roomote/communication/redact-secrets';
 import type {
@@ -165,6 +166,8 @@ interface OpenCodeServerHarnessOptions {
     role: TaskModelRole,
     activeModelId: string,
   ) => ModelFallbackEntry | null;
+  /** Lists the models a role used in the current request, active one last. */
+  getTriedModels?: (role: TaskModelRole, activeModelId: string) => string[];
   eventStreamReadyTimeoutMs?: number;
   executeToolProgressInitialDelayMs?: number;
   executeToolProgressIntervalMs?: number;
@@ -1681,6 +1684,9 @@ export class OpenCodeServerHarness
   private readonly resolveNextFallback: NonNullable<
     OpenCodeServerHarnessOptions['resolveNextFallback']
   >;
+  private readonly getTriedModels: NonNullable<
+    OpenCodeServerHarnessOptions['getTriedModels']
+  >;
   private readonly beforeQueuedPrompt:
     | OpenCodeServerHarnessOptions['beforeQueuedPrompt']
     | undefined;
@@ -1862,6 +1868,7 @@ export class OpenCodeServerHarness
     this.fallbackRole = options.fallbackRole;
     this.agentFallbacks = options.agentFallbacks ?? {};
     this.resolveNextFallback = options.resolveNextFallback ?? (() => null);
+    this.getTriedModels = options.getTriedModels ?? (() => []);
     this.onSafetyStop = options.onSafetyStop;
     this.safetyTimer = setInterval(() => {
       for (const watchdog of this.activeSubagentWatchdogs.values()) {
@@ -4874,6 +4881,17 @@ export class OpenCodeServerHarness
             this.resolveProviderDisplayName(sessionId),
           )
         : formatOpenCodeSessionErrorText(error);
+      // The models stay out of the error text: chat surfaces drop error text
+      // that is long or spans lines. Read them before the turn is aborted,
+      // which clears them.
+      const modelsTried =
+        this.fallbackRole && this.activeModelId
+          ? this.getTriedModels(this.fallbackRole, this.activeModelId)
+          : [];
+      const terminalError: TerminalProviderError = {
+        errorSummary: errorText,
+        ...(modelsTried.length > 1 ? { modelsTried } : {}),
+      };
 
       this.logger.error(
         `OpenCode session error sessionId=${sessionId}: ${JSON.stringify(error ?? {})}`,
@@ -4882,14 +4900,10 @@ export class OpenCodeServerHarness
         sessionId,
         text: errorText,
         metadata: {
-          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: {
-            errorSummary: errorText,
-          },
+          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: terminalError,
         },
         payload: {
-          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: {
-            errorSummary: errorText,
-          },
+          [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: terminalError,
         },
       });
       // Pair the transcript message with a semantic error event so the harness

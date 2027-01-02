@@ -136,6 +136,7 @@ interface FallbackStartOptions {
     role: TaskModelRole,
     activeModelId: string,
   ) => ModelFallbackEntry | null;
+  getTriedModels: (role: TaskModelRole, activeModelId: string) => string[];
 }
 
 /** Runs the real harness factory and plays the worker's part of a switch. */
@@ -788,8 +789,14 @@ describe('createHarness', () => {
           `Models tried: ${MODEL_A}, ${MODEL_B}, ${MODEL_C}.`,
         ),
       );
+      expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([
+        MODEL_A,
+        MODEL_B,
+        MODEL_C,
+      ]);
 
       task.endTurn(TaskEventName.TaskAborted);
+      expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([MODEL_C]);
       expect(task.next('coding', MODEL_C)).toBe(MODEL_B);
     });
 
@@ -859,6 +866,7 @@ describe('createHarness', () => {
 
       expect(task.start().activeModelId).toBe(MODEL_A);
       expect(task.next('coding', MODEL_A)).toBe(MODEL_C);
+      expect(task.start().getTriedModels('coding', MODEL_A)).toEqual([MODEL_A]);
     });
 
     it('moves a subagent through its own list', async () => {

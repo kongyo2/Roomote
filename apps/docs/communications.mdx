@@ -109,8 +109,10 @@ linked, Roomote can attribute a task to the right user, respect access rules,
 and continue the right thread when someone replies later.
 
 When a task or session switches to a configured model fallback, Roomote posts one
-notice to the originating Slack, Teams, Telegram, Discord, or email thread. The
-switch also remains visible in the dashboard transcript.
+notice per switch to the originating Slack, Teams, Telegram, Discord, or email
+thread. Each switch also remains visible in the dashboard transcript. When every
+configured fallback of a task fails, the error in the thread names the models
+that were tried.
 
 If someone asks Roomote to do work from chat before their account is linked,
 Roomote prompts them to link the account. Slack resumes the original request

@@ -266,6 +266,8 @@ export async function createHarness({
           }
         : {}),
       resolveNextFallback,
+      getTriedModels: (role: TaskModelRole, activeModelId: string) =>
+        fallbackTracker.tried(role, activeModelId),
       ...(Object.keys(agentFallbacks).length > 0 ? { agentFallbacks } : {}),
     };
 

@@ -1,4 +1,5 @@
 import { redactSecrets } from '@roomote/communication/redact-secrets';
+import { formatTriedModelsText } from '@roomote/types';
 
 const CHANNEL_PROVIDER_ERROR_MAX_CHARS = 300;
 const CHANNEL_PROVIDER_ERROR_PATTERN =
@@ -31,6 +32,24 @@ export function formatChannelProviderError(
   }
 
   return redactSecrets(message);
+}
+
+/**
+ * Name the tried models after an error that may already be shown. The list is
+ * left out rather than the error when it is not safe to echo.
+ */
+export function appendTriedModels(
+  error: string,
+  modelsTried: readonly string[] = [],
+): string {
+  const text = formatTriedModelsText(modelsTried);
+
+  if (!text || UNSAFE_CHANNEL_ERROR_PATTERN.test(text)) {
+    return error;
+  }
+
+  const sentence = /[.!?]$/.test(error) ? error : `${error}.`;
+  return `${sentence} ${redactSecrets(text)}`;
 }
 
 export function escapeSlackMrkdwnText(text: string): string {

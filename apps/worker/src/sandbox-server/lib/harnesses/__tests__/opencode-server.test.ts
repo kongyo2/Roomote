@@ -150,6 +150,7 @@ function createHarness(
       | 'activeModelId'
       | 'agentFallbacks'
       | 'resolveNextFallback'
+      | 'getTriedModels'
     >;
   } = {},
 ) {
@@ -7832,6 +7833,82 @@ describe('OpenCodeServerHarness model fallback', () => {
       harness.dispose();
     }
   });
+
+  it.each([
+    {
+      tried: [MODEL_A, MODEL_B],
+      expected: { modelsTried: [MODEL_A, MODEL_B] },
+    },
+    { tried: [MODEL_B], expected: {} },
+  ])(
+    'names the tried models beside the unchanged error text ($tried.length)',
+    async ({ tried, expected }) => {
+      const taskEvents: TaskEvent[] = [];
+      const envelopes: AcpPersistedEnvelope[] = [];
+      // The end of the turn clears the list, as the task's tracker does.
+      const getTriedModels = vi.fn(() =>
+        taskEvents.some(
+          (event) => event.eventName === TaskEventName.TaskAborted,
+        )
+          ? []
+          : tried,
+      );
+      const { client, harness } = createHarness(undefined, {
+        fallback: {
+          fallbackRole: 'coding',
+          activeModelId: MODEL_B,
+          resolveNextFallback: () => null,
+          getTriedModels,
+        },
+      });
+      harness.subscribe((event) => taskEvents.push(event));
+      harness.subscribeRuntimePersistedEnvelope((envelope) =>
+        envelopes.push(envelope),
+      );
+
+      try {
+        await connectHarness(harness, client);
+        harness.sendCommand({
+          commandName: TaskCommandName.StartNewTask,
+          data: { text: 'Do work.', visibleInTranscript: true },
+        });
+        await vi.waitFor(() => {
+          expect(client.promptAsync).toHaveBeenCalledTimes(1);
+        });
+        await client.emit({
+          type: 'session.error',
+          properties: { sessionID: 'ses_1', error: REJECTED_KEY_ERROR },
+        });
+
+        const text = 'The provider returned an error: Invalid API key';
+        const envelope = envelopes.find(
+          ({ payload }) => payload[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY],
+        );
+        const terminalError = { errorSummary: text, ...expected };
+        expect(getTriedModels).toHaveBeenCalledWith('coding', MODEL_B);
+        expect(envelope?.payload[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]).toEqual(
+          terminalError,
+        );
+        expect(
+          envelope?.metadata?.[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY],
+        ).toEqual(terminalError);
+        expect(envelope?.payload.text).toBe(text);
+        expect(taskEvents).toContainEqual({
+          eventName: TaskEventName.Message,
+          payload: [
+            expect.objectContaining({
+              message: expect.objectContaining({
+                say: 'terminal_provider_error',
+                text,
+              }),
+            }),
+          ],
+        });
+      } finally {
+        harness.dispose();
+      }
+    },
+  );
 
   it('does not ask for a fallback when the error does not trigger one', async () => {
     const resolveNextFallback = vi.fn(() => ({

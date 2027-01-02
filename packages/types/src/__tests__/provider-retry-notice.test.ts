@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { MAX_MODEL_FALLBACKS_PER_ROLE } from '../model-fallbacks';
 import {
   getModelFallbackNoticeFromMessageData,
   PROVIDER_RETRY_NOTICE_PAYLOAD_KEY,
@@ -89,6 +90,31 @@ describe('terminal provider errors', () => {
     ).toEqual({
       errorSummary: 'The provider returned an error: API key is invalid.',
     });
+  });
+
+  it('reads the models tried and drops unusable entries', () => {
+    expect(
+      parseTerminalProviderError({
+        errorSummary: 'Failed.',
+        modelsTried: [' openai/a ', '', 7, null, 'anthropic/b'],
+      }),
+    ).toEqual({
+      errorSummary: 'Failed.',
+      modelsTried: ['openai/a', 'anthropic/b'],
+    });
+    for (const modelsTried of [undefined, 'openai/a', [], [' ']]) {
+      expect(
+        parseTerminalProviderError({ errorSummary: 'Failed.', modelsTried }),
+      ).toEqual({ errorSummary: 'Failed.' });
+    }
+  });
+
+  it('limits the models tried to one role list and its starting model', () => {
+    const modelsTried = Array.from({ length: 20 }, (_, i) => `openai/${i}`);
+    expect(
+      parseTerminalProviderError({ errorSummary: 'Failed.', modelsTried })
+        ?.modelsTried,
+    ).toEqual(modelsTried.slice(0, MAX_MODEL_FALLBACKS_PER_ROLE + 1));
   });
 
   it('rejects terminal errors without a usable summary', () => {

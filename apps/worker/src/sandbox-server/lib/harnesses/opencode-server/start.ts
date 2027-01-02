@@ -57,6 +57,8 @@ interface StartOpenCodeServerHarnessOptions {
     role: TaskModelRole,
     activeModelId: string,
   ) => ModelFallbackEntry | null;
+  /** Lists the models a role used in the current request, active one last. */
+  getTriedModels?: (role: TaskModelRole, activeModelId: string) => string[];
   developerInstructionsContent?: string;
   /**
    * Invoked when the OpenCode server subprocess exits while the task was not
@@ -178,6 +180,7 @@ export async function startOpenCodeServerHarness({
   activeModelId,
   agentFallbacks,
   resolveNextFallback,
+  getTriedModels,
   developerInstructionsContent,
   onUnexpectedExit,
   onDiagnostic,
@@ -372,6 +375,7 @@ export async function startOpenCodeServerHarness({
       activeModelId,
       agentFallbacks,
       resolveNextFallback,
+      getTriedModels,
       onSafetyStop: async (reason, details) => {
         const runId = Number(
           runtimeEnv.ROOMOTE_TASK_RUN_ID ?? process.env.ROOMOTE_TASK_RUN_ID,

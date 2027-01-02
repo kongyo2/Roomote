@@ -1,7 +1,10 @@
 import { asBoolean, asFiniteNumber, asRecord, asString } from './primitives';
 import { isReasoningEffort, type ReasoningEffort } from './task-runs';
 import { TASK_MODEL_ROLES, type TaskModelRole } from './model-provider-config';
-import type { ModelFallbackTrigger } from './model-fallbacks';
+import {
+  MAX_MODEL_FALLBACKS_PER_ROLE,
+  type ModelFallbackTrigger,
+} from './model-fallbacks';
 
 export const PROVIDER_RETRY_NOTICE_PAYLOAD_KEY = 'providerRetryNotice' as const;
 export const TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY =
@@ -66,6 +69,8 @@ export function getModelFallbackNoticeFromMessageData(
 export type TerminalProviderError = {
   /** Short redacted provider error safe to display in the task transcript. */
   errorSummary: string;
+  /** Models used in order, ending with the failed one. Set after a fallback. */
+  modelsTried?: string[];
 };
 
 export type ProviderRetryNoticeKind =
@@ -159,13 +164,29 @@ export function getProviderRetryNoticeFromMessageData(
   return parseProviderRetryNotice(data[PROVIDER_RETRY_NOTICE_PAYLOAD_KEY]);
 }
 
+function parseModelsTried(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .flatMap((modelId) => asString(modelId)?.trim() || [])
+    .slice(0, MAX_MODEL_FALLBACKS_PER_ROLE + 1);
+}
+
 export function parseTerminalProviderError(
   value: unknown,
 ): TerminalProviderError | null {
   const record = asRecord(value);
   const errorSummary = asString(record?.errorSummary)?.trim();
 
-  return errorSummary ? { errorSummary } : null;
+  if (!errorSummary) {
+    return null;
+  }
+
+  const modelsTried = parseModelsTried(record?.modelsTried);
+
+  return {
+    errorSummary,
+    ...(modelsTried.length > 0 ? { modelsTried } : {}),
+  };
 }
 
 export function getTerminalProviderErrorFromMessageData(

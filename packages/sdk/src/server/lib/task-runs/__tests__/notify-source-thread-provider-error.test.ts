@@ -102,6 +102,18 @@ vi.mock('../../telegram-communication', () => ({
   ) => mockCreateTelegramProvider(...args),
 }));
 
+const mockAgentMailPostMessage = vi.fn().mockResolvedValue({
+  provider: 'agentmail',
+  channelId: 'inbox-1',
+  messageId: 'message-1',
+});
+
+vi.mock('../../agentmail-communication', () => ({
+  createAgentMailCommunicationProviderFromRuntimeCredentials: async () => ({
+    postMessage: mockAgentMailPostMessage,
+  }),
+}));
+
 const mockResolveSlackTaskRunRouting = vi.fn();
 
 vi.mock('../slack-task-run-routing', () => ({
@@ -178,15 +190,22 @@ function makeEnvelope({
   errorSummary = PROVIDER_ERROR,
   ts = 1_700_000_000_000,
   location = 'metadata',
+  modelsTried,
 }: {
   errorSummary?: string | null;
   ts?: number;
   location?: 'metadata' | 'payload' | 'none';
+  modelsTried?: string[];
 } = {}) {
   const detail =
     errorSummary === null
       ? undefined
-      : { terminalProviderError: { errorSummary } };
+      : {
+          terminalProviderError: {
+            errorSummary,
+            ...(modelsTried ? { modelsTried } : {}),
+          },
+        };
 
   return {
     ts,
@@ -318,6 +337,123 @@ describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
       });
     },
   );
+
+  describe('when a fallback was used', () => {
+    const MODELS = ['openai/gpt-5.4', 'anthropic/claude-sonnet-4'];
+    const MODELS_TEXT =
+      'Models tried: openai/gpt-5.4, anthropic/claude-sonnet-4.';
+    const slackRun = () =>
+      makeRun(
+        { payloadKind: TaskPayloadKind.SlackAppMention },
+        { slackChannelId: 'C123', slackThreadTs: '111.222' },
+      );
+    const agentMailRun = () =>
+      makeRun({
+        payload: payload({
+          communicationProvider: 'agentmail',
+          communicationChannelId: 'inbox-1',
+          communicationThreadId: 'thread-1',
+        }),
+      });
+
+    it.each([
+      ['Slack', slackRun, mockSlackPostMessage],
+      [
+        'Discord',
+        () => makeRun({ payload: discordPayload }),
+        mockDiscordPostMessage,
+      ],
+      ['Teams', () => makeRun({ payload: teamsPayload }), mockTeamsPostMessage],
+      [
+        'Telegram',
+        () => makeRun({ payload: telegramPayload }),
+        mockTelegramPostMessage,
+      ],
+      ['email', agentMailRun, mockAgentMailPostMessage],
+    ])(
+      'names the tried models on the error line in %s',
+      async (_name, run, post) => {
+        mockFindFirstRun.mockResolvedValue(run());
+
+        await notify(makeEnvelope({ modelsTried: MODELS }));
+
+        expect(post).toHaveBeenCalledTimes(1);
+        expect(post.mock.calls[0]?.[0].text).toContain(
+          `${PROVIDER_ERROR} ${MODELS_TEXT}`,
+        );
+      },
+    );
+
+    it('delivers an error at the length limit together with the models', async () => {
+      const prefix = 'The provider returned an error: ';
+      const errorSummary = prefix.padEnd(300, 'x ').trim();
+      mockFindFirstRun.mockResolvedValue(slackRun());
+
+      await notify(makeEnvelope({ errorSummary, modelsTried: MODELS }));
+
+      expect(mockSlackPostMessage.mock.calls[0]?.[0].text).toBe(
+        `:warning: ${errorSummary}. ${MODELS_TEXT}`,
+      );
+    });
+
+    it('keeps the text unchanged for a single model', async () => {
+      mockFindFirstRun.mockResolvedValue(slackRun());
+
+      await notify(makeEnvelope({ modelsTried: MODELS.slice(0, 1) }));
+
+      expect(mockSlackPostMessage.mock.calls[0]?.[0].text).toBe(
+        `:warning: ${PROVIDER_ERROR}`,
+      );
+    });
+
+    it.each(['openai/x\n<!channel>', 'openai/https://attacker.example'])(
+      'still reports the error without an unsafe model list (%j)',
+      async (model) => {
+        mockFindFirstRun.mockResolvedValue(slackRun());
+
+        await notify(makeEnvelope({ modelsTried: ['openai/a', model] }));
+
+        expect(mockSlackPostMessage.mock.calls[0]?.[0].text).toBe(
+          `:warning: ${PROVIDER_ERROR}`,
+        );
+      },
+    );
+
+    it('does not report models for an error that is unsafe to echo', async () => {
+      mockFindFirstRun.mockResolvedValue(slackRun());
+
+      await notify(
+        makeEnvelope({ errorSummary: 'spawn timeout', modelsTried: MODELS }),
+      );
+
+      expect(mockSlackPostMessage).not.toHaveBeenCalled();
+    });
+
+    it('tells the owning Session which models were tried', async () => {
+      mockFindFirstRun.mockResolvedValue(
+        makeRun({
+          payload: payload({
+            fastAgentParent: {
+              sessionId: '11111111-1111-4111-8111-111111111111',
+              conversation: {
+                surface: 'web',
+                workspaceId: 'web',
+                conversationId: 'parent',
+              },
+            },
+          }),
+        }),
+      );
+
+      await notify(
+        makeEnvelope({ errorSummary: 'Invalid key', modelsTried: MODELS }),
+      );
+
+      expect(mockEnqueueParentEvent.mock.calls[0]?.[0].event.error).toBe(
+        `Invalid key. ${MODELS_TEXT}`,
+      );
+    });
+  });
 
   it('leaves the Slack started message and its Cancel button alone', async () => {
     mockFindFirstRun.mockResolvedValue(

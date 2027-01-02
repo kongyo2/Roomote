@@ -1,4 +1,7 @@
-import { getTerminalProviderErrorFromMessageData } from '@roomote/types';
+import {
+  formatTriedModelsText,
+  getTerminalProviderErrorFromMessageData,
+} from '@roomote/types';
 
 import { AlertTriangle } from '@/components/system';
 
@@ -12,6 +15,8 @@ export function TerminalProviderErrorMessage({
   if (!error) {
     return null;
   }
+
+  const modelsTried = formatTriedModelsText(error.modelsTried ?? []);
 
   return (
     <div
@@ -29,6 +34,14 @@ export function TerminalProviderErrorMessage({
       >
         {error.errorSummary}
       </p>
+      {modelsTried ? (
+        <p
+          className="ml-5 text-muted-foreground wrap-break-word"
+          data-testid="terminal-provider-error-models"
+        >
+          {modelsTried}
+        </p>
+      ) : null}
     </div>
   );
 }
