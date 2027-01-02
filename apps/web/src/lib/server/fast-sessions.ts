@@ -21,6 +21,7 @@ import {
   fastAgentParentEvents,
   gt,
   llmUsageEvents,
+  lte,
   inArray,
   isNull,
   or,
@@ -689,6 +690,49 @@ async function getFastSessionQueuedMessages(
   });
 }
 
+/**
+ * When the turn that holds the responding lease was admitted, in epoch
+ * milliseconds, or null when nothing proves that a turn is running or waiting
+ * for its scheduled retry. The lease alone is no proof: it can outlive a turn
+ * whose process died. A turn nobody typed has no visible row either, so the
+ * page cannot tell that it is pending from the transcript.
+ */
+export async function getFastSessionPendingTurnSince(
+  sessionId: string,
+): Promise<number | null> {
+  const now = new Date();
+  const [row] = await db
+    .select({ createdAt: fastAgentParentEvents.createdAt })
+    .from(fastAgentParentEvents)
+    .innerJoin(
+      sessions,
+      eq(sessions.fastConversationId, fastAgentParentEvents.conversationId),
+    )
+    .where(
+      and(
+        eq(fastAgentParentEvents.conversationId, sessionId),
+        gt(sessions.respondingUntil, now),
+        isNull(fastAgentParentEvents.deliveredAt),
+        isNull(fastAgentParentEvents.discardedAt),
+        or(
+          eq(fastAgentParentEvents.admission, 'inline'),
+          // The queue worker delivers its own rows without a claim.
+          and(
+            gt(fastAgentParentEvents.attempts, 0),
+            or(
+              isNull(fastAgentParentEvents.retryAt),
+              lte(fastAgentParentEvents.retryAt, now),
+            ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(fastAgentParentEvents.createdAt))
+    .limit(1);
+
+  return row?.createdAt.getTime() ?? null;
+}
+
 export async function hasFastSessionQueuedMessages(
   sessionId: string,
 ): Promise<boolean> {
@@ -1133,6 +1177,7 @@ export async function getFastSessionById(
   );
   const messages = transcriptPage.messages;
   const queuedMessages = await getFastSessionQueuedMessages(session.id);
+  const pendingTurnSince = await getFastSessionPendingTurnSince(session.id);
 
   // Fast usage events carry the OpenCode session id; a conversation can span
   // several (cold rebuilds), so sum across every session id the transcript
@@ -1162,6 +1207,7 @@ export async function getFastSessionById(
     ...session,
     messages,
     queuedMessages,
+    pendingTurnSince,
     hasOlderMessages: transcriptPage.nextCursor !== null,
     messagesCursor: transcriptPage.nextCursor,
     initialStreamCursor: Number(session.initialStreamCursorMs),

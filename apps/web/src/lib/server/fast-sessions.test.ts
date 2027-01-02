@@ -42,6 +42,7 @@ import {
   getFastSessionTasks,
   FAST_SESSION_TRANSCRIPT_PAGE_SIZE,
   getFastSessionMessagesSince,
+  getFastSessionPendingTurnSince,
   getFastSessionDisplayTitle,
   getFastSessionSuggestableMessages,
   releaseFastSessionQueuedMessageSteerReservation,
@@ -527,6 +528,70 @@ describe('Session queries', () => {
       });
     },
   );
+
+  it('reports a pending turn only while it can hold the responding lease', async () => {
+    const owner = await userFactory.create();
+    const conversation = await createFastSession({
+      userId: owner.id,
+      conversationId: 'pending-turn',
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+      surface: 'web',
+    });
+    const unified = await ensureSessionForFastConversation(db, conversation.id);
+    const later = new Date(Date.now() + 60_000);
+    const setLease = (respondingUntil: Date | null) =>
+      db
+        .update(sessions)
+        .set({ respondingUntil })
+        .where(eq(sessions.id, unified.id));
+    const createdAt = new Date('2026-01-02T00:00:00.000Z');
+    const [row] = await db
+      .insert(fastAgentParentEvents)
+      .values({
+        conversationId: conversation.id,
+        eventKey: `pending-turn-${conversation.id}`,
+        parent: {
+          sessionId: conversation.id,
+          conversation: {
+            surface: 'web',
+            workspaceId: owner.id,
+            conversationId: conversation.conversationId,
+          },
+        },
+        event: { type: 'human_follow_up' },
+        createdAt,
+      })
+      .returning({ id: fastAgentParentEvents.id });
+    const setRow = (
+      values: Partial<typeof fastAgentParentEvents.$inferInsert>,
+    ) =>
+      db
+        .update(fastAgentParentEvents)
+        .set(values)
+        .where(eq(fastAgentParentEvents.id, row!.id));
+    const pendingSince = () => getFastSessionPendingTurnSince(conversation.id);
+
+    await setLease(later);
+    // Only queued behind another turn.
+    await expect(pendingSince()).resolves.toBeNull();
+    // Running in the queue worker, then parked there without a lease of its own.
+    await setRow({ attempts: 1 });
+    await expect(pendingSince()).resolves.toBe(createdAt.getTime());
+    await setRow({ retryAt: later });
+    await expect(pendingSince()).resolves.toBeNull();
+    // An inline turn keeps the lease while it waits for its retry.
+    await setRow({ admission: 'inline' });
+    await expect(pendingSince()).resolves.toBe(createdAt.getTime());
+    await expect(
+      getFastSessionById({ userId: owner.id, isAdmin: false }, conversation.id),
+    ).resolves.toMatchObject({ pendingTurnSince: createdAt.getTime() });
+
+    await setLease(new Date(Date.now() - 1_000));
+    await expect(pendingSince()).resolves.toBeNull();
+    await setLease(later);
+    await setRow({ deliveredAt: new Date() });
+    await expect(pendingSince()).resolves.toBeNull();
+  });
 
   it('keeps one task-report receipt when the eventual platform turn replaces its admission row', async () => {
     const owner = await userFactory.create();

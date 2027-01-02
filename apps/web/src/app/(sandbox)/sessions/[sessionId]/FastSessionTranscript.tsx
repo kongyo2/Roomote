@@ -241,6 +241,7 @@ type PendingResponseAction =
   | { type: 'optimistic'; message: TranscriptOrder }
   | { type: 'commitOptimistic'; optimisticId: string }
   | { type: 'rollbackOptimistic'; optimisticId: string }
+  | { type: 'turnPending'; since: number }
   | { type: 'settled' };
 
 function compareTranscriptOrder(a: TranscriptOrder, b: TranscriptOrder) {
@@ -322,7 +323,11 @@ function getInitialOptimisticMessage(
 
 function isVisibleResponseActivity(message: TranscriptMessage) {
   return (
-    message.role !== 'user' && message.metadata?.visibleInTranscript !== false
+    message.role !== 'user' &&
+    message.metadata?.visibleInTranscript !== false &&
+    // Both of these say that the answer is still to come.
+    message.metadata?.inferenceRetryActive !== true &&
+    !getModelFallbackNoticeFromMessageData(message.metadata)
   );
 }
 
@@ -332,6 +337,21 @@ export function pendingResponseReducer(
 ): PendingResponseState {
   if (action.type === 'settled') {
     return { ...state, pendingAfter: null, optimisticRollback: null };
+  }
+  if (action.type === 'turnPending') {
+    // A turn nobody typed has no visible row, so only the server knows that
+    // the newest row on the page is older than the turn.
+    if (
+      state.pendingAfter !== null ||
+      (state.latestVisibleResponse !== null &&
+        state.latestVisibleResponse.ts >= action.since)
+    ) {
+      return state;
+    }
+    return {
+      ...state,
+      pendingAfter: { id: 'pending-turn', ts: action.since, turnSeq: -1 },
+    };
   }
   if (action.type === 'hydrate' || action.type === 'messages') {
     let pendingAfter =
@@ -616,6 +636,7 @@ export function FastSessionTranscript({
   initialQueuedMessages = [],
   initialMessagesCursor = null,
   initialStreamCursor = null,
+  initialPendingTurnSince = null,
   canReply,
   initialTitle = null,
   fallbackTitle = 'New session',
@@ -638,6 +659,8 @@ export function FastSessionTranscript({
   initialQueuedMessages?: FastSessionQueuedMessage[];
   initialMessagesCursor?: FastSessionMessageCursor | null;
   initialStreamCursor?: number | null;
+  /** When the turn still running or waiting to retry was admitted, if any. */
+  initialPendingTurnSince?: number | null;
   canReply?: boolean;
   initialTitle?: string | null;
   fallbackTitle?: string;
@@ -764,15 +787,22 @@ export function FastSessionTranscript({
     initialOptimisticMessage
       ? [...initialMessages, initialOptimisticMessage]
       : initialMessages,
-    (messages) =>
-      pendingResponseReducer(
+    (messages) => {
+      const hydrated = pendingResponseReducer(
         {
           pendingAfter: null,
           latestVisibleResponse: null,
           optimisticRollback: null,
         },
         { type: 'hydrate', messages },
-      ),
+      );
+      return initialPendingTurnSince === null
+        ? hydrated
+        : pendingResponseReducer(hydrated, {
+            type: 'turnPending',
+            since: initialPendingTurnSince,
+          });
+    },
   );
   const [replyError, setReplyError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<unknown>(null);
@@ -781,7 +811,7 @@ export function FastSessionTranscript({
   const [goal, setGoal] = useState<SessionGoal | null>(sessionGoal ?? null);
   const [conversationResponding, setConversationResponding] = useState<
     boolean | null
-  >(null);
+  >(initialPendingTurnSince === null ? null : true);
   usePageTitle(truncatePageTitle(title ?? fallbackTitle));
   const streamServiceRef = useRef<AcpProtocolService | null>(null);
   const getStreamService = useCallback(
@@ -988,6 +1018,7 @@ export function FastSessionTranscript({
         const update = JSON.parse(event.data) as {
           title?: string;
           conversationResponding?: boolean | null;
+          pendingTurnSince?: number | null;
           goal?: SessionGoal | null;
         };
         if (update.title !== undefined) {
@@ -999,11 +1030,25 @@ export function FastSessionTranscript({
         const isInitialSessionState =
           !hasReceivedInitialSessionStateRef.current;
         hasReceivedInitialSessionStateRef.current = true;
+        const pendingTurnSince = update.pendingTurnSince ?? null;
+        // The lease the page connects to can be stale, so it counts only with
+        // a turn that is known to be pending.
         if (
           update.conversationResponding !== undefined &&
-          (!isInitialSessionState || update.conversationResponding !== true)
+          (!isInitialSessionState ||
+            update.conversationResponding !== true ||
+            pendingTurnSince !== null)
         ) {
           setConversationResponding(update.conversationResponding);
+        }
+        if (
+          update.conversationResponding === true &&
+          pendingTurnSince !== null
+        ) {
+          dispatchPendingResponse({
+            type: 'turnPending',
+            since: pendingTurnSince,
+          });
         }
         if (update.conversationResponding === false) {
           // The turn is over: any text no reply delivered is withdrawn.

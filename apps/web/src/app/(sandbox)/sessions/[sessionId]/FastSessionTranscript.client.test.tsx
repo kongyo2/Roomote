@@ -4234,6 +4234,43 @@ describe('FastSessionTranscript', () => {
       expect(screen.getByTestId('session-reasoning')).toHaveTextContent('high');
     });
 
+    const switchedTurn = [
+      textMessage({ id: 'user-1', role: 'user', text: 'Hi', ts: 1 }),
+      fallbackNotice('notice-1', 2, 'provider/a', 'provider/b'),
+      fallbackNotice('notice-2', 3, 'provider/b', 'provider/c'),
+    ];
+
+    it('still works on a turn that only switched models when it is opened', async () => {
+      renderSession({ initialMessages: switchedTurn });
+      await emit('session', { conversationResponding: true });
+
+      expect(screen.getByText('Working')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
+
+      await emit('messages', {
+        messages: [
+          textMessage({
+            id: 'assistant-1',
+            role: 'assistant',
+            text: 'Hello',
+            ts: 4,
+          }),
+        ],
+      });
+      await endTurn();
+      expect(screen.queryByText('Working')).not.toBeInTheDocument();
+    });
+
+    it('is idle when a turn that only switched models is over', async () => {
+      renderSession({ initialMessages: switchedTurn });
+      await emit('session', { conversationResponding: false });
+
+      expect(screen.queryByText('Working')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Stop' }),
+      ).not.toBeInTheDocument();
+    });
+
     it('shows a fallback as soon as its notice arrives during a turn', async () => {
       fetchMessages.mockResolvedValue({
         model: 'provider/b',
@@ -4495,6 +4532,39 @@ describe('FastSessionTranscript', () => {
       ).toBeInTheDocument();
       expect(retryButton()).toBeNull();
     });
+
+    it.each(['page', 'first frame', 'later frame'])(
+      'shows the turn that follows it when the %s reports that turn',
+      async (source) => {
+        render(
+          <FastSessionTranscript
+            sessionId={sessionId}
+            initialMessages={[failedSetupMessage()]}
+            initialPendingTurnSince={source === 'page' ? 3 : null}
+            canReply
+          />,
+        );
+        const emit = (data: unknown) =>
+          act(async () => FakeEventSource.instances[0]!.emit('session', data));
+        if (source === 'later frame') {
+          await emit({ conversationResponding: false });
+          expect(retryButton()).toBeInTheDocument();
+        }
+        if (source !== 'page') {
+          await emit({ conversationResponding: true, pendingTurnSince: 3 });
+        }
+
+        expect(screen.getByText('Working')).toBeInTheDocument();
+        expect(
+          screen.getByRole('button', { name: 'Stop' }),
+        ).toBeInTheDocument();
+        expect(retryButton()).toBeNull();
+
+        await emit({ conversationResponding: false });
+        expect(screen.queryByText('Working')).not.toBeInTheDocument();
+        expect(retryButton()).toBeInTheDocument();
+      },
+    );
 
     it('waits for a model choice to be saved', async () => {
       let resolveModelUpdate!: (value: { success: true }) => void;

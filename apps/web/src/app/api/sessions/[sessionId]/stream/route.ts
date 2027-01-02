@@ -16,6 +16,7 @@ import { authorizeUserToken } from '@/lib/server';
 import {
   findReadableFastSession,
   getFastSessionMessagesSince,
+  getFastSessionPendingTurnSince,
   getFastSessionDisplayTitle,
 } from '@/lib/server/fast-sessions';
 import { subscribeFastSessionReplyStream } from '@/lib/server/fast-session-reply-stream';
@@ -160,6 +161,7 @@ export async function GET(
           const sessionUpdate: {
             title?: string;
             conversationResponding?: boolean | null;
+            pendingTurnSince?: number | null;
             goal?: SessionGoal | null;
           } = {};
           if (title && title !== lastTitle) {
@@ -169,6 +171,10 @@ export async function GET(
           if (conversationResponding !== lastConversationResponding) {
             lastConversationResponding = conversationResponding;
             sessionUpdate.conversationResponding = conversationResponding;
+            if (conversationResponding) {
+              sessionUpdate.pendingTurnSince =
+                await getFastSessionPendingTurnSince(session.id);
+            }
           }
           const goalSignature = JSON.stringify(goal);
           if (goalSignature !== lastGoalSignature) {

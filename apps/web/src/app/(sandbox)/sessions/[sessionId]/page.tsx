@@ -178,6 +178,7 @@ export default async function SessionDetailPage({
                   initialQueuedMessages={session.queuedMessages}
                   initialMessagesCursor={session.messagesCursor}
                   initialStreamCursor={session.initialStreamCursor}
+                  initialPendingTurnSince={session.pendingTurnSince}
                   canReply
                   initialTitle={unifiedSession.title}
                   fallbackTitle={unifiedSession.title}
@@ -304,6 +305,7 @@ export default async function SessionDetailPage({
           initialQueuedMessages={session.queuedMessages}
           initialMessagesCursor={session.messagesCursor}
           initialStreamCursor={session.initialStreamCursor}
+          initialPendingTurnSince={session.pendingTurnSince}
           canReply
           initialTitle={session.title}
           fallbackTitle={fallbackTitle}
