@@ -743,6 +743,8 @@ for (const location of [
 
 for (const script of [
   'deploy/install.sh',
+  'deploy/migrate.sh',
+  'deploy/pages/build-site.sh',
   'deploy/host/roomote',
   'deploy/scripts/backup.sh',
   'deploy/scripts/deploy.sh',
