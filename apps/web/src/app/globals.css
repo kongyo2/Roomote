@@ -1290,6 +1290,8 @@ html[data-status-banner-visible='true'] {
 :is(.bg-zinc-800, .bg-zinc-950)
   :is(.bg-background, .bg-background\/95, .bg-card, .bg-popover) {
   --focus-ring: var(--ring);
+  /* At rest the field already has a 2px crimson edge, so focus leaves a gap. */
+  outline-offset: 2px;
 }
 .composer-frame textarea:focus-visible,
 [data-slot='command-input']:focus-visible,
