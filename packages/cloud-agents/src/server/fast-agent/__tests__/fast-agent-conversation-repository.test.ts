@@ -55,6 +55,7 @@ import {
   reconcileExpiredFastAgentInferenceRetryNotices,
   reconcileFastAgentInferenceRetryNotices,
   renewFastSessionRespondingLease,
+  returnFastAgentConversationToStartingModel,
   settleDiscardedFastAgentTurns,
   switchFastAgentConversationModel,
 } from '../fast-agent-conversation-repository';
@@ -3303,6 +3304,24 @@ describe('Fast conversation repository', () => {
       await expect(restore(id)).resolves.toBe(false);
       await expect(storedSelection(id)).resolves.toMatchObject({
         model: 'provider-d/model',
+      });
+    });
+
+    it('returns for a discarded turn, to the default if the model is gone', async () => {
+      const { id } = await createConversation();
+      await expect(
+        returnFastAgentConversationToStartingModel(id),
+      ).resolves.toBe(false);
+      await expect(storedSelection(id)).resolves.toEqual(origin);
+      await switchToFallback(id, 'switch-1', 1_000);
+
+      // The test deployment does not offer the starting model.
+      await expect(
+        returnFastAgentConversationToStartingModel(id),
+      ).resolves.toBe(true);
+      await expect(storedSelection(id)).resolves.toEqual({
+        model: null,
+        reasoningEffort: null,
       });
     });
   });

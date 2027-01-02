@@ -13,6 +13,7 @@ import {
   advanceSessionNotifiedCursor,
   attachFastConversationToSession,
   advanceSessionReadCursor,
+  getDeploymentTaskModelOptions,
   getSessionForFastConversation,
   gt,
   inArray,
@@ -33,6 +34,7 @@ import {
   getModelFallbackNoticeFromMessageData,
   MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
   normalizeOptionalReasoningEffort,
+  resolveTaskModelIdAlias,
   type FastAgentConversationOwner,
   type ReasoningEffort,
 } from '@roomote/types';
@@ -1771,6 +1773,43 @@ export async function restoreFastAgentConversationModel(
       )
       .returning({ id: fastAgentConversations.id });
     return restored.length > 0;
+  });
+}
+
+/**
+ * Return a conversation that is on a fallback to the model it started with,
+ * for a turn that was discarded before it could do so itself. Changes nothing
+ * when the stored model is not the result of a fallback.
+ */
+export async function returnFastAgentConversationToStartingModel(
+  requestedId: string,
+): Promise<boolean> {
+  const conversationId = await resolveCanonicalId(db, requestedId);
+  const conversation = await db.query.fastAgentConversations.findFirst({
+    where: eq(fastAgentConversations.id, conversationId),
+    columns: { model: true },
+  });
+  if (!conversation?.model) return false;
+  const origin = await loadFastAgentModelFallbackOrigin({
+    conversationId,
+    activeModelId: conversation.model,
+  });
+  if (!origin || origin.model === conversation.model) return false;
+
+  // A model an admin has removed since would fail every later turn. An
+  // unavailable catalog says nothing about the model.
+  let removed = false;
+  if (origin.model !== null) {
+    const originModelId = resolveTaskModelIdAlias(origin.model);
+    const options = await getDeploymentTaskModelOptions().catch(() => null);
+    removed =
+      options !== null &&
+      !options.models.some(({ id }) => id === originModelId);
+  }
+  return restoreFastAgentConversationModel({
+    conversationId,
+    expectedModel: conversation.model,
+    ...(removed ? { model: null, reasoningEffort: null } : origin),
   });
 }
 

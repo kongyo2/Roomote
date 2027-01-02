@@ -26,6 +26,10 @@ vi.mock('@roomote/telemetry/server', async (importOriginal) => ({
 }));
 
 import {
+  saveFastAgentModelSelection,
+  switchFastAgentConversationModel,
+} from '@roomote/cloud-agents/server';
+import {
   automations,
   db,
   deploymentSettings,
@@ -42,6 +46,8 @@ import {
 } from '@roomote/db/server';
 import {
   ACP_ENVELOPE_EVENT_TYPES,
+  DEFAULT_TASK_MODEL_ID,
+  MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
   createSetupNewSetupSession,
   normalizeSetupNewState,
 } from '@roomote/types';
@@ -189,11 +195,58 @@ describe('setup mode commands', () => {
       .where(eq(sessions.id, sessionId));
     return session!.respondingUntil;
   }
+  const FALLBACK_MODEL = 'provider-b/model';
   const PARKED_RETRY: Row = {
     admission: 'inline',
     inferenceRetries: 1,
     retryAt: fromNow(60 * MINUTE_MS),
   };
+  /** Puts the conversation on a fallback, as a turn that then parked did. */
+  async function switchToFallback() {
+    await db
+      .update(fastAgentConversations)
+      .set({ model: DEFAULT_TASK_MODEL_ID })
+      .where(eq(fastAgentConversations.id, conversationId));
+    const notice = {
+      role: 'orchestration' as const,
+      trigger: 'immediate' as const,
+      fromProvider: 'provider-a',
+      fromModelId: DEFAULT_TASK_MODEL_ID,
+      errorSummary: 'The inference provider rejected these credentials.',
+      toProvider: 'provider-b',
+      toModelId: FALLBACK_MODEL,
+      toReasoningEffort: null,
+    };
+    await switchFastAgentConversationModel({
+      conversationId,
+      expectedModel: DEFAULT_TASK_MODEL_ID,
+      model: FALLBACK_MODEL,
+      reasoningEffort: null,
+      notice: {
+        eventId: 'turn:model-fallback:1',
+        turnId: 'turn',
+        turnSeq: 1,
+        ts: Date.now(),
+        eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+        role: 'assistant',
+        contentBlocks: [],
+        metadata: { [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: notice },
+        payload: {},
+        source: 'roomote',
+      },
+      fallbackState: {
+        origin: { model: DEFAULT_TASK_MODEL_ID, reasoningEffort: null },
+        parksConsumed: 0,
+      },
+    });
+  }
+  async function readModel() {
+    const [conversation] = await db
+      .select({ model: fastAgentConversations.model })
+      .from(fastAgentConversations)
+      .where(eq(fastAgentConversations.id, conversationId));
+    return conversation!.model;
+  }
   /** Runs what the command left for after the response. */
   async function runAfterCallbacks() {
     for (const [callback] of mocks.after.mock.calls) await callback();
@@ -759,6 +812,73 @@ describe('setup mode commands', () => {
       expect((await readRetryNotice()).metadata).toMatchObject({
         inferenceRetryActive: false,
       });
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+    });
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['at once', async () => {}],
+      [
+        'after manual setup',
+        async () => {
+          await chooseManualSetupCommand(auth);
+          expect(await readModel()).toBe(DEFAULT_TASK_MODEL_ID);
+          await setSetupModeChoice({
+            mode: 'guided',
+            chosenAt: new Date().toISOString(),
+            setupSessionId: sessionId,
+          });
+        },
+      ],
+    ])(
+      'undoes the model switch of a parked turn when continued %s',
+      async (_name, before) => {
+        await switchToFallback();
+        await addRow(SETUP, PARKED_RETRY);
+        await before();
+        let modelAtStart: Promise<string | null> | undefined;
+        mocks.schedule.mockImplementationOnce(() => {
+          modelAtStart = readModel();
+        });
+
+        await expect(continueGuidedSetupCommand(auth)).resolves.toEqual({
+          status: 'started',
+        });
+
+        expect(await readModel()).toBe(DEFAULT_TASK_MODEL_ID);
+        expect(await modelAtStart).toBe(DEFAULT_TASK_MODEL_ID);
+      },
+    );
+
+    it.each<[string, Row, () => Promise<unknown>]>([
+      [
+        'someone chose',
+        PARKED_RETRY,
+        async () => {
+          await switchToFallback();
+          await saveFastAgentModelSelection({
+            conversationId,
+            changes: { model: FALLBACK_MODEL },
+            manualChoice: true,
+          });
+        },
+      ],
+      [
+        'no fallback selected',
+        PARKED_RETRY,
+        () =>
+          db
+            .update(fastAgentConversations)
+            .set({ model: FALLBACK_MODEL })
+            .where(eq(fastAgentConversations.id, conversationId)),
+      ],
+      ['the replaced turn did not wait on', {}, switchToFallback],
+    ])('keeps a model that %s', async (_name, row, prepare) => {
+      await prepare();
+      await addRow(SETUP, row);
+
+      await continueGuidedSetupCommand(auth);
+
+      expect(await readModel()).toBe(FALLBACK_MODEL);
       expect(mocks.schedule).toHaveBeenCalledOnce();
     });
 

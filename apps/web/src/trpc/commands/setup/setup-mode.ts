@@ -2,6 +2,7 @@ import { after } from 'next/server';
 
 import {
   requestFastAgentTurnStop,
+  returnFastAgentConversationToStartingModel,
   settleDiscardedFastAgentTurns,
 } from '@roomote/cloud-agents/server';
 import {
@@ -80,6 +81,7 @@ async function readPendingTurns(fastConversationId: string) {
       attempts: fastAgentParentEvents.attempts,
       claimedUntil: fastAgentParentEvents.claimedUntil,
       retryAt: fastAgentParentEvents.retryAt,
+      inferenceRetries: fastAgentParentEvents.inferenceRetries,
     })
     .from(fastAgentParentEvents)
     .where(
@@ -107,17 +109,28 @@ async function discardWaitingTurn(
 
 /**
  * Settle the session after some of its setup turns were discarded: close what
- * a parked turn left open for its resumed run. Best effort, because the turns
- * are already gone.
+ * a parked turn left open for its resumed run and, if asked to, undo its model
+ * switch. Best effort, because the turns are already gone.
  */
 async function settleDiscardedSetupTurns(
   fastConversationId: string,
+  { returnToStartingModel }: { returnToStartingModel: boolean },
 ): Promise<void> {
   await settleDiscardedFastAgentTurns(fastConversationId).catch((error) => {
     console.error(
       `[Setup] Failed to settle the session of discarded setup turns: ${formatErrorForLog(error)}`,
     );
   });
+  if (!returnToStartingModel) return;
+  // A turn that fails on its last fallback returns the session to the model it
+  // started with. One that was discarded while it waited never gets there.
+  await returnFastAgentConversationToStartingModel(fastConversationId).catch(
+    (error) => {
+      console.error(
+        `[Setup] Failed to return the setup session to its starting model: ${formatErrorForLog(error)}`,
+      );
+    },
+  );
 }
 
 /**
@@ -161,6 +174,7 @@ async function discardWaitingSetupTurns(
   const rows = await readPendingTurns(fastConversationId);
   const now = new Date();
   let discardedCount = 0;
+  let discardedRetry = false;
   let runningSince: Date | null = null;
   for (const row of rows) {
     const executing = mayTurnBeExecuting(row, now);
@@ -173,6 +187,7 @@ async function discardWaitingSetupTurns(
       (await discardWaitingTurn(row.id, 'Setup left guided mode.', now))
     ) {
       discardedCount += 1;
+      discardedRetry ||= row.inferenceRetries > 0;
       continue;
     }
     // Running, or it started or settled since the rows were read.
@@ -192,7 +207,11 @@ async function discardWaitingSetupTurns(
   }
 
   if (discardedCount > 0) {
-    await settleDiscardedSetupTurns(fastConversationId);
+    await settleDiscardedSetupTurns(fastConversationId, {
+      // A turn that may be running decides about its model itself.
+      returnToStartingModel:
+        discardedRetry && !result.setupTurnMayRun && !result.otherWorkMayRun,
+    });
   }
   return result;
 }
@@ -309,8 +328,9 @@ async function replaceWaitingSetupTurns(
   if (rows.some((row) => mayTurnBeExecuting(row, now))) return false;
 
   let discardedCount = 0;
+  let discardedRetry = false;
   let replaced = true;
-  for (const { id, event } of rows) {
+  for (const { id, event, inferenceRetries } of rows) {
     if (
       event.type !== FAST_AGENT_HUMAN_FOLLOW_UP_EVENT_TYPE ||
       event.turnSource !== 'platform_event' ||
@@ -322,13 +342,16 @@ async function replaceWaitingSetupTurns(
       await discardWaitingTurn(id, 'Replaced when setup was continued.', now)
     ) {
       discardedCount += 1;
+      discardedRetry ||= inferenceRetries > 0;
     } else {
       replaced = false;
     }
   }
 
   if (discardedCount > 0) {
-    await settleDiscardedSetupTurns(fastConversationId);
+    await settleDiscardedSetupTurns(fastConversationId, {
+      returnToStartingModel: discardedRetry && replaced,
+    });
   }
   return replaced;
 }
