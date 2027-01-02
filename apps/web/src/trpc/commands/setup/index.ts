@@ -10,12 +10,14 @@ import {
   eq,
   inArray,
   invalidateBrainEnabledCache,
+  setSetupModeChoice,
   sql,
   type DatabaseOrTransaction,
 } from '@roomote/db/server';
 import {
   TaskPayloadKind,
   type EnvironmentConfig,
+  normalizeSetupNewSetupSession,
   normalizeSetupNewState,
 } from '@roomote/types';
 import { customMcpServerStore } from '@roomote/sdk/server/custom-mcp-servers';
@@ -419,6 +421,12 @@ export async function completeSetupCommand(
   options?: {
     requireIncomplete?: boolean;
     validateBeforeCompletion?: (tx: DatabaseOrTransaction) => Promise<boolean>;
+    /**
+     * The administrator finishes with whatever is configured: store that
+     * choice with the completion, leave automatic reviews as they are, and
+     * start no follow-up task.
+     */
+    finishEarly?: boolean;
   },
 ) {
   assertAdmin(auth);
@@ -427,6 +435,13 @@ export async function completeSetupCommand(
   const now = new Date();
 
   const completion = await db.transaction(async (tx) => {
+    if (options?.finishEarly) {
+      // First, because answering a setup card takes this lock before the
+      // recommendation one; another order could deadlock.
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('setup-session'))`,
+      );
+    }
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext('setup-complete'))`,
     );
@@ -457,9 +472,11 @@ export async function completeSetupCommand(
     ) {
       return { state: 'not_ready' as const, defaultedBrainEnabled: false };
     }
+    const setupNewState = normalizeSetupNewState(
+      existingSettings?.setupNewState ?? {},
+    );
     const recommendationsWereReviewed =
-      normalizeSetupNewState(existingSettings?.setupNewState ?? {})
-        .automationRecommendations?.status === 'ready';
+      setupNewState.automationRecommendations?.status === 'ready';
     const cloudEnabled = isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED);
     // Setup completion is the shared creation boundary. Default only unfinished
     // Cloud deployments so existing instances and explicit choices stay intact.
@@ -501,7 +518,20 @@ export async function completeSetupCommand(
         .where(eq(users.id, userId)),
     ]);
 
-    if (!recommendationsWereReviewed) {
+    if (options?.finishEarly) {
+      await setSetupModeChoice(
+        {
+          mode: 'finished',
+          // Taken under the locks, so an answer stored while this waited for
+          // them counts as given before setup was finished.
+          chosenAt: new Date().toISOString(),
+          setupSessionId:
+            normalizeSetupNewSetupSession(setupNewState.setupSession)
+              ?.sessionId ?? null,
+        },
+        tx,
+      );
+    } else if (!recommendationsWereReviewed) {
       await ensureManagedReviewerEnabledByDefaultInTx(tx, auth);
     }
 
@@ -519,10 +549,12 @@ export async function completeSetupCommand(
     invalidateBrainEnabledCache();
   }
 
-  // Setup completion should not wait for the GitHub-backed recommendation scan.
-  queueMicrotask(() => {
-    void sendSetupCompletionMcpRecommendations(auth);
-  });
+  if (!options?.finishEarly) {
+    // Setup completion should not wait for the GitHub-backed recommendation scan.
+    queueMicrotask(() => {
+      void sendSetupCompletionMcpRecommendations(auth);
+    });
+  }
 
   void captureEvent('setup_completed', { userId });
   void captureActivationSetupCompleted();

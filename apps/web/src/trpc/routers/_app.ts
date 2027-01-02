@@ -385,7 +385,6 @@ import {
 import {
   batchCreateEnvironmentsCommand,
   autoCreateAgentsCommand,
-  completeSetupCommand,
   getSetupStatusCommand,
 } from '../commands/setup';
 import { completeSetupWithStarterTasksCommand } from '../commands/setup/starter-tasks';
@@ -398,6 +397,7 @@ import {
   skipSetupSourceControlCommand,
   submitSetupSessionUserInputCommand,
 } from '../commands/setup/setup-session';
+import { finishSetupCommand } from '../commands/setup/setup-mode';
 import { SETUP_STARTER_TASK_IDS } from '@/lib/setup-starter-tasks';
 import {
   getSetupNewStatusCommand,
@@ -3045,9 +3045,7 @@ export const appRouter = createRouter({
           })
           .optional(),
       )
-      .mutation(({ ctx: { auth }, input }) =>
-        completeSetupCommand(auth, input),
-      ),
+      .mutation(({ ctx: { auth }, input }) => finishSetupCommand(auth, input)),
 
     completeWithStarterTasks: protectedProcedure
       .input(

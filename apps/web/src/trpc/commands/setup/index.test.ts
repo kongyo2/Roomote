@@ -10,6 +10,7 @@ const {
   mockInsertValues,
   mockOnConflictDoUpdate,
   mockInvalidateBrainEnabledCache,
+  mockSetSetupModeChoice,
   mockSql,
   mockTransaction,
   mockGetSetupBaseStatus,
@@ -24,6 +25,7 @@ const {
   mockInsertValues: vi.fn(),
   mockOnConflictDoUpdate: vi.fn(),
   mockInvalidateBrainEnabledCache: vi.fn(),
+  mockSetSetupModeChoice: vi.fn(),
   mockSql: vi.fn(() => 'sql-expression'),
   mockGetSetupBaseStatus: vi.fn().mockResolvedValue({ setupNewState: null }),
   mockEnv: { R_CLOUD_ENABLED: false },
@@ -55,6 +57,7 @@ vi.mock('@roomote/db/server', () => ({
     brainEnabled: 'deployment-settings.brain-enabled',
   },
   invalidateBrainEnabledCache: () => mockInvalidateBrainEnabledCache(),
+  setSetupModeChoice: (...args: unknown[]) => mockSetSetupModeChoice(...args),
   users: { id: 'users.id' },
   eq: vi.fn(),
   sql: mockSql,
@@ -62,6 +65,7 @@ vi.mock('@roomote/db/server', () => ({
 
 vi.mock('@roomote/types', () => ({
   TaskPayloadKind: { McpRecommendations: 'mcp-recommendations' },
+  normalizeSetupNewSetupSession: (session: unknown) => session ?? null,
   normalizeSetupNewState: (state: Record<string, unknown> | null = {}) => {
     const current = state ?? {};
     return {
@@ -323,5 +327,63 @@ describe('completeSetupCommand', () => {
     await completeSetupCommand(buildAuth());
 
     expect(mockEnsureManagedReviewer).not.toHaveBeenCalled();
+  });
+
+  const advisoryLocks = () =>
+    (mockSql.mock.calls as unknown as Array<[string[]]>).flatMap(
+      ([strings]) =>
+        strings.join('').match(/(?<=advisory_xact_lock\(hashtext\(')[^']+/) ??
+        [],
+    );
+
+  it('takes the setup session lock first when finishing early', async () => {
+    await completeSetupCommand(buildAuth(), undefined, { finishEarly: true });
+
+    // Answering a setup card takes the first and the last one in this order.
+    expect(advisoryLocks()).toEqual([
+      'setup-session',
+      'setup-complete',
+      'setup-recommendation-dispatch',
+    ]);
+  });
+
+  it('stores the finished choice in the completion transaction', async () => {
+    mockFindDeploymentSettings.mockResolvedValue({
+      setupCompletedAt: null,
+      setupNewState: { setupSession: { sessionId: 'session-1' } },
+    });
+
+    await completeSetupCommand(buildAuth(), undefined, { finishEarly: true });
+
+    expect(mockSetSetupModeChoice).toHaveBeenCalledWith(
+      {
+        mode: 'finished',
+        chosenAt: expect.any(String),
+        setupSessionId: 'session-1',
+      },
+      expect.objectContaining({ execute: expect.any(Function) }),
+    );
+    expect(mockEnsureManagedReviewer).not.toHaveBeenCalled();
+    expect(mockCaptureEvent).toHaveBeenCalledWith('setup_completed', {
+      userId: 'admin-1',
+    });
+  });
+
+  it('looks for integration recommendations only on normal completion', async () => {
+    await completeSetupCommand(buildAuth(), undefined, { finishEarly: true });
+    await Promise.resolve();
+    expect(mockGetSetupBaseStatus).not.toHaveBeenCalled();
+
+    mockSql.mockClear();
+    mockSetSetupModeChoice.mockClear();
+    await completeSetupCommand(buildAuth());
+    await Promise.resolve();
+    expect(mockGetSetupBaseStatus).toHaveBeenCalledOnce();
+    expect(mockSetSetupModeChoice).not.toHaveBeenCalled();
+    expect(mockEnsureManagedReviewer).toHaveBeenCalledOnce();
+    expect(advisoryLocks()).toEqual([
+      'setup-complete',
+      'setup-recommendation-dispatch',
+    ]);
   });
 });

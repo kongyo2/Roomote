@@ -48,6 +48,7 @@ import {
   type AcpRequestUserInputAnswers,
   type AcpRequestUserInputPayload,
   type AutomationRecommendationBatch,
+  type FastAgentConversation,
   type FastAgentSetupTurnContext,
   type FastAgentCapabilityId,
   type FastAgentCapabilitySnapshot,
@@ -136,8 +137,13 @@ async function readSetupNewState() {
   return normalizeSetupNewState(settings?.setupNewState ?? {});
 }
 
-async function findSetupSessionConversationRecord(): Promise<
-  (SetupSessionConversation & { ownerUserId: string | null }) | null
+/** The linked setup conversation whoever owns it, or null once deleted. */
+export async function findSetupSessionConversationRecord(): Promise<
+  | (SetupSessionConversation & {
+      ownerUserId: string | null;
+      surface: FastAgentConversation['surface'];
+    })
+  | null
 > {
   const state = await readSetupNewState();
   const setupSession = normalizeSetupNewSetupSession(state.setupSession);
@@ -149,6 +155,7 @@ async function findSetupSessionConversationRecord(): Promise<
       sessionId: sessions.id,
       conversationId: fastAgentConversations.conversationId,
       workspaceId: fastAgentConversations.workspaceId,
+      surface: fastAgentConversations.surface,
       ownerUserId: fastAgentConversations.userId,
     })
     .from(sessions)
@@ -166,7 +173,7 @@ async function findSetupSessionConversation(
 ): Promise<SetupSessionConversation | null> {
   const row = await findSetupSessionConversationRecord();
   if (!row || row.ownerUserId !== auth.userId) return null;
-  const { ownerUserId: _, ...conversation } = row;
+  const { ownerUserId: _owner, surface: _surface, ...conversation } = row;
   return conversation;
 }
 
