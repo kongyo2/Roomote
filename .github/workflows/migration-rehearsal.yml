@@ -48,8 +48,21 @@ jobs:
       - name: Free runner disk space
         uses: ./.github/actions/free-disk-space
       - name: Migrate and return
+        # Below the job's limit, so that the report below still runs.
+        timeout-minutes: 50
         env:
           SITE_FILES_REF: ${{ github.event_name == 'pull_request' && 'HEAD' || '' }}
         run: >-
           sudo SITE_FILES_REF="$SITE_FILES_REF"
           bash deploy/ci/migration-rehearsal.sh --disposable-host "$GITHUB_REPOSITORY"
+      # The script reports a failure itself, but not when it is cut off.
+      - name: Report the state
+        if: (failure() || cancelled()) && runner.environment == 'github-hosted'
+        timeout-minutes: 5
+        run: |
+          set +e
+          df -h /
+          docker ps -a
+          sudo docker compose --env-file /opt/roomote/.env -f /opt/roomote/docker-compose.prod.yml logs --no-color --tail 80
+          sudo sh -c 'tail -n 40 /opt/roomote/backups/switch-*/recovery.log /opt/roomote/backups/switch-*/failed-release.log'
+          exit 0
