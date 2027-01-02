@@ -108,6 +108,9 @@ describe('injectEnvVars', () => {
       Object.values(TASK_MODEL_ROLE_DESCRIPTORS).flatMap((descriptor) => [
         [descriptor.modelEnvVar, 'openai/outer-model'],
         [descriptor.reasoningEnvVar, 'high'],
+        [descriptor.fallbackModelEnvVar, 'openai/outer-fallback'],
+        [descriptor.fallbackReasoningEnvVar, 'low'],
+        [descriptor.fallbackChainEnvVar, '[{"modelId":"openai/outer"}]'],
         [`ROOMOTE_${descriptor.modelEnvVar.slice(2)}`, 'openai/outer-model'],
         [`ROOMOTE_${descriptor.reasoningEnvVar.slice(2)}`, 'high'],
       ]),
@@ -140,10 +143,16 @@ describe('injectEnvVars', () => {
           FOO: 'bar',
           R_MODEL: 'openai/nested-model',
           R_SMALL_MODEL: 'openai/outer-small-model',
+          R_MODEL_FALLBACK_CHAIN: '[{"modelId":"openai/nested-fallback"}]',
+          R_SMALL_MODEL_FALLBACK_CHAIN: '[{"modelId":"openai/outer"}]',
         },
-        ['R_MODEL'],
+        ['R_MODEL', 'R_MODEL_FALLBACK_CHAIN'],
       ),
-    ).toEqual({ FOO: 'bar', R_MODEL: 'openai/nested-model' });
+    ).toEqual({
+      FOO: 'bar',
+      R_MODEL: 'openai/nested-model',
+      R_MODEL_FALLBACK_CHAIN: '[{"modelId":"openai/nested-fallback"}]',
+    });
   });
 
   it('writes explicit nested model values over inherited deployment values', async () => {

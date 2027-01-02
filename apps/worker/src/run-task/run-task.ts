@@ -10,7 +10,6 @@ import {
   INFERENCE_GATEWAY_XAI_ENV_VAR_NAME,
   INFERENCE_GATEWAY_KEYS_ENV_VAR_NAME,
   INFERENCE_GATEWAY_URL_ENV_VAR_NAME,
-  isTaskModelIdDisabled,
   OPENCODE_AUTH_CONTENT_ENV_VAR_NAME,
   parseInferenceGatewayKeys,
   RunStatus,
@@ -24,8 +23,7 @@ import {
   SANDBOX_OPENROUTER_API_KEY_ENV_VAR_NAME,
   SANDBOX_SERVER_PORT,
   SANDBOX_TIMEOUT_MS,
-  TASK_MODEL_ROLE_DESCRIPTORS,
-  TASK_MODEL_ROLES,
+  scrubDisabledModelsFromRoleEnv,
 } from '@roomote/types';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -820,16 +818,7 @@ export const runTask = async ({
     for (const envVarName of DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES) {
       delete runtimeEnv[envVarName];
     }
-    for (const modelEnvVarName of TASK_MODEL_ROLES.flatMap((role) => {
-      const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
-      return [descriptor.modelEnvVar, descriptor.fallbackModelEnvVar];
-    })) {
-      const modelId = runtimeEnv[modelEnvVarName];
-
-      if (modelId && isTaskModelIdDisabled(modelId)) {
-        delete runtimeEnv[modelEnvVarName];
-      }
-    }
+    scrubDisabledModelsFromRoleEnv(runtimeEnv);
 
     // Inference gateway: dequeue advertises the served provider keys by name
     // (R_INFERENCE_GATEWAY_KEYS) rather than the gateway URL, so the URL is

@@ -1,3 +1,5 @@
+import { TASK_MODEL_ROLE_DESCRIPTORS, TASK_MODEL_ROLES } from '@roomote/types';
+
 import { buildOpenCodeHarnessEnv } from '../env';
 
 describe('buildOpenCodeHarnessEnv', () => {
@@ -19,6 +21,21 @@ describe('buildOpenCodeHarnessEnv', () => {
       R_CHATGPT_FAST_MODE: '1',
       OPENROUTER_API_KEY: 'openrouter-key',
     });
+  });
+
+  it('passes every role fallback to the OpenCode harness', () => {
+    const fallbackEnv = Object.fromEntries(
+      TASK_MODEL_ROLES.flatMap((role) => {
+        const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
+        return [
+          [descriptor.fallbackModelEnvVar, `openai/${role}`],
+          [descriptor.fallbackReasoningEnvVar, 'high'],
+          [descriptor.fallbackChainEnvVar, `[{"modelId":"openai/${role}"}]`],
+        ];
+      }),
+    );
+
+    expect(buildOpenCodeHarnessEnv(fallbackEnv)).toEqual(fallbackEnv);
   });
 
   it('does not forward direct OAuth content to the task harness', () => {

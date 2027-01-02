@@ -335,6 +335,9 @@ describe('setup mode behavior', () => {
       Object.values(TASK_MODEL_ROLE_DESCRIPTORS).flatMap((descriptor) => [
         [descriptor.modelEnvVar, 'openai/outer-model'],
         [descriptor.reasoningEnvVar, 'high'],
+        [descriptor.fallbackModelEnvVar, 'openai/outer-fallback'],
+        [descriptor.fallbackReasoningEnvVar, 'low'],
+        [descriptor.fallbackChainEnvVar, '[{"modelId":"openai/outer"}]'],
         [`ROOMOTE_${descriptor.modelEnvVar.slice(2)}`, 'openai/outer-model'],
         [`ROOMOTE_${descriptor.reasoningEnvVar.slice(2)}`, 'high'],
       ]),
@@ -420,6 +423,10 @@ describe('setup mode behavior', () => {
           ...environmentWorkspaceOptions.envVars,
           R_CODE_REVIEW_MODEL: 'roomote/openai/broken-review-model',
           ROOMOTE_PLANNING_MODEL: 'roomote/openai/broken-planning-model',
+          R_MODEL_FALLBACK: 'roomote/openai/broken-fallback-model',
+          R_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+          R_MODEL_FALLBACK_CHAIN:
+            '[{"modelId":"roomote/openai/broken-fallback-model"}]',
         },
       },
       logger,

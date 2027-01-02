@@ -566,6 +566,59 @@ describe('runTask', () => {
     );
   });
 
+  it('drops fallback models of disabled providers from the harness runtime environment', async () => {
+    await runTask({
+      taskRun: {
+        id: 152,
+        taskId: 'task-152',
+        payloadKind: TaskPayloadKind.StandardTask,
+        harness: 'opencode-server',
+        payload: {},
+        result: null,
+      } as never,
+      envVars: {
+        R_MODEL: 'openrouter/openai/gpt-5.6-terra',
+        R_MODEL_FALLBACK: 'mistral/mistral-large-latest',
+        R_MODEL_FALLBACK_CHAIN: JSON.stringify([
+          { modelId: 'mistral/mistral-large-latest', reasoningEffort: null },
+          { modelId: 'openrouter/z-ai/glm-5.2', reasoningEffort: 'low' },
+        ]),
+      },
+      workspacePath: '/tmp/workspace',
+      prompt: '',
+      harnessInstructions: undefined,
+      orgAgentInstructions: undefined,
+      agentInstructions: undefined,
+      environmentConfig: undefined,
+      callbacks: {},
+      context: {},
+      logger: {
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+        log: vi.fn(),
+      } as never,
+      harnessSessionId: undefined,
+      workerEnv: {
+        authToken: 'cloud-token',
+        roomoteAppUrl: 'https://api.example.test',
+        trpcUrl: 'https://web.example.test',
+        buildUserFacingEnv: vi.fn(() => ({
+          HOME: '/tmp/home',
+          PATH: '/usr/bin',
+        })),
+      } as never,
+    });
+
+    const runtimeEnv = createHarnessMock.mock.calls[0]?.[0]?.runtimeEnv;
+    expect(runtimeEnv).toMatchObject({
+      R_MODEL: 'openrouter/openai/gpt-5.6-terra',
+      R_MODEL_FALLBACK: 'openrouter/z-ai/glm-5.2',
+      R_MODEL_FALLBACK_REASONING_EFFORT: 'low',
+    });
+    expect(runtimeEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
+  });
+
   it('passes the built-in Roomote MCP task env into harness startup', async () => {
     await runTask({
       taskRun: {

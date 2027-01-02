@@ -139,6 +139,7 @@ describe('WorkerEnv', () => {
         R_CODE_REVIEW_MODEL_REASONING_EFFORT: 'high',
         R_EXPLORE_MODEL_REASONING_EFFORT: 'low',
         R_PLANNING_MODEL_REASONING_EFFORT: 'high',
+        R_MODEL_FALLBACK_CHAIN: '[{"modelId":"openai/gpt-5.4"}]',
         R_MODEL_ENV_KEYS: 'CUSTOM_PROVIDER_API_KEY',
         OPENROUTER_API_KEY: 'openrouter-key',
         CUSTOM_PROVIDER_API_KEY: 'custom-key',
@@ -159,6 +160,7 @@ describe('WorkerEnv', () => {
       expect(userEnv).not.toHaveProperty('R_PLANNING_MODEL');
       expect(userEnv).not.toHaveProperty('R_MODEL_REASONING_EFFORT');
       expect(userEnv).not.toHaveProperty('R_PLANNING_MODEL_REASONING_EFFORT');
+      expect(userEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
       expect(userEnv).not.toHaveProperty('OPENROUTER_API_KEY');
       expect(userEnv).not.toHaveProperty('SANDBOX_OPENROUTER_API_KEY');
 
@@ -183,6 +185,9 @@ describe('WorkerEnv', () => {
       expect(openCodeEnv.R_CODE_REVIEW_MODEL_REASONING_EFFORT).toBe('high');
       expect(openCodeEnv.R_EXPLORE_MODEL_REASONING_EFFORT).toBe('low');
       expect(openCodeEnv.R_PLANNING_MODEL_REASONING_EFFORT).toBe('high');
+      expect(openCodeEnv.R_MODEL_FALLBACK_CHAIN).toBe(
+        '[{"modelId":"openai/gpt-5.4"}]',
+      );
       expect(openCodeEnv.R_MODEL_ENV_KEYS).toBe('CUSTOM_PROVIDER_API_KEY');
       expect(openCodeEnv.OPENROUTER_API_KEY).toBe('openrouter-key');
       expect(openCodeEnv.CUSTOM_PROVIDER_API_KEY).toBe('custom-key');
