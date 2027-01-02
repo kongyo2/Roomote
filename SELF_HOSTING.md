@@ -53,8 +53,11 @@ more depending on the amount of data, and running task containers are stopped, s
 let running tasks finish. If the registry does not have the images of the build,
 the command stops before the backup and changes nothing. If the newest build is
 already installed, it says so, but still takes the backup and installs that build
-again, which also repairs a deployment. To see first whether there is a newer
-build, compare the one that the site names with yours:
+again, which also repairs a deployment. If a new build does not start, return with
+`sudo roomote rollback`, or install a corrected one with
+`sudo roomote upgrade --skip-backup`: the backup would wait for the service that
+does not start. To see first whether there is a newer build, compare the one that
+the site names with yours:
 
 ```sh
 curl -fsSL https://kongyo2.github.io/Roomote/latest-version

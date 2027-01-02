@@ -485,6 +485,9 @@ pre_upgrade_backup() {
 
   mkdir -p "$install_root/backups"
   bundle="$install_root/backups/pre-upgrade-${previous_version:-unknown}-$(date +%F-%H%M%S).roomote"
+  # Where a release never becomes healthy, this backup cannot succeed. Not a local:
+  # the EXIT trap of cmd_backup reads it.
+  backup_start_hint='. If a service stays unhealthy, install the fixed or the previous build without a backup: sudo roomote upgrade <version> --skip-backup'
   log "Creating a pre-upgrade backup; Roomote is offline until it finishes (skip with roomote upgrade --skip-backup)"
   if [ -n "$passphrase_arg" ]; then
     cmd_backup --passphrase-file "$passphrase_arg" --output "$bundle"
@@ -699,7 +702,13 @@ cmd_upgrade() {
   rm -rf "$upgrade_rollback_dir"
   trap - EXIT
   log "Starting Roomote $version"
-  compose up -d --wait --wait-timeout 600
+  if ! compose up -d --wait --wait-timeout 600; then
+    # deploy/migrate.sh puts the old release back and says so itself.
+    [ "${ROOMOTE_SWITCHING:-}" != 'true' ] || die "Roomote $version did not start completely"
+    previous_version="$(read_env_value ROOMOTE_PREVIOUS_VERSION)"
+    [ "$previous_version" != "$version" ] || previous_version=''
+    die "Roomote $version did not start completely; see: sudo roomote logs.${previous_version:+ To return to $previous_version, run: sudo roomote rollback.} To install a build once more, skip the backup, which would wait for the same unhealthy service: sudo roomote upgrade --skip-backup"
+  fi
   # Compose does not notice a changed Caddyfile; Caddy reads it only on start.
   if [ -f "$install_root/caddy/.restart-needed" ]; then
     compose restart caddy
@@ -846,7 +855,7 @@ cmd_backup() {
     if [ "$services_stopped" = 'true' ]; then
       log "Restarting Roomote after interrupted backup"
       compose_uninterrupted up -d --wait --wait-timeout 600 ||
-        warn 'Roomote did not start completely; run: sudo roomote up'
+        warn "Roomote did not start completely; run: sudo roomote up${backup_start_hint:-}"
     fi
     if [ "$generated_passphrase" = 'true' ]; then
       rm -f "$passphrase_file"

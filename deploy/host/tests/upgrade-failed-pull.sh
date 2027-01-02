@@ -66,8 +66,9 @@ set -euo pipefail
 printf '%s\n' "$*" >>"$MOCK_DOCKER_LOG"
 if [ "${1:-}" = 'pull' ]; then
   [ "$MOCK_PULL" != fail ] || exit 1
-  kill -s "$MOCK_PULL" "$PPID"
+  [ "$MOCK_PULL" = ok ] || kill -s "$MOCK_PULL" "$PPID"
 fi
+case "$*" in *' up -d --wait '*) exit 1 ;; esac
 EOF
 
 chmod +x "$fake_bin/curl" "$fake_bin/docker"
@@ -97,6 +98,26 @@ for pull in fail HUP TERM; do
   if compgen -G "$install_root/backups/.upgrade-staging.*" >/dev/null; then
     printf 'upgrade staging directory was not cleaned up\n' >&2
     exit 1
+  fi
+done
+
+# The new release stays in place when it does not start, so the ways on are named.
+# During a switch deploy/migrate.sh does that.
+for switching in '' true; do
+  cp "$work_dir/original.env" "$install_root/.env"
+  ! env PATH="$fake_bin:$PATH" \
+    MOCK_DOCKER_LOG="$docker_log" \
+    MOCK_PULL=ok \
+    ROOMOTE_SWITCHING="$switching" \
+    ROOMOTE_FETCH_BASE='https://example.invalid' \
+    ROOMOTE_INSTALL_ROOT="$install_root" \
+    ROOMOTE_TEST_MODE=true \
+    "$roomote_cli" upgrade v1.0.1 --skip-backup >"$output_log" 2>&1
+  grep -q 'error: Roomote v1.0.1 did not start completely' "$output_log"
+  if [ -z "$switching" ]; then
+    grep -q 'To return to v1.0.0, run: sudo roomote rollback\. .*sudo roomote upgrade --skip-backup' "$output_log"
+  else
+    ! grep -q 'roomote rollback' "$output_log" || exit 1
   fi
 done
 

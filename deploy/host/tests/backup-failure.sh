@@ -220,6 +220,14 @@ run_cli start backup --output "$install_root/backups/new.roomote"
 [ "$status" -ne 0 ] || fail 'the failure was not reported'
 grep -q 'did not start completely; run: sudo roomote up' "$output_log" ||
   fail 'the stopped services were not pointed out'
+! grep -q 'skip-backup' "$output_log" || fail 'a plain backup named an upgrade option'
+
+# A release that never becomes healthy also fails the backup of the next upgrade.
+new_deployment upgrade-backup-start-fails
+run_cli start upgrade v1.0.1
+[ "$status" -ne 0 ] || fail 'the failure was not reported'
+grep -q 'without a backup: sudo roomote upgrade <version> --skip-backup' "$output_log" ||
+  fail 'the way past the backup was not pointed out'
 
 # Nothing was stopped yet at this point of a restore, so nothing is started.
 new_deployment restore-pull
