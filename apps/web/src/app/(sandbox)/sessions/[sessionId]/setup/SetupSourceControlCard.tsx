@@ -134,6 +134,8 @@ export function SetupSessionSourceControlCardBody({
     activeProvider ??
     preferredProvider ??
     explicitlySelectedProvider ??
+    // A capability offer that names no provider passes neither of the above.
+    sourceControlSetup.selectedProvider ??
     sourceControlSetup.runtimeConfiguredProvider ??
     sourceControlSetup.preselectedProvider;
   const canUseConfiguredApp = provider === 'github' && githubAppConfigured;

@@ -384,6 +384,34 @@ describe('SetupSessionSourceControlCardBody outside a session', () => {
   });
 });
 
+describe('SetupSessionSourceControlCardBody without a named provider', () => {
+  it('returns to the saved provider when the environment configures another', () => {
+    mocks.searchParams = 'setup=source-control';
+    mocks.connectionProps = [];
+
+    render(
+      <SetupSessionSourceControlCardBody
+        sourceControlSetup={{
+          ...checklistSourceControlSetup,
+          selectedProvider: 'ado',
+          runtimeConfiguredProvider: 'github',
+        }}
+        explicitlySelectedProvider={null}
+        sessionId="session-1"
+      />,
+    );
+
+    expect(
+      screen.getByRole('heading', { name: 'Authorize Azure DevOps' }),
+    ).toBeVisible();
+    const connection = mocks.connectionProps.at(-1);
+    expect(connection?.sourceControlSetup.selectedProvider).toBe('ado');
+    expect(connection?.returnPath).toBe(
+      '/sessions/session-1?setup=source-control&provider=ado',
+    );
+  });
+});
+
 describe.each(['conversation', 'checklist'] as const)(
   'GitHub App credentials in the %s presentation',
   (presentation) => {
