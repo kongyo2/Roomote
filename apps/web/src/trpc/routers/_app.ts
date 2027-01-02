@@ -388,7 +388,10 @@ import {
   getSetupStatusCommand,
 } from '../commands/setup';
 import { completeSetupWithStarterTasksCommand } from '../commands/setup/starter-tasks';
-import { startManualStarterTasksCommand } from '../commands/setup/manual-starter-tasks';
+import {
+  listStartedStarterTasksCommand,
+  startManualStarterTasksCommand,
+} from '../commands/setup/manual-starter-tasks';
 import {
   getOrCreateSetupSessionCommand,
   getSetupSessionStatusCommand,
@@ -3091,6 +3094,10 @@ export const appRouter = createRouter({
       .mutation(({ ctx: { auth }, input }) =>
         startManualStarterTasksCommand(auth, input),
       ),
+
+    startedStarterTasks: protectedProcedure.query(({ ctx: { auth } }) =>
+      listStartedStarterTasksCommand(auth),
+    ),
 
     sessionStatus: protectedProcedure.query(({ ctx: { auth } }) =>
       getSetupSessionStatusCommand(auth),

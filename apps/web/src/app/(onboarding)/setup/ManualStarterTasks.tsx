@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useTRPC } from '@/trpc/client';
 import { generateClientUuid } from '@/lib/client-uuid';
@@ -16,7 +16,6 @@ import { SetupStartError } from './StepSetupMode';
 
 type StarterTaskProgress = {
   selected?: boolean;
-  taskId?: string;
   error?: string;
 };
 
@@ -25,12 +24,10 @@ export function ManualStarterTasks({
   repositoryConnected,
   sandboxReady,
   inferenceReady,
-  onStarted,
 }: {
   repositoryConnected: boolean;
   sandboxReady: boolean;
   inferenceReady: boolean;
-  onStarted: () => void;
 }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -38,6 +35,14 @@ export function ManualStarterTasks({
   const [progress, setProgress] = useState<
     Partial<Record<SetupStarterTaskId, StarterTaskProgress>>
   >({});
+  // Also knows the tasks started before this page was loaded.
+  const startedTasks = useQuery(trpc.setup.startedStarterTasks.queryOptions());
+  const startedTaskIds = new Map(
+    startedTasks.data?.map(({ starterTaskId, taskId }) => [
+      starterTaskId,
+      taskId,
+    ]),
+  );
   // The server starts each task once per request id. Keep the id until every
   // task submitted with it is known to have started, so no retry can start a
   // second copy.
@@ -55,12 +60,12 @@ export function ManualStarterTasks({
   const startTasks = useMutation(
     trpc.setup.startStarterTasks.mutationOptions({
       onSuccess: (results) => {
+        const started = results.filter((result) => 'taskId' in result);
         for (const result of results) {
           if ('taskId' in result) {
             request.current?.unconfirmed.delete(result.starterTaskId);
             updateTask(result.starterTaskId, {
               selected: false,
-              taskId: result.taskId,
               error: undefined,
             });
           } else {
@@ -68,13 +73,23 @@ export function ManualStarterTasks({
           }
         }
         if (request.current?.unconfirmed.size === 0) request.current = null;
-        if (results.some((result) => 'taskId' in result)) onStarted();
+        const queryKey = trpc.setup.startedStarterTasks.queryKey();
+        queryClient.setQueryData(queryKey, (previous = []) => [
+          ...previous.filter((task) =>
+            started.every(
+              ({ starterTaskId }) => starterTaskId !== task.starterTaskId,
+            ),
+          ),
+          ...started,
+        ]);
+        void queryClient.invalidateQueries({ queryKey });
       },
       onError: () => {
-        // Setup may have changed elsewhere.
+        // Setup may have changed elsewhere, and tasks may have started.
         for (const queryKey of [
           trpc.setup.sessionStatus.queryKey(),
           trpc.setupNew.status.queryKey(),
+          trpc.setup.startedStarterTasks.queryKey(),
         ]) {
           void queryClient.invalidateQueries({ queryKey });
         }
@@ -89,9 +104,10 @@ export function ManualStarterTasks({
       : !inferenceReady
         ? 'Configure an inference provider first.'
         : null;
-  const disabled = missing !== null || startTasks.isPending;
+  const disabled =
+    missing !== null || startTasks.isPending || startedTasks.isPending;
   const selectedIds = SETUP_STARTER_TASKS.filter(
-    ({ id }) => progress[id]?.selected,
+    ({ id }) => progress[id]?.selected && !startedTaskIds.has(id),
   ).map(({ id }) => id);
 
   const startSelected = () => {
@@ -114,7 +130,8 @@ export function ManualStarterTasks({
       </div>
       <ul className="space-y-3">
         {SETUP_STARTER_TASKS.map(({ id, title, description }) => {
-          const { selected = false, taskId, error } = progress[id] ?? {};
+          const { selected = false, error } = progress[id] ?? {};
+          const taskId = startedTaskIds.get(id);
           const descriptionId = `${idPrefix}-${id}`;
           const details = (
             <span
@@ -130,7 +147,7 @@ export function ManualStarterTasks({
                 <div className="flex items-start gap-2">
                   <Check className="mt-0.5 size-4 shrink-0" />
                   <div>
-                    {/* A new tab keeps the checklist and its progress. */}
+                    {/* A new tab keeps the checklist open. */}
                     <Link
                       href={`/task/${taskId}`}
                       target="_blank"
@@ -159,7 +176,7 @@ export function ManualStarterTasks({
                   </span>
                 </label>
               )}
-              {error ? (
+              {error && !taskId ? (
                 <p role="alert" className="pl-6 text-destructive">
                   {error}
                 </p>

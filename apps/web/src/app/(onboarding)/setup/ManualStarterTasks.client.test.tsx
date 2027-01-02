@@ -9,6 +9,9 @@ import {
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
+  loadStarted: vi.fn(),
+  recordStarted: (_starterTaskId: string, _taskId: string): unknown =>
+    undefined,
   push: vi.fn(),
   replace: vi.fn(),
 }));
@@ -22,7 +25,24 @@ vi.mock('@/trpc/client', () => ({
       startStarterTasks: {
         mutationOptions: (options: object) => ({
           ...options,
-          mutationFn: mocks.start,
+          mutationFn: async (input: unknown) => {
+            const results = (await mocks.start(input)) as {
+              starterTaskId: string;
+              taskId?: string;
+            }[];
+            for (const { starterTaskId, taskId } of results) {
+              if (taskId) mocks.recordStarted(starterTaskId, taskId);
+            }
+            return results;
+          },
+        }),
+      },
+      startedStarterTasks: {
+        queryKey: () => ['setup.startedStarterTasks'],
+        queryOptions: () => ({
+          queryKey: ['setup.startedStarterTasks'],
+          queryFn: mocks.loadStarted,
+          retry: false,
         }),
       },
       sessionStatus: { queryKey: () => ['setup.sessionStatus'] },
@@ -42,16 +62,20 @@ const ready = {
 };
 const FAILED = 'This task could not be started.';
 
-function renderTasks(props: Partial<typeof ready> = {}) {
+async function renderTasks(props: Partial<typeof ready> = {}) {
   const queryClient = new QueryClient();
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-  const onStarted = vi.fn();
   render(
     <QueryClientProvider client={queryClient}>
-      <ManualStarterTasks {...ready} {...props} onStarted={onStarted} />
+      <ManualStarterTasks {...ready} {...props} />
     </QueryClientProvider>,
   );
-  return { invalidate, onStarted };
+  await waitFor(() => expect(mocks.loadStarted).toHaveBeenCalled());
+  // Let the started tasks load.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  return { invalidate };
 }
 
 const checkbox = (name: string) => screen.getByRole('checkbox', { name });
@@ -64,10 +88,22 @@ const submission = (index: number) =>
   };
 
 describe('ManualStarterTasks', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Like the server, this knows a task once it has started.
+    const started = new Map<string, string>();
+    mocks.loadStarted.mockImplementation(async () =>
+      [...started].map(([starterTaskId, taskId]) => ({
+        starterTaskId,
+        taskId,
+      })),
+    );
+    mocks.recordStarted = (starterTaskId, taskId) =>
+      started.set(starterTaskId, taskId);
+  });
 
-  it('offers every task with nothing selected', () => {
-    renderTasks();
+  it('offers every task with nothing selected', async () => {
+    await renderTasks();
 
     expect(
       screen.getByText('Starting a task uses your configured provider.'),
@@ -96,8 +132,8 @@ describe('ManualStarterTasks', () => {
     ],
     [{ sandboxReady: false, inferenceReady: false }, 'Set up a sandbox first.'],
     [{ inferenceReady: false }, 'Configure an inference provider first.'],
-  ])('names the first thing that is missing: %o', (props, reason) => {
-    renderTasks(props);
+  ])('names the first thing that is missing: %o', async (props, reason) => {
+    await renderTasks(props);
 
     expect(screen.getAllByText(/ first\.$/).map((e) => e.textContent)).toEqual([
       reason,
@@ -120,7 +156,7 @@ describe('ManualStarterTasks', () => {
       .mockResolvedValueOnce([
         { starterTaskId: 'address-todos', taskId: 'task-3' },
       ]);
-    const { onStarted } = renderTasks();
+    await renderTasks();
 
     fireEvent.click(checkbox('Speed up CI'));
     fireEvent.click(checkbox('Security scan'));
@@ -133,7 +169,6 @@ describe('ManualStarterTasks', () => {
     expect(screen.queryByRole('checkbox', { name: 'Speed up CI' })).toBeNull();
     expect(screen.getByText(FAILED)).toBeVisible();
     expect(checkbox('Security scan')).toBeChecked();
-    expect(onStarted).toHaveBeenCalledOnce();
 
     fireEvent.click(startButton());
     expect(
@@ -164,7 +199,7 @@ describe('ManualStarterTasks', () => {
       .mockResolvedValueOnce([
         { starterTaskId: 'speed-up-ci', taskId: 'task-2' },
       ]);
-    const { invalidate, onStarted } = renderTasks();
+    const { invalidate } = await renderTasks();
 
     fireEvent.click(checkbox('Speed up CI'));
     fireEvent.click(startButton());
@@ -173,10 +208,13 @@ describe('ManualStarterTasks', () => {
     expect(alert).toHaveTextContent('The selected tasks could not be started.');
     expect(alert).toHaveTextContent('Connection lost.');
     expect(checkbox('Speed up CI')).toBeChecked();
-    expect(onStarted).not.toHaveBeenCalled();
     // Setup may have been completed or left elsewhere.
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
-      [['setup.sessionStatus'], ['setupNew.status']],
+      [
+        ['setup.sessionStatus'],
+        ['setupNew.status'],
+        ['setup.startedStarterTasks'],
+      ],
     );
 
     // That task may be running, so a later attempt must still be recognized.
@@ -200,7 +238,7 @@ describe('ManualStarterTasks', () => {
         finish = resolve;
       }),
     );
-    renderTasks();
+    await renderTasks();
 
     fireEvent.click(checkbox('Speed up CI'));
     fireEvent.click(startButton());
@@ -213,5 +251,39 @@ describe('ManualStarterTasks', () => {
       finish([{ starterTaskId: 'speed-up-ci', taskId: 'task-1' }]),
     );
     expect(checkbox('Security scan')).toBeEnabled();
+  });
+  it('offers no task that was started before the page was opened', async () => {
+    mocks.recordStarted('speed-up-ci', 'task-1');
+    await renderTasks();
+
+    expect(screen.getByRole('link', { name: 'Speed up CI' })).toHaveAttribute(
+      'href',
+      '/task/task-1',
+    );
+    expect(screen.queryByRole('checkbox', { name: 'Speed up CI' })).toBeNull();
+    expect(checkbox('Security scan')).toBeEnabled();
+  });
+
+  it('offers nothing until it knows what was started', async () => {
+    mocks.loadStarted.mockReturnValue(new Promise(() => {}));
+    await renderTasks();
+
+    expect(checkbox('Speed up CI')).toBeDisabled();
+  });
+
+  it('finds a task that started although its request failed', async () => {
+    mocks.start.mockImplementationOnce(async () => {
+      mocks.recordStarted('speed-up-ci', 'task-1');
+      throw new Error('Connection lost.');
+    });
+    await renderTasks();
+
+    fireEvent.click(checkbox('Speed up CI'));
+    fireEvent.click(startButton());
+
+    expect(
+      await screen.findByRole('link', { name: 'Speed up CI' }),
+    ).toHaveAttribute('href', '/task/task-1');
+    expect(startButton()).toBeDisabled();
   });
 });

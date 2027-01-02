@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
   const loaders = {
     setupStatus: vi.fn(),
     integrations: vi.fn(),
+    startedStarterTasks: vi.fn(),
   };
   const mutations = {
     saveSourceControlProviderChoice: vi.fn(),
@@ -44,6 +45,10 @@ const mocks = vi.hoisted(() => {
           throw new Error('unexpected');
         }),
         startStarterTasks: mutation(mutations.startStarterTasks),
+        startedStarterTasks: query(
+          'setup.startedStarterTasks',
+          loaders.startedStarterTasks,
+        ),
       },
       setupNew: {
         status: query('setupNew.status', loaders.setupStatus),
@@ -213,6 +218,7 @@ describe('ManualSetupChecklist', () => {
     mocks.configurationReturnPath = undefined;
     mocks.loaders.setupStatus.mockResolvedValue(setupStatus());
     mocks.loaders.integrations.mockResolvedValue([]);
+    mocks.loaders.startedStarterTasks.mockResolvedValue([]);
     mocks.mutations.saveSourceControlProviderChoice.mockResolvedValue({});
     mocks.mutations.saveComputeProviderChoice.mockResolvedValue({});
   });
@@ -279,6 +285,9 @@ describe('ManualSetupChecklist', () => {
     await renderChecklist();
     const starterTasks = within(row('Starter tasks'));
     expect(starterTasks.queryByText('Done')).toBeNull();
+    mocks.loaders.startedStarterTasks.mockResolvedValue([
+      { starterTaskId: 'speed-up-ci', taskId: 'task-1' },
+    ]);
 
     fireEvent.click(
       starterTasks.getByRole('checkbox', { name: 'Speed up CI' }),
@@ -295,6 +304,19 @@ describe('ManualSetupChecklist', () => {
       starterTasks.getByRole('link', { name: 'Speed up CI' }),
     ).toHaveAttribute('href', '/task/task-1');
     expect(screen.getByRole('button', { name: 'Finish setup' })).toBeEnabled();
+  });
+
+  it('still knows started starter tasks after the page was reloaded', async () => {
+    mocks.loaders.startedStarterTasks.mockResolvedValue([
+      { starterTaskId: 'speed-up-ci', taskId: 'task-1' },
+    ]);
+    await renderChecklist();
+
+    const starterTasks = within(row('Starter tasks'));
+    expect(starterTasks.getByText('Done')).toBeVisible();
+    expect(
+      starterTasks.getByRole('link', { name: 'Speed up CI' }),
+    ).toHaveAttribute('href', '/task/task-1');
   });
 
   it('marks what is connected as done', async () => {

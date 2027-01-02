@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { SETUP_INTEGRATIONS, type SourceControlProvider } from '@roomote/types';
@@ -79,7 +79,6 @@ export function ManualSetupChecklist({
   startGuided: ReturnType<typeof useStartGuidedSetup>;
 }) {
   const trpc = useTRPC();
-  const [starterTaskStarted, setStarterTaskStarted] = useState(false);
   const { data: status } = useQuery(
     trpc.setupNew.status.queryOptions(undefined, {
       staleTime: 5_000,
@@ -92,6 +91,9 @@ export function ManualSetupChecklist({
   );
   const { data: integrations } = useQuery(
     trpc.mcpConnections.effectiveIntegrations.queryOptions(),
+  );
+  const { data: startedStarterTasks } = useQuery(
+    trpc.setup.startedStarterTasks.queryOptions(),
   );
   if (!status) return null;
 
@@ -161,14 +163,12 @@ export function ManualSetupChecklist({
         <ChecklistRow
           title="Starter tasks"
           optional
-          // Tasks started before this page was opened are not known here.
-          done={starterTaskStarted || null}
+          done={startedStarterTasks?.length ? true : null}
         >
           <ManualStarterTasks
             repositoryConnected={repositoryConnected}
             sandboxReady={sandboxReady}
             inferenceReady={status.modelSetup.setupSatisfied}
-            onStarted={() => setStarterTaskStarted(true)}
           />
         </ChecklistRow>
       </ul>

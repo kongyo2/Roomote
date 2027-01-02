@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   schedule: vi.fn(),
   submit: vi.fn(),
   complete: vi.fn(),
+  enqueueTask: vi.fn(),
   startRecommendations: vi.fn(),
 }));
 vi.mock('../setup-new', () => ({
@@ -35,6 +36,7 @@ vi.mock('@roomote/cloud-agents/server', async (importOriginal) => ({
   acquireFastAgentTurnLock: mocks.acquireTurnLock,
   answerFastAgentQuestion: mocks.answerQuestion,
   createFastAgentWebTaskLauncher: vi.fn(() => mocks.launchTask),
+  enqueueTask: mocks.enqueueTask,
 }));
 vi.mock('@roomote/telemetry/server', () => ({ captureEvent: vi.fn() }));
 vi.mock('next/server', () => ({ after: mocks.after }));
@@ -76,6 +78,7 @@ import {
   skipSetupSourceControlCommand,
   submitSetupSessionUserInputCommand,
 } from './setup-session';
+import { startManualStarterTasksCommand } from './manual-starter-tasks';
 import {
   chooseManualSetupCommand,
   continueGuidedSetupCommand,
@@ -199,6 +202,7 @@ describe('optional setup integration discovery', () => {
       }),
     );
     mocks.launchTask.mockResolvedValue({ taskId: 'starter-task' });
+    mocks.enqueueTask.mockResolvedValue({ taskId: 'starter-task' });
     mocks.answerQuestion.mockImplementation(async ({ question, adapter }) => {
       const payload = JSON.parse(
         question.replace(/<\/?capability_offer_response>/g, ''),
@@ -2023,6 +2027,32 @@ describe('optional setup integration discovery', () => {
         ([turn]) => turn.currentMessageId,
       );
       expect(second).toBe(first);
+    });
+
+    it('does not order starter tasks again that were started in manual setup', async () => {
+      const state = await readState();
+      state.setupSession!.starterTaskSelection = {
+        requestId: 'starter-request',
+        taskIds: ['speed-up-ci'],
+        selectedAt: '2026-01-01T00:00:00.000Z',
+      };
+      await db
+        .update(deploymentSettings)
+        .set({ setupNewState: state })
+        .where(eq(deploymentSettings.id, 'default'));
+      await chooseManualSetupCommand(auth);
+      await startManualStarterTasksCommand(auth, {
+        requestId: crypto.randomUUID(),
+        taskIds: ['speed-up-ci'],
+      });
+      expect(mocks.enqueueTask).toHaveBeenCalledOnce();
+
+      await getOrCreateSetupSessionCommand(auth);
+
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      expect(mocks.schedule.mock.calls[0]![0].question).not.toContain(
+        '"starter_selection"',
+      );
     });
 
     it('corrects a missed card again after returning from manual setup', async () => {

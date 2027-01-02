@@ -34,14 +34,20 @@ import {
 } from '@roomote/db/server';
 import {
   ALL_REPOSITORIES,
+  createSetupNewSetupSession,
+  normalizeSetupNewState,
   TaskPayloadKind,
   type SetupMode,
+  type SetupStarterTaskId,
 } from '@roomote/types';
 
 import type { UserAuthSuccess } from '@/types';
 import { getSetupStarterTask } from '@/lib/setup-starter-tasks';
 import { registerExclusiveAutomationSettingsDatabaseLock } from '@/testing/exclusive-automation-settings-database-lock';
-import { startManualStarterTasksCommand } from './manual-starter-tasks';
+import {
+  listStartedStarterTasksCommand,
+  startManualStarterTasksCommand,
+} from './manual-starter-tasks';
 
 registerExclusiveAutomationSettingsDatabaseLock();
 
@@ -256,6 +262,93 @@ describe('startManualStarterTasksCommand', () => {
 
     expect(await start(['speed-up-ci'])).not.toEqual(first);
     expect(await readTasks()).toHaveLength(2);
+  });
+
+  it('lists the newest running task of each started starter task', async () => {
+    await expect(
+      listStartedStarterTasksCommand({
+        ...auth,
+        isAdmin: false,
+      } as unknown as UserAuthSuccess),
+    ).rejects.toThrow();
+    expect(await listStartedStarterTasksCommand(auth)).toEqual([]);
+
+    const [first] = await start(['speed-up-ci']);
+    const [scan] = await start(['security-scan']);
+    expect(await listStartedStarterTasksCommand(auth)).toEqual(
+      expect.arrayContaining([first, scan]),
+    );
+
+    const [second] = await start(['speed-up-ci']);
+    const listed = await listStartedStarterTasksCommand(auth);
+    expect(listed).toHaveLength(2);
+    expect(listed).toEqual(expect.arrayContaining([second, scan]));
+
+    await db
+      .update(taskRuns)
+      .set({ canceledAt: new Date() })
+      .where(eq(taskRuns.taskId, (scan as { taskId: string }).taskId));
+    expect(await listStartedStarterTasksCommand(auth)).toEqual([second]);
+
+    await db
+      .update(tasks)
+      .set({ deletedAt: new Date() })
+      .where(eq(tasks.id, (second as { taskId: string }).taskId));
+    expect(await listStartedStarterTasksCommand(auth)).toEqual([first]);
+  });
+
+  describe('with a selection waiting in guided setup', () => {
+    const select = (taskIds: SetupStarterTaskId[] | null) =>
+      db
+        .update(deploymentSettings)
+        .set({
+          setupNewState: normalizeSetupNewState({
+            setupSession: {
+              ...createSetupNewSetupSession({ sessionId: crypto.randomUUID() }),
+              starterTaskSelection: taskIds && {
+                requestId: 'starter-request',
+                taskIds,
+                selectedAt: '2026-01-01T00:00:00.000Z',
+              },
+            },
+          }),
+        })
+        .where(eq(deploymentSettings.id, 'default'));
+    const readSettings = async () =>
+      (
+        await db
+          .select()
+          .from(deploymentSettings)
+          .where(eq(deploymentSettings.id, 'default'))
+      )[0]!;
+
+    it('removes only the tasks that started', async () => {
+      await select(['speed-up-ci', 'security-scan', 'address-todos']);
+      mocks.enqueueTask.mockRejectedValueOnce(new Error('internal cause'));
+
+      await start(['speed-up-ci', 'security-scan']);
+
+      expect(
+        (await readSettings()).setupNewState?.setupSession
+          ?.starterTaskSelection,
+      ).toEqual({
+        requestId: 'starter-request',
+        taskIds: ['speed-up-ci', 'address-todos'],
+        selectedAt: '2026-01-01T00:00:00.000Z',
+      });
+    });
+
+    it.each([{ selected: null }, { selected: ['address-todos' as const] }])(
+      'changes nothing when none of them was selected: %o',
+      async ({ selected }) => {
+        await select(selected);
+        const before = await readSettings();
+
+        await start(['speed-up-ci']);
+
+        expect(await readSettings()).toEqual(before);
+      },
+    );
   });
 
   it('reports a failed task and still starts the others', async () => {
