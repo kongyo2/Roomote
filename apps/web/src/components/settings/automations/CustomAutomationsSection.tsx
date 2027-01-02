@@ -483,6 +483,25 @@ function sortAutomationRows(
     : sortedRows;
 }
 
+function FieldErrorMessage({
+  id,
+  children,
+}: {
+  id: string;
+  children: ReactNode;
+}) {
+  return (
+    <p
+      id={id}
+      role="alert"
+      className="flex items-start gap-1.5 text-sm text-destructive"
+    >
+      <CircleAlert aria-hidden className="mt-0.75 size-3.5 shrink-0" />
+      {children}
+    </p>
+  );
+}
+
 export function CustomAutomationsSection({
   filter: controlledFilter,
   search: controlledSearch,
@@ -1135,13 +1154,9 @@ export function CustomAutomationsSection({
             placeholder="Weekly flaky-test scan"
           />
           {fieldErrors.name ? (
-            <p
-              id="custom-automation-name-error"
-              role="alert"
-              className="text-sm text-destructive"
-            >
+            <FieldErrorMessage id="custom-automation-name-error">
               {fieldErrors.name}
-            </p>
+            </FieldErrorMessage>
           ) : null}
         </div>
 
@@ -1174,13 +1189,9 @@ export function CustomAutomationsSection({
             placeholder="What should Roomote do on each run?"
           />
           {fieldErrors.prompt ? (
-            <p
-              id="custom-automation-prompt-error"
-              role="alert"
-              className="text-sm text-destructive"
-            >
+            <FieldErrorMessage id="custom-automation-prompt-error">
               {fieldErrors.prompt}
-            </p>
+            </FieldErrorMessage>
           ) : null}
         </div>
 
@@ -1294,13 +1305,9 @@ export function CustomAutomationsSection({
               ) : null}
             </div>
             {fieldErrors.schedule ? (
-              <p
-                id="custom-automation-schedule-error"
-                role="alert"
-                className="text-sm text-destructive"
-              >
+              <FieldErrorMessage id="custom-automation-schedule-error">
                 {fieldErrors.schedule}
-              </p>
+              </FieldErrorMessage>
             ) : resolveScheduleMutation.isPending ? (
               <p className="text-sm text-muted-foreground">
                 Interpreting schedule...
@@ -1426,13 +1433,9 @@ export function CustomAutomationsSection({
               </SelectContent>
             </Select>
             {fieldErrors.environment ? (
-              <p
-                id="custom-automation-environment-error"
-                role="alert"
-                className="text-sm text-destructive"
-              >
+              <FieldErrorMessage id="custom-automation-environment-error">
                 {fieldErrors.environment}
-              </p>
+              </FieldErrorMessage>
             ) : null}
           </div>
         ) : (

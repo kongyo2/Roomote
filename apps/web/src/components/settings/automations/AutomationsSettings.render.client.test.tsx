@@ -972,6 +972,11 @@ it('validates required custom automation fields before creating', () => {
   expect(prompt).toHaveAccessibleDescription('Enter a prompt.');
   expect(screen.getByText('Enter a name.')).toHaveAttribute('role', 'alert');
   expect(screen.getByText('Enter a prompt.')).toHaveAttribute('role', 'alert');
+  for (const message of ['Enter a name.', 'Enter a prompt.']) {
+    expect(
+      screen.getByText(message).querySelector('svg[aria-hidden]'),
+    ).toBeInTheDocument();
+  }
 
   fireEvent.change(name, { target: { value: 'Local validation proof' } });
   expect(name).not.toHaveAttribute('aria-invalid');
