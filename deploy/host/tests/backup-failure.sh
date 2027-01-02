@@ -115,6 +115,11 @@ run_cli() { # <failing step> <arguments...>
   # shellcheck disable=SC2016
   [ "$failing_step" != interrupt ] ||
     terminal=(setsid -w bash -c 'echo "$$" >"$MOCK_GROUP"; exec "$@"' terminal)
+  local passphrase='correct horse battery staple'
+  if [ "$failing_step" = no-terminal ]; then
+    terminal=(setsid -w)
+    passphrase=''
+  fi
   : >"$docker_log"
   set +e
   # The group hides the shell's own report of the hangup case.
@@ -125,7 +130,7 @@ run_cli() { # <failing step> <arguments...>
     MOCK_NODE="$(command -v node)" \
     REAL_OPENSSL="$(command -v openssl)" \
     TMPDIR="$install_root/tmp" \
-    ROOMOTE_BACKUP_PASSPHRASE='correct horse battery staple' \
+    ROOMOTE_BACKUP_PASSPHRASE="$passphrase" \
     ROOMOTE_TEST_MODE=true \
     ROOMOTE_INSTALL_ROOT="$install_root" \
     ${terminal[@]+"${terminal[@]}"} "$roomote_cli" "$@" >"$output_log" 2>&1; } 2>/dev/null
@@ -168,6 +173,8 @@ for command in backup upgrade; do
       run_cli "$failing_step" upgrade v1.1.0
     fi
     [ "$status" -ne 0 ] || fail 'the failure was not reported'
+    [ "$command" = backup ] || grep -q 'Roomote is offline until it finishes' "$output_log" ||
+      fail 'the downtime was not announced'
     tail -n 1 "$docker_log" | grep -q '^compose .* up -d --wait ' ||
       fail 'the services were not started again'
     assert_nothing_left
@@ -194,6 +201,17 @@ if command -v setsid >/dev/null 2>&1; then
   [ "$status" -ne 0 ] || fail 'the interruption was not reported'
   tail -n 1 "$docker_log" | grep -qx 'start finished' ||
     fail 'the second interrupt ended the start of the services'
+  assert_nothing_left
+fi
+
+# As under cron: no terminal to ask on, and nothing was stopped yet.
+if command -v setsid >/dev/null 2>&1; then
+  new_deployment backup-no-terminal
+  run_cli no-terminal backup --output "$install_root/backups/new.roomote"
+  [ "$status" -ne 0 ] || fail 'a backup without a passphrase was accepted'
+  grep -q 'error: no terminal to ask for a passphrase; provide --passphrase-file' "$output_log" ||
+    fail 'the missing passphrase was not pointed out'
+  ! grep -q 'unbound variable' "$output_log" || fail 'the prompt failed without a terminal'
   assert_nothing_left
 fi
 

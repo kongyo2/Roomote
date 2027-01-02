@@ -455,6 +455,10 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   assert.ok(order[1] > firstStop && order[2] > order[1], log);
   assert.ok(order[4] > log.lastIndexOf('db-migrate'), log);
   const names = readdirSync(host.backups).sort();
+  assert.match(
+    result.stderr,
+    /were not started again: roomote-worker-1 roomote-worker-1-docker\. Work that was not pushed/,
+  );
   assert.match(result.stdout, /Go back +curl .* -- --back\n/);
   assert.match(result.stdout, /Update later +sudo roomote upgrade\n/);
   assert.equal(names.length, 3);

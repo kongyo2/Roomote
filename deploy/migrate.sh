@@ -298,7 +298,7 @@ mention_backup() { # <saved directory>
   [ ! -s "$bundle" ] ||
     warn "The backup taken before the switch is complete: $bundle, with its passphrase in $bundle.passphrase. Both, and $1, contain secrets; delete them when you no longer need them."
 }
-mention_tasks() { # <saved directory>; the old release does not start them again
+mention_tasks() { # <saved directory>; nothing starts them again
   [ ! -s "$1/stopped-tasks" ] ||
     warn "These task containers were stopped for the backup and were not started again: $(paste -sd' ' "$1/stopped-tasks"). Work that was not pushed is only inside them; copy it with \"sudo docker cp\" before they are removed."
 }
@@ -775,6 +775,7 @@ else
 fi
 rm -f "$marker"
 saved=''
+mention_tasks "$keep"
 
 printf '\nRoomote now runs %s %s at https://%s\n\n' "$repo" "$version" "$(read_env_value ROOMOTE_APP_DOMAIN)"
 if [ "$back" = 'false' ]; then

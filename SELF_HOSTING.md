@@ -217,6 +217,8 @@ says how to update.
 - At the end, the script prints the paths of the backup and of its passphrase file
   in `/opt/roomote/backups`. Copy both off the host. Anyone who has both can read
   the database and all secrets.
+- The script also names the task containers that it stopped. Copy work that was not
+  pushed out of them with `sudo docker cp` before they are removed.
 - Sign in, send one message through each connected service, and run one task.
 - Run `systemctl is-enabled roomote-compose`. It should print `enabled`, which
   means that Roomote starts again after a reboot.
