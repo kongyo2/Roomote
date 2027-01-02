@@ -283,7 +283,7 @@ export function SessionSelectionLink({
     );
   }
   return (
-    <Link href={href} className={className}>
+    <Link href={href} className={className} data-session-board-drag-surface>
       {children}
     </Link>
   );

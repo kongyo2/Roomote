@@ -5,6 +5,7 @@ import {
   forwardRef,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -124,17 +125,24 @@ const COLUMN_HEADER_CLASSES: Partial<Record<SessionBoardColumnStatus, string>> =
     blocked: 'text-destructive',
   };
 
+// The link that covers the whole card: a click opens the session, a drag moves
+// the card.
+function isCardLink(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    target.hasAttribute('data-session-board-drag-surface')
+  );
+}
+
 function isInteractiveDragTarget(
   target: EventTarget | null,
   currentTarget: EventTarget | null,
 ) {
-  return (
-    target instanceof Element &&
-    target !== currentTarget &&
-    target.closest(
-      'a, button, input, textarea, select, [role="button"], [contenteditable="true"], [data-session-board-no-drag]',
-    ) !== null
+  if (!(target instanceof Element) || target === currentTarget) return false;
+  const interactive = target.closest(
+    'a, button, input, textarea, select, [role="button"], [contenteditable="true"], [data-session-board-no-drag]',
   );
+  return interactive !== null && !isCardLink(interactive);
 }
 
 function getDragData(active: Active): SessionBoardDragData | undefined {
@@ -194,6 +202,7 @@ export function SessionBoard({ children }: { children: ReactNode }) {
   const [activeDrag, setActiveDrag] = useState<{
     column: SessionBoardColumnStatus;
     preview: ReactNode;
+    byKeyboard: boolean;
   } | null>(null);
   const reducedMotion = useReducedMotion() ?? false;
   const statusMutation = useSessionStatusMutation();
@@ -227,7 +236,11 @@ export function SessionBoard({ children }: { children: ReactNode }) {
     const data = getDragData(event.active);
     if (!data?.canManage) return;
     data.keyboardColumn = undefined;
-    setActiveDrag({ column: data.column, preview: data.preview });
+    setActiveDrag({
+      column: data.column,
+      preview: data.preview,
+      byKeyboard: event.activatorEvent?.type === 'keydown',
+    });
   }, []);
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -276,6 +289,21 @@ export function SessionBoard({ children }: { children: ReactNode }) {
   };
 
   useLayoutEffect(() => registerSessionBoard(), []);
+
+  // Dropping a card where it was picked up ends in a click on its link. Without
+  // this the browser would open the session.
+  const isPointerDrag = activeDrag !== null && !activeDrag.byKeyboard;
+  useEffect(() => {
+    if (!isPointerDrag) return;
+    const preventClick = (event: MouseEvent) => event.preventDefault();
+    window.addEventListener('click', preventClick, true);
+    return () => {
+      setTimeout(
+        () => window.removeEventListener('click', preventClick, true),
+        50,
+      );
+    };
+  }, [isPointerDrag]);
 
   return (
     <DndContext
@@ -553,6 +581,10 @@ export function SessionBoardCard({
           className={`focus-inset relative w-full ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${isDragging ? 'opacity-50' : ''}`}
           {...(canDrag ? draggable.attributes : {})}
           {...(canDrag ? dragListeners : {})}
+          onDragStart={(event) => {
+            // The browser's own link dragging would cancel the card drag.
+            if (canDrag && isCardLink(event.target)) event.preventDefault();
+          }}
           role={canDrag ? 'group' : undefined}
           aria-label={canDrag ? `Move ${title} to another status` : undefined}
           aria-pressed={undefined}

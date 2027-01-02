@@ -118,6 +118,7 @@ vi.mock('motion/react', async () => {
   };
 });
 
+import { SessionSelectionLink } from '@/components/sessions/SessionSelection';
 import {
   SessionBoard,
   SessionBoardCard,
@@ -226,6 +227,71 @@ describe('SessionBoard drag interaction', () => {
         name: 'Move Already done to another status',
       }),
     ).not.toBeInTheDocument();
+  });
+
+  it('starts a drag on the link that covers the card', () => {
+    render(
+      <SessionBoard>
+        <SessionBoardColumn column="active" label="active" count={1}>
+          <SessionBoardCard
+            sessionId="session-active"
+            column="active"
+            title="Build the board"
+            canManage
+          >
+            <SessionSelectionLink
+              sessionId="session-active"
+              title="Build the board"
+              canManage
+              href="/sessions/session-active"
+              className="absolute inset-0"
+            >
+              Build the board
+            </SessionSelectionLink>
+          </SessionBoardCard>
+        </SessionBoardColumn>
+      </SessionBoard>,
+    );
+
+    const link = screen.getByRole('link', { name: 'Build the board' });
+    fireEvent.mouseDown(link);
+    expect(testState.dragListener).toHaveBeenCalledOnce();
+    // false: the default action, dragging the link itself, was prevented.
+    expect(fireEvent.dragStart(link)).toBe(false);
+  });
+
+  it('does not open a session with the click that ends a pointer drag', () => {
+    vi.useFakeTimers();
+    try {
+      renderInteractionBoard();
+      const event = activeDragEvent();
+      const link = screen.getByRole('link', { name: 'Build the board' });
+
+      act(() =>
+        testState.dndProps?.onDragStart?.({
+          ...event,
+          activatorEvent: new MouseEvent('mousedown'),
+        }),
+      );
+      act(() => testState.dndProps?.onDragEnd?.({ ...event, over: null }));
+      const click = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+      });
+      link.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+
+      vi.advanceTimersByTime(50);
+      const probe = vi.fn((clickEvent: Event) => {
+        expect(clickEvent.defaultPrevented).toBe(false);
+        clickEvent.preventDefault();
+      });
+      window.addEventListener('click', probe, { capture: true, once: true });
+      fireEvent.click(link);
+      expect(probe).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('places the count after the title and toggles the shared status filter', () => {
