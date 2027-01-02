@@ -1,4 +1,7 @@
-import { WORKER_RUNTIME_SCHEMA_VERSION } from '@roomote/types';
+import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
+  WORKER_RUNTIME_SCHEMA_VERSION,
+} from '@roomote/types';
 
 import type { UserAuthSuccess } from '@/types';
 
@@ -526,7 +529,7 @@ describe('compute commands', () => {
           values: expect.arrayContaining([
             {
               name: 'MODAL_BASE_IMAGE_REF',
-              value: 'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+              value: `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
             },
           ]),
         }),

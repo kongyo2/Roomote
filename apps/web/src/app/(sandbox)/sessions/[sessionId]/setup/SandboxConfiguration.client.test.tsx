@@ -6,6 +6,7 @@ import type {
 } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
   createEmptySetupNewState,
   type ComputeProvider,
   type SetupComputeStatus,
@@ -202,6 +203,9 @@ describe('SandboxConfiguration', () => {
     );
 
     expect(screen.getByText('Roomote worker image')).toBeInTheDocument();
+    expect(
+      screen.getByPlaceholderText(`${DEFAULT_WORKER_IMAGE_REPOSITORY}:tag`),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Base Image Reference/)).not.toBeInTheDocument();
     expect(screen.getByText(/Modal Regions/)).toBeInTheDocument();
     expect(
@@ -259,6 +263,9 @@ describe('SandboxConfiguration', () => {
 
     expect(
       screen.getByText(/registry-qualified worker image/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(`${DEFAULT_WORKER_IMAGE_REPOSITORY}:tag`),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', { name: /continue|save and continue/i }),

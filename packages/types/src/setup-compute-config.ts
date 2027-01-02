@@ -3,6 +3,7 @@ import {
   isComputeProvider,
   type ComputeProvider,
 } from './compute-providers';
+import { DISTRIBUTION_GITHUB_REPOSITORY } from './constants';
 
 /**
  * How the setup UI treats a compute-provider field:
@@ -912,22 +913,21 @@ function isConfiguredEnvValue(
  * lockstep with the app image: both are tagged with the same version, which
  * the app image also bakes as the RELEASE_VERSION env var.
  */
-const DEFAULT_WORKER_IMAGE_REPOSITORY = 'ghcr.io/roocodeinc/roomote-worker';
+export const DEFAULT_WORKER_IMAGE_REPOSITORY = `ghcr.io/${DISTRIBUTION_GITHUB_REPOSITORY.split('/')[0]!.toLowerCase()}/roomote-worker`;
 
 // Source checkouts do not have a baked RELEASE_VERSION. Follow the published
 // development channel automatically for hosted providers; operators can pin
 // any registry-qualified image with DOCKER_WORKER_IMAGE.
-export const DEVELOPMENT_MODAL_BASE_IMAGE_REF =
-  'ghcr.io/roocodeinc/roomote-worker:develop';
+export const DEVELOPMENT_MODAL_BASE_IMAGE_REF = `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop`;
 
 const ROOMOTE_DEVELOPMENT_WORKER_IMAGE_REF =
   'ROOMOTE_DEVELOPMENT_WORKER_IMAGE_REF';
 
 /**
  * Derives the published worker image ref for the running app release:
- * `<repo>:${RELEASE_VERSION}`, where the repo defaults to the official GHCR
- * repository and can be overridden with ROOMOTE_WORKER_IMAGE_REPO (for forks
- * or registry mirrors). Returns null for local builds, where RELEASE_VERSION
+ * `<repo>:${RELEASE_VERSION}`, where the repo defaults to this distribution's
+ * GHCR repository and can be overridden with ROOMOTE_WORKER_IMAGE_REPO (for
+ * registry mirrors). Returns null for local builds, where RELEASE_VERSION
  * is unset or a `self-host*` placeholder and no matching published tag
  * exists.
  */

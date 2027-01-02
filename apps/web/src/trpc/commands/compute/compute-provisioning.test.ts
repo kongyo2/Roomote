@@ -1,4 +1,5 @@
 import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
   WORKER_RUNTIME_SCHEMA_VERSION,
   type SetupNewComputeProvisioningState,
   type SetupNewState,
@@ -507,13 +508,13 @@ describe('prepareComputeProvisioningStart', () => {
       provisionable: true,
       start: {
         provider: 'e2b',
-        imageRef: 'ghcr.io/roocodeinc/roomote-worker:develop',
+        imageRef: `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop`,
         templateRef: 'roomote-worker:develop',
       },
     });
     expect(markPending).toHaveBeenCalledWith(
       expect.objectContaining({
-        imageRef: 'ghcr.io/roocodeinc/roomote-worker:develop',
+        imageRef: `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop`,
         templateRef: 'roomote-worker:develop',
       }),
     );

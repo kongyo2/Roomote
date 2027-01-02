@@ -1,4 +1,7 @@
-import { DISTRIBUTION_GITHUB_REPOSITORY } from '@roomote/types';
+import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
+  DISTRIBUTION_GITHUB_REPOSITORY,
+} from '@roomote/types';
 
 import {
   Env,
@@ -426,7 +429,7 @@ describe('Env', () => {
     });
 
     expect(env.DOCKER_WORKER_IMAGE).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
     );
   });
 
@@ -438,7 +441,7 @@ describe('Env', () => {
     });
 
     expect(env.DOCKER_WORKER_IMAGE).toBe(
-      'ghcr.io/roocodeinc/roomote-worker:v1.2.3',
+      `${DEFAULT_WORKER_IMAGE_REPOSITORY}:v1.2.3`,
     );
   });
 

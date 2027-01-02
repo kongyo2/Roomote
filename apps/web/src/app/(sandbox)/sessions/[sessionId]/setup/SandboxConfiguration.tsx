@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  DEFAULT_WORKER_IMAGE_REPOSITORY,
   deriveModalBaseImageRefDefault,
   getSetupNewComputeProvisioningState,
   isComputeCredentialField,
@@ -418,7 +419,7 @@ export function SandboxConfiguration({
                           [SHARED_WORKER_IMAGE_ENV_VAR]: event.target.value,
                         }))
                       }
-                      placeholder="ghcr.io/roocodeinc/roomote-worker:tag"
+                      placeholder={`${DEFAULT_WORKER_IMAGE_REPOSITORY}:tag`}
                       disabled={saveComputeConfig.isPending}
                       data-1p-ignore
                     />
@@ -451,7 +452,7 @@ export function SandboxConfiguration({
                     Hosted providers need a registry-qualified worker image (for
                     example{' '}
                     <code className="font-mono text-xs">
-                      ghcr.io/roocodeinc/roomote-worker:tag
+                      {`${DEFAULT_WORKER_IMAGE_REPOSITORY}:tag`}
                     </code>
                     ). A local tag such as{' '}
                     <code className="font-mono text-xs">
