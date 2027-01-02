@@ -228,7 +228,9 @@ curl -fsSL https://kongyo2.github.io/Roomote/migrate.sh | sudo bash -s -- --back
 ```
 
 This makes the same checks, takes a backup first, and restores this fork if a step
-fails. Add `--check` to see only the plan. It works once per switch.
+fails. Add `--check` to see only the plan. It works once per switch. It downloads
+the old release's files from upstream again and checks its images at the registry,
+so both must be reachable; the old images on the disk alone are not enough.
 
 If this switch or a later build of this fork has migrated the database, the script
 refuses, because the old release does not know the newer schema. `--check` warns

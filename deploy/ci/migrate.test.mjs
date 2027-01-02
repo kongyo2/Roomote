@@ -948,6 +948,25 @@ test('a roomote command that cannot be replaced is refused early', (t) => {
   }
 });
 
+test('the way back names what it needs when a download fails', (t) => {
+  const host = createHost(t);
+  assert.equal(host.run(['--yes']).status, 0);
+  const before = host.snapshot();
+  const names = readdirSync(host.backups);
+  const refused = (env, message) => {
+    const result = host.run(['--back', '--yes'], env);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+    assert.match(result.stderr, /try again later.*\/backups\/switch-\*/);
+    assert.equal(host.snapshot(), before);
+    assert.deepEqual(readdirSync(host.backups), names);
+    assert.doesNotMatch(host.log(), /compose .* (stop|up|run|restart)\b/);
+  };
+  refused({ FAIL_PULL: '1' }, /the download failed; nothing was changed/);
+  rmSync(resolve(host.web, 'upstream', oldVersion), { recursive: true });
+  refused({}, /could not download .* for RooCodeInc\/Roomote v1\.25\.3/);
+});
+
 test('a second run does not interfere with a running one', (t) => {
   const host = createHost(t);
   const before = host.snapshot();

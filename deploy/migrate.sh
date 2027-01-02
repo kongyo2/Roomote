@@ -411,6 +411,9 @@ fi
 [[ "$version" =~ $version_pattern ]] ||
   die "no published build of $repo was found (got '${version:0:40}'); pass --version with a v* or develop-<8 hex digits> tag"
 
+back_hint=''
+[ "$back" = 'false' ] ||
+  back_hint=". The way back downloads the files of $repo and its images from $registry again; if they cannot be reached now, try again later. Unless you deleted them, the files of $version are also in $root/backups/switch-*"
 stage="$(mktemp -d "$root/backups/.switch-staging.XXXXXX")"
 saved='' schema_note=''
 finish() {
@@ -469,7 +472,7 @@ for path in deploy/compose/docker-compose.prod.yml deploy/caddy/Caddyfile \
   deploy/host/roomote packages/db/drizzle/meta/_journal.json; do
   mkdir -p "$files/$(dirname "$path")"
   download "$fetch_base" "$repo" "$version" "$path" "$files/$path" ||
-    die "could not download $path for $repo $version; nothing was changed"
+    die "could not download $path for $repo $version; nothing was changed$back_hint"
 done
 ln -s "$version" "$stage/site/raw/develop"
 target_cli="$files/deploy/host/roomote"
@@ -501,7 +504,7 @@ while read -r image; do
   # inspect` wrongly rejects some of them.
   case "$image" in *@sha256:*) continue ;; esac
   docker manifest inspect "$image" >/dev/null 2>&1 ||
-    die "image $image is not available; nothing was changed"
+    die "image $image is not available; nothing was changed$back_hint"
 done <<<"$(printf '%s\n' "$target_images" "$app_image" "$worker_image" | sort -u)"
 
 # The command is installed last, after the database migration.
@@ -683,7 +686,7 @@ confirm 'Continue?'
 
 log 'Downloading images; the running deployment is not affected'
 { target_compose pull && docker pull "$worker_image"; } ||
-  die 'the download failed; nothing was changed and Roomote keeps running'
+  die "the download failed; nothing was changed and Roomote keeps running$back_hint"
 if [ "$skip_backup" = 'false' ]; then
   # The CLI archives volumes with this image, by a tag that Compose, which pins
   # Redis by digest, does not create. Downloading it must not fail later, when
