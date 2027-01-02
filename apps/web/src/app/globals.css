@@ -1219,6 +1219,10 @@ html[data-status-banner-visible='true'] {
 .task-log .react-lazylog-searchbar-input::placeholder {
   color: #bbb0a1;
 }
+/* The scrolling box cuts an outer outline on the first line. */
+.task-log .react-lazylog a:focus-visible {
+  outline-offset: -2px;
+}
 
 /* ==========================================================================
    Permalink highlight
