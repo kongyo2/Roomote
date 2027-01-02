@@ -103,13 +103,13 @@ describe('docsMdxComponents', () => {
       expect(container).not.toBeEmptyDOMElement();
     });
 
-    it('uses the bundled logo whenever the docs have one', async () => {
+    it('uses the logo hosted with the docs whenever they have one', async () => {
       const { container } = await renderDocs(await getPageSource(path));
       const logos = resolve(process.cwd(), '../docs/logo/integrations');
 
       for (const image of container.querySelectorAll('img')) {
         const src = image.getAttribute('src') ?? '';
-        const icon = src.match(/simple-icons:(.+)\.svg/)?.[1];
+        const icon = src.match(/simple-icons\/(.+)\.svg/)?.[1];
 
         if (icon) {
           expect(existsSync(`${logos}/${icon}.svg`), icon).toBe(false);

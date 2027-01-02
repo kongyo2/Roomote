@@ -110,7 +110,7 @@ function IntegrationName({
     manualIcons[icon] ??
     (icon.startsWith('/')
       ? `/docs${icon}`
-      : `https://api.iconify.design/simple-icons:${icon}.svg?color=currentColor`);
+      : `https://api.iconify.design/simple-icons/${icon}.svg?color=currentColor`);
 
   return (
     <DocsLink href={href} className="inline-flex items-center gap-1.5">
