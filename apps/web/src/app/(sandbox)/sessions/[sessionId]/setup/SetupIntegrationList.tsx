@@ -1,0 +1,81 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { MCP_INTEGRATIONS, SETUP_INTEGRATIONS } from '@roomote/types';
+
+import { Button, Check } from '@/components/system';
+import { Integrations } from '@/components/settings/Integrations';
+import { McpIcon } from '@/components/settings/McpIcon';
+
+/**
+ * Integrations to connect during first-run setup. Configuration opens in the
+ * shared Integrations dialogs without leaving the current page.
+ */
+export function SetupIntegrationList({
+  integrationIds,
+  connectedIntegrationIds,
+  hideConnected,
+}: {
+  integrationIds: readonly string[];
+  connectedIntegrationIds: ReadonlySet<string>;
+  hideConnected: boolean;
+}) {
+  const [configurationRequest, setConfigurationRequest] = useState<{
+    integrationId: string;
+    sequence: number;
+  } | null>(null);
+  const nextConfigurationSequence = useRef(0);
+  const integrations = SETUP_INTEGRATIONS.filter(
+    (integration) =>
+      integrationIds.includes(integration.id) &&
+      !(hideConnected && connectedIntegrationIds.has(integration.id)),
+  );
+
+  return (
+    <div>
+      <ul className="divide-y divide-border">
+        {integrations.map((integration) => {
+          const definition = MCP_INTEGRATIONS.find(
+            (candidate) => candidate.id === integration.id,
+          );
+          return (
+            <li key={integration.id} className="flex items-center gap-3 py-3">
+              {definition ? (
+                <McpIcon icon={definition.icon} name={integration.name} />
+              ) : null}
+              <span className="min-w-0 flex-1 font-medium">
+                {integration.name}
+              </span>
+              {connectedIntegrationIds.has(integration.id) ? (
+                <span className="flex h-8 items-center gap-1.5 text-muted-foreground">
+                  <Check className="size-4 shrink-0" />
+                  <span>Connected</span>
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  aria-label={`Connect ${integration.name}`}
+                  onClick={() => {
+                    nextConfigurationSequence.current += 1;
+                    setConfigurationRequest({
+                      integrationId: integration.id,
+                      sequence: nextConfigurationSequence.current,
+                    });
+                  }}
+                >
+                  Connect
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <Integrations
+        integrationIds={integrations.map((integration) => integration.id)}
+        configurationRequest={configurationRequest}
+        showCatalog={false}
+      />
+    </div>
+  );
+}

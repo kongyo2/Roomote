@@ -11,20 +11,26 @@ import { Button } from '@/components/system';
 
 import { SandboxConfiguration } from './SandboxConfiguration';
 import { SandboxProviderPicker } from './SandboxProviderPicker';
-import { SetupSessionActionCard } from './SetupSessionActionCard';
+import {
+  SetupSessionActionCard,
+  type SetupCardPresentation,
+} from './SetupSessionActionCard';
 
 /**
- * Inline sandbox setup for the conversational setup session. Runtime/env-var
- * configured providers make the compute status ready and therefore never show
- * this card. Otherwise, this trusted provider/configuration UI appears only
- * after the administrator selects coding work that needs to launch.
+ * Inline sandbox setup for first-run setup. Runtime/env-var configured
+ * providers make the compute status ready and therefore never show this card.
+ * Otherwise, this trusted provider/configuration UI appears when the caller
+ * forces it, or once the administrator selects coding work that needs to
+ * launch.
  */
 export function SetupSandboxCard({
   forceVisible = false,
   onDismiss,
+  presentation = 'conversation',
 }: {
   forceVisible?: boolean;
   onDismiss?: () => void;
+  presentation?: SetupCardPresentation;
 } = {}) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -81,7 +87,12 @@ export function SetupSandboxCard({
     <SetupSessionActionCard
       title="I need a sandbox to run tasks"
       icon={<Container />}
-      intro="Tasks run in isolated VMs called sandboxes, where I can verify my work."
+      intro={
+        presentation === 'checklist'
+          ? 'Tasks run in isolated sandboxes.'
+          : 'Tasks run in isolated VMs called sandboxes, where I can verify my work.'
+      }
+      presentation={presentation}
     >
       {effectiveProvider ? (
         <SandboxConfiguration
@@ -99,6 +110,9 @@ export function SetupSandboxCard({
           computeSetup={computeSetup}
           onContinue={(provider) => saveProviderChoice.mutate({ provider })}
           disabled={saveProviderChoice.isPending}
+          question={
+            presentation === 'checklist' ? 'Where should tasks run?' : undefined
+          }
         />
       )}
       {onDismiss ? (

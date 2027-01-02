@@ -1,5 +1,4 @@
 import { render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
 
 const { state, fetchQueryMock } = vi.hoisted(() => ({
   state: {
@@ -11,7 +10,9 @@ const { state, fetchQueryMock } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/components/system', () => ({
-  Container: () => <svg aria-hidden="true" />,
+  ArrowLeft: () => <svg aria-hidden="true" />,
+  Button: () => null,
+  Container: () => <svg data-testid="card-icon" />,
 }));
 
 vi.mock('@/trpc/client', () => ({
@@ -60,21 +61,11 @@ vi.mock('./SandboxConfiguration', () => ({
 }));
 
 vi.mock('./SandboxProviderPicker', () => ({
-  SandboxProviderPicker: () => <div>Sandbox provider picker</div>,
-}));
-
-vi.mock('./SetupSessionActionCard', () => ({
-  SetupSessionActionCard: ({
-    title,
-    children,
-  }: {
-    title: string;
-    children: ReactNode;
-  }) => (
-    <section>
-      <h2>{title}</h2>
-      {children}
-    </section>
+  SandboxProviderPicker: ({ question }: { question?: string }) => (
+    <div>
+      Sandbox provider picker
+      <p>{question ?? 'Default question'}</p>
+    </div>
   ),
 }));
 
@@ -119,5 +110,29 @@ describe('SetupSandboxCard', () => {
 
     expect(screen.queryByText('Sandbox provider picker')).toBeNull();
     expect(fetchQueryMock).toHaveBeenCalledOnce();
+  });
+
+  it('speaks as the agent in the setup conversation', () => {
+    render(<SetupSandboxCard forceVisible />);
+
+    expect(
+      screen.getByRole('heading', { name: 'I need a sandbox to run tasks' }),
+    ).toBeVisible();
+    expect(screen.getByTestId('card-icon')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Tasks run in isolated VMs called sandboxes, where I can verify my work.',
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Default question')).toBeVisible();
+  });
+
+  it('uses neutral copy without a card title or icon in a checklist', () => {
+    render(<SetupSandboxCard forceVisible presentation="checklist" />);
+
+    expect(screen.getByText('Tasks run in isolated sandboxes.')).toBeVisible();
+    expect(screen.getByText('Where should tasks run?')).toBeVisible();
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByTestId('card-icon')).toBeNull();
   });
 });

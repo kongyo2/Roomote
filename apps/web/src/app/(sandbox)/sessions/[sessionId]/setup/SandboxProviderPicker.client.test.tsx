@@ -228,4 +228,19 @@ describe('SandboxProviderPicker', () => {
     );
     expect(screen.getByRole('button', { name: /roomote cloud/i })).toBeTruthy();
   });
+
+  it('asks where tasks should run, in the words of the caller when given', () => {
+    const props = {
+      computeSetup: { providers: [] } as unknown as SetupComputeStatus,
+      onContinue: vi.fn(),
+    };
+    const { rerender } = render(<SandboxProviderPicker {...props} />);
+    expect(screen.getByText('Where should I run your tasks?')).toBeVisible();
+
+    rerender(
+      <SandboxProviderPicker {...props} question="Where should tasks run?" />,
+    );
+    expect(screen.getByText('Where should tasks run?')).toBeVisible();
+    expect(screen.queryByText('Where should I run your tasks?')).toBeNull();
+  });
 });

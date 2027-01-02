@@ -23,10 +23,12 @@ export function SandboxProviderPicker({
   computeSetup,
   onContinue,
   disabled = false,
+  question = 'Where should I run your tasks?',
 }: {
   computeSetup: SetupComputeStatus;
   onContinue: (provider: ComputeProvider) => void;
   disabled?: boolean;
+  question?: string;
 }) {
   // Hosted providers whose worker image is not yet available remain selectable:
   // their config step can collect or provision the missing infrastructure.
@@ -44,7 +46,7 @@ export function SandboxProviderPicker({
 
   return (
     <div className="max-w-xl space-y-3">
-      <p className="font-medium">Where should I run your tasks?</p>
+      <p className="font-medium">{question}</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {availableProviders.map((provider) => {
           return (
