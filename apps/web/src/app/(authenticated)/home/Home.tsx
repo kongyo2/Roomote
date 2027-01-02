@@ -170,10 +170,10 @@ export function Home({
 
   return (
     <>
-      <div className="flex flex-1 md:items-center justify-center h-[calc(var(--effective-viewport-height)-4rem)] md:h-[calc(var(--effective-viewport-height)-1rem)]">
+      <div className="flex min-w-0 flex-1 md:items-center justify-center h-[calc(var(--effective-viewport-height)-4rem)] md:h-[calc(var(--effective-viewport-height)-1rem)]">
         <div
           className={cn(
-            'flex w-full max-w-3xl flex-col justify-center px-4 h-full',
+            'flex w-full min-w-0 max-w-3xl flex-col justify-center px-4 h-full',
             isExiting && 'animate-[exit-right_500ms_1_forwards]',
           )}
         >
