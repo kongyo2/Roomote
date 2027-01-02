@@ -105,8 +105,6 @@ import {
   BrandIcon,
   Button,
   Calendar,
-  Card,
-  CardHeader,
   ChartColumnIncreasing,
   Check,
   CircleAlert,
@@ -1184,24 +1182,15 @@ function shouldShowChannelAutoStartWarning(params: {
 
 function LoadingSkeleton() {
   return (
-    <div
-      className="grid gap-4 md:grid-cols-2"
-      data-testid="built-in-automations-skeleton"
-    >
-      <Skeleton className="col-span-full h-5 w-20" />
+    <div data-testid="built-in-automations-skeleton">
       {Array.from({ length: 4 }).map((_, index) => (
-        <Card key={index} className="gap-0 overflow-hidden py-4">
-          <CardHeader className="p-0">
-            <div className="flex items-start gap-3">
-              <Skeleton className="mt-1 size-3 rounded-md" />
-              <Skeleton className="mt-1 size-8 rounded-sm" />
-              <div className="min-w-0 flex-1 space-y-2">
-                <Skeleton className="h-5 w-48" />
-                <Skeleton className="h-4 w-full max-w-xl" />
-              </div>
-            </div>
-          </CardHeader>
-        </Card>
+        <div key={index} className="flex items-start gap-3 px-4 py-3">
+          <Skeleton className="mt-0.5 h-5 w-9 rounded-full" />
+          <div className="flex-1 space-y-2">
+            <Skeleton className="h-4 w-48" />
+            <Skeleton className="h-3 w-full max-w-lg" />
+          </div>
+        </div>
       ))}
     </div>
   );

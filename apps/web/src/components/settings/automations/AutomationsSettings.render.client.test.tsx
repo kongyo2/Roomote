@@ -2209,7 +2209,7 @@ describe('AutomationsSettings', () => {
       screen
         .getByTestId('built-in-automations-skeleton')
         .querySelectorAll('[data-slot="skeleton"]'),
-    ).toHaveLength(17);
+    ).toHaveLength(12);
   });
 
   it('keeps platform issue alerts enabled by default while showing the custom empty state', async () => {
