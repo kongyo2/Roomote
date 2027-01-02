@@ -24,6 +24,8 @@ import {
   SANDBOX_SERVER_PORT,
   SANDBOX_TIMEOUT_MS,
   scrubDisabledModelsFromRoleEnv,
+  TASK_MODEL_ROLE_DESCRIPTORS,
+  TASK_MODEL_ROLES,
 } from '@roomote/types';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -773,6 +775,18 @@ export const runTask = async ({
         }
       : { ...process.env, ...taskEnvVars };
     delete unsanitizedEnv[SANDBOX_OPENROUTER_API_KEY_ENV_VAR_NAME];
+    // Dequeue sends a chain only for two or more fallbacks. A chain from the
+    // environment's own variables must not replace a saved single fallback.
+    for (const role of TASK_MODEL_ROLES) {
+      const { fallbackModelEnvVar, fallbackChainEnvVar } =
+        TASK_MODEL_ROLE_DESCRIPTORS[role];
+      if (
+        taskEnvVars[fallbackModelEnvVar]?.trim() &&
+        !taskEnvVars[fallbackChainEnvVar]?.trim()
+      ) {
+        delete unsanitizedEnv[fallbackChainEnvVar];
+      }
+    }
 
     const sanitizedEnv = sanitizeEnv(unsanitizedEnv);
     const openCodeHarnessEnv = buildOpenCodeHarnessEnv(unsanitizedEnv);

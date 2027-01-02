@@ -625,6 +625,70 @@ describe('runTask', () => {
     expect(runtimeEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
   });
 
+  it('keeps a saved single fallback when the environment sets its own fallback chain', async () => {
+    const environmentChain = JSON.stringify([
+      { modelId: 'openai/environment', reasoningEffort: null },
+      { modelId: 'openai/environment-second', reasoningEffort: null },
+    ]);
+    const savedReviewChain = JSON.stringify([
+      { modelId: 'openrouter/z-ai/review', reasoningEffort: null },
+      { modelId: 'openrouter/z-ai/review-second', reasoningEffort: 'low' },
+    ]);
+
+    await runTask({
+      taskRun: {
+        id: 153,
+        taskId: 'task-153',
+        payloadKind: TaskPayloadKind.StandardTask,
+        harness: 'opencode-server',
+        payload: {},
+        result: null,
+      } as never,
+      envVars: {
+        R_MODEL: 'openrouter/openai/gpt-5.6-terra',
+        R_MODEL_FALLBACK: 'openrouter/z-ai/saved',
+        R_CODE_REVIEW_MODEL_FALLBACK: 'openrouter/z-ai/review',
+        R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: savedReviewChain,
+      },
+      workspacePath: '/tmp/workspace',
+      prompt: '',
+      harnessInstructions: undefined,
+      orgAgentInstructions: undefined,
+      agentInstructions: undefined,
+      environmentConfig: undefined,
+      callbacks: {},
+      context: {},
+      logger: {
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+        log: vi.fn(),
+      } as never,
+      harnessSessionId: undefined,
+      workerEnv: {
+        authToken: 'cloud-token',
+        roomoteAppUrl: 'https://api.example.test',
+        trpcUrl: 'https://web.example.test',
+        buildUserFacingEnv: vi.fn(() => ({
+          HOME: '/tmp/home',
+          PATH: '/usr/bin',
+          R_MODEL_FALLBACK_CHAIN: environmentChain,
+          R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: environmentChain,
+          R_PLANNING_MODEL_FALLBACK_CHAIN: environmentChain,
+        })),
+      } as never,
+    });
+
+    const runtimeEnv = createHarnessMock.mock.calls[0]?.[0]?.runtimeEnv;
+    expect(runtimeEnv).toMatchObject({
+      R_MODEL_FALLBACK: 'openrouter/z-ai/saved',
+      R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: savedReviewChain,
+      // No saved fallback for this role, so the environment's own list stays.
+      R_PLANNING_MODEL_FALLBACK_CHAIN: environmentChain,
+    });
+    expect(runtimeEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
+  });
+
   it('passes the built-in Roomote MCP task env into harness startup', async () => {
     await runTask({
       taskRun: {
