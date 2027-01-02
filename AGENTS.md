@@ -41,6 +41,7 @@ This repository is open source. Treat GitHub and other public surfaces as fully 
 
 - `pnpm lint:fast` — normal broad lint path: monorepo oxlint + residual ESLint in web and worker
 - `pnpm check-types:fast` — normal broad type-check path
+- Type checking runs on [tsrs](https://github.com/oxc-project/tsrs) only. The workspace `tsc` command is patched to start tsrs as well, so do not add a second check with `tsc`, another TypeScript version, or the other `check-types` script: one passing run is the result.
 - `pnpm lint` and `pnpm check-types` — formatting-inclusive full static validation when explicitly requested
 - `pnpm format` — oxfmt formatting
 

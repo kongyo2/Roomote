@@ -6,8 +6,8 @@
   "scripts": {
     "format": "oxfmt \"**/*.{js,jsx,ts,tsx,json,css}\"",
     "format:check": "oxfmt --check \"**/*.{js,jsx,ts,tsx,json,css}\"",
-    "check-types": "tsc --noEmit",
-    "check-types:fast": "tsgo --noEmit",
+    "check-types": "tsrs --noEmit",
+    "check-types:fast": "tsrs --noEmit --fast",
     "dev": "dotenvx run --quiet -f ../../.env.local -- tsx src/index.ts",
     "doctor": "dotenvx run --quiet -f ../../.env.local -- tsx src/doctor.ts",
     "bootstrap:github-installation": "dotenvx run --quiet -f ../../.env.local -- tsx src/bootstrap-github-installation.ts",
