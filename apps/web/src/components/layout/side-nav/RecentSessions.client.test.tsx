@@ -120,19 +120,19 @@ describe('RecentSessions', () => {
     ).toBeVisible();
     const links = screen.getAllByRole('link');
     expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-      'First session',
-      'Current session',
-      'Unread result',
+      'First session, Needs input',
+      'Current session, Running',
+      'Unread result, Unread',
     ]);
     expect(
-      screen.getByRole('link', { name: 'Current session' }),
+      screen.getByRole('link', { name: 'Current session, Running' }),
     ).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Current session' })).toHaveClass(
-      'selected-nav',
-      'font-semibold',
-    );
-    expect(screen.getAllByLabelText('Needs attention')).toHaveLength(2);
-    expect(screen.getByLabelText('Running')).toBeVisible();
+    expect(
+      screen.getByRole('link', { name: 'Current session, Running' }),
+    ).toHaveClass('selected-nav', 'font-semibold');
+    expect(screen.getByRole('img', { name: 'Needs input' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Unread' })).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Running' })).toBeVisible();
   });
 
   it('draws a different icon for every session state', () => {
@@ -151,7 +151,9 @@ describe('RecentSessions', () => {
     );
 
     const status = (title: string) =>
-      screen.getByRole('link', { name: title }).querySelector('[role="img"]');
+      screen
+        .getByRole('link', { name: new RegExp(`^${title}(,|$)`) })
+        .querySelector('[role="img"]');
 
     expect(
       status('Blocked')?.querySelector('.lucide-octagon-alert'),

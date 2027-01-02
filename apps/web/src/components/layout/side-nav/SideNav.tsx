@@ -179,7 +179,7 @@ export const SideNav = () => {
         <div className="flex w-full items-center justify-between gap-3 px-2 py-1 shrink-0">
           <Link
             href="/"
-            className="flex min-w-0 flex-1 items-center gap-2 transition-all duration-300 hover:opacity-80"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg transition-all duration-300 hover:opacity-80"
           >
             <BrandIcon
               icon="roomote"
@@ -208,7 +208,7 @@ export const SideNav = () => {
               variant="ghost"
               size="icon"
               aria-label="Open sidebar"
-              className="group focus-inset relative size-10 rounded-xl text-muted-foreground hover:bg-sidebar-accent"
+              className="group focus-inset relative my-0.5 size-9 rounded-xl text-muted-foreground hover:bg-sidebar-accent"
               onClick={() => setSideNavExpanded(true)}
             >
               <BrandIcon
@@ -297,7 +297,7 @@ export const SideNav = () => {
       <div className="min-h-0 flex-1 overflow-clip">
         {isSideNavExpanded ? (
           <div className="flex h-full min-h-0 flex-col pt-4 w-[calc(var(--sidebar-width)-0.5rem)]">
-            <div className="min-h-0 flex-1 overflow-x-clip overflow-y-auto scroll-thin pr-1 space-y-4">
+            <div className="min-h-0 flex-1 overflow-x-clip overflow-y-auto scroll-thin space-y-4">
               {pinnedQuickAccessTasks.length > 0 && (
                 <div className="flex flex-col gap-1">
                   <h3 className="text-sm font-semibold pl-2 py-1">
@@ -331,10 +331,22 @@ export const SideNav = () => {
       </div>
 
       <div className="relative z-10 w-full shrink-0 bg-sidebar">
-        <div className={cn('mt-2 flex w-full flex-col gap-1 px-1')}>
+        <div
+          className={cn(
+            'mt-2 flex w-full flex-col gap-1',
+            isSideNavExpanded && 'px-1',
+          )}
+        >
           <ChatWidgetSideNavItem expanded={isSideNavExpanded} />
           <ReleaseNoticeSideNavItem expanded={isSideNavExpanded} />
-          <UserMenu expanded={isSideNavExpanded} />
+          <div
+            className={cn(
+              'flex flex-col',
+              !isSideNavExpanded && 'w-9 items-center',
+            )}
+          >
+            <UserMenu expanded={isSideNavExpanded} />
+          </div>
         </div>
       </div>
       <NewTaskDialog

@@ -18,47 +18,32 @@ type SideNavSessionItemProps = {
   isActive: boolean;
 };
 
-const ATTENTION_LABEL = 'Needs attention';
-
-function SessionStatusIcon({
-  session,
-}: Pick<SideNavSessionItemProps, 'session'>) {
-  const status =
-    session.cachedStatus === 'blocked'
-      ? {
-          label: ATTENTION_LABEL,
-          icon: <OctagonAlert className="size-4 text-destructive" />,
-        }
-      : session.cachedStatus === 'needs_input'
-        ? {
-            label: ATTENTION_LABEL,
-            icon: <MessageCircleQuestionMark className="size-4 text-warning" />,
-          }
-        : session.unread
-          ? {
-              label: ATTENTION_LABEL,
-              icon: <span className="size-2 rounded-full bg-primary" />,
-            }
-          : session.cachedStatus === 'active'
-            ? {
-                label: 'Running',
-                icon: (
-                  <LoaderCircle className="size-4 animate-spin text-info" />
-                ),
-              }
-            : null;
-
-  if (!status) return null;
-
-  return (
-    <span
-      role="img"
-      aria-label={status.label}
-      className="flex size-4 shrink-0 items-center justify-center"
-    >
-      {status.icon}
-    </span>
-  );
+function getSessionStatus(session: SideNavSessionItemProps['session']) {
+  if (session.cachedStatus === 'blocked') {
+    return {
+      label: 'Blocked',
+      icon: <OctagonAlert className="size-4 text-destructive" />,
+    };
+  }
+  if (session.cachedStatus === 'needs_input') {
+    return {
+      label: 'Needs input',
+      icon: <MessageCircleQuestionMark className="size-4 text-warning" />,
+    };
+  }
+  if (session.unread) {
+    return {
+      label: 'Unread',
+      icon: <span className="size-2 rounded-full bg-primary" />,
+    };
+  }
+  if (session.cachedStatus === 'active') {
+    return {
+      label: 'Running',
+      icon: <LoaderCircle className="size-4 animate-spin text-info" />,
+    };
+  }
+  return null;
 }
 
 export function SideNavSessionItem({
@@ -66,17 +51,19 @@ export function SideNavSessionItem({
   isActive,
 }: SideNavSessionItemProps) {
   const navigationState = useSessionNavigationState();
+  const status = getSessionStatus(session);
 
   return (
     <Link
       href={`/sessions/${session.id}`}
-      aria-label={session.title}
+      // The label replaces the content, so it has to name the status too.
+      aria-label={status ? `${session.title}, ${status.label}` : session.title}
       aria-current={isActive ? 'page' : undefined}
       onNavigate={() => {
         if (!isActive) navigationState?.prepareSessionSwitch(session.id);
       }}
       className={cn(
-        'ph-no-capture flex focus-inset min-h-10 w-full items-center gap-2 rounded-lg px-2 transition-all',
+        'ph-no-capture flex focus-inset min-h-10 w-full items-center gap-2 rounded-xl px-2 transition-all',
         isActive
           ? 'selected-nav font-semibold'
           : 'font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-foreground',
@@ -88,7 +75,16 @@ export function SideNavSessionItem({
       >
         {session.title}
       </span>
-      <SessionStatusIcon session={session} />
+      {status ? (
+        <span
+          role="img"
+          aria-label={status.label}
+          title={status.label}
+          className="flex size-4 shrink-0 items-center justify-center"
+        >
+          {status.icon}
+        </span>
+      ) : null}
     </Link>
   );
 }

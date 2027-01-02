@@ -111,7 +111,7 @@ export const SideNavTaskItem = ({
               aria-label={taskTitle}
               aria-current={isActive ? 'page' : undefined}
               className={cn(
-                'flex focus-inset min-h-10 w-full items-center rounded-lg transition-all',
+                'flex focus-inset min-h-10 w-full items-center rounded-xl transition-all',
                 showsExpandedSpinner && 'gap-2',
                 isActive
                   ? 'selected-nav px-2 font-semibold'
@@ -128,7 +128,7 @@ export const SideNavTaskItem = ({
               data-task-pin-overlay
               aria-hidden="true"
               className={cn(
-                'pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center rounded-r-2xl pr-1 pl-8 opacity-0 transition-opacity duration-150',
+                'pointer-events-none absolute inset-y-0 right-0 z-10 flex items-center rounded-r-xl pr-1 pl-8 opacity-0 transition-opacity duration-150',
                 isExpandedRowActionVisible && 'opacity-100',
                 isActive
                   ? 'bg-gradient-to-l from-sidebar-primary via-sidebar-primary/95 to-transparent'
@@ -237,7 +237,12 @@ export const SideNavTaskItem = ({
                 lastErrorMessage={
                   hasLiveStatus ? liveStatus?.lastErrorMessage : undefined
                 }
-                className="pointer-events-none absolute right-1.5 bottom-1.5 z-10"
+                className={cn(
+                  'pointer-events-none absolute right-1 bottom-1 z-10',
+                  isActive
+                    ? 'bg-sidebar-primary ring-sidebar-primary'
+                    : 'bg-sidebar ring-sidebar',
+                )}
               />
             )}
           </span>
