@@ -205,8 +205,8 @@ type WebFastAgentTurnInput = {
   /** Skip an idempotent platform turn only after it has a durable terminal
    * response. The synthetic prompt is deliberately not a completion marker:
    * it is persisted before inference and must remain retryable after failure.
-   * An error closeout is a completion: the user resumes from it, so status
-   * polling does not rerun the same failing inference. */
+   * An error closeout is a completion: the user resumes from it, so a
+   * later setup update does not rerun the same failing inference. */
   skipIfTurnCompleted?: { conversationId: string; turnId: string };
   setupSnapshot?: string;
   setupSession?: boolean;
@@ -1287,6 +1287,7 @@ export async function resolveFastSessionCapabilityOfferCommand(
     closedAt !== null && offer.ts < Date.parse(closedAt);
   let responseCreated = false;
   let advancedInitialSetup = false;
+  let sandboxReadyDuringSetup = false;
   await db.transaction(async (tx) => {
     const insertedResponses = await tx
       .insert(fastAgentMessages)
@@ -1329,7 +1330,10 @@ export async function resolveFastSessionCapabilityOfferCommand(
     if (!responseCreated) return;
 
     const [settings] = await tx
-      .select({ setupNewState: deploymentSettings.setupNewState })
+      .select({
+        setupCompletedAt: deploymentSettings.setupCompletedAt,
+        setupNewState: deploymentSettings.setupNewState,
+      })
       .from(deploymentSettings)
       .where(eq(deploymentSettings.id, 'default'))
       .limit(1);
@@ -1342,6 +1346,10 @@ export async function resolveFastSessionCapabilityOfferCommand(
       .where(eq(sessions.id, setupSession.sessionId))
       .limit(1);
     if (setupSessionRecord?.fastConversationId !== session.id) return;
+    sandboxReadyDuringSetup =
+      input.capability === 'sandbox' &&
+      input.resolution === 'completed' &&
+      !settings?.setupCompletedAt;
     const setupUpdates =
       input.capability === 'source_control' &&
       input.resolution === 'dismissed' &&
@@ -1385,10 +1393,16 @@ export async function resolveFastSessionCapabilityOfferCommand(
 
   if (answersLeftBehindCard) return { success: true };
 
-  if (advancedInitialSetup) {
+  if (advancedInitialSetup || sandboxReadyDuringSetup) {
     const { reconcileSetupPlatformEvents } =
       await import('../setup/setup-session');
-    await reconcileSetupPlatformEvents(auth, { userActionAt });
+    // Provisioning can end long after the sandbox was configured, so a ready
+    // sandbox is what starts the selected starter work. Without an action
+    // time this only happens while guided setup is in progress.
+    await reconcileSetupPlatformEvents(
+      auth,
+      advancedInitialSetup ? { userActionAt } : {},
+    );
   }
 
   const { resolveSetupSessionTurnContext } =

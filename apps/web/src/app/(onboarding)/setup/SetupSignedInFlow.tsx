@@ -2,7 +2,7 @@
 
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import type { SetupModelProviderId } from '@roomote/types';
@@ -31,6 +31,7 @@ import { LoadingSetupFlow, stepTransitionVariants } from './SetupBootstrapFlow';
 export function SetupSignedInFlow() {
   const router = useRouter();
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const { authStatus, isSignedIn, user } = useUser();
   const isAdmin = user?.isAdmin === true;
   const [pendingModelProvider, setPendingModelProvider] =
@@ -40,7 +41,14 @@ export function SetupSignedInFlow() {
   );
   const createSession = useMutation(
     trpc.setup.getOrCreateSession.mutationOptions({
-      onSuccess: ({ sessionId }) => router.replace(`/sessions/${sessionId}`),
+      onSuccess: ({ sessionId }) => {
+        // A status cached before this session existed would send the
+        // administrator straight back here.
+        queryClient.removeQueries({
+          queryKey: trpc.setup.sessionStatus.queryKey(),
+        });
+        router.replace(`/sessions/${sessionId}`);
+      },
       onError: (error) => toast.error(error.message),
     }),
   );

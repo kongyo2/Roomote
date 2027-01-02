@@ -109,7 +109,7 @@ describe('SetupSandboxCard', () => {
     render(<SetupSandboxCard />);
 
     expect(screen.queryByText('Sandbox provider picker')).toBeNull();
-    expect(fetchQueryMock).toHaveBeenCalledOnce();
+    expect(fetchQueryMock).not.toHaveBeenCalled();
   });
 
   it('speaks as the agent in the setup conversation', () => {

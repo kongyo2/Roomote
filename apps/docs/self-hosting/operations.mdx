@@ -251,11 +251,9 @@ once because their credential fingerprints change.
   provider's own error is in the service logs on the line that starts with
   `[Fast Agent] Inference attempt failed.`
 - **After an upgrade, setup does not continue.** A release up to v1.25.3 could
-  give up on a setup turn without showing an error. Roomote now normally reports
-  it when you return to setup: "I could not finish this setup step after several
-  attempts. Retry, or reply here, to continue setup." Correct the provider in
-  **Settings > Models** if it was failing, then select **Retry** or reply. If no
-  error appears, send a reply in the setup conversation to continue setup.
+  give up on a setup turn without showing an error. Correct the provider in
+  **Settings > Models** if it was failing, then open the setup conversation and
+  select **Continue setup** or send a reply.
 - **The first task cannot clone a repository.** Workers authenticate git with a
   short-lived GitHub App installation token created when the run starts — they
   do not read a `GH_TOKEN`/`GITHUB_TOKEN` from the container environment. If a

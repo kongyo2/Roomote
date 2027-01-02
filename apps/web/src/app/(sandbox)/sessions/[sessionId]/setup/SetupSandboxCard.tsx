@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ComputeProvider } from '@roomote/types';
 import { toast } from 'sonner';
@@ -62,14 +62,6 @@ export function SetupSandboxCard({
     statusQuery.data?.sourceControlSetup.providers.some(
       (provider) => provider.connected && (provider.repositoryCount ?? 0) > 0,
     );
-
-  // A provisioning completion can make the card disappear on the next status
-  // poll. Fetching sessionStatus here ensures that poll also reconciles and
-  // schedules the durable starter launch before this component unmounts.
-  useEffect(() => {
-    if (!computeReady) return;
-    void queryClient.fetchQuery(trpc.setup.sessionStatus.queryOptions());
-  }, [computeReady, queryClient, trpc.setup.sessionStatus]);
 
   if (
     !computeSetup ||

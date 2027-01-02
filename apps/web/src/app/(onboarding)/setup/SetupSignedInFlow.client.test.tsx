@@ -2,12 +2,14 @@ import { render, screen, waitFor } from '@testing-library/react';
 
 const {
   replaceMock,
+  removeQueriesMock,
   commitSetupUrlMock,
   setupStatusState,
   createSessionState,
   flowState,
 } = vi.hoisted(() => ({
   replaceMock: vi.fn(),
+  removeQueriesMock: vi.fn(),
   commitSetupUrlMock: vi.fn(),
   setupStatusState: {
     current: {
@@ -24,6 +26,7 @@ const {
       data: undefined as { sessionId: string } | undefined,
       error: null,
     },
+    options: {} as { onSuccess?: (result: { sessionId: string }) => void },
   },
   flowState: {
     current: {
@@ -51,6 +54,7 @@ vi.mock('@/trpc/client', () => ({
   useTRPC: () => ({
     setup: {
       status: { queryOptions: () => ({ queryKey: ['setup.status'] }) },
+      sessionStatus: { queryKey: () => ['setup.sessionStatus'] },
       getOrCreateSession: {
         mutationOptions: (options: Record<string, unknown>) => options,
       },
@@ -63,10 +67,14 @@ vi.mock('@/trpc/client', () => ({
 
 vi.mock('@tanstack/react-query', () => ({
   useQuery: () => setupStatusState.current,
-  useMutation: (options: { onSuccess?: unknown }) =>
-    options && 'onSuccess' in options
-      ? createSessionState.current
-      : { mutate: vi.fn(), isPending: false },
+  useQueryClient: () => ({ removeQueries: removeQueriesMock }),
+  useMutation: (options: typeof createSessionState.options) => {
+    if (!('onSuccess' in options)) {
+      return { mutate: vi.fn(), isPending: false };
+    }
+    createSessionState.options = options;
+    return createSessionState.current;
+  },
 }));
 
 vi.mock('./hooks', () => ({
@@ -117,7 +125,8 @@ function buildFlowStatus(overrides: Record<string, unknown> = {}) {
 
 describe('SetupSignedInFlow', () => {
   beforeEach(() => {
-    replaceMock.mockClear();
+    replaceMock.mockReset();
+    removeQueriesMock.mockClear();
     commitSetupUrlMock.mockClear();
     createSessionState.current = {
       mutate: vi.fn(),
@@ -144,6 +153,21 @@ describe('SetupSignedInFlow', () => {
 
     expect(screen.getByText('step-configure-inference')).toBeInTheDocument();
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it('drops the setup status cached before the session existed, then opens it', () => {
+    render(<SetupSignedInFlow />);
+    replaceMock.mockImplementation(() => {
+      expect(removeQueriesMock).toHaveBeenCalledExactlyOnceWith({
+        queryKey: ['setup.sessionStatus'],
+      });
+    });
+
+    createSessionState.options.onSuccess?.({ sessionId: 'new-session' });
+
+    expect(replaceMock).toHaveBeenCalledExactlyOnceWith(
+      '/sessions/new-session',
+    );
   });
 
   it('holds the spinner until the completion check resolves', () => {

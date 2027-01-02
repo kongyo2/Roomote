@@ -59,6 +59,7 @@ import {
   createSetupNewSetupSession,
   normalizeSetupNewState,
   type AcpRequestUserInputPayload,
+  type AutomationRecommendationBatch,
   type FastAgentCapabilityId,
   type SetupMode,
 } from '@roomote/types';
@@ -67,6 +68,7 @@ import { SETUP_STARTER_TASKS } from '@/lib/setup-starter-tasks';
 import { registerExclusiveAutomationSettingsDatabaseLock } from '@/testing/exclusive-automation-settings-database-lock';
 import {
   getOrCreateSetupSessionCommand,
+  getSetupSessionStatusCommand,
   notifySetupSourceControlSynchronized,
   reconcileSetupPlatformEvents,
   resolveSetupSessionTurnContext,
@@ -74,7 +76,10 @@ import {
   skipSetupSourceControlCommand,
   submitSetupSessionUserInputCommand,
 } from './setup-session';
-import { chooseManualSetupCommand } from './setup-mode';
+import {
+  chooseManualSetupCommand,
+  continueGuidedSetupCommand,
+} from './setup-mode';
 
 registerExclusiveAutomationSettingsDatabaseLock();
 
@@ -1131,6 +1136,352 @@ describe('optional setup integration discovery', () => {
     );
   });
 
+  async function offer(
+    capability: FastAgentCapabilityId,
+    offeredAt: number,
+    target = { sessionId, conversationId },
+  ) {
+    const offerId = `cap:${capability}`;
+    await db.insert(fastAgentMessages).values({
+      conversationId: target.conversationId,
+      eventId: `offer:${capability}`,
+      turnId: `offer-turn:${capability}`,
+      turnSeq: 1,
+      ts: offeredAt,
+      eventType: ACP_ENVELOPE_EVENT_TYPES.CapabilityOffer,
+      role: 'assistant',
+      payload: {
+        offerId,
+        capability,
+        message: 'Set this up.',
+        ...(capability === 'integrations'
+          ? { integrationIds: ['notion'] }
+          : {}),
+        status: 'pending',
+      },
+      source: 'web',
+    });
+    return (resolution: 'completed' | 'dismissed') =>
+      actualFastSessions.resolveFastSessionCapabilityOfferCommand(auth, {
+        sessionId: target.sessionId,
+        offerId,
+        capability,
+        resolution,
+      });
+  }
+
+  describe('checking setup status', () => {
+    const PAST = '2026-01-01T00:00:00.000Z';
+
+    async function updateSetupState(
+      update: (state: Awaited<ReturnType<typeof readState>>) => void,
+    ) {
+      const state = await readState();
+      update(state);
+      await db
+        .update(deploymentSettings)
+        .set({ setupNewState: state })
+        .where(eq(deploymentSettings.id, 'default'));
+    }
+    async function selectStarterWork() {
+      await updateSetupState((state) => {
+        state.setupSession!.integrationDiscoveryCompletedAt = PAST;
+        state.setupSession!.starterTaskSelection = {
+          requestId: 'starter-request',
+          taskIds: ['speed-up-ci'],
+          selectedAt: PAST,
+        };
+      });
+    }
+    async function finishScoring() {
+      await updateSetupState((state) => {
+        state.automationRecommendations = {
+          status: 'ready',
+          inputFingerprint: 'scored',
+          applicationState: 'pending',
+          recommendations: [],
+        } as unknown as AutomationRecommendationBatch;
+      });
+    }
+    function setSandboxReady(setupSatisfied: boolean) {
+      const ready = mocks.getStatus.getMockImplementation()!;
+      mocks.getStatus.mockImplementation(async () => ({
+        ...(await ready()),
+        computeSetup: { setupSatisfied, providers: [] },
+      }));
+    }
+    async function readRows() {
+      const messages = await db
+        .select()
+        .from(fastAgentMessages)
+        .where(eq(fastAgentMessages.conversationId, conversationId))
+        .orderBy(fastAgentMessages.id);
+      const events = await db
+        .select()
+        .from(fastAgentParentEvents)
+        .where(eq(fastAgentParentEvents.conversationId, conversationId))
+        .orderBy(fastAgentParentEvents.id);
+      const settings = await db
+        .select()
+        .from(deploymentSettings)
+        .where(eq(deploymentSettings.id, 'default'));
+      return { messages, events, settings };
+    }
+    function scheduledChanges(): string[][] {
+      return mocks.schedule.mock.calls.map(([turn]) =>
+        JSON.parse(
+          turn.question.replace(/<\/?platform_event>/g, ''),
+        ).changes.map((change: { type: string }) => change.type),
+      );
+    }
+
+    it.each([
+      { name: 'fresh', prepare: async () => {} },
+      { name: 'changed', prepare: selectStarterWork },
+      {
+        name: 'failed',
+        prepare: () =>
+          insertAssistantCloseout('failed', { setupTurnFailed: true }),
+      },
+      {
+        name: 'abandoned',
+        prepare: async () => {
+          await reconcileSetupPlatformEvents(auth);
+          await db.insert(fastAgentParentEvents).values({
+            conversationId,
+            eventKey: `abandoned:${conversationId}`,
+            parent: {
+              sessionId: conversationId,
+              conversation: {
+                surface: 'web',
+                workspaceId: auth.userId,
+                conversationId: `setup-test:${auth.userId}`,
+              },
+            },
+            event: {
+              type: 'human_follow_up',
+              currentMessageId:
+                mocks.schedule.mock.calls[0]![0].currentMessageId,
+            },
+            admission: 'inline',
+            discardedAt: new Date(),
+            lastError: 'Gave up after 5 attempts.',
+          });
+          mocks.schedule.mockClear();
+        },
+      },
+    ])('starts and records nothing for a $name setup', async ({ prepare }) => {
+      mocks.complete.mockResolvedValue(false);
+      await prepare();
+      const before = await readRows();
+
+      await expect(getSetupSessionStatusCommand(auth)).resolves.toMatchObject({
+        ready: true,
+        sessionId,
+        mode: 'guided',
+        completed: false,
+        rail: { inference: 'ready', source: 'ready' },
+      });
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.after).not.toHaveBeenCalled();
+      expect(await readRows()).toEqual(before);
+    });
+
+    it('only reports manual setup', async () => {
+      await setSetupModeChoice({
+        mode: 'manual',
+        chosenAt: PAST,
+        setupSessionId: sessionId,
+      });
+      const before = await readRows();
+
+      await expect(getSetupSessionStatusCommand(auth)).resolves.toMatchObject({
+        ready: false,
+        sessionId: null,
+        mode: 'manual',
+        completed: false,
+      });
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+      expect(await readRows()).toEqual(before);
+    });
+
+    it('returns to the choice once the setup session is deleted', async () => {
+      await setSetupModeChoice({
+        mode: 'guided',
+        chosenAt: PAST,
+        setupSessionId: sessionId,
+      });
+      await db.delete(sessions).where(eq(sessions.id, sessionId));
+      const before = await readRows();
+
+      await expect(getSetupSessionStatusCommand(auth)).resolves.toMatchObject({
+        ready: false,
+        sessionId: null,
+        mode: 'choice',
+        completed: false,
+      });
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+      expect(await readRows()).toEqual(before);
+    });
+
+    it('reports completed setup without another completion', async () => {
+      const incomplete = mocks.getStatus.getMockImplementation()!;
+      mocks.getStatus.mockImplementation(async () => ({
+        ...(await incomplete()),
+        setupCompletedAt: new Date(),
+      }));
+
+      await expect(getSetupSessionStatusCommand(auth)).resolves.toMatchObject({
+        ready: false,
+        sessionId: null,
+        mode: 'completed',
+        completed: true,
+      });
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+    });
+
+    it('completes setup after the queue launched the starter work', async () => {
+      await selectStarterWork();
+      await db.insert(fastAgentMessages).values({
+        conversationId,
+        eventId: 'queued-launch',
+        turnId: 'queued-launch',
+        turnSeq: 0,
+        eventType: ACP_ENVELOPE_EVENT_TYPES.ToolCall,
+        role: 'tool',
+        ts: ts++,
+        source: 'web',
+        payload: {
+          toolCallId: 'queued-launch',
+          toolName: 'launch_task',
+          status: 'in_progress',
+          rawInput: { arguments: { prompt: SETUP_STARTER_TASKS[0]!.prompt } },
+        },
+      });
+
+      await expect(getSetupSessionStatusCommand(auth)).resolves.toMatchObject({
+        mode: 'completed',
+        completed: true,
+      });
+
+      expect(mocks.complete).toHaveBeenCalledExactlyOnceWith(
+        auth,
+        expect.anything(),
+        ['speed-up-ci'],
+      );
+      expect(mocks.schedule).not.toHaveBeenCalled();
+    });
+
+    it("leads another administrator to the owner's session", async () => {
+      await expect(
+        getSetupSessionStatusCommand({ ...auth, userId: 'other-admin' }),
+      ).resolves.toMatchObject({
+        ready: false,
+        sessionId,
+        mode: 'guided',
+        completed: false,
+      });
+      expect(mocks.complete).not.toHaveBeenCalled();
+    });
+
+    it('launches starter work once when the sandbox card completes', async () => {
+      await selectStarterWork();
+      const resolve = await offer('sandbox', ts++);
+
+      await resolve('completed');
+
+      expect(scheduledChanges()).toEqual([
+        expect.arrayContaining(['starter_selection']),
+      ]);
+      expect(mocks.after).toHaveBeenCalledOnce();
+
+      // A page that is opened again still shows the card and completes it.
+      await resolve('completed');
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      expect(mocks.after).toHaveBeenCalledOnce();
+    });
+
+    it('only answers a sandbox card once setup is complete', async () => {
+      await selectStarterWork();
+      const resolve = await offer('sandbox', ts++);
+      await db
+        .update(deploymentSettings)
+        .set({ setupCompletedAt: new Date() })
+        .where(eq(deploymentSettings.id, 'default'));
+
+      await resolve('completed');
+
+      expect(mocks.schedule).not.toHaveBeenCalled();
+      expect(mocks.after).toHaveBeenCalledOnce();
+    });
+
+    it('only answers a sandbox card in an ordinary session', async () => {
+      await selectStarterWork();
+      const [ordinary] = await db
+        .insert(fastAgentConversations)
+        .values({
+          surface: 'web',
+          userId: auth.userId,
+          workspaceId: auth.userId,
+          conversationId: `ordinary-sandbox:${crypto.randomUUID()}`,
+        })
+        .returning();
+      const ordinarySession = await ensureSessionForFastConversation(
+        db,
+        ordinary!.id,
+      );
+      try {
+        const resolve = await offer('sandbox', ts++, {
+          sessionId: ordinarySession.id,
+          conversationId: ordinary!.id,
+        });
+
+        await resolve('completed');
+
+        expect(mocks.schedule).not.toHaveBeenCalled();
+        expect(mocks.after).toHaveBeenCalledOnce();
+      } finally {
+        await db.delete(sessions).where(eq(sessions.id, ordinarySession.id));
+        await db
+          .delete(fastAgentConversations)
+          .where(eq(fastAgentConversations.id, ordinary!.id));
+      }
+    });
+
+    it('offers automation suggestions that were scored late with the next setup action', async () => {
+      setSandboxReady(false);
+      mocks.complete.mockResolvedValue(false);
+      await selectStarterWork();
+      const resolve = await offer('sandbox', ts++);
+      await finishScoring();
+
+      await getSetupSessionStatusCommand(auth);
+      expect(mocks.schedule).not.toHaveBeenCalled();
+
+      await continueGuidedSetupCommand(auth);
+      expect(scheduledChanges()).toEqual([
+        expect.arrayContaining(['recommendation_readiness']),
+      ]);
+
+      mocks.schedule.mockClear();
+      setSandboxReady(true);
+      await resolve('completed');
+      expect(scheduledChanges()).toEqual([
+        expect.arrayContaining([
+          'starter_selection',
+          'recommendation_readiness',
+        ]),
+      ]);
+    });
+  });
+
   it('schedules one corrective milestone turn after an applicable offer is missed', async () => {
     await reconcileSetupPlatformEvents(auth);
     const initialTurn = mocks.schedule.mock.calls[0]![0];
@@ -1357,36 +1708,6 @@ describe('optional setup integration discovery', () => {
     function turnId(call = 0): string {
       return mocks.schedule.mock.calls[call]![0].currentMessageId;
     }
-    async function offer(capability: FastAgentCapabilityId, offeredAt: number) {
-      const offerId = `cap:${capability}`;
-      await db.insert(fastAgentMessages).values({
-        conversationId,
-        eventId: `offer:${capability}`,
-        turnId: `offer-turn:${capability}`,
-        turnSeq: 1,
-        ts: offeredAt,
-        eventType: ACP_ENVELOPE_EVENT_TYPES.CapabilityOffer,
-        role: 'assistant',
-        payload: {
-          offerId,
-          capability,
-          message: 'Set this up.',
-          ...(capability === 'integrations'
-            ? { integrationIds: ['notion'] }
-            : {}),
-          status: 'pending',
-        },
-        source: 'web',
-      });
-      return (resolution: 'completed' | 'dismissed') =>
-        actualFastSessions.resolveFastSessionCapabilityOfferCommand(auth, {
-          sessionId,
-          offerId,
-          capability,
-          resolution,
-        });
-    }
-
     it.each(['manual', 'finished'] as const)(
       'schedules nothing and records nothing by itself when %s',
       async (mode) => {
@@ -1553,6 +1874,8 @@ describe('optional setup integration discovery', () => {
 
         await resolve(resolution);
 
+        // Only guided setup also moves on to its next step.
+        expect(mocks.schedule).not.toHaveBeenCalled();
         expect(mocks.after).toHaveBeenCalledOnce();
         await mocks.after.mock.calls[0]![0]();
         expect(mocks.answerQuestion).toHaveBeenCalledOnce();

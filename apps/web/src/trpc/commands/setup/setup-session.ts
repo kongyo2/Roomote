@@ -32,6 +32,7 @@ import {
   formatErrorForLog,
   normalizeSetupNewState,
   normalizeSetupNewSetupSession,
+  resolveSetupProgressMode,
   RunStatus,
   SETUP_INTEGRATION_CATEGORIES,
   SETUP_INTEGRATIONS,
@@ -53,6 +54,7 @@ import {
   type FastAgentSetupTurnContext,
   type FastAgentCapabilityId,
   type FastAgentCapabilitySnapshot,
+  type SetupProgressMode,
   type SetupStarterTaskId,
 } from '@roomote/types';
 import { captureEvent } from '@roomote/telemetry/server';
@@ -963,6 +965,40 @@ async function reconcileMissedInitialCapabilityOffer(
 }
 
 /**
+ * Complete setup once the guided conversation has nothing left to do. This
+ * only sets a deployment flag and never starts a turn. Outside guided setup
+ * only the administrator completes setup.
+ */
+async function completeGuidedSetupIfReady(
+  auth: UserAuthSuccess,
+  input: {
+    status: Awaited<ReturnType<typeof getSetupNewStatusCommand>>;
+    conversation: SetupSessionConversation;
+    closedAt: string | null;
+  },
+): Promise<{
+  setupCompleted: boolean;
+  attemptedStarterTaskIds: SetupStarterTaskId[];
+}> {
+  const { status, conversation, closedAt } = input;
+  const selection = normalizeSetupNewSetupSession(
+    status.setupNewState.setupSession,
+  )?.starterTaskSelection;
+  const attemptedStarterTaskIds = selection
+    ? await readSetupStarterLaunchAttempts(conversation, selection.selectedAt)
+    : [];
+  const setupCompleted =
+    status.setupCompletedAt != null ||
+    (closedAt === null &&
+      (await completeConversationalSetupIfReady(
+        auth,
+        status,
+        attemptedStarterTaskIds,
+      )));
+  return { setupCompleted, attemptedStarterTaskIds };
+}
+
+/**
  * Callers must await this while inside the current Next request scope because
  * each scheduled event registers its Fast turn through `after()`.
  *
@@ -1007,26 +1043,13 @@ export async function reconcileSetupPlatformEvents(
         conversation,
       )
     : false;
-  const attemptedStarterTaskIds = setupSession.starterTaskSelection
-    ? await readSetupStarterLaunchAttempts(
-        conversation,
-        setupSession.starterTaskSelection.selectedAt,
-      )
-    : [];
   const integrationDiscovery = await readSetupIntegrationDiscovery(
     auth,
     {},
     conversation,
   );
-  // Outside guided setup only the administrator completes setup.
-  const setupCompleted =
-    status.setupCompletedAt != null ||
-    (closedAt === null &&
-      (await completeConversationalSetupIfReady(
-        auth,
-        status,
-        attemptedStarterTaskIds,
-      )));
+  const { setupCompleted, attemptedStarterTaskIds } =
+    await completeGuidedSetupIfReady(auth, { status, conversation, closedAt });
   const setupSnapshot = buildSetupSnapshot({
     status,
     hasSuccessfulStarterLaunch,
@@ -1290,23 +1313,14 @@ async function attemptSetupCompletionAfterStarterLaunch(
   auth: UserAuthSuccess,
   conversation: SetupSessionConversation,
 ): Promise<void> {
-  if ((await getSetupTurnsClosedAt(conversation.fastConversationId)) !== null) {
-    return;
-  }
+  const closedAt = await getSetupTurnsClosedAt(conversation.fastConversationId);
+  if (closedAt !== null) return;
   const status = await getSetupNewStatusCommand(auth);
   const setupSession = normalizeSetupNewSetupSession(
     status.setupNewState.setupSession,
   );
   if (!setupSession?.starterTaskSelection) return;
-  const attemptedStarterTaskIds = await readSetupStarterLaunchAttempts(
-    conversation,
-    setupSession.starterTaskSelection.selectedAt,
-  );
-  await completeConversationalSetupIfReady(
-    auth,
-    status,
-    attemptedStarterTaskIds,
-  );
+  await completeGuidedSetupIfReady(auth, { status, conversation, closedAt });
 }
 
 export async function skipSetupSourceControlCommand(
@@ -1402,20 +1416,47 @@ export async function persistSetupRecommendationApplicationReceipt(
   });
 }
 
-export async function getSetupSessionStatusCommand(auth: UserAuthSuccess) {
+/**
+ * Where first-run setup stands. Checking it never starts a turn: the only
+ * thing it may change is to complete guided setup that has nothing left to
+ * do, for example after the queue worker launched the starter work.
+ */
+export async function getSetupSessionStatusCommand(
+  auth: UserAuthSuccess,
+): Promise<{
+  /** Whether the caller owns the session and can continue setup there. */
+  ready: boolean;
+  /** The existing setup session, only while guided setup is in progress. */
+  sessionId: string | null;
+  mode: SetupProgressMode;
+  completed: boolean;
+  rail: ReturnType<typeof deriveSetupRailMilestones>;
+}> {
   assertAdmin(auth);
   const status = await getSetupNewStatusCommand(auth);
-  const setupSession = normalizeSetupNewSetupSession(
-    status.setupNewState.setupSession,
-  );
-  const completed = setupSession
-    ? await reconcileSetupPlatformEvents(auth)
-    : status.setupCompletedAt != null;
+  const rail = deriveSetupRailMilestones(status);
+  const conversation = await findSetupSessionConversationRecord();
+  let mode = resolveSetupProgressMode({
+    setupCompleted: status.setupCompletedAt != null,
+    choice: await getSetupModeChoice(),
+    hasLiveSetupSession: conversation !== null,
+  });
+  const ready = mode === 'guided' && conversation?.ownerUserId === auth.userId;
+  if (ready && conversation) {
+    const { setupCompleted } = await completeGuidedSetupIfReady(auth, {
+      status,
+      conversation,
+      closedAt: await getSetupTurnsClosedAt(conversation.fastConversationId),
+    });
+    if (setupCompleted) mode = 'completed';
+  }
+  const guidedSession = mode === 'guided' ? conversation : null;
   return {
-    ready: Boolean(await findSetupSessionConversation(auth)),
-    sessionId: setupSession?.sessionId ?? null,
-    completed,
-    rail: deriveSetupRailMilestones(status),
+    ready: ready && guidedSession !== null,
+    sessionId: guidedSession?.sessionId ?? null,
+    mode,
+    completed: mode === 'completed',
+    rail,
   };
 }
 
