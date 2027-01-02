@@ -78,6 +78,9 @@ export type FastAgentMessageUpsertResult = {
   inserted?: boolean;
 };
 
+/** Session fallback state kept in the metadata of each switch's notice row. */
+const MODEL_FALLBACK_STATE_METADATA_KEY = 'modelFallbackState';
+
 export const INTERRUPTED_INFERENCE_RETRY_MESSAGE =
   'The inference retry was interrupted before it completed. Please send the request again.';
 
@@ -1588,6 +1591,58 @@ export async function switchFastAgentConversationModel(input: {
       insertOnly: true,
     });
     return true;
+  });
+}
+
+/**
+ * Store a session's model settings. A model someone chose also marks the
+ * newest fallback switch as superseded, because the stored model alone cannot
+ * tell a choice from a fallback. Takes the same lock as the switch, so a
+ * choice either comes first and stops it, or comes later and marks it.
+ */
+export async function saveFastAgentModelSelection(input: {
+  conversationId: string;
+  changes: {
+    model?: string | null;
+    reasoningEffort?: ReasoningEffort | null;
+  };
+  manualChoice: boolean;
+}): Promise<void> {
+  await db.transaction(async (tx) => {
+    const conversationId = await resolveCanonicalId(tx, input.conversationId);
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${conversationId}`}, 0))`,
+    );
+    if (Object.keys(input.changes).length > 0) {
+      await tx
+        .update(fastAgentConversations)
+        .set(input.changes)
+        .where(eq(fastAgentConversations.id, conversationId));
+    }
+    if (!input.manualChoice) return;
+
+    const [newestSwitch] = await tx
+      .select({ id: fastAgentMessages.id })
+      .from(fastAgentMessages)
+      .where(
+        and(
+          eq(fastAgentMessages.conversationId, conversationId),
+          sql`${fastAgentMessages.metadata}->${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY}::text->>'role' = 'orchestration'`,
+        ),
+      )
+      .orderBy(desc(fastAgentMessages.ts), desc(fastAgentMessages.turnSeq))
+      .limit(1);
+    if (!newestSwitch) return;
+    await tx
+      .update(fastAgentMessages)
+      .set({
+        metadata: sql`${fastAgentMessages.metadata} || jsonb_build_object(
+          ${MODEL_FALLBACK_STATE_METADATA_KEY}::text,
+          coalesce(${fastAgentMessages.metadata}->${MODEL_FALLBACK_STATE_METADATA_KEY}::text, '{}'::jsonb) || '{"superseded": true}'::jsonb
+        )`,
+        updatedAt: sql`now()`,
+      })
+      .where(eq(fastAgentMessages.id, newestSwitch.id));
   });
 }
 

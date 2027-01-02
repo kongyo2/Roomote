@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   resolveSetupContext: vi.fn().mockResolvedValue(null),
   submitSetupInput: vi.fn(),
   upsertMessage: vi.fn(),
+  saveModelSelection: vi.fn(),
   sql: vi.fn(),
 }));
 
@@ -54,6 +55,7 @@ vi.mock('@roomote/cloud-agents/server', () => ({
   getOrCreateFastAgentSession: mocks.getOrCreateSession,
   requestFastAgentTurnStop: mocks.requestTurnStop,
   resolveApiBaseUrl: vi.fn(),
+  saveFastAgentModelSelection: mocks.saveModelSelection,
   upsertFastAgentMessage: mocks.upsertMessage,
 }));
 
@@ -891,11 +893,127 @@ describe('scheduleWebFastAgentTurn', () => {
       }),
     ).resolves.toEqual({ success: true });
 
-    expect(mocks.dbSet).toHaveBeenCalledWith({
-      model: 'openrouter/z-ai/glm-5.2',
-      reasoningEffort: 'high',
+    expect(mocks.saveModelSelection).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'fast-session-1',
+      changes: { model: 'openrouter/z-ai/glm-5.2', reasoningEffort: 'high' },
+      manualChoice: true,
     });
   });
+
+  it.each([
+    {
+      name: 'the model the session already uses',
+      input: { model: 'provider-b/model' },
+      saved: { changes: { model: 'provider-b/model' }, manualChoice: true },
+    },
+    {
+      name: 'the default model',
+      input: { model: null },
+      saved: { changes: { model: null }, manualChoice: true },
+    },
+    {
+      name: 'only another reasoning effort',
+      input: { reasoningEffort: 'low' as const },
+      saved: { changes: { reasoningEffort: 'low' }, manualChoice: false },
+    },
+  ])('records picking $name', async ({ input, saved }) => {
+    mocks.findAccessibleSession.mockResolvedValue({
+      id: 'fast-session-1',
+      model: 'provider-b/model',
+      reasoningEffort: 'high',
+    });
+
+    await updateFastSessionModelSelectionCommand(auth, {
+      sessionId: 'fast-session-1',
+      ...input,
+    });
+
+    expect(mocks.saveModelSelection).toHaveBeenCalledExactlyOnceWith({
+      conversationId: 'fast-session-1',
+      ...saved,
+    });
+  });
+});
+
+describe('model of a reply', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.after.mockReset();
+    mocks.resolveSetupContext.mockResolvedValue(null);
+    mocks.retireReviewActions.mockResolvedValue([]);
+    mocks.answerQuestion.mockResolvedValue('');
+    mocks.findConversation.mockResolvedValue({ id: 'conversation-1' });
+    mocks.findAccessibleSession.mockResolvedValue({
+      ...session,
+      model: 'provider-b/model',
+      reasoningEffort: 'high',
+    });
+    mocks.buildReplyDelivery.mockResolvedValue({
+      conversation: {
+        surface: 'web',
+        workspaceId: 'user-1',
+        conversationId: 'session-1',
+      },
+      adapter: { launchTask: vi.fn(), postReply: vi.fn() },
+    });
+    mocks.admitHumanFollowUp.mockResolvedValue({
+      kind: 'turn',
+      turnLock: Object.assign(vi.fn().mockResolvedValue(undefined), {
+        signal: new AbortController().signal,
+      }),
+      durable: null,
+    });
+  });
+
+  it.each([
+    { name: 'sends no model', input: {}, saved: null },
+    {
+      name: 'repeats the stored model',
+      input: { model: 'provider-b/model', reasoningEffort: 'high' as const },
+      saved: null,
+    },
+    {
+      name: 'changes the model',
+      input: { model: 'provider-d/model', reasoningEffort: null },
+      saved: {
+        changes: { model: 'provider-d/model', reasoningEffort: null },
+        manualChoice: true,
+      },
+    },
+    {
+      name: 'changes only the reasoning effort',
+      input: { model: 'provider-b/model', reasoningEffort: 'low' as const },
+      saved: { changes: { reasoningEffort: 'low' }, manualChoice: false },
+    },
+  ])(
+    'runs on what the session stores when a reply $name',
+    async ({ input, saved }) => {
+      await replyToFastSessionCommand(auth, {
+        sessionId: session.id,
+        text: 'Continue.',
+        ...input,
+      });
+
+      if (saved) {
+        expect(mocks.saveModelSelection).toHaveBeenCalledExactlyOnceWith({
+          conversationId: session.id,
+          ...saved,
+        });
+        // The turn reads the stored value, so the choice is saved first.
+        expect(
+          mocks.saveModelSelection.mock.invocationCallOrder[0],
+        ).toBeLessThan(mocks.admitHumanFollowUp.mock.invocationCallOrder[0]!);
+      } else {
+        expect(mocks.saveModelSelection).not.toHaveBeenCalled();
+      }
+
+      await mocks.after.mock.calls[0]![0]();
+      expect(mocks.answerQuestion).toHaveBeenCalledOnce();
+      const turn = mocks.answerQuestion.mock.calls[0]![0];
+      expect(turn.model).toBeUndefined();
+      expect(turn.reasoningEffort).toBeUndefined();
+    },
+  );
 });
 
 describe('startFastSessionCommand', () => {

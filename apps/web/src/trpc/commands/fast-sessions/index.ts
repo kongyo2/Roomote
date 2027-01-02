@@ -14,6 +14,7 @@ import {
   postFastAgentAbandonedSetupTurnNotice,
   requestFastAgentTurnStop,
   resolveApiBaseUrl,
+  saveFastAgentModelSelection,
   type FastAgentPlatformEventKind,
   type FastAgentPlatformEventVisibility,
   type FastAgentTurnSource,
@@ -112,7 +113,9 @@ const ARTIFACT_SIGNATURE_CACHE_WINDOW_SECONDS = 60 * 60;
  * Persist the session's model settings when the caller sent an explicit
  * choice, and return the effective settings for this turn. An omitted field
  * falls back to what the session already stores, so the choice sticks across
- * replies and reloads.
+ * replies and reloads. `manualChoice` says that a person picked the model. It
+ * is then saved even when it equals `stored`, because a fallback can move the
+ * session between the read of `stored` and this write.
  */
 async function resolveSessionModelSettings(
   sessionId: string,
@@ -121,25 +124,30 @@ async function resolveSessionModelSettings(
     reasoningEffort?: ReasoningEffort | null;
   },
   stored: { model: string | null; reasoningEffort: ReasoningEffort | null },
+  manualChoice: boolean,
 ): Promise<{ model?: string; reasoningEffort?: ReasoningEffort }> {
   const changes: Partial<{
     model: string | null;
     reasoningEffort: ReasoningEffort | null;
   }> = {};
-  if (input.model !== undefined && input.model !== stored.model) {
+  if (
+    input.model !== undefined &&
+    (manualChoice || input.model !== stored.model)
+  ) {
     changes.model = input.model || null;
   }
   if (
     input.reasoningEffort !== undefined &&
-    input.reasoningEffort !== stored.reasoningEffort
+    (manualChoice || input.reasoningEffort !== stored.reasoningEffort)
   ) {
     changes.reasoningEffort = input.reasoningEffort || null;
   }
   if (Object.keys(changes).length > 0) {
-    await db
-      .update(fastAgentConversations)
-      .set(changes)
-      .where(eq(fastAgentConversations.id, sessionId));
+    await saveFastAgentModelSelection({
+      conversationId: sessionId,
+      changes,
+      manualChoice,
+    });
   }
 
   // An explicit null is a reset: it must yield undefined for this turn too,
@@ -619,10 +627,12 @@ export async function startFastSessionCommand(
     ...(input.privacy ? { privacy: input.privacy } : {}),
     userInitiated: { surface: 'web', trigger: 'message' },
   });
-  const settings = await resolveSessionModelSettings(session.id, input, {
-    model: null,
-    reasoningEffort: null,
-  });
+  const settings = await resolveSessionModelSettings(
+    session.id,
+    input,
+    { model: null, reasoningEffort: null },
+    false,
+  );
   const unifiedSession = await ensureSessionForFastConversation(db, session.id);
   // Before the first turn, so its tool calls are already assessed. The
   // owner asked for the check; without it the turn must not run.
@@ -907,10 +917,12 @@ export async function updateFastSessionModelSelectionCommand(
     throw new Error('Session not found');
   }
 
-  await resolveSessionModelSettings(session.id, input, {
-    model: session.model,
-    reasoningEffort: session.reasoningEffort,
-  });
+  await resolveSessionModelSettings(
+    session.id,
+    input,
+    { model: session.model, reasoningEffort: session.reasoningEffort },
+    input.model !== undefined,
+  );
 
   return { success: true };
 }
@@ -943,11 +955,7 @@ export async function replyToFastSessionCommand(
   const senderDisplayName =
     getUserDisplayName({ name: auth.name, email: auth.primaryEmail }) ?? null;
   const clientMessageId = input.clientMessageId ?? randomUUID();
-  const [settings, delivery] = await Promise.all([
-    resolveSessionModelSettings(session.id, input, {
-      model: session.model,
-      reasoningEffort: session.reasoningEffort,
-    }),
+  const [delivery] = await Promise.all([
     buildFastAgentSurfaceReplyDelivery({
       sessionId: session.id,
       userId: auth.userId,
@@ -956,6 +964,14 @@ export async function replyToFastSessionCommand(
       currentMessageId: clientMessageId,
       webFollowUp: true,
     }),
+    // A page can repeat the model it loaded with every reply, so only a
+    // different one is a choice.
+    resolveSessionModelSettings(
+      session.id,
+      input,
+      { model: session.model, reasoningEffort: session.reasoningEffort },
+      Boolean(input.model) && input.model !== session.model,
+    ),
   ]);
   if (!delivery) {
     throw new Error(
@@ -1009,8 +1025,8 @@ export async function replyToFastSessionCommand(
         question: input.text,
         images: input.images,
         attachmentTexts: input.attachmentTexts,
-        model: settings.model,
-        reasoningEffort: settings.reasoningEffort,
+        // No model here: the turn reads the stored one under its lock, which
+        // includes a fallback switch that landed after this request's read.
         ...(senderDisplayName ? { senderDisplayName } : {}),
         currentMessageId: clientMessageId,
         durableSessionId: session.id,

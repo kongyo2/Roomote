@@ -47,6 +47,7 @@ import {
   releaseFastAgentHumanFollowUpSteerClaims,
   renewFastAgentDurableTurnClaim,
   revokeFastAgentDurableTurnReplay,
+  saveFastAgentModelSelection,
   markFastAgentInferenceRetryNoticeInterruption,
   reconcileExpiredFastAgentInferenceRetryNotices,
   reconcileFastAgentInferenceRetryNotices,
@@ -2930,6 +2931,173 @@ describe('Fast conversation repository', () => {
       await expect(
         loadFastAgentTurnAttemptSummary(id, 'turn-a'),
       ).resolves.toMatchObject({ events: [], next: { turnSeq: 5 } });
+    });
+  });
+
+  describe('saving a model selection', () => {
+    async function createConversation() {
+      const user = await createUser();
+      return fastAgentConversationRepository.getOrCreate({
+        userId: user.id,
+        conversation: slackConversation,
+        initialModel: 'provider-b/model',
+      });
+    }
+
+    async function addNotice(
+      conversationId: string,
+      name: string,
+      position: { ts: number; turnSeq: number },
+      metadata: Record<string, unknown> = {},
+    ) {
+      const message = fallbackNoticeMessage({ eventId: name, ...position });
+      await fastAgentConversationRepository.upsertMessage({
+        conversationId,
+        message: {
+          ...message,
+          metadata: { ...message.metadata, ...metadata },
+        },
+      });
+    }
+
+    async function storedSelection(conversationId: string) {
+      const [conversation] = await db
+        .select({
+          model: fastAgentConversations.model,
+          reasoningEffort: fastAgentConversations.reasoningEffort,
+        })
+        .from(fastAgentConversations)
+        .where(eq(fastAgentConversations.id, conversationId));
+      const messages = await db
+        .select({
+          eventId: fastAgentMessages.eventId,
+          metadata: fastAgentMessages.metadata,
+        })
+        .from(fastAgentMessages)
+        .where(eq(fastAgentMessages.conversationId, conversationId));
+      return {
+        conversation,
+        states: Object.fromEntries(
+          messages.map(({ eventId, metadata }) => [
+            eventId,
+            metadata?.modelFallbackState,
+          ]),
+        ),
+        messages,
+      };
+    }
+
+    it('marks only the newest switch of the session as superseded', async () => {
+      const { id } = await createConversation();
+      // Insertion order, turnSeq across turns, and ts disagree on purpose.
+      await addNotice(id, 'newest', { ts: 2_000, turnSeq: 2 });
+      await addNotice(id, 'same-time', { ts: 2_000, turnSeq: 1 });
+      await addNotice(id, 'older', { ts: 1_000, turnSeq: 1_999_999_999 });
+      await addNotice(
+        id,
+        'task-role',
+        { ts: 3_000, turnSeq: 3 },
+        {
+          [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: {
+            ...modelFallbackNotice,
+            role: 'coding',
+          },
+        },
+      );
+
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { model: 'provider-d/model', reasoningEffort: 'low' },
+        manualChoice: true,
+      });
+
+      const { conversation, states, messages } = await storedSelection(id);
+      expect(conversation).toEqual({
+        model: 'provider-d/model',
+        reasoningEffort: 'low',
+      });
+      expect(states).toEqual({
+        newest: { superseded: true },
+        'same-time': undefined,
+        older: undefined,
+        'task-role': undefined,
+      });
+      // The notice itself still renders.
+      expect(
+        messages.find(({ eventId }) => eventId === 'newest')?.metadata,
+      ).toMatchObject({
+        visibleInTranscript: true,
+        [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: modelFallbackNotice,
+      });
+    });
+
+    it('marks the switch when the chosen model is already stored', async () => {
+      const { id } = await createConversation();
+      await addNotice(id, 'notice', { ts: 1_000, turnSeq: 1 });
+
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: {},
+        manualChoice: true,
+      });
+
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        conversation: { model: 'provider-b/model', reasoningEffort: null },
+        states: { notice: { superseded: true } },
+      });
+    });
+
+    it('keeps what the switch already recorded', async () => {
+      const { id } = await createConversation();
+      const origin = { model: 'provider-a/model', reasoningEffort: 'high' };
+      await addNotice(
+        id,
+        'notice',
+        { ts: 1_000, turnSeq: 1 },
+        { modelFallbackState: { origin, parksConsumed: 2 } },
+      );
+
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { model: null },
+        manualChoice: true,
+      });
+
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        conversation: { model: null },
+        states: { notice: { origin, parksConsumed: 2, superseded: true } },
+      });
+    });
+
+    it('leaves the switch unmarked when nobody chose a model', async () => {
+      const { id } = await createConversation();
+      await addNotice(id, 'notice', { ts: 1_000, turnSeq: 1 });
+
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { reasoningEffort: 'low' },
+        manualChoice: false,
+      });
+
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        conversation: { model: 'provider-b/model', reasoningEffort: 'low' },
+        states: { notice: undefined },
+      });
+    });
+
+    it('saves a choice in a session that never switched', async () => {
+      const { id } = await createConversation();
+
+      await saveFastAgentModelSelection({
+        conversationId: id,
+        changes: { model: 'provider-d/model' },
+        manualChoice: true,
+      });
+
+      await expect(storedSelection(id)).resolves.toMatchObject({
+        conversation: { model: 'provider-d/model', reasoningEffort: null },
+        messages: [],
+      });
     });
   });
 
