@@ -35,11 +35,13 @@ import { cn } from '@/lib/utils';
 
 function SubmitButton({
   isBusy,
+  isEmpty,
   disabledReason,
   icon,
   submitWithMetaKey,
 }: {
   isBusy: boolean;
+  isEmpty: boolean;
   disabledReason?: string;
   icon?: ReactNode;
   submitWithMetaKey: boolean;
@@ -50,11 +52,14 @@ function SubmitButton({
       disabled={isDisabled}
       variant="default"
       size="sm"
-      className="group size-8 overflow-clip"
+      className={cn(
+        'group size-8 overflow-clip',
+        isEmpty && 'bg-muted text-muted-foreground hover:bg-muted',
+      )}
       tooltip={submitWithMetaKey ? 'Send (Cmd/Ctrl + Enter)' : 'Send (Enter)'}
     >
       {icon ?? (
-        <SendHorizontal className="fill-background group-[:not(:disabled):hover]:animate-fly-through" />
+        <SendHorizontal className="fill-current group-[:not(:disabled):hover]:animate-fly-through" />
       )}
     </PromptInputSubmit>
   );
@@ -192,7 +197,7 @@ export function TaskPromptInput({
     <div
       className={cn(
         'flex flex-col gap-2',
-        surface === 'default' && 'composer-frame p-2',
+        surface === 'default' && 'composer-frame p-1',
         animateContainer &&
           surface === 'default' &&
           'animate-[enter-down_1s_1_200ms_backwards]',
@@ -205,59 +210,67 @@ export function TaskPromptInput({
         accept={ROOMOTE_FILE_ATTACHMENT_ACCEPT}
         multiple
       >
-        <AttachmentsDisplay />
-        <PromptInputBody>
-          <div className="flex items-start">
-            <PromptInputTextarea
-              autoFocus={autoFocus}
-              placeholder={ghostSuggestion ?? placeholder}
-              disabled={isBusy}
-              className={cn(
-                'min-w-0 flex-1',
-                surface === 'default' && 'min-h-30',
-              )}
-              style={
-                textareaMaxHeight != null
-                  ? { maxHeight: textareaMaxHeight }
-                  : undefined
-              }
-              value={promptText}
-              submitWithMetaKey={submitWithMetaKey}
-              onChange={(e) => onPromptTextChange(e.target.value)}
-              onFocus={() => {
-                setIsTextareaFocused(true);
-                onPromptFocusChange?.(true);
-              }}
-              onBlur={() => {
-                setIsTextareaFocused(false);
-                onPromptFocusChange?.(false);
-              }}
-              onKeyDown={handleSuggestionKeyDown}
-              aria-describedby={ghostSuggestion ? suggestionHintId : undefined}
-            />
-            {ghostSuggestion ? (
-              <>
-                <span id={suggestionHintId} className="sr-only">
-                  Suggested task: {ghostSuggestion}. Press Tab to accept or
-                  Escape to dismiss.
-                </span>
-                {isTextareaFocused ? (
-                  <button
-                    type="button"
-                    aria-label="Insert suggested task"
-                    onPointerDown={handleSuggestionPointerDown}
-                    onClick={acceptGhostSuggestion}
-                    className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-muted-foreground"
-                  >
-                    Tab to accept
-                  </button>
-                ) : null}
-              </>
-            ) : null}
-          </div>
-        </PromptInputBody>
+        {/* The form clips, so the default surface keeps 4px of its padding
+            inside it: room for the focus outline of the tools. */}
+        <div className={surface === 'default' ? 'px-1 pt-1' : undefined}>
+          <AttachmentsDisplay />
+          <PromptInputBody>
+            <div className="flex items-start">
+              <PromptInputTextarea
+                autoFocus={autoFocus}
+                placeholder={ghostSuggestion ?? placeholder}
+                disabled={isBusy}
+                className={cn(
+                  'min-w-0 flex-1',
+                  surface === 'default' && 'min-h-30',
+                )}
+                style={
+                  textareaMaxHeight != null
+                    ? { maxHeight: textareaMaxHeight }
+                    : undefined
+                }
+                value={promptText}
+                submitWithMetaKey={submitWithMetaKey}
+                onChange={(e) => onPromptTextChange(e.target.value)}
+                onFocus={() => {
+                  setIsTextareaFocused(true);
+                  onPromptFocusChange?.(true);
+                }}
+                onBlur={() => {
+                  setIsTextareaFocused(false);
+                  onPromptFocusChange?.(false);
+                }}
+                onKeyDown={handleSuggestionKeyDown}
+                aria-describedby={
+                  ghostSuggestion ? suggestionHintId : undefined
+                }
+              />
+              {ghostSuggestion ? (
+                <>
+                  <span id={suggestionHintId} className="sr-only">
+                    Suggested task: {ghostSuggestion}. Press Tab to accept or
+                    Escape to dismiss.
+                  </span>
+                  {isTextareaFocused ? (
+                    <button
+                      type="button"
+                      aria-label="Insert suggested task"
+                      onPointerDown={handleSuggestionPointerDown}
+                      onClick={acceptGhostSuggestion}
+                      className="mt-4 mr-4 shrink-0 whitespace-nowrap rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-muted-foreground"
+                    >
+                      Tab to accept
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          </PromptInputBody>
+        </div>
         <PromptInputFooter
-          className={surface === 'default' ? 'p-0' : 'pt-0 pb-4 px-4'}
+          className={
+            surface === 'default' ? 'px-1 pt-0 pb-1' : 'pt-0 pb-4 px-4'
+          }
         >
           <PromptInputTools>
             <PromptInputActionMenu>
@@ -283,16 +296,13 @@ export function TaskPromptInput({
               disabled={isBusy || Boolean(voice?.active)}
             />
             {submitLeadingAction}
-            <div
-              className={`transition-opacity ${promptText.trim().length > 0 ? 'opacity-100' : 'opacity-50'}`}
-            >
-              <SubmitButton
-                isBusy={isBusy}
-                disabledReason={submitDisabledReason}
-                icon={submitIcon}
-                submitWithMetaKey={submitWithMetaKey}
-              />
-            </div>
+            <SubmitButton
+              isBusy={isBusy}
+              isEmpty={promptText.trim().length === 0}
+              disabledReason={submitDisabledReason}
+              icon={submitIcon}
+              submitWithMetaKey={submitWithMetaKey}
+            />
           </div>
         </PromptInputFooter>
       </PromptInputRoot>

@@ -84,6 +84,21 @@ describe('TaskPromptInput', () => {
     expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled();
   });
 
+  it('mutes the send button while there is no text', () => {
+    render(<SuggestedPrompt />);
+
+    const submitButton = screen.getByRole('button', { name: 'Submit' });
+    expect(submitButton).toBeEnabled();
+    expect(submitButton).toHaveClass('bg-muted', 'text-muted-foreground');
+    expect(submitButton).not.toHaveClass('bg-primary');
+
+    fireEvent.change(screen.getByRole('textbox'), {
+      target: { value: 'Fix the login bug' },
+    });
+    expect(submitButton).toHaveClass('bg-primary');
+    expect(submitButton).not.toHaveClass('bg-muted');
+  });
+
   it('submits on Enter in plain-Enter mode', async () => {
     const onSubmit = vi.fn();
     render(<KeyboardPrompt onSubmit={onSubmit} />);
