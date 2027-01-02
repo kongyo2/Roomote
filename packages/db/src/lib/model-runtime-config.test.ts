@@ -85,6 +85,7 @@ import {
 } from './model-runtime-config';
 import {
   DEV_LOGIN_INFERENCE_API_KEY_PLACEHOLDER,
+  readModelFallbackChain,
   TASK_MODEL_ROLE_DESCRIPTORS,
   TASK_MODEL_ROLES,
 } from '@roomote/types';
@@ -179,54 +180,229 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
     });
   });
 
-  it.each([
-    ['one saved fallback', undefined],
-    [
-      'the first of several saved fallbacks',
-      [{ modelId: 'openrouter/z-ai/glm-5.2', reasoningEffort: null }],
-    ],
-  ])('emits %s', async (_label, next) => {
-    const modelIds = [
-      'openrouter/openai/gpt-5.4',
-      'anthropic/claude-sonnet-4',
-      'openrouter/z-ai/glm-5.2',
-    ];
-    mockDeploymentSettingsFindFirst.mockResolvedValue({
-      runtimeModelConfig: {},
-      modelFallbackConfig: {
-        enabled: true,
-        roles: {
-          coding: {
-            modelId: 'anthropic/claude-sonnet-4',
-            reasoningEffort: 'high',
-            ...(next ? { next } : {}),
-          },
-        },
-      },
-      taskModelSettings: {
-        models: modelIds.map((id) => ({
-          id,
-          displayName: id,
-          family: 'Test',
-        })),
-        allowedModelIds: modelIds,
-        defaultModelId: 'openrouter/openai/gpt-5.4',
-      },
-    });
+  describe('model fallbacks', () => {
+    const primary = 'openrouter/openai/gpt-5.4';
+    const sonnet = 'anthropic/claude-sonnet-4';
+    const glm = 'openrouter/z-ai/glm-5.2';
 
-    const env = await resolveEffectiveModelRuntimeEnv({
-      runtimeEnv: {},
-      deploymentEnvVars: {
+    const mockFallbackSettings = ({
+      roles,
+      models = [primary, sonnet, glm],
+      allowedModelIds = models,
+      modelsWithoutReasoning = [],
+      enabled = true,
+    }: {
+      roles: Record<string, unknown>;
+      models?: string[];
+      allowedModelIds?: string[];
+      modelsWithoutReasoning?: string[];
+      enabled?: boolean;
+    }) =>
+      mockDeploymentSettingsFindFirst.mockResolvedValue({
+        runtimeModelConfig: {},
+        modelFallbackConfig: { enabled, roles },
+        taskModelSettings: {
+          models: models.map((id) => ({
+            id,
+            displayName: id,
+            family: 'Test',
+            ...(modelsWithoutReasoning.includes(id)
+              ? {
+                  metadata: {
+                    contextWindow: null,
+                    inputTypes: null,
+                    inputPricePerToken: null,
+                    outputPricePerToken: null,
+                    lastRefreshedAt: null,
+                    supportsReasoning: false,
+                  },
+                }
+              : {}),
+          })),
+          allowedModelIds,
+          defaultModelId: primary,
+        },
+      });
+    const resolveEnv = (deploymentEnvVars: Record<string, string> = {}) =>
+      resolveEffectiveModelRuntimeEnv({ runtimeEnv: {}, deploymentEnvVars });
+
+    it('emits only the fallback model and reasoning for one fallback', async () => {
+      mockFallbackSettings({
+        roles: { coding: { modelId: sonnet, reasoningEffort: 'high' } },
+      });
+
+      expect(
+        await resolveEnv({
+          OPENROUTER_API_KEY: 'sk-openrouter',
+          ANTHROPIC_API_KEY: 'sk-anthropic',
+        }),
+      ).toEqual({
+        R_MODEL: primary,
+        R_MODEL_FALLBACK: sonnet,
+        R_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+        R_MODEL_REASONING_EFFORT: 'medium',
+        R_SMALL_MODEL_REASONING_EFFORT: 'low',
+        R_CODE_REVIEW_MODEL_REASONING_EFFORT: 'high',
+        R_EXPLORE_MODEL_REASONING_EFFORT: 'low',
+        R_PLANNING_MODEL_REASONING_EFFORT: 'high',
+        R_MODEL_ENV_KEYS: 'OPENROUTER_API_KEY,ANTHROPIC_API_KEY',
         OPENROUTER_API_KEY: 'sk-openrouter',
         ANTHROPIC_API_KEY: 'sk-anthropic',
-      },
+      });
     });
 
-    expect(env).toMatchObject({
-      R_MODEL: 'openrouter/openai/gpt-5.4',
-      R_MODEL_FALLBACK: 'anthropic/claude-sonnet-4',
-      R_MODEL_FALLBACK_REASONING_EFFORT: 'high',
-      ANTHROPIC_API_KEY: 'sk-anthropic',
+    it('describes the first fallback and adds the whole list for several', async () => {
+      const plain = 'openrouter/test/plain';
+      mockFallbackSettings({
+        models: [primary, sonnet, glm, plain],
+        modelsWithoutReasoning: [plain],
+        roles: {
+          coding: {
+            modelId: sonnet,
+            reasoningEffort: 'high',
+            next: [
+              { modelId: plain, reasoningEffort: null },
+              { modelId: glm, reasoningEffort: null },
+            ],
+          },
+        },
+      });
+
+      const env = await resolveEnv();
+
+      expect(env.R_MODEL_FALLBACK).toBe(sonnet);
+      expect(env.R_MODEL_FALLBACK_REASONING_EFFORT).toBe('high');
+      expect(JSON.parse(env.R_MODEL_FALLBACK_CHAIN!)).toEqual([
+        { modelId: sonnet, reasoningEffort: 'high' },
+        { modelId: plain, reasoningEffort: null },
+        { modelId: glm, reasoningEffort: 'medium' },
+      ]);
+      expect(readModelFallbackChain(env, 'coding')).toEqual(
+        JSON.parse(env.R_MODEL_FALLBACK_CHAIN!),
+      );
+    });
+
+    it('moves the next fallback up when the first one is not enabled', async () => {
+      mockFallbackSettings({
+        allowedModelIds: [primary, glm],
+        roles: {
+          coding: {
+            modelId: sonnet,
+            reasoningEffort: 'high',
+            next: [{ modelId: glm, reasoningEffort: 'low' }],
+          },
+        },
+      });
+
+      const env = await resolveEnv({ ANTHROPIC_API_KEY: 'sk-anthropic' });
+
+      expect(env.R_MODEL_FALLBACK).toBe(glm);
+      expect(env.R_MODEL_FALLBACK_REASONING_EFFORT).toBe('low');
+      expect(env).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
+      expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
+    });
+
+    it('emits no fallback when fallbacks are turned off', async () => {
+      mockFallbackSettings({
+        enabled: false,
+        roles: {
+          coding: {
+            modelId: sonnet,
+            reasoningEffort: null,
+            next: [{ modelId: glm, reasoningEffort: null }],
+          },
+        },
+      });
+
+      const env = await resolveEnv({ ANTHROPIC_API_KEY: 'sk-anthropic' });
+
+      expect(
+        Object.keys(env).filter((name) => name.includes('FALLBACK')),
+      ).toEqual([]);
+      expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
+    });
+
+    it('includes the credentials and protocol of a provider used only by a later fallback', async () => {
+      const custom = 'openai-compatible-native/model';
+      mockFallbackSettings({
+        models: [primary, sonnet, glm, custom],
+        roles: {
+          explore: {
+            modelId: glm,
+            reasoningEffort: null,
+            next: [
+              { modelId: sonnet, reasoningEffort: null },
+              { modelId: custom, reasoningEffort: null },
+            ],
+          },
+        },
+      });
+
+      expect(
+        await resolveEnv({
+          OPENROUTER_API_KEY: 'sk-openrouter',
+          ANTHROPIC_API_KEY: 'sk-anthropic',
+          OPENAI_COMPATIBLE_NATIVE_API_KEY: 'sk-native',
+          OPENAI_COMPATIBLE_NATIVE_PROTOCOL: 'responses',
+        }),
+      ).toMatchObject({
+        ANTHROPIC_API_KEY: 'sk-anthropic',
+        OPENAI_COMPATIBLE_NATIVE_API_KEY: 'sk-native',
+        OPENAI_COMPATIBLE_NATIVE_PROTOCOL: 'responses',
+      });
+    });
+
+    it('includes the ChatGPT subscription when only a later fallback uses it', async () => {
+      const openai = 'openai/gpt-5.4';
+      mockFallbackSettings({
+        models: [primary, glm, openai],
+        roles: {
+          coding: {
+            modelId: glm,
+            reasoningEffort: null,
+            next: [{ modelId: openai, reasoningEffort: null }],
+          },
+        },
+      });
+      mockResolveOpenCodeAuthContent.mockResolvedValue(
+        JSON.stringify({
+          openai: { type: 'oauth', refresh: 'rt', access: 'at', expires: 123 },
+        }),
+      );
+
+      const env = await resolveEnv();
+
+      expect(env.OPENCODE_AUTH_CONTENT).toContain('"type":"oauth"');
+    });
+
+    it('keeps the orchestration fallbacks out of task sandboxes', async () => {
+      const fallbacks = {
+        modelId: sonnet,
+        reasoningEffort: null,
+        next: [{ modelId: glm, reasoningEffort: null }],
+      };
+      mockFallbackSettings({
+        roles: { orchestration: fallbacks, coding: fallbacks },
+      });
+
+      const controlPlaneEnv = await resolveEnv();
+      const sandboxEnv = await resolveSandboxModelRuntimeEnv({
+        runtimeEnv: {},
+        deploymentEnvVars: {},
+      });
+
+      expect(
+        readModelFallbackChain(controlPlaneEnv, 'orchestration').map(
+          ({ modelId }) => modelId,
+        ),
+      ).toEqual([sonnet, glm]);
+      expect(
+        Object.keys(sandboxEnv).filter((name) => name.includes('FALLBACK')),
+      ).toEqual([
+        'R_MODEL_FALLBACK',
+        'R_MODEL_FALLBACK_REASONING_EFFORT',
+        'R_MODEL_FALLBACK_CHAIN',
+      ]);
     });
   });
 
