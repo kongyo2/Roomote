@@ -182,8 +182,8 @@ If a step fails, the script puts the old files back and starts the old release
 again. Let it finish; this can take ten minutes. When the new release did not
 start, its last log lines are kept in
 `/opt/roomote/backups/switch-<time>/failed-release.log`. When the backup was
-already complete, the script also names it and its passphrase file. If the script or the
-server was stopped in the middle, run the same command again: it finds the
+already complete, the script also names it and its passphrase file. If the script
+or the server was stopped in the middle, run the same command again: it finds the
 unfinished switch and offers to restore the old release before it does anything
 else.
 
@@ -272,8 +272,8 @@ sudo roomote restore /opt/roomote/backups/before-switch-<time>.roomote --yes --p
 
 The first line stops the controller, so that it starts no queued task, and the
 second stops running tasks, which the `restore` of v1.25.3 would leave running.
-The third is needed because `restore` does not replace the `roomote` command. `restore` needs the bundle, its passphrase file, and access to the image
-registry.
+The third is needed because `restore` does not replace the `roomote` command.
+`restore` needs the bundle, its passphrase file, and access to the image registry.
 
 ### Move a source checkout
 

@@ -541,7 +541,7 @@ if [ "$skip_backup" = 'false' ]; then
   while read -r image; do
     [ -n "$image" ] && have_image "$image" || continue
     [ -n "$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")" ] ||
-      die "image $image was built on this host, and the backup cannot record an image without a registry digest. Nothing was changed. Push it to a registry, or set the published image in $env_file, then try again. Or make a backup of your own and pass --skip-backup."
+      die "image $image has no registry digest, as after a local build, and the backup cannot record such an image. Nothing was changed. Push it to a registry, or set the published image in $env_file, then try again. Or make a backup of your own and pass --skip-backup."
   done <<<"$current_images
 $old_worker_image"
 fi

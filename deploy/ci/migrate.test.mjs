@@ -987,7 +987,7 @@ test('an image that the backup cannot record is refused early', (t) => {
   const env = { LOCAL_IMAGE: image };
   const result = host.run(['--check'], env);
   assertUntouched(host, before, result);
-  assert.match(result.stderr, /roomote-worker:local was built on this host/);
+  assert.match(result.stderr, /roomote-worker:local has no registry digest/);
   const skipped = host.run(['--check', '--skip-backup'], env);
   assert.equal(skipped.status, 0, skipped.output);
 });
