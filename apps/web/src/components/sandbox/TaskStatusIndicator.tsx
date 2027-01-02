@@ -135,13 +135,14 @@ export function TaskStatusIndicator({
   const statusLabel = hasError ? 'Error' : label;
   const statusColor = hasError ? 'text-destructive' : color;
   const StatusIcon = hasError ? OctagonAlert : Icon;
+  const working = isTaskWorking({ phase, status, lastErrorMessage });
   const icon = (
     <StatusIcon
       aria-hidden="true"
-      className={cn(
-        'size-3.5 shrink-0',
-        isTaskWorking({ phase, status, lastErrorMessage }) && 'animate-spin',
-      )}
+      className={cn('size-3.5 shrink-0', working && 'animate-spin')}
+      // Without its word, the open arc needs more weight than the full circles
+      // of the other states. A class would lose to the unlayered .lucide rule.
+      style={compact && working ? { strokeWidth: 2.5 } : undefined}
     />
   );
 

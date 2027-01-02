@@ -62,6 +62,7 @@ describe('TaskStatusIndicator', () => {
     const indicator = screen.getByRole('img', { name: 'Working' });
     expect(indicator).toHaveClass('text-info');
     expect(indicator.querySelector('svg')).toHaveClass('animate-spin');
+    expect(indicator.querySelector('svg')).toHaveStyle({ strokeWidth: '2.5' });
   });
 });
 
