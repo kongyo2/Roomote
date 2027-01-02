@@ -838,7 +838,7 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
             </div>
           </PromptInputBody>
           <PromptInputFooter className="pt-0 pb-4 px-4">
-            <PromptInputTools>
+            <PromptInputTools className="min-w-0">
               {showInputMenu && (
                 <PromptInputActionMenu>
                   <BasicTooltip content="Add to task">
@@ -867,7 +867,7 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
                 <TaskModelSwitcher taskRun={taskRun} disabled={readOnly} />
               )}
             </PromptInputTools>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               {showConnectingStatus && (
                 <div
                   role="status"

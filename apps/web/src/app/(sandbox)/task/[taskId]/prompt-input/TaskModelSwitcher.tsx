@@ -259,14 +259,14 @@ export function TaskModelSwitcher({
           <Button
             variant="ghost"
             size="sm"
-            className="text-muted-foreground hover:bg-secondary h-8 gap-1 px-1! text-xs font-normal"
+            className="text-muted-foreground hover:bg-secondary h-8 min-w-0 shrink justify-start gap-1 overflow-hidden px-1! text-xs font-normal"
             aria-label="Models for this task"
           >
-            <span className="max-w-40 truncate">
+            <span className="min-w-0 max-w-40 truncate">
               {chipLabel}
               {hasRoleOverrides && <>*</>}
             </span>
-            <span className="text-muted-foreground/70">
+            <span className="shrink-0 text-muted-foreground/70">
               {getReasoningEffortLabel(effectiveCodingEffort)}
             </span>
             <ChevronDown className="size-3 shrink-0" />

@@ -84,6 +84,22 @@ describe('TaskModelSwitcher', () => {
     expect(chip).not.toHaveTextContent('Medium');
   });
 
+  it('shortens the model name, not the level, when the composer is narrow', () => {
+    launchModelsData.current = {
+      defaultModelId: 'openai/gpt-6-astra',
+      defaultReasoningEffort: 'low',
+      models: [{ id: 'openai/gpt-6-astra', displayName: 'GPT-6 Astra' }],
+    };
+
+    render(<TaskModelSwitcher taskRun={taskRun} />);
+
+    const chip = screen.getByRole('button', { name: 'Models for this task' });
+    expect(chip).toHaveClass('min-w-0', 'shrink');
+    expect(chip).not.toHaveClass('shrink-0');
+    expect(screen.getByText('GPT-6 Astra')).toHaveClass('min-w-0', 'truncate');
+    expect(screen.getByText('Low')).toHaveClass('shrink-0');
+  });
+
   it('prefers the per-task level stamped on the run payload', () => {
     launchModelsData.current = {
       defaultModelId: 'openai/gpt-6-astra',
