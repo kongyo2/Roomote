@@ -395,6 +395,7 @@ test('--check prints the plan with the disk numbers and changes nothing', (t) =>
     result.stdout,
     /Disk +images need about 12800 MB \(90000 MB free\), backup about \d+ MB \(90000 MB free\), on the same disk/,
   );
+  assert.match(result.stdout, /Offline +a few minutes for the backup/);
   assert.match(result.stdout, /1 running task container\(s\) will be stopped/);
   assert.match(result.stdout, /Check complete; nothing was changed/);
   assert.equal(host.snapshot(), before);
@@ -1234,7 +1235,7 @@ for (const [name, args, env, message] of [
     'two datasets of one storage pool',
     ['--yes'],
     { ...otherDisk, FREE_DOCKER_MB: '12900', FREE_MB: '12900' },
-    /on the same disk.*keep those tagged v1\.25\.3/,
+    /on the same disk: about \d{5} MB together.*keep roomote-minio and those tagged v1\.25\.3/,
   ],
   [
     'large database',
@@ -1281,6 +1282,9 @@ test('the disk check counts only what is still needed', (t) => {
     const result = host.run(args, env);
     assert.equal(result.status, 0, result.output);
   }
+  const skipped = host.run(['--check', '--skip-backup']);
+  assert.match(skipped.stdout, /Backup +SKIPPED/);
+  assert.match(skipped.stdout, /Offline +a short restart\n/);
   // A pruned old worker image has to be downloaded again for the backup.
   const worker = host.run(['--check'], {
     MISSING_IMAGES: `ghcr.io/roocodeinc/roomote-worker:${oldVersion}`,

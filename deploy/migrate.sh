@@ -625,10 +625,10 @@ else
   # Datasets of one storage pool have different names, but share their free space.
   if [ "$(disk_of "$docker_root")" = "$(disk_of "$root/backups")" ] || [ "$free_docker" = "$free_backup" ]; then
     need_docker=$((images_mb + backup_mb)) need_backup="$need_docker"
-    disk_line="$disk_line, on the same disk"
+    disk_line="$disk_line, on the same disk: about $need_docker MB together"
   fi
   if [ "$free_docker" -lt "$need_docker" ] || [ "$free_backup" -lt "$need_backup" ]; then
-    die "not enough free disk space: $disk_line. Nothing was changed. Remove old images (docker image ls '$old_registry/$old_namespace/*'; keep those tagged $old_version, which are still in use) or old files in $root/backups, or pass --skip-disk-check."
+    die "not enough free disk space: $disk_line. Nothing was changed. Remove old images (docker image ls '$old_registry/$old_namespace/*'; keep roomote-minio and those tagged $old_version, which are still in use) or old files in $root/backups, or pass --skip-disk-check."
   fi
 fi
 
@@ -637,8 +637,10 @@ fi
 running_tasks="$(docker ps --format '{{.Names}}' | grep -cE '^roomote-worker-[0-9]+$' || true)"
 if [ "$skip_backup" = 'true' ]; then
   tasks_line="$running_tasks running task container(s) will lose their connection to Roomote; finish them first"
+  offline_line='a short restart'
 else
   tasks_line="$running_tasks running task container(s) will be stopped; push their work first"
+  offline_line='a few minutes for the backup, then a short restart'
 fi
 
 # `roomote upgrade` always sets DOCKER_WORKER_IMAGE, and MODAL_BASE_IMAGE_REF
@@ -660,7 +662,7 @@ cat <<EOF
   Kept     database, files, secrets, domain, integrations
   Replaced application images, Compose file, Caddyfile, roomote command
            (copies of the old files are kept in $root/backups)
-  Offline  a few minutes for the backup, then a short restart
+  Offline  $offline_line
 
 EOF
 [ -z "$overrides" ] || warn "these settings still name $old_registry/$old_namespace and are not changed: $(printf '%s' "$overrides" | tr '\n' ' ')"
