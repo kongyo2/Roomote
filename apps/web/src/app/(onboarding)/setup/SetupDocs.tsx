@@ -35,8 +35,8 @@ export function SetupDocs({
         className={`absolute top-0 right-0 z-40 hidden items-end min-[900px]:flex flex-col h-full`}
       >
         {isOpen ? (
-          <section className="h-full w-[min(30vw,30rem)] overflow-hidden rounded-r-2xl bg-card border-2 border-background border-l-4 border-l-card z-2">
-            <div className="flex h-11 items-center justify-between pl-6 pr-3 bg-background">
+          <section className="h-full w-[min(30vw,30rem)] overflow-hidden rounded-r-3xl border-l border-border bg-card z-2">
+            <div className="flex h-11 items-center justify-between border-b border-border pl-5 pr-3 bg-background">
               <span className="text-sm font-medium">Setup docs</span>
               <div className="flex items-center">
                 <Button asChild variant="ghost" size="icon">
@@ -60,7 +60,7 @@ export function SetupDocs({
                 </Button>
               </div>
             </div>
-            <div className="docs-content h-[calc(100%-2.75rem)] overflow-y-auto px-5 py-6 border-l-2 border-background">
+            <div className="docs-content h-[calc(100%-2.75rem)] overflow-y-auto px-5 py-6">
               {children}
             </div>
           </section>
