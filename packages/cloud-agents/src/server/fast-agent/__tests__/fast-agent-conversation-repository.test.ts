@@ -2742,6 +2742,7 @@ describe('Fast conversation repository', () => {
       },
       prompt: { ts: 990, turnSeq: 0 },
       failedOrchestrationModelIds: [],
+      parksConsumedAtLastSwitch: null,
     });
     await expect(
       loadFastAgentTurnAttemptSummary(session.id, 'turn-none'),
@@ -2755,11 +2756,15 @@ describe('Fast conversation repository', () => {
       },
       prompt: null,
       failedOrchestrationModelIds: [],
+      parksConsumedAtLastSwitch: null,
     });
   });
 
   describe('switching a conversation to a fallback model', () => {
-    const fallbackState = { origin: { model: null, reasoningEffort: null } };
+    const fallbackState = {
+      origin: { model: null, reasoningEffort: null },
+      parksConsumed: 0,
+    };
 
     async function createConversation(initialModel?: string) {
       const user = await createUser();
@@ -2998,7 +3003,41 @@ describe('Fast conversation repository', () => {
         loadFastAgentTurnAttemptSummary(id, 'turn-a'),
       ).resolves.toMatchObject({
         failedOrchestrationModelIds: ['provider-c/model', 'provider-b/model'],
+        parksConsumedAtLastSwitch: null,
       });
+    });
+
+    it('reports the parks used before the latest switch of the turn', async () => {
+      const { id } = await createConversation();
+      const switchModel = (
+        from: string | null,
+        to: string,
+        parksConsumed: number,
+        notice: Partial<FastAgentMessageWrite>,
+      ) =>
+        switchFastAgentConversationModel({
+          conversationId: id,
+          expectedModel: from,
+          model: to,
+          reasoningEffort: null,
+          notice: fallbackNoticeMessage(notice),
+          fallbackState: { ...fallbackState, parksConsumed },
+        });
+      await switchModel(null, 'provider-b/model', 1, {});
+      await switchModel('provider-b/model', 'provider-c/model', 3, {
+        eventId: 'turn-a:model-fallback:second',
+        turnSeq: 2,
+        ts: 2_000,
+      });
+      await switchModel('provider-c/model', 'provider-d/model', 7, {
+        eventId: 'turn-b:model-fallback:first',
+        turnId: 'turn-b',
+        ts: 3_000,
+      });
+
+      await expect(
+        loadFastAgentTurnAttemptSummary(id, 'turn-a'),
+      ).resolves.toMatchObject({ parksConsumedAtLastSwitch: 3 });
     });
   });
 
@@ -3040,7 +3079,7 @@ describe('Fast conversation repository', () => {
         model: 'provider-b/model',
         reasoningEffort: 'high',
         notice: fallbackNoticeMessage({ eventId, ts }),
-        fallbackState: { origin },
+        fallbackState: { origin, parksConsumed: 0 },
       });
     const loadOrigin = (conversationId: string, activeModelId: string) =>
       loadFastAgentModelFallbackOrigin({ conversationId, activeModelId });

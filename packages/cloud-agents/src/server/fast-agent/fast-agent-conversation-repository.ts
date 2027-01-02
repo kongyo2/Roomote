@@ -91,6 +91,8 @@ const MODEL_FALLBACK_STATE_METADATA_KEY = 'modelFallbackState';
 type FastAgentModelFallbackState = {
   /** What the session used before its first switch in a row. */
   origin: FastAgentModelSelection;
+  /** Durable retries the turn had used when it switched. */
+  parksConsumed: number;
 };
 
 export const INTERRUPTED_INFERENCE_RETRY_MESSAGE =
@@ -346,6 +348,12 @@ export type FastAgentTurnAttemptSummary = {
   prompt: { ts: number; turnSeq: number } | null;
   /** Session models this turn already switched away from, oldest first. */
   failedOrchestrationModelIds: string[];
+  /**
+   * Durable retries the turn had used when it last switched models, so that
+   * they do not count against the model it switched to. Null when it has not
+   * switched or an earlier release stored the switch.
+   */
+  parksConsumedAtLastSwitch: number | null;
 };
 
 const TURN_ATTEMPT_RESULT_MAX_CHARS = 1_200;
@@ -412,7 +420,11 @@ export async function loadFastAgentTurnAttemptSummary(
     turnSeq: 0,
   };
   let prompt: FastAgentTurnAttemptSummary['prompt'] = null;
-  const orchestrationSwitches: Array<{ ts: number; fromModelId: string }> = [];
+  const orchestrationSwitches: Array<{
+    ts: number;
+    fromModelId: string;
+    parksConsumed: number | null;
+  }> = [];
   const ordinalOf = (slot: string, eventId: string) => {
     const match = new RegExp(`:${slot}:(\\d+)$`, 'u').exec(eventId);
     return match ? Number(match[1]) + 1 : 0;
@@ -449,6 +461,12 @@ export async function loadFastAgentTurnAttemptSummary(
         orchestrationSwitches.push({
           ts: Number(row.ts),
           fromModelId: fallbackNotice.fromModelId,
+          parksConsumed:
+            (
+              metadata[MODEL_FALLBACK_STATE_METADATA_KEY] as
+                | Partial<FastAgentModelFallbackState>
+                | undefined
+            )?.parksConsumed ?? null,
         });
       }
       continue;
@@ -529,6 +547,8 @@ export async function loadFastAgentTurnAttemptSummary(
     failedOrchestrationModelIds: [
       ...new Set(orchestrationSwitches.map(({ fromModelId }) => fromModelId)),
     ],
+    parksConsumedAtLastSwitch:
+      orchestrationSwitches.at(-1)?.parksConsumed ?? null,
   };
 }
 

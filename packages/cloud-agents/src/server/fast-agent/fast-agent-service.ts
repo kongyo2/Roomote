@@ -73,6 +73,7 @@ import {
   formatTriedModelsText,
   getDisplayModelProviderId,
   MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
+  MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
   readModelFallbackChain,
   resolveNextModelFallback,
   stripTriedModelsText,
@@ -1331,7 +1332,7 @@ function waitForFastAgentInferenceRetry(
 }
 
 async function runFastAgentInferenceWithRetries<T>(
-  run: () => Promise<T>,
+  run: (retriesUsed: number) => Promise<T>,
   onRetry?: (notice: FastAgentInferenceRetryNotice) => Promise<void>,
   options: FastAgentInferenceRetryOptions = {},
 ): Promise<T> {
@@ -1340,7 +1341,7 @@ async function runFastAgentInferenceWithRetries<T>(
   for (let retryNumber = 0; ; retryNumber += 1) {
     try {
       options.signal?.throwIfAborted();
-      return await run();
+      return await run(totalRetryCount);
     } catch (error) {
       // A prompt aborted because the turn parked itself on OpenCode's own
       // provider backoff is not a failure to classify or retry here.
@@ -3844,6 +3845,22 @@ export async function answerFastAgentQuestion({
     let latestSwitchOrigin: FastAgentModelSelection | null = null;
     /** The latest failure called for a fallback and none was left to try. */
     let chainExhausted = false;
+    // Retries count toward a fallback until the active model makes progress.
+    // These hold the part of the turn's durable retries, and of Roomote's
+    // in-process retries on this model, that is already settled. Progress is
+    // not stored, so a resumed run also counts parks that the model recovered
+    // from, which at most moves the turn to the fallback early.
+    let settledDurableRetries = 0;
+    let settledLoopRetries = 0;
+    /** Roomote's in-process retries on this model before the current prompt. */
+    let loopRetries = 0;
+    /** OpenCode's own retry count inside the current prompt. */
+    let promptProviderRetries = 0;
+    const countActiveModelRetries = () =>
+      loopRetries -
+      settledLoopRetries +
+      (durableRetriesConsumed - settledDurableRetries) +
+      promptProviderRetries;
     restoreSessionModel = async () => {
       const expectedStoredModel = storedSelection.model;
       if (!chainExhausted || expectedStoredModel === null) return;
@@ -3925,6 +3942,11 @@ export async function answerFastAgentQuestion({
       nextTurnSeq = previousAttempt.next.turnSeq;
       failedOrchestrationModels.push(
         ...previousAttempt.failedOrchestrationModelIds,
+      );
+      // A turn that is handed over without its retry count starts at zero.
+      settledDurableRetries = Math.min(
+        previousAttempt.parksConsumedAtLastSwitch ?? 0,
+        durableRetriesConsumed,
       );
     }
     // A resumed execution of this same turn inherits the retry notice its
@@ -4285,6 +4307,14 @@ export async function answerFastAgentQuestion({
     );
     visibleUpdatePosted = resumedWithVisibleModelReply;
     let nativeToolInvoked = false;
+    const noteActiveModelProgress = () => {
+      chainExhausted = false;
+      settledDurableRetries = durableRetriesConsumed;
+      promptProviderRetries = 0;
+      // The retry loop grants a fresh budget only after tools ran. Without
+      // one, its retries keep counting, or it gives up before the switch.
+      if (nativeToolInvoked) settledLoopRetries = loopRetries;
+    };
     let retriedTaskStart = false;
     let automationWorkDelegated = Boolean(
       (platformEventKind === 'automation' || automationReport) &&
@@ -4830,6 +4860,7 @@ export async function answerFastAgentQuestion({
         if (ownershipError) return ownershipError;
         nativeToolInvoked = true;
         turnProgressMarker += 1;
+        noteActiveModelProgress();
 
         if (platformEventHandling === 'present_only') {
           return {
@@ -5142,6 +5173,7 @@ export async function answerFastAgentQuestion({
         if (ownershipError) return ownershipError;
         nativeToolInvoked = true;
         turnProgressMarker += 1;
+        noteActiveModelProgress();
         // No replay withdrawal here: every call is recorded before it runs and
         // its result after, and a resumed run is handed that record, so an
         // interrupted turn continues instead of failing closed.
@@ -6973,12 +7005,31 @@ export async function answerFastAgentQuestion({
           nativeRuntime.mcpCapability,
           executeMcpTool,
         );
+        // OpenCode owns retries while a provider turn remains active.
+        // After a terminal failure, continue an intact session when
+        // tools already ran; otherwise rebuild from visible history so
+        // the original user turn is not appended twice.
+        const canRetryInference = (error: unknown) =>
+          !signal?.aborted &&
+          !isInstructionClosed() &&
+          (!nativeToolInvoked || openCodeSession.id !== undefined) &&
+          !isNonTaskOpenCodePromptTimeoutError(error) &&
+          !isNonTaskOpenCodeSessionValidationError(error);
+        /**
+         * The provider failure that ended the current prompt so that the
+         * turn can move to a fallback. The prompt itself may only report
+         * that it was aborted.
+         */
+        let pendingFallback: { error: Error; retriesUsed: number } | null =
+          null;
         try {
           if (signal) {
             markFastAgentShutdownCloseoutPending(signal);
           }
           const result = await runFastAgentInferenceWithRetries(
-            async () => {
+            async (retriesUsed) => {
+              loopRetries = retriesUsed;
+              promptProviderRetries = 0;
               const providerRetryAbortController = new AbortController();
               const closeoutAbortController = new AbortController();
               const promptSignal = AbortSignal.any([
@@ -6990,6 +7041,48 @@ export async function answerFastAgentQuestion({
                 | ReturnType<typeof setTimeout>
                 | undefined;
               const attemptStartedAt = Date.now();
+              // When this prompt is ended for taking too long. An initial
+              // prompt has no deadline until the provider asks to wait.
+              let attemptDeadlineMs =
+                promptTimeoutMs === null
+                  ? null
+                  : attemptStartedAt + promptTimeoutMs;
+              // A retry report can still be under way when the prompt ends.
+              // It must not act on the turn then, or on a later prompt.
+              let attemptSettled = false;
+              /**
+               * End the prompt so that the turn moves to the next model, if
+               * the provider's failure calls for one and one is left.
+               */
+              const endPromptForFallback = (
+                providerMessage: string,
+                waitIsTooLong: boolean,
+              ): boolean => {
+                const error = new Error(providerMessage);
+                if (
+                  orchestrationFallbacks.length === 0 ||
+                  !canRetryInference(error)
+                ) {
+                  return false;
+                }
+                const activeModelRetries = countActiveModelRetries();
+                const retriesUsed = waitIsTooLong
+                  ? Math.max(
+                      activeModelRetries,
+                      MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
+                    )
+                  : activeModelRetries;
+                if (!classifyModelFallbackTrigger(error, { retriesUsed })) {
+                  return false;
+                }
+                if (!nextOrchestrationFallback()) {
+                  chainExhausted = true;
+                  return false;
+                }
+                pendingFallback = { error, retriesUsed };
+                providerRetryAbortController.abort(error);
+                return true;
+              };
               let promptStarted = false;
               let providerRetryEventCount = 0;
               try {
@@ -7121,6 +7214,9 @@ export async function answerFastAgentQuestion({
                           promptTimeoutMs === null &&
                           providerRetryTimeout === undefined
                         ) {
+                          attemptDeadlineMs =
+                            Date.now() +
+                            FAST_AGENT_INFERENCE_RETRY_ATTEMPT_TIMEOUT_MS;
                           providerRetryTimeout = setTimeout(() => {
                             providerRetryAbortController.abort(
                               new NonTaskOpenCodePromptTimeoutError(
@@ -7130,7 +7226,31 @@ export async function answerFastAgentQuestion({
                           }, FAST_AGENT_INFERENCE_RETRY_ATTEMPT_TIMEOUT_MS);
                           providerRetryTimeout.unref();
                         }
-                        await reportProviderRetryEvent(event);
+                        promptProviderRetries = event.attempt;
+                        try {
+                          await reportProviderRetryEvent(event);
+                        } catch (noticeError) {
+                          // A wait this prompt does not outlive is reported
+                          // once, so this may be the only chance to act on it.
+                          console.warn(
+                            `[Fast Agent] Failed to post provider retry notice: ${formatErrorForLog(noticeError)}`,
+                          );
+                        }
+                        if (attemptSettled || promptSignal.aborted) return;
+                        // A rate limit or temporary error that persists
+                        // calls for the next model. This comes before the
+                        // park below, which would end this process and keep
+                        // the turn waiting for the same provider.
+                        if (
+                          endPromptForFallback(
+                            event.message,
+                            event.nextRetryAtMs !== undefined &&
+                              event.nextRetryAtMs - Date.now() >=
+                                FAST_AGENT_INFERENCE_RETRY_ATTEMPT_TIMEOUT_MS,
+                          )
+                        ) {
+                          return;
+                        }
                         // OpenCode is about to sleep out its own backoff
                         // inside this process, which is the wait a restart
                         // interrupts most often. A replay-safe turn parks
@@ -7157,6 +7277,15 @@ export async function answerFastAgentQuestion({
                                 parkedUntil,
                               ),
                             );
+                            return;
+                          }
+                          // The wait stays in this prompt, whose deadline
+                          // would end the turn before the wait is over.
+                          if (
+                            attemptDeadlineMs !== null &&
+                            event.nextRetryAtMs >= attemptDeadlineMs
+                          ) {
+                            endPromptForFallback(event.message, true);
                           }
                         }
                       },
@@ -7215,6 +7344,7 @@ export async function answerFastAgentQuestion({
                         // it restarts the silent-recovery window and lets a
                         // later failure earn a refreshed retry budget.
                         turnProgressMarker += 1;
+                        noteActiveModelProgress();
                         noteInferenceRecoveryProgress();
                       },
                       onAssistantMessageStarted: async (
@@ -7334,7 +7464,10 @@ export async function answerFastAgentQuestion({
                       onAssistantTextUpdated,
                     },
                   );
-                const result = await resultPromise;
+                const result = await resultPromise.finally(() => {
+                  attemptSettled = true;
+                });
+                noteActiveModelProgress();
                 noteInferenceRecoveryProgress();
                 captureFastAgentInferenceAttemptOutcome({
                   userId,
@@ -7355,7 +7488,7 @@ export async function answerFastAgentQuestion({
                   providerRetryEventCount,
                 });
                 return result;
-              } catch (error) {
+              } catch (promptError) {
                 if (closeoutAbortController.signal.aborted) {
                   // The visible closeout already went out; the aborted
                   // request was the trailing one. The turn is complete.
@@ -7377,8 +7510,10 @@ export async function answerFastAgentQuestion({
                 }
                 // A parked turn ended this prompt on purpose; the outer
                 // handler records the outcome, not a failed attempt.
-                const parked = findFastAgentDurableRetryScheduledError(error);
+                const parked =
+                  findFastAgentDurableRetryScheduledError(promptError);
                 if (parked) throw parked;
+                const error = pendingFallback?.error ?? promptError;
                 if (
                   imageFilesForAttempt.length > 0 &&
                   !nativeToolInvoked &&
@@ -7441,16 +7576,7 @@ export async function answerFastAgentQuestion({
             },
             reportRoomoteInferenceRetry,
             {
-              // OpenCode owns retries while a provider turn remains active.
-              // After a terminal failure, continue an intact session when
-              // tools already ran; otherwise rebuild from visible history so
-              // the original user turn is not appended twice.
-              canRetry: (error) =>
-                !signal?.aborted &&
-                !isInstructionClosed() &&
-                (!nativeToolInvoked || openCodeSession.id !== undefined) &&
-                !isNonTaskOpenCodePromptTimeoutError(error) &&
-                !isNonTaskOpenCodeSessionValidationError(error),
+              canRetry: canRetryInference,
               // A rejected request is retried once from a fresh start, the
               // way a human "try again" would run it: before tools ran, an
               // in-process rebuild from visible history; after tools ran, a
@@ -7482,7 +7608,15 @@ export async function answerFastAgentQuestion({
                 noteInferenceRecoveryProgress();
                 return true;
               },
-              switchToFallback: async (error, _failure, retriesUsed) => {
+              switchToFallback: async (error, _failure, turnRetries) => {
+                // At the turn's retry cap the loop gives up after this, no
+                // matter how many of the retries the model recovered from.
+                const retriesUsed =
+                  pendingFallback?.retriesUsed ??
+                  (turnRetries >= FAST_AGENT_MAX_INFERENCE_RETRIES_PER_TURN
+                    ? turnRetries
+                    : countActiveModelRetries());
+                pendingFallback = null;
                 chainExhausted = false;
                 if (orchestrationFallbacks.length === 0) return false;
                 const fromModel = resolveActiveOrchestrationModel();
@@ -7562,7 +7696,10 @@ export async function answerFastAgentQuestion({
                       },
                       source: 'roomote',
                     },
-                    fallbackState: { origin },
+                    fallbackState: {
+                      origin,
+                      parksConsumed: durableRetriesConsumed,
+                    },
                   });
                 } catch (switchError) {
                   console.error(
@@ -7602,6 +7739,8 @@ export async function answerFastAgentQuestion({
                 ({ model, reasoningEffort } = nextSelection);
                 storedSelection = nextSelection;
                 latestSwitchOrigin = origin;
+                settledDurableRetries = durableRetriesConsumed;
+                settledLoopRetries = 0;
                 return true;
               },
               prepareRetry: () => {
