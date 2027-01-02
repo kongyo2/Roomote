@@ -531,7 +531,7 @@ async function resolveModelRuntimeEnv(
   const resolvedFallbacks = Object.fromEntries(
     TASK_MODEL_ROLES.map((role) => {
       const fallback = modelFallbackConfig.enabled
-        ? modelFallbackConfig.roles[role]
+        ? modelFallbackConfig.roles[role]?.[0]
         : undefined;
       const modelId = fallback?.modelId;
       if (!modelId || !enabledCatalogModelIds.has(modelId)) {

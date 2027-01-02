@@ -846,6 +846,103 @@ describe('ModelSettingsSection', () => {
     expect(screen.queryByRole('option', { name: 'GPT 5.4' })).toBeNull();
   });
 
+  describe('editing a role with several saved fallbacks', () => {
+    const glm = {
+      modelId: 'openrouter/z-ai/glm-5.2',
+      reasoningEffort: 'medium' as const,
+    };
+    const gemini = {
+      modelId: 'openrouter/google/gemini-3.8-flash',
+      reasoningEffort: 'medium' as const,
+    };
+    const claude = {
+      modelId: 'anthropic/claude-sonnet-5',
+      reasoningEffort: null,
+    };
+
+    function openCodingFallbackPicker(
+      coding: Array<{ modelId: string; reasoningEffort: string | null }>,
+    ) {
+      settingsData.current = {
+        ...buildSettingsData(),
+        modelFallbacks: { enabled: true, roles: { coding, helper: [glm] } },
+      };
+      renderModelSettingsSection();
+      const trigger = screen.getByRole('button', {
+        name: 'Coding model fallback model and reasoning',
+      });
+      fireEvent.click(trigger);
+      return trigger;
+    }
+
+    it('replaces the first entry and keeps the others', async () => {
+      const trigger = openCodingFallbackPicker([glm, claude]);
+      expect(trigger).toHaveTextContent('GLM 5.2');
+
+      fireEvent.click(screen.getByRole('option', { name: 'Gemini 3.8 Flash' }));
+
+      await waitFor(() =>
+        expect(updateMutateAsyncMock).toHaveBeenCalledWith({
+          enabled: true,
+          roles: { coding: [gemini, claude], helper: [glm] },
+        }),
+      );
+      expect(trigger).toHaveTextContent('Gemini 3.8 Flash');
+    });
+
+    it('does not repeat a later entry that becomes the first', async () => {
+      openCodingFallbackPicker([glm, gemini, claude]);
+
+      fireEvent.click(screen.getByRole('option', { name: 'Gemini 3.8 Flash' }));
+
+      await waitFor(() =>
+        expect(updateMutateAsyncMock).toHaveBeenCalledWith({
+          enabled: true,
+          roles: { coding: [gemini, claude], helper: [glm] },
+        }),
+      );
+    });
+
+    it('removes the first entry, and the role after the last one', async () => {
+      const trigger = openCodingFallbackPicker([glm, gemini]);
+
+      fireEvent.click(screen.getByRole('option', { name: 'None' }));
+      await waitFor(() =>
+        expect(updateMutateAsyncMock).toHaveBeenCalledWith({
+          enabled: true,
+          roles: { coding: [gemini], helper: [glm] },
+        }),
+      );
+      expect(trigger).toHaveTextContent('Gemini 3.8 Flash');
+
+      fireEvent.click(screen.getByRole('option', { name: 'None' }));
+      await waitFor(() =>
+        expect(updateMutateAsyncMock).toHaveBeenLastCalledWith({
+          enabled: true,
+          roles: { helper: [glm] },
+        }),
+      );
+      expect(trigger).toHaveTextContent('None');
+    });
+
+    it('changes the reasoning level of the first entry only', async () => {
+      openCodingFallbackPicker([glm, gemini]);
+
+      fireEvent.keyDown(
+        screen.getByRole('slider', { name: 'Reasoning level' }),
+        { key: 'End' },
+      );
+
+      await waitFor(() => expect(updateMutateAsyncMock).toHaveBeenCalled());
+      const { roles } = updateMutateAsyncMock.mock.lastCall![0];
+      expect(roles.coding).toEqual([
+        { modelId: glm.modelId, reasoningEffort: expect.any(String) },
+        gemini,
+      ]);
+      expect(roles.coding[0].reasoningEffort).not.toBe('medium');
+    });
+  });
+
   it('adds, saves, edits, and removes coding-model routing rules', async () => {
     settingsData.current = buildSettingsData();
     renderModelSettingsSection();
@@ -2183,10 +2280,12 @@ describe('ModelSettingsSection', () => {
       data.modelFallbacks = {
         enabled,
         roles: {
-          coding: {
-            modelId: 'openrouter/z-ai/glm-5.2',
-            reasoningEffort: 'low',
-          },
+          coding: [
+            {
+              modelId: 'openrouter/z-ai/glm-5.2',
+              reasoningEffort: 'low',
+            },
+          ],
         },
       };
       settingsData.current = data;

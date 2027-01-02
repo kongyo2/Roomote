@@ -10,6 +10,7 @@ import {
   resolveNextModelFallback,
   scrubDisabledModelsFromRoleEnv,
   serializeModelFallbackChain,
+  serializeModelFallbackConfig,
   stripTriedModelsText,
   type ModelFallbackEntry,
 } from '../model-fallbacks';
@@ -42,10 +43,12 @@ describe('model fallbacks', () => {
     ).toEqual({
       enabled: true,
       roles: {
-        coding: {
-          modelId: 'anthropic/claude-sonnet-4',
-          reasoningEffort: 'high',
-        },
+        coding: [
+          {
+            modelId: 'anthropic/claude-sonnet-4',
+            reasoningEffort: 'high',
+          },
+        ],
       },
     });
   });
@@ -82,6 +85,87 @@ describe('model fallbacks', () => {
       judge: 'vision',
       advisor: 'planning',
       explore: 'explore',
+    });
+  });
+});
+
+describe('stored model fallback config', () => {
+  it('returns a single saved fallback unchanged', () => {
+    const stored = {
+      enabled: true,
+      roles: {
+        coding: { modelId: MODEL_C, reasoningEffort: 'high' },
+        helper: { modelId: MODEL_B, reasoningEffort: null },
+      },
+    };
+
+    const config = normalizeModelFallbackConfig(stored);
+
+    expect(config.roles).toEqual({
+      coding: [entry(MODEL_C, 'high')],
+      helper: [entry(MODEL_B)],
+    });
+    expect(
+      JSON.parse(JSON.stringify(serializeModelFallbackConfig(config))),
+    ).toEqual(stored);
+  });
+
+  it('keeps the first entry inline so a previous release can read it', () => {
+    const config = {
+      enabled: true,
+      roles: {
+        coding: [entry(MODEL_A, 'high'), entry(MODEL_B), entry(MODEL_C, 'low')],
+      },
+    };
+
+    const stored = serializeModelFallbackConfig(config);
+
+    expect(stored).toEqual({
+      enabled: true,
+      roles: {
+        coding: {
+          modelId: MODEL_A,
+          reasoningEffort: 'high',
+          next: [entry(MODEL_B), entry(MODEL_C, 'low')],
+        },
+      },
+    });
+    expect(normalizeModelFallbackConfig(stored)).toEqual(config);
+  });
+
+  it('accepts a list per role and omits roles without a usable entry', () => {
+    const config = normalizeModelFallbackConfig({
+      enabled: true,
+      roles: {
+        coding: [entry(MODEL_A), entry(MODEL_B, 'low')],
+        helper: [],
+        vision: [entry(DISABLED_MODEL)],
+        explore: 'openai/gpt-5.4',
+      },
+    });
+
+    expect(config.roles).toEqual({
+      coding: [entry(MODEL_A), entry(MODEL_B, 'low')],
+    });
+    expect(
+      serializeModelFallbackConfig({ enabled: false, roles: { helper: [] } }),
+    ).toEqual({ enabled: false, roles: {} });
+  });
+
+  it('promotes the following entries when the inline one is unusable', () => {
+    expect(
+      normalizeModelFallbackConfig({
+        enabled: true,
+        roles: {
+          coding: { ...entry(DISABLED_MODEL), next: [entry(MODEL_B, 'low')] },
+          helper: { next: [entry(MODEL_C)] },
+          vision: { ...entry(MODEL_A), next: 'bad' },
+        },
+      }).roles,
+    ).toEqual({
+      coding: [entry(MODEL_B, 'low')],
+      helper: [entry(MODEL_C)],
+      vision: [entry(MODEL_A)],
     });
   });
 });

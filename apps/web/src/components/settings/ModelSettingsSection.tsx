@@ -96,6 +96,7 @@ import type {
   UserTaskModelMappingPreset,
   UserTaskModelMappingRole,
   ModelFallbackConfig,
+  ModelFallbackEntry,
 } from '@roomote/types';
 
 type EditableTaskModel = {
@@ -1317,6 +1318,21 @@ export function ModelSettingsSection({
     }
   };
 
+  // The page edits the first fallback of a role and keeps the ones after it.
+  const persistFirstFallback = (
+    role: TaskModelRole,
+    first: ModelFallbackEntry | null,
+  ) => {
+    const roles = { ...modelFallbacks.roles };
+    const others = (roles[role] ?? [])
+      .slice(1)
+      .filter((fallback) => fallback.modelId !== first?.modelId);
+    const fallbacks = first ? [first, ...others] : others;
+    if (fallbacks.length > 0) roles[role] = fallbacks;
+    else delete roles[role];
+    void persistFallbacks({ ...modelFallbacks, roles });
+  };
+
   const enabledModelSet = useMemo(
     () => new Set(enabledModelIds),
     [enabledModelIds],
@@ -2417,6 +2433,7 @@ export function ModelSettingsSection({
               settingsData.runtimeModels[
                 TASK_MODEL_ROLE_DESCRIPTORS[config.role].runtimeStatusKey
               ];
+            const roleFallback = modelFallbacks.roles[config.role]?.[0];
 
             return (
               <TaskModelRoleEditor
@@ -2461,18 +2478,15 @@ export function ModelSettingsSection({
                         trigger={
                           <ModelReasoningPickerTrigger
                             label={
-                              modelFallbacks.roles[config.role]
+                              roleFallback
                                 ? (models.find(
                                     (model) =>
-                                      model.id ===
-                                      modelFallbacks.roles[config.role]
-                                        ?.modelId,
+                                      model.id === roleFallback.modelId,
                                   )?.displayName ?? 'None')
                                 : 'None'
                             }
                             reasoningEffort={
-                              modelFallbacks.roles[config.role]
-                                ?.reasoningEffort ?? null
+                              roleFallback?.reasoningEffort ?? null
                             }
                             appearance="select"
                             ariaLabel={`${config.label} fallback model and reasoning`}
@@ -2491,47 +2505,33 @@ export function ModelSettingsSection({
                             ),
                           ),
                         ]}
-                        model={
-                          modelFallbacks.roles[config.role]?.modelId ??
-                          '__none__'
-                        }
+                        model={roleFallback?.modelId ?? '__none__'}
                         onModelChange={(modelId) => {
-                          const roles = { ...modelFallbacks.roles };
                           if (modelId === '__none__') {
-                            delete roles[config.role];
-                          } else {
-                            const metadata = models.find(
-                              (model) => model.id === modelId,
-                            )?.metadata;
-                            roles[config.role] = {
-                              modelId,
-                              reasoningEffort: normalizeReasoningEffortForModel(
-                                DEFAULT_MODEL_ROLE_REASONING_EFFORTS[
-                                  config.role
-                                ],
-                                metadata,
-                                modelId,
-                              ),
-                            };
+                            persistFirstFallback(config.role, null);
+                            return;
                           }
-                          void persistFallbacks({ ...modelFallbacks, roles });
+                          const metadata = models.find(
+                            (model) => model.id === modelId,
+                          )?.metadata;
+                          persistFirstFallback(config.role, {
+                            modelId,
+                            reasoningEffort: normalizeReasoningEffortForModel(
+                              DEFAULT_MODEL_ROLE_REASONING_EFFORTS[config.role],
+                              metadata,
+                              modelId,
+                            ),
+                          });
                         }}
-                        reasoningEffort={
-                          modelFallbacks.roles[config.role]?.reasoningEffort ??
-                          null
-                        }
+                        reasoningEffort={roleFallback?.reasoningEffort ?? null}
                         defaultReasoningEffort={
                           DEFAULT_MODEL_ROLE_REASONING_EFFORTS[config.role]
                         }
                         onReasoningEffortChange={(reasoningEffort) => {
-                          const current = modelFallbacks.roles[config.role];
-                          if (!current) return;
-                          void persistFallbacks({
-                            ...modelFallbacks,
-                            roles: {
-                              ...modelFallbacks.roles,
-                              [config.role]: { ...current, reasoningEffort },
-                            },
+                          if (!roleFallback) return;
+                          persistFirstFallback(config.role, {
+                            ...roleFallback,
+                            reasoningEffort,
                           });
                         }}
                       />

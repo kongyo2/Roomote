@@ -43,12 +43,15 @@ import {
   isConfiguredEnvValue,
   isOpenAiCompatibleProviderId,
   isTaskModelIdDisabled,
+  MAX_MODEL_FALLBACKS_PER_ROLE,
   normalizeOpenAiCompatibleConnectionSlug,
   normalizeModelFallbackConfig,
   normalizeOptionalReasoningEffort,
   normalizeSetupNewState,
   normalizeTaskModelId,
   normalizeTaskModelSettings,
+  resolveTaskModelIdAlias,
+  serializeModelFallbackConfig,
 } from '@roomote/types';
 import type {
   CodingModelRoutingRule,
@@ -61,6 +64,8 @@ import type {
   TaskModelOption,
   TaskModelRole,
   ModelFallbackConfig,
+  ModelFallbackEntry,
+  StoredModelFallbackConfig,
 } from '@roomote/types';
 
 import {
@@ -340,11 +345,43 @@ export async function getTaskModelSettingsCommand(
   };
 }
 
+type ModelFallbackConfigInput = {
+  enabled: boolean;
+  roles: Partial<
+    Record<TaskModelRole, ModelFallbackEntry | ModelFallbackEntry[]>
+  >;
+};
+
+/**
+ * Rejects lists that normalization would otherwise shorten without telling
+ * the admin.
+ */
+function assertValidModelFallbackLists(
+  roles: ModelFallbackConfigInput['roles'],
+) {
+  for (const role of TASK_MODEL_ROLES) {
+    const fallbacks = roles[role];
+    if (!Array.isArray(fallbacks)) continue;
+    if (fallbacks.length > MAX_MODEL_FALLBACKS_PER_ROLE) {
+      throw new Error('Choose up to five fallback models per role.');
+    }
+    const modelIds = new Set(
+      fallbacks.map(({ modelId }) =>
+        resolveTaskModelIdAlias(normalizeTaskModelId(modelId)),
+      ),
+    );
+    if (modelIds.size < fallbacks.length) {
+      throw new Error('Choose each fallback model only once per role.');
+    }
+  }
+}
+
 export async function updateModelFallbackConfigCommand(
   auth: UserAuthSuccess,
-  input: ModelFallbackConfig,
+  input: ModelFallbackConfigInput,
 ): Promise<{ success: true; modelFallbacks: ModelFallbackConfig }> {
   assertAdmin(auth);
+  assertValidModelFallbackLists(input.roles);
   const [settings, runtimeModelConfig] = await Promise.all([
     getDeploymentTaskModelSettings(),
     getDeploymentRuntimeModelConfig(),
@@ -359,43 +396,45 @@ export async function updateModelFallbackConfigCommand(
   const normalized = normalizeModelFallbackConfig(input);
 
   for (const role of TASK_MODEL_ROLES) {
-    const fallback = normalized.roles[role];
-    if (!fallback) continue;
-    const model = enabledModels.get(fallback.modelId);
-    if (!model)
-      throw new Error(`Choose an enabled fallback model for ${role}.`);
     const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
     const activeModel =
       runtimeModels[descriptor.runtimeStatusKey].effectiveModelId ??
       runtimeModels.codingModel.effectiveModelId;
-    if (fallback.modelId === activeModel) {
-      throw new Error(
-        `The ${role} fallback must differ from its default model.`,
-      );
-    }
-    const metadata = model.metadata;
-    if (fallback.reasoningEffort && metadata?.supportsReasoning === false) {
-      throw new Error(
-        `${model.displayName} does not support reasoning levels.`,
-      );
-    }
-    if (
-      fallback.reasoningEffort &&
-      metadata?.supportedReasoningEfforts &&
-      !metadata.supportedReasoningEfforts.includes(fallback.reasoningEffort)
-    ) {
-      throw new Error(
-        `${model.displayName} does not support that reasoning level.`,
-      );
+
+    for (const fallback of normalized.roles[role] ?? []) {
+      const model = enabledModels.get(fallback.modelId);
+      if (!model)
+        throw new Error(`Choose an enabled fallback model for ${role}.`);
+      if (fallback.modelId === activeModel) {
+        throw new Error(
+          `The ${role} fallback must differ from its default model.`,
+        );
+      }
+      const metadata = model.metadata;
+      if (fallback.reasoningEffort && metadata?.supportsReasoning === false) {
+        throw new Error(
+          `${model.displayName} does not support reasoning levels.`,
+        );
+      }
+      if (
+        fallback.reasoningEffort &&
+        metadata?.supportedReasoningEfforts &&
+        !metadata.supportedReasoningEfforts.includes(fallback.reasoningEffort)
+      ) {
+        throw new Error(
+          `${model.displayName} does not support that reasoning level.`,
+        );
+      }
     }
   }
 
+  const stored = serializeModelFallbackConfig(normalized);
   await db
     .insert(deploymentSettings)
-    .values({ id: DEFAULT_DEPLOYMENT_ID, modelFallbackConfig: normalized })
+    .values({ id: DEFAULT_DEPLOYMENT_ID, modelFallbackConfig: stored })
     .onConflictDoUpdate({
       target: deploymentSettings.id,
-      set: { modelFallbackConfig: normalized, updatedAt: new Date() },
+      set: { modelFallbackConfig: stored, updatedAt: new Date() },
     });
   return { success: true, modelFallbacks: normalized };
 }
@@ -1049,21 +1088,21 @@ function clearRuntimeModelForProvider(
 function pruneModelFallbackConfig(
   rawConfig: unknown,
   keepFallback: (role: TaskModelRole, modelId: string) => boolean,
-): ModelFallbackConfig | null {
+): StoredModelFallbackConfig | null {
   if (rawConfig == null) return null;
 
   const config = normalizeModelFallbackConfig(rawConfig);
-  return {
+  return serializeModelFallbackConfig({
     ...config,
     roles: Object.fromEntries(
-      TASK_MODEL_ROLES.flatMap((role) => {
-        const fallback = config.roles[role];
-        return fallback && keepFallback(role, fallback.modelId)
-          ? [[role, fallback]]
-          : [];
-      }),
+      TASK_MODEL_ROLES.map((role) => [
+        role,
+        config.roles[role]?.filter(({ modelId }) =>
+          keepFallback(role, modelId),
+        ),
+      ]),
     ),
-  };
+  });
 }
 
 function removeTaskModelsForProvider({

@@ -101,7 +101,7 @@ import type {
   DeploymentAccessPolicy,
   DeploymentComputeConfig,
   DeploymentModelConfig,
-  ModelFallbackConfig,
+  StoredModelFallbackConfig,
   CodingHarness,
   RunEventDetails,
   RunEventSource,
@@ -343,9 +343,10 @@ export const deploymentSettings = pgTable('deployment_settings', {
   runtimeModelConfig: jsonb(
     'runtime_model_config',
   ).$type<DeploymentModelConfig>(),
+  // The previous release reads each role's inline entry and ignores `next`.
   modelFallbackConfig: jsonb(
     'model_fallback_config',
-  ).$type<ModelFallbackConfig>(),
+  ).$type<StoredModelFallbackConfig>(),
   runtimeComputeConfig: jsonb(
     'runtime_compute_config',
   ).$type<DeploymentComputeConfig>(),

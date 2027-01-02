@@ -179,6 +179,57 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
     });
   });
 
+  it.each([
+    ['one saved fallback', undefined],
+    [
+      'the first of several saved fallbacks',
+      [{ modelId: 'openrouter/z-ai/glm-5.2', reasoningEffort: null }],
+    ],
+  ])('emits %s', async (_label, next) => {
+    const modelIds = [
+      'openrouter/openai/gpt-5.4',
+      'anthropic/claude-sonnet-4',
+      'openrouter/z-ai/glm-5.2',
+    ];
+    mockDeploymentSettingsFindFirst.mockResolvedValue({
+      runtimeModelConfig: {},
+      modelFallbackConfig: {
+        enabled: true,
+        roles: {
+          coding: {
+            modelId: 'anthropic/claude-sonnet-4',
+            reasoningEffort: 'high',
+            ...(next ? { next } : {}),
+          },
+        },
+      },
+      taskModelSettings: {
+        models: modelIds.map((id) => ({
+          id,
+          displayName: id,
+          family: 'Test',
+        })),
+        allowedModelIds: modelIds,
+        defaultModelId: 'openrouter/openai/gpt-5.4',
+      },
+    });
+
+    const env = await resolveEffectiveModelRuntimeEnv({
+      runtimeEnv: {},
+      deploymentEnvVars: {
+        OPENROUTER_API_KEY: 'sk-openrouter',
+        ANTHROPIC_API_KEY: 'sk-anthropic',
+      },
+    });
+
+    expect(env).toMatchObject({
+      R_MODEL: 'openrouter/openai/gpt-5.4',
+      R_MODEL_FALLBACK: 'anthropic/claude-sonnet-4',
+      R_MODEL_FALLBACK_REASONING_EFFORT: 'high',
+      ANTHROPIC_API_KEY: 'sk-anthropic',
+    });
+  });
+
   it('uses the task model catalog default when no runtime model override is configured', async () => {
     mockDeploymentSettingsFindFirst.mockResolvedValue({
       runtimeModelConfig: {},

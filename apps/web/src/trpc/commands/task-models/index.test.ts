@@ -127,6 +127,7 @@ import {
   lookupTaskModelCommand,
   refreshTaskModelMetadataCommand,
   saveTaskModelProviderCommand,
+  updateModelFallbackConfigCommand,
   updateTaskModelSettingsCommand,
 } from './index';
 
@@ -781,6 +782,30 @@ describe('lookupTaskModelCommand', () => {
                             modelId: 'anthropic/claude-sonnet-5',
                             reasoningEffort: 'medium',
                           },
+                          codeReview: {
+                            modelId: 'openrouter/z-ai/glm-5.2',
+                            reasoningEffort: 'high',
+                            next: [
+                              {
+                                modelId: 'anthropic/claude-sonnet-5',
+                                reasoningEffort: null,
+                              },
+                            ],
+                          },
+                          planning: {
+                            modelId: 'anthropic/claude-sonnet-5',
+                            reasoningEffort: 'high',
+                            next: [
+                              {
+                                modelId: 'openrouter/z-ai/glm-5.2',
+                                reasoningEffort: 'low',
+                              },
+                              {
+                                modelId: 'anthropic/claude-opus-5',
+                                reasoningEffort: 'low',
+                              },
+                            ],
+                          },
                         },
                       },
                     },
@@ -810,8 +835,17 @@ describe('lookupTaskModelCommand', () => {
           displayName: 'Claude Sonnet 5',
           family: 'Claude',
         },
+        {
+          id: 'anthropic/claude-opus-5',
+          displayName: 'Claude Opus 5',
+          family: 'Claude',
+        },
       ],
-      allowedModelIds: ['openai/gpt-5.6', 'anthropic/claude-sonnet-5'],
+      allowedModelIds: [
+        'openai/gpt-5.6',
+        'anthropic/claude-sonnet-5',
+        'anthropic/claude-opus-5',
+      ],
       defaultModelId: 'openai/gpt-5.6',
       helperModelId: null,
       visionModelId: null,
@@ -834,6 +868,20 @@ describe('lookupTaskModelCommand', () => {
               vision: {
                 modelId: 'anthropic/claude-sonnet-5',
                 reasoningEffort: 'medium',
+              },
+              codeReview: {
+                modelId: 'anthropic/claude-sonnet-5',
+                reasoningEffort: null,
+              },
+              planning: {
+                modelId: 'anthropic/claude-sonnet-5',
+                reasoningEffort: 'high',
+                next: [
+                  {
+                    modelId: 'anthropic/claude-opus-5',
+                    reasoningEffort: 'low',
+                  },
+                ],
               },
             },
           },
@@ -2889,6 +2937,16 @@ describe('task model provider commands', () => {
             modelId: 'openrouter/openai/gpt-5.6-terra',
             reasoningEffort: 'medium',
           },
+          helper: {
+            modelId: 'anthropic/claude-sonnet-4',
+            reasoningEffort: 'high',
+            next: [
+              {
+                modelId: 'openrouter/z-ai/glm-5.2',
+                reasoningEffort: 'low',
+              },
+            ],
+          },
         },
       },
     };
@@ -2944,5 +3002,188 @@ describe('task model provider commands', () => {
       roles: {},
     });
     expect(updateSet.setupNewState.modelProvider).toBeNull();
+  });
+});
+
+describe('updateModelFallbackConfigCommand', () => {
+  const DEFAULT_MODEL = 'openrouter/openai/gpt-5.4';
+  const HELPER_MODEL = 'openrouter/z-ai/glm-5.2';
+  const FALLBACK = 'anthropic/claude-sonnet-5';
+  const NEXT_FALLBACK = 'kimi-for-coding/kimi-for-coding';
+  const NO_REASONING_MODEL = 'openrouter/example/no-reasoning';
+  const LOW_ONLY_MODEL = 'openrouter/example/low-only';
+  const onConflictDoUpdate = vi.fn();
+  const values = vi.fn(() => ({ onConflictDoUpdate }));
+
+  const entry = (
+    modelId: string,
+    reasoningEffort: 'low' | 'high' | null = null,
+  ) => ({
+    modelId,
+    reasoningEffort,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    for (const role of TASK_MODEL_ROLES) {
+      vi.stubEnv(TASK_MODEL_ROLE_DESCRIPTORS[role].modelEnvVar, undefined);
+    }
+    mockInsertDeploymentSettings.mockReturnValue({ values });
+    const metadata = {
+      contextWindow: null,
+      inputPricePerToken: null,
+      outputPricePerToken: null,
+      inputTypes: ['text'],
+      lastRefreshedAt: null,
+    };
+    const models = [
+      { id: DEFAULT_MODEL },
+      { id: HELPER_MODEL },
+      { id: FALLBACK },
+      { id: NEXT_FALLBACK },
+      {
+        id: NO_REASONING_MODEL,
+        metadata: { ...metadata, supportsReasoning: false },
+      },
+      {
+        id: LOW_ONLY_MODEL,
+        metadata: { ...metadata, supportedReasoningEfforts: ['low'] },
+      },
+      { id: 'openrouter/example/not-enabled' },
+    ].map((model) => ({ displayName: model.id, family: 'Test', ...model }));
+    mockFindDeploymentSettings.mockResolvedValue({
+      taskModelSettings: {
+        models,
+        allowedModelIds: models.slice(0, -1).map((model) => model.id),
+        defaultModelId: DEFAULT_MODEL,
+      },
+      runtimeModelConfig: { roomoteSmallModel: HELPER_MODEL },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('stores an ordered list and returns it', async () => {
+    const coding = [entry(FALLBACK, 'high'), entry(NEXT_FALLBACK)];
+
+    await expect(
+      updateModelFallbackConfigCommand(buildMockAuth(), {
+        enabled: true,
+        roles: { coding },
+      }),
+    ).resolves.toEqual({
+      success: true,
+      modelFallbacks: { enabled: true, roles: { coding } },
+    });
+
+    const stored = {
+      enabled: true,
+      roles: { coding: { ...coding[0], next: [coding[1]] } },
+    };
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({ modelFallbackConfig: stored }),
+    );
+    expect(onConflictDoUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        set: expect.objectContaining({ modelFallbackConfig: stored }),
+      }),
+    );
+  });
+
+  it('accepts a single entry without a list', async () => {
+    await expect(
+      updateModelFallbackConfigCommand(buildMockAuth(), {
+        enabled: true,
+        roles: { coding: entry(FALLBACK, 'high') },
+      }),
+    ).resolves.toMatchObject({
+      modelFallbacks: { roles: { coding: [entry(FALLBACK, 'high')] } },
+    });
+    expect(values).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modelFallbackConfig: {
+          enabled: true,
+          roles: { coding: entry(FALLBACK, 'high') },
+        },
+      }),
+    );
+  });
+
+  it.each([
+    [
+      'the same model twice',
+      [entry(FALLBACK), entry(NEXT_FALLBACK), entry(` ${FALLBACK} `, 'low')],
+      'Choose each fallback model only once per role.',
+    ],
+    [
+      'an alias of another entry',
+      [entry(NEXT_FALLBACK), entry('kimi-for-coding/k2p7')],
+      'Choose each fallback model only once per role.',
+    ],
+    [
+      'more than five models',
+      Array.from({ length: 6 }, (_, index) => entry(`openai/model-${index}`)),
+      'Choose up to five fallback models per role.',
+    ],
+    [
+      'a later model that is not enabled',
+      [entry(FALLBACK), entry('openrouter/example/not-enabled')],
+      'Choose an enabled fallback model for coding.',
+    ],
+    [
+      'a later model that equals the default',
+      [entry(FALLBACK), entry(DEFAULT_MODEL)],
+      'The coding fallback must differ from its default model.',
+    ],
+    [
+      'reasoning on a later model without reasoning',
+      [entry(FALLBACK), entry(NO_REASONING_MODEL, 'low')],
+      `${NO_REASONING_MODEL} does not support reasoning levels.`,
+    ],
+    [
+      'an unsupported reasoning level on a later model',
+      [entry(FALLBACK), entry(LOW_ONLY_MODEL, 'high')],
+      `${LOW_ONLY_MODEL} does not support that reasoning level.`,
+    ],
+  ])('rejects %s', async (_label, coding, message) => {
+    await expect(
+      updateModelFallbackConfigCommand(buildMockAuth(), {
+        enabled: true,
+        roles: { coding },
+      }),
+    ).rejects.toThrow(message);
+    expect(mockInsertDeploymentSettings).not.toHaveBeenCalled();
+  });
+
+  it('compares each role with its own default model', async () => {
+    await expect(
+      updateModelFallbackConfigCommand(buildMockAuth(), {
+        enabled: true,
+        roles: {
+          coding: [entry(FALLBACK), entry(HELPER_MODEL)],
+          helper: [entry(FALLBACK), entry(DEFAULT_MODEL)],
+        },
+      }),
+    ).resolves.toMatchObject({ success: true });
+    await expect(
+      updateModelFallbackConfigCommand(buildMockAuth(), {
+        enabled: true,
+        roles: { helper: [entry(FALLBACK), entry(HELPER_MODEL)] },
+      }),
+    ).rejects.toThrow(
+      'The helper fallback must differ from its default model.',
+    );
+  });
+
+  it('requires an admin', async () => {
+    await expect(
+      updateModelFallbackConfigCommand(buildMockAuth({ isAdmin: false }), {
+        enabled: true,
+        roles: { coding: [entry(FALLBACK)] },
+      }),
+    ).rejects.toThrow('Unauthorized');
+    expect(mockInsertDeploymentSettings).not.toHaveBeenCalled();
   });
 });

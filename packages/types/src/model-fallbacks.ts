@@ -22,7 +22,20 @@ export type ModelFallbackEntry = {
 
 export type ModelFallbackConfig = {
   enabled: boolean;
-  roles: Partial<Record<TaskModelRole, ModelFallbackEntry>>;
+  /** Ordered fallbacks per role. A role without fallbacks is omitted. */
+  roles: Partial<Record<TaskModelRole, ModelFallbackEntry[]>>;
+};
+
+/**
+ * Persisted form of `ModelFallbackConfig`. The first fallback stays inline so
+ * that the previous release, which ignores `next`, can read it after a
+ * rollback.
+ */
+export type StoredModelFallbackConfig = {
+  enabled: boolean;
+  roles: Partial<
+    Record<TaskModelRole, ModelFallbackEntry & { next?: ModelFallbackEntry[] }>
+  >;
 };
 
 export type ModelFallbackTrigger = 'immediate' | 'after_retries';
@@ -81,6 +94,13 @@ export function normalizeModelFallbackEntries(
   return [...entries.values()];
 }
 
+function listRawFallbackEntries(raw: unknown): unknown[] {
+  if (Array.isArray(raw)) return raw;
+  const next = asRecord(raw)?.next;
+  return [raw, ...(Array.isArray(next) ? next : [])];
+}
+
+/** Reads the persisted form, a list per role, or a single entry per role. */
 export function normalizeModelFallbackConfig(
   raw: unknown,
 ): ModelFallbackConfig {
@@ -89,11 +109,26 @@ export function normalizeModelFallbackConfig(
   const roles: ModelFallbackConfig['roles'] = {};
 
   for (const role of TASK_MODEL_ROLES) {
-    const [entry] = normalizeModelFallbackEntries([rawRoles?.[role]]);
-    if (entry) roles[role] = entry;
+    const entries = normalizeModelFallbackEntries(
+      listRawFallbackEntries(rawRoles?.[role]),
+    );
+    if (entries.length > 0) roles[role] = entries;
   }
 
   return { enabled: record?.enabled === true, roles };
+}
+
+export function serializeModelFallbackConfig(
+  config: ModelFallbackConfig,
+): StoredModelFallbackConfig {
+  const roles: StoredModelFallbackConfig['roles'] = {};
+
+  for (const role of TASK_MODEL_ROLES) {
+    const [first, ...next] = config.roles[role] ?? [];
+    if (first) roles[role] = next.length > 0 ? { ...first, next } : first;
+  }
+
+  return { enabled: config.enabled, roles };
 }
 
 /** Encodes a fallback list for a role's `fallbackChainEnvVar`. */

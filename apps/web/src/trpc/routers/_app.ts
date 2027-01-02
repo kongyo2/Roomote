@@ -18,6 +18,7 @@ import {
   computeProviders,
   environmentConfigSchema,
   workspaceRoutingSettingsSchema,
+  MAX_MODEL_FALLBACKS_PER_ROLE,
   REASONING_EFFORT_VALUES,
   AUTOMATION_RESULT_PRIORITIES,
   CUSTOM_AUTOMATION_LAUNCH_CRITERIA_MAX_LENGTH,
@@ -1181,6 +1182,11 @@ const automationsRouter = createRouter({
     .mutation(({ ctx: { auth }, input }) =>
       resolveCustomAutomationScheduleCommand(auth, input),
     ),
+});
+
+const modelFallbackEntrySchema = z.object({
+  modelId: z.string().trim().min(1),
+  reasoningEffort: z.enum(REASONING_EFFORT_VALUES).nullable(),
 });
 
 export const appRouter = createRouter({
@@ -2900,10 +2906,14 @@ export const appRouter = createRouter({
           enabled: z.boolean(),
           roles: z.partialRecord(
             z.enum(TASK_MODEL_ROLES as [TaskModelRole, ...TaskModelRole[]]),
-            z.object({
-              modelId: z.string().trim().min(1),
-              reasoningEffort: z.enum(REASONING_EFFORT_VALUES).nullable(),
-            }),
+            z.union([
+              // Pages loaded before an upgrade still send one entry per role.
+              modelFallbackEntrySchema,
+              z
+                .array(modelFallbackEntrySchema)
+                .min(1)
+                .max(MAX_MODEL_FALLBACKS_PER_ROLE),
+            ]),
           ),
         }),
       )
