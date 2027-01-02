@@ -11,17 +11,17 @@ const ROOMOTE_LOGO_MARKUP = `<img src="${config.R_APP_URL}/logos/r.svg" width="5
 
 const SHARED_STYLE = `
           :root {
-            --background: 0 0% 100%;
-            --foreground: 240 10% 3.9%;
-            --muted-foreground: 240 3.8% 46.1%;
-            --border: 240 5.9% 90%;
+            --background: 38.6 50% 94.5%;
+            --foreground: 30 7.7% 15.3%;
+            --muted-foreground: 33.3 10.1% 34.9%;
+            --border: 38.6 32.6% 83.1%;
           }
           @media (prefers-color-scheme: dark) {
             :root {
-              --background: 240 10% 3.9%;
-              --foreground: 0 0% 98%;
-              --muted-foreground: 240 5% 64.9%;
-              --border: 240 3.7% 15.9%;
+              --background: 36 8.5% 11.6%;
+              --foreground: 37.1 53.8% 92.4%;
+              --muted-foreground: 34.6 16% 68.2%;
+              --border: 30 10.9% 25.1%;
             }
             .roomote-logo {
               filter: invert(1);

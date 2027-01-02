@@ -49,7 +49,7 @@ export const PREVIEW_WIDGET = `
         align-items: center;
         height: 30px;
         border-radius: 0;
-        background: #1a1a2e;
+        background: #242422;
         border: 1px solid rgba(255,255,255,0.25);
         cursor: grab;
         opacity: 0.7;
@@ -137,8 +137,8 @@ export const PREVIEW_WIDGET = `
       .roomote-picker-highlight {
         position: fixed;
         pointer-events: none;
-        border: 2px solid #6366f1;
-        background: rgba(99,102,241,0.1);
+        border: 2px solid #3c5a92;
+        background: rgba(60,90,146,0.1);
         border-radius: 2px;
         z-index: 2147483646;
         transition: all 0.1s ease;
@@ -146,7 +146,7 @@ export const PREVIEW_WIDGET = `
       .roomote-picker-tooltip {
         position: fixed;
         pointer-events: none;
-        background: #1a1a2e;
+        background: #242422;
         color: #fff;
         font-size: 11px;
         font-family: monospace;

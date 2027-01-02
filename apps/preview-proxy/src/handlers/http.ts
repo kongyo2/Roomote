@@ -190,7 +190,7 @@ function renderCookieBlockedPage(previewUrl: string): string {
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <title>Authentication Required</title>
   <style>
-    :root { --background: 0 0% 100%; --foreground: 240 10% 3.9%; --muted-foreground: 240 3.8% 46.1%; }
+    :root { --background: 38.6 50% 94.5%; --foreground: 30 7.7% 15.3%; --muted-foreground: 33.3 10.1% 34.9%; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; font-size: 0.875rem; line-height: 1.5; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: hsl(var(--background)); color: hsl(var(--foreground)); }
     .container { width: 100%; max-width: 560px; padding: 1.5rem; }
@@ -203,7 +203,7 @@ function renderCookieBlockedPage(previewUrl: string): string {
     a.btn { display: inline-block; margin: 1rem 0 0; padding: 0.5rem 1rem; background: hsl(var(--foreground)); color: hsl(var(--background)); text-decoration: none; border-radius: 2rem; }
     a.btn:hover { opacity: 0.7; }
     @media (prefers-color-scheme: dark) {
-      :root { --background: 240 10% 3.9%; --foreground: 0 0% 98%; --muted-foreground: 240 5% 64.9%; }
+      :root { --background: 36 8.5% 11.6%; --foreground: 37.1 53.8% 92.4%; --muted-foreground: 34.6 16% 68.2%; }
       .roomote-logo { filter: invert(1); }
     }
   </style>
