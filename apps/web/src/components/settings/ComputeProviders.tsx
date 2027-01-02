@@ -142,16 +142,25 @@ export function ComputeProviders() {
   const defaultProviderStatus = allProviders.find(
     (provider) => provider.provider === effectiveDefaultProvider,
   );
+  const localDockerEnabled =
+    !status.data?.excludedProviders?.includes('docker');
   // Keep the effective default selectable-but-disabled in the dropdown even
   // when its section is hidden, so the select reflects the real state
   // instead of rendering an empty value.
-  const defaultSelectProviders =
+  const defaultSelectProviders = (
     !defaultProviderStatus ||
     providers.some((provider) => provider.provider === effectiveDefaultProvider)
       ? providers
-      : [...providers, defaultProviderStatus];
-  const localDockerEnabled =
-    !status.data?.excludedProviders?.includes('docker');
+      : [...providers, defaultProviderStatus]
+  ).filter((provider) => localDockerEnabled || provider.provider !== 'docker');
+  // Local Docker stays the stored default after it is switched off, but it is
+  // no longer an option. The select draws neither a label nor its placeholder
+  // for a value without an option, so pass an empty value in that case.
+  const defaultSelectValue = defaultSelectProviders.some(
+    (provider) => provider.provider === effectiveDefaultProvider,
+  )
+    ? effectiveDefaultProvider
+    : '';
 
   const handleSave = (
     provider: ComputeProvider,
@@ -211,7 +220,7 @@ export function ComputeProviders() {
             provider unless a task explicitly overrides it.
           </p>
           <Select
-            value={effectiveDefaultProvider}
+            value={defaultSelectValue}
             onValueChange={(value) =>
               setDefaultProvider.mutate({ provider: value as ComputeProvider })
             }
@@ -221,21 +230,16 @@ export function ComputeProviders() {
               <SelectValue placeholder="Select a sandbox provider" />
             </SelectTrigger>
             <SelectContent>
-              {defaultSelectProviders
-                .filter(
-                  (provider) =>
-                    localDockerEnabled || provider.provider !== 'docker',
-                )
-                .map((provider) => (
-                  <SelectItem
-                    key={provider.provider}
-                    value={provider.provider}
-                    disabled={!provider.configSatisfied}
-                  >
-                    {provider.label}
-                    {getDefaultProviderDisabledLabel(provider)}
-                  </SelectItem>
-                ))}
+              {defaultSelectProviders.map((provider) => (
+                <SelectItem
+                  key={provider.provider}
+                  value={provider.provider}
+                  disabled={!provider.configSatisfied}
+                >
+                  {provider.label}
+                  {getDefaultProviderDisabledLabel(provider)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           {defaultProviderStatus && !defaultProviderStatus.configSatisfied && (
