@@ -109,6 +109,20 @@ describe('useSetupFlow', () => {
     expect(pushMock).not.toHaveBeenCalled();
   });
 
+  it('leaves the URL alone once inference is usable', async () => {
+    queryState.current = {
+      ...buildStatus(),
+      modelSetup: { ...buildStatus().modelSetup, setupSatisfied: true },
+    };
+    window.history.replaceState({}, '', '/setup?setup=source-control&sync=1');
+    const { result } = renderHook(() => useSetupFlow());
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(result.current.syncUrl).toBe(false);
+    expect(replaceMock).not.toHaveBeenCalled();
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
   it('leaves the URL alone while the caller disables URL sync', async () => {
     window.history.replaceState({}, '', '/setup?token=setup-token');
     const { result } = renderHook(() => useSetupFlow({ syncUrl: false }));

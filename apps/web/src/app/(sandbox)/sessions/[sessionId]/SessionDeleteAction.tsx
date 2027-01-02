@@ -2,7 +2,11 @@
 
 import { useState, type SyntheticEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { useMutation } from '@tanstack/react-query';
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   getSessionStatusLabel,
@@ -57,6 +61,21 @@ export function getSessionDeletionFailureCause(
   }
 }
 
+/**
+ * The layouts route an unfinished setup to its session, so they have to know
+ * when that session may be gone.
+ */
+export function refreshSetupStatusAfterDeletion(
+  queryClient: QueryClient,
+  trpc: ReturnType<typeof useTRPC>,
+) {
+  return Promise.all(
+    [trpc.setup.sessionStatus.queryKey(), trpc.setupNew.status.queryKey()].map(
+      (queryKey) => queryClient.invalidateQueries({ queryKey }),
+    ),
+  );
+}
+
 export function SessionActions({
   sessionId,
   listRow = false,
@@ -67,6 +86,7 @@ export function SessionActions({
   status?: SessionStatus | SessionManualStatus | null;
 }) {
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const currentStatus = status ?? 'ready';
@@ -106,11 +126,19 @@ export function SessionActions({
   );
   const deleteSession = useMutation(
     trpc.sessions.delete.mutationOptions({
-      onSuccess: (result) => {
+      onSuccess: async (result) => {
         if (result.deleted) {
           toast.success('Session deleted.');
           setOpen(false);
-          if (!listRow) router.push('/');
+          await refreshSetupStatusAfterDeletion(queryClient, trpc);
+          if (!listRow) {
+            // Deleting the setup session leads back to the choice of how to
+            // continue setup.
+            const setup = queryClient.getQueryData(
+              trpc.setup.sessionStatus.queryKey(),
+            );
+            router.push(setup?.mode === 'choice' ? '/setup' : '/');
+          }
           router.refresh();
           return;
         }

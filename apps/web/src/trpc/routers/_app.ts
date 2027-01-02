@@ -3066,10 +3066,6 @@ export const appRouter = createRouter({
         completeSetupWithStarterTasksCommand(auth, input),
       ),
 
-    getOrCreateSession: protectedProcedure.mutation(({ ctx: { auth } }) =>
-      getOrCreateSetupSessionCommand(auth),
-    ),
-
     startGuided: protectedProcedure.mutation(({ ctx: { auth } }) =>
       getOrCreateSetupSessionCommand(auth),
     ),

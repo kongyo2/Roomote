@@ -7,19 +7,27 @@ import {
   within,
 } from '@testing-library/react';
 
-const { getSessionsMock, sessionStatusState, remove, refresh, push, toast } =
-  vi.hoisted(() => ({
-    remove: vi.fn(),
-    refresh: vi.fn(),
-    push: vi.fn(),
-    toast: { success: vi.fn(), error: vi.fn() },
-    getSessionsMock: vi.fn(),
-    sessionStatusState: {
-      current: ['active', 'needs_input', 'blocked', 'ready', 'done'] as Array<
-        'active' | 'needs_input' | 'blocked' | 'ready' | 'done'
-      >,
-    },
-  }));
+const {
+  getSessionsMock,
+  sessionStatusState,
+  remove,
+  refresh,
+  push,
+  toast,
+  invalidateQueries,
+} = vi.hoisted(() => ({
+  invalidateQueries: vi.fn(),
+  remove: vi.fn(),
+  refresh: vi.fn(),
+  push: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn() },
+  getSessionsMock: vi.fn(),
+  sessionStatusState: {
+    current: ['active', 'needs_input', 'blocked', 'ready', 'done'] as Array<
+      'active' | 'needs_input' | 'blocked' | 'ready' | 'done'
+    >,
+  },
+}));
 
 vi.mock('sonner', () => ({ toast }));
 vi.mock('next/navigation', () => ({
@@ -29,10 +37,15 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('@/trpc/client', () => ({
-  useTRPC: () => ({ sessions: { delete: { mutationOptions: () => ({}) } } }),
+  useTRPC: () => ({
+    sessions: { delete: { mutationOptions: () => ({}) } },
+    setup: { sessionStatus: { queryKey: () => ['setup.sessionStatus'] } },
+    setupNew: { status: { queryKey: () => ['setupNew.status'] } },
+  }),
 }));
 vi.mock('@tanstack/react-query', () => ({
   useMutation: () => ({ mutateAsync: remove }),
+  useQueryClient: () => ({ invalidateQueries }),
 }));
 vi.mock(
   '../../(sandbox)/sessions/[sessionId]/SessionDeleteAction',
@@ -93,6 +106,8 @@ describe('Sessions list', () => {
   beforeEach(() => {
     getSessionsMock.mockClear();
     toast.error.mockClear();
+    refresh.mockClear();
+    invalidateQueries.mockClear();
     remove.mockReset().mockResolvedValue({ deleted: true });
     sessionStatusState.current = [
       'active',
@@ -198,6 +213,12 @@ describe('Sessions list', () => {
         'ready',
         'done',
       ]);
+      expect(
+        invalidateQueries.mock.calls.map(([{ queryKey }]) => queryKey),
+      ).toEqual([['setup.sessionStatus'], ['setupNew.status']]);
+      expect(invalidateQueries.mock.invocationCallOrder[1]).toBeLessThan(
+        refresh.mock.invocationCallOrder[0]!,
+      );
       expect(push).not.toHaveBeenCalled();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(
@@ -249,6 +270,23 @@ describe('Sessions list', () => {
     expect(
       remove.mock.calls.slice(4).map(([input]) => input.sessionId),
     ).toEqual(['needs_input', 'ready']);
+  });
+
+  it('leaves the setup status alone when nothing was deleted', async () => {
+    remove.mockResolvedValue({ deleted: false });
+    render(await SessionsPage({ searchParams: Promise.resolve({}) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select sessions' }));
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: /^Select Review active/ }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete (1)' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', {
+        name: 'Delete (1)',
+      }),
+    );
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(invalidateQueries).not.toHaveBeenCalled();
   });
 
   it.each(['list', 'board'])(

@@ -9,7 +9,7 @@ import {
 } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
 import { useTRPC } from '@/trpc/client';
@@ -29,6 +29,7 @@ import {
 } from '@/components/system';
 import {
   getSessionDeletionFailureCause,
+  refreshSetupStatusAfterDeletion,
   SESSION_DELETION_DESCRIPTION,
 } from '@/app/(sandbox)/sessions/[sessionId]/SessionDeleteAction';
 
@@ -56,6 +57,7 @@ export function SessionSelection({
 }) {
   const router = useRouter();
   const trpc = useTRPC();
+  const queryClient = useQueryClient();
   const deleteSession = useMutation(trpc.sessions.delete.mutationOptions());
   const [active, setActive] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set<string>());
@@ -103,6 +105,9 @@ export function SessionSelection({
       } catch {
         // Continue processing the other selected sessions.
       }
+    }
+    if (deleted.size > 0) {
+      await refreshSetupStatusAfterDeletion(queryClient, trpc);
     }
     const failedCount = selected.size - deleted.size;
     if (deleted.size > 0) {

@@ -58,9 +58,15 @@ defaults; you can change models later in **Settings > Models**. If Roomote
 reports that the account has no credit or quota, resolve that with the
 provider before starting work.
 
-**Check:** Roomote opens a setup conversation and sends an introductory
-message. This conversation is saved, so you can return to it to continue
-setup.
+When you save the provider, Roomote tests the connection with a small request
+or two; see [what Models settings control](/models#what-models-settings-controls).
+
+**Check:** Roomote asks how you want to set up.
+
+Choose **Guided setup** to continue with this guide. Roomote opens a setup
+conversation, sends an introductory message, and helps you connect everything
+there. The conversation uses your inference provider and starts immediately.
+It is saved, so you can return to it to continue setup.
 
 ## 3. Connect one repository
 
@@ -180,7 +186,9 @@ it again.
 The setup conversation stays available when you leave the page. Its
 configuration cards also leave the message composer available, so you can
 keep talking while deciding what to connect. **Not now** skips an initial
-offer; Roomote can offer that capability again when later work needs it.
+offer; Roomote can offer that capability again when later work needs it. If
+you delete the setup conversation before setup is complete, Roomote asks again
+how you want to set up.
 
 Until setup is complete, administrators see these actions above the
 conversation:

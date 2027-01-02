@@ -1,4 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import * as React from 'react';
 import type { ReactNode } from 'react';
 
@@ -10,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   remove: vi.fn(),
   setStatus: vi.fn(),
   invalidateQueries: vi.fn(),
+  setupStatus: undefined as { mode: string } | undefined,
   success: vi.fn(),
   error: vi.fn(),
   deleteResult: { deleted: true } as { deleted: boolean; reason?: string },
@@ -40,6 +47,8 @@ vi.mock('@/trpc/client', () => ({
       list: { queryKey: () => ['sessions', 'list'] },
       search: { queryKey: () => ['sessions', 'search'] },
     },
+    setup: { sessionStatus: { queryKey: () => ['setup.sessionStatus'] } },
+    setupNew: { status: { queryKey: () => ['setupNew.status'] } },
   }),
 }));
 vi.mock('@tanstack/react-query', () => ({
@@ -69,7 +78,10 @@ vi.mock('@tanstack/react-query', () => ({
       );
     },
   }),
-  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
+  useQueryClient: () => ({
+    invalidateQueries: mocks.invalidateQueries,
+    getQueryData: () => mocks.setupStatus,
+  }),
 }));
 vi.mock('@/components/layout/side-nav/SideNavItem', () => ({
   SideNavItem: ({ children }: { children: ReactNode }) => (
@@ -194,6 +206,7 @@ describe('SessionActions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.deleteResult = { deleted: true };
+    mocks.setupStatus = undefined;
   });
 
   it('orders status, stop, archive, and destructive actions without confirmation', () => {
@@ -321,6 +334,7 @@ describe('SessionActions', () => {
     );
     expect(mocks.error).toHaveBeenCalledExactlyOnceWith(message);
     expect(mocks.push).not.toHaveBeenCalled();
+    expect(mocks.invalidateQueries).not.toHaveBeenCalled();
     expect(
       screen.getByRole('heading', { name: 'Delete this session?' }),
     ).toBeInTheDocument();
@@ -328,19 +342,51 @@ describe('SessionActions', () => {
 
   it.each([true, false])(
     'refreshes deletion in place only for overview actions (listRow=%s)',
-    (listRow) => {
+    async (listRow) => {
       render(<SessionActions sessionId="session-1" listRow={listRow} />);
       fireEvent.click(screen.getByText('Delete session'));
       fireEvent.click(
         screen.getAllByRole('button', { name: 'Delete session' }).at(-1)!,
       );
       expect(mocks.remove).toHaveBeenCalledWith({ sessionId: 'session-1' });
-      expect(mocks.refresh).toHaveBeenCalledOnce();
+      await waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
       if (listRow) expect(mocks.push).not.toHaveBeenCalled();
       else expect(mocks.push).toHaveBeenCalledWith('/');
       expect(
         screen.queryByRole('heading', { name: 'Delete this session?' }),
       ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['choice', '/setup'],
+    ['manual', '/'],
+    ['guided', '/'],
+  ])(
+    'refreshes the setup status before it leaves the deleted session (%s)',
+    async (mode, destination) => {
+      let finishRefresh = () => {};
+      mocks.invalidateQueries.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishRefresh = resolve;
+        }),
+      );
+      render(<SessionActions sessionId="session-1" />);
+      fireEvent.click(screen.getByText('Delete session'));
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Delete session' }).at(-1)!,
+      );
+
+      expect(
+        mocks.invalidateQueries.mock.calls.map(([{ queryKey }]) => queryKey),
+      ).toEqual([['setup.sessionStatus'], ['setupNew.status']]);
+      await act(async () => {});
+      expect(mocks.push).not.toHaveBeenCalled();
+
+      mocks.setupStatus = { mode };
+      await act(async () => finishRefresh());
+      expect(mocks.push).toHaveBeenCalledExactlyOnceWith(destination);
+      expect(mocks.refresh).toHaveBeenCalledOnce();
     },
   );
 });
