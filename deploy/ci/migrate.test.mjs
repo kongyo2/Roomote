@@ -92,6 +92,7 @@ case "$url" in
   https://get.roomote.dev/raw/*) f="$WEB/upstream/\${url#*/raw/}"
     case "$url" in *_journal.json) exit 22 ;; esac; cp "$f" "$out" 2>/dev/null || exit 22 ;;
   https://raw.githubusercontent.com/RooCodeInc/Roomote/*) cp "$WEB/upstream/\${url#*/RooCodeInc/Roomote/}" "$out" 2>/dev/null || exit 22 ;;
+  https://raw.githubusercontent.com/kongyo2/Roomote/*) cp "$WEB/github/\${url#*/kongyo2/Roomote/}" "$out" 2>/dev/null || exit 22 ;;
   *.github.io/*/raw/*|http://mirror.test/raw/*)
     case "$url" in *"\${TEXT_PAGE:-none}") echo 'service unavailable' >"$out"; exit 0 ;; esac
     [ -z "\${HTML_PAGE:-}" ] || { echo '<!doctype html>' >"$out"; exit 0; }
@@ -157,7 +158,7 @@ case "$*" in
     if [ -n "\${SIGNAL_START:-}" ]; then
       "$NODE" -e "$SIGNAL_SCRIPT" "$(cat "$PID_FILE")" "$SIGNAL_START" || exit
     fi
-    if [ -n "\${FAIL_UP:-}" ] && grep -q '^IMAGE_NAMESPACE=kongyo2' "$env"; then exit 1; fi ;;
+    if [ -n "\${FAIL_UP:-}" ] && grep -qx "IMAGE_NAMESPACE=$FAIL_UP" "$env"; then exit 1; fi ;;
   *' logs '*) echo "web-1 | logs of $(sed -n 's/^ROOMOTE_VERSION=//p' "$env")" ;;
   *'config --images')
     for image in app \${OPTIONAL_IMAGES:-}; do
@@ -302,21 +303,40 @@ function assertUntouched(host, before, result) {
   assert.doesNotMatch(host.log(), /compose .* (stop|up|run|restart)\b/);
 }
 
+const upstreamRelease = {
+  repo: 'RooCodeInc/Roomote',
+  namespace: 'roocodeinc',
+  version: oldVersion,
+};
+const forkRelease = {
+  repo: 'kongyo2/Roomote',
+  namespace: 'kongyo2',
+  version: forkVersion,
+};
+
 // Last of all, and with Caddy restarted so that it reads the restored file.
-function assertOldReleaseStarted(host) {
+function assertOldReleaseStarted(
+  host,
+  { namespace, version } = upstreamRelease,
+) {
   assert.match(
     host.log(),
     new RegExp(
-      `docker compose .* up -d --wait .*\\nup with roocodeinc ${oldVersion}\\n.* restart caddy\\n$`,
+      `docker compose .* up -d --wait .*\\nup with ${namespace} ${version}\\n.* restart caddy\\n$`,
     ),
   );
 }
 
-function assertRestored(host, before, result) {
+function assertRestored(host, before, result, release = upstreamRelease) {
   assert.notEqual(result.status, 0, result.output);
   assert.equal(host.snapshot(), before, result.output);
-  assert.match(result.output, /RooCodeInc\/Roomote v1\.25\.3 is running again/);
-  assertOldReleaseStarted(host);
+  assert.ok(
+    result.output.includes(
+      `${release.repo} ${release.version} is running again`,
+    ),
+    result.output,
+  );
+  assertOldReleaseStarted(host, release);
   assert.deepEqual(host.leftovers(), []);
 }
 
@@ -422,6 +442,10 @@ test('the switch keeps every setting it does not own, and can go back', (t) => {
   );
   assert.ok(taskStop > firstStop && taskStop < order[1], log);
   assert.ok(log.indexOf('docker pull ghcr.io/kongyo2/') < firstStop);
+  const composePull = log.search(
+    /^docker compose --project-directory .* pull$/m,
+  );
+  assert.ok(composePull > 0 && composePull < firstStop, log);
   assert.ok(order[1] > firstStop && order[2] > order[1], log);
   assert.ok(order[4] > log.lastIndexOf('db-migrate'), log);
   const names = readdirSync(host.backups).sort();
@@ -501,7 +525,7 @@ test('a target that migrates the database says that --back will be refused', (t)
 
   const early = host.run(['--yes'], { FAIL_DUMP: '1' });
   assert.doesNotMatch(early.stderr, /may already have applied/);
-  const failed = host.run(['--yes'], { FAIL_UP: '1' });
+  const failed = host.run(['--yes'], { FAIL_UP: 'kongyo2' });
   assert.match(
     failed.stderr,
     /v1\.25\.3 is running again[^]*may already have applied its new database/,
@@ -560,8 +584,8 @@ for (const [name, env, args] of [
   ['failed database dump', { FAIL_DUMP: '1' }, []],
   ['failed MinIO archive', { FAIL_MINIO: '1' }, []],
   ['failed migration', { FAIL_MIGRATE: '1' }, []],
-  ['failed start of the target', { FAIL_UP: '1' }, []],
-  ['failed start without a backup', { FAIL_UP: '1' }, ['--skip-backup']],
+  ['failed start of the target', { FAIL_UP: 'kongyo2' }, []],
+  ['failed start without a backup', { FAIL_UP: 'kongyo2' }, ['--skip-backup']],
   ['Ctrl-C during the backup', { SIGNAL_BACKUP: 'INT' }, []],
   ['dropped connection during the backup', { SIGNAL_BACKUP: 'HUP' }, []],
   [
@@ -582,6 +606,50 @@ for (const [name, env, args] of [
   });
 }
 
+for (const [name, env] of [
+  ['failed database dump', { FAIL_DUMP: '1' }],
+  ['failed migration', { FAIL_MIGRATE: '1' }],
+  ['failed start of the old release', { FAIL_UP: 'roocodeinc' }],
+]) {
+  test(`${name} on the way back: this fork is restored and started`, (t) => {
+    const host = createHost(t);
+    assert.equal(host.run(['--yes']).status, 0);
+    const before = host.snapshot();
+    const failed = host.run(['--back', '--yes'], env);
+    assertRestored(host, before, failed, forkRelease);
+
+    // The record is still there, so that the way back can be tried again.
+    const again = host.run(['--back', '--yes']);
+    assert.equal(again.status, 0, again.output);
+    assert.match(host.read('.env'), /^IMAGE_NAMESPACE=roocodeinc$/m);
+  });
+}
+
+test('only a yes starts the switch, and nothing is downloaded before it', (t) => {
+  const host = createHost(t);
+  const before = host.snapshot();
+  const answer = (text) =>
+    host.run([], {}, [
+      'bash',
+      '-c',
+      `printf '${text}\\n' | script -qec "bash '${migrateScript}'" /dev/null`,
+    ]);
+  for (const text of ['', 'n']) {
+    const result = answer(text);
+    assertUntouched(host, before, result);
+    assert.match(result.output, /Continue\? \[y\/N\]/);
+    assert.match(result.output, /canceled; nothing was changed/);
+    assert.doesNotMatch(host.log(), / pull/);
+  }
+  const noTerminal = host.run();
+  assertUntouched(host, before, noTerminal);
+  assert.doesNotMatch(host.log(), / pull/);
+
+  const result = answer('y');
+  assert.equal(result.status, 0, result.output);
+  assert.match(host.read('.env'), /^IMAGE_NAMESPACE=kongyo2$/m);
+});
+
 test('the logs of a target that did not start are kept', (t) => {
   const host = createHost(t);
   const savedLog = () => {
@@ -590,7 +658,7 @@ test('the logs of a target that did not start are kept', (t) => {
     );
     return resolve(host.backups, saved, 'failed-release.log');
   };
-  const failed = host.run(['--yes'], { FAIL_UP: '1' });
+  const failed = host.run(['--yes'], { FAIL_UP: 'kongyo2' });
   assert.match(failed.output, /last log lines .*failed-release\.log/);
   assert.equal(
     readFileSync(savedLog(), 'utf8'),
@@ -611,7 +679,7 @@ test('a finished backup is named after a failed switch', (t) => {
   assert.notEqual(early.status, 0);
   assert.doesNotMatch(early.stderr, /before-switch-|roomote restore/);
 
-  const recovered = host.run(['--yes'], { FAIL_UP: '1' });
+  const recovered = host.run(['--yes'], { FAIL_UP: 'kongyo2' });
   const bundleIn = (result) => {
     const [bundle] = result.stderr.match(/\/\S+\/before-switch-\S+\.roomote/);
     assert.ok(existsSync(bundle), bundle);
@@ -688,7 +756,7 @@ test('a changed Caddyfile is loaded, and restored after a failure', (t) => {
   const check = host.run(['--check']);
   assert.match(check.stderr, /Caddyfile differs from the file published/);
 
-  const failed = host.run(['--yes'], { FAIL_UP: '1' });
+  const failed = host.run(['--yes'], { FAIL_UP: 'kongyo2' });
   assert.notEqual(failed.status, 0);
   assert.equal(host.read('caddy/Caddyfile'), caddy);
   assertOldReleaseStarted(host);
@@ -949,6 +1017,41 @@ test('a roomote command that cannot be replaced is refused early', (t) => {
   }
 });
 
+test('nothing is started when an old file cannot be put back', (t) => {
+  const host = createHost(t);
+  const before = host.snapshot();
+  const marker = resolve(host.backups, '.switch-in-progress');
+  const install = resolve(host.work, 'bin/install');
+  write(
+    install,
+    '#!/bin/sh\ncase "$*" in *.restoring) exit 1 ;; esac\nexec /usr/bin/install "$@"\n',
+    0o755,
+  );
+  for (const [env, started] of [
+    // The start after the backup, and the one that failed.
+    [{ FAIL_UP: 'kongyo2' }, ['roocodeinc', 'kongyo2']],
+    [{}, []],
+  ]) {
+    const result = host.run(['--yes'], env);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /The old files could not be put back/);
+    assert.doesNotMatch(result.stderr, /is running again/);
+    assert.ok(existsSync(marker));
+    assert.deepEqual(
+      [...host.log().matchAll(/^up with (\S+)/gm)].map(([, name]) => name),
+      started,
+    );
+  }
+
+  rmSync(install);
+  const restored = host.run(['--yes', '--version', 'develop-12345678']);
+  assert.notEqual(restored.status, 0);
+  assert.match(restored.stderr, /is running again[^]*could not download/);
+  assert.equal(host.snapshot(), before);
+  assert.match(host.log(), /up with roocodeinc v1\.25\.3/);
+  assert.equal(existsSync(marker), false);
+});
+
 test('the way back names what it needs when a download fails', (t) => {
   const host = createHost(t);
   assert.equal(host.run(['--yes']).status, 0);
@@ -1169,6 +1272,31 @@ test('files come from GitHub when the site does not have them', (t) => {
     host.log(),
     /curl https:\/\/get\.roomote\.dev\/raw\/v1\.25\.3\/packages\/.*\ncurl https:\/\/raw\.githubusercontent\.com\/RooCodeInc\/Roomote\/v1\.25\.3\/packages\//,
   );
+});
+
+test('files of an older develop build come from GitHub by commit', (t) => {
+  const host = createHost(t);
+  for (const [path, content] of Object.entries(forkFiles)) {
+    write(resolve(host.web, 'github/12345678', path), content);
+  }
+  const result = host.run(['--check', '--version', 'develop-12345678']);
+  assert.equal(result.status, 0, result.output);
+  assert.match(
+    host.log(),
+    /raw\.githubusercontent\.com\/kongyo2\/Roomote\/12345678\/deploy\/host\/roomote/,
+  );
+
+  host.write(
+    '.env',
+    upstreamEnv.replace(
+      /^ROOMOTE_VERSION=.*/m,
+      'ROOMOTE_VERSION=develop-4db204e6',
+    ),
+  );
+  write(resolve(host.root, 'bin/roomote'), '#!/bin/bash\nexit 1\n', 0o755);
+  const old = host.run(['--check']);
+  assert.notEqual(old.status, 0);
+  assert.match(old.stderr, /\/Roomote\/4db204e6\/deploy\/host\/roomote -o /);
 });
 
 test('ROOMOTE_FETCH_BASE replaces the site', (t) => {
