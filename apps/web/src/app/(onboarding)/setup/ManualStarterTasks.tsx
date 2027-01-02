@@ -161,7 +161,7 @@ export function ManualStarterTasks({
               ) : (
                 <label className="flex items-start gap-2 has-disabled:opacity-60">
                   <Checkbox
-                    className="mt-0.5"
+                    className="mt-0.5 border-foreground/60 disabled:opacity-100"
                     aria-label={title}
                     aria-describedby={descriptionId}
                     checked={selected}
