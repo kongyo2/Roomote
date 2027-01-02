@@ -70,8 +70,8 @@ function consentResponse(options: {
       :root {
         color-scheme: light;
         font-family: "DM Sans", Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: #000;
-        background: #fff;
+        color: #2a2724;
+        background: #eadfcd;
       }
 
       * { box-sizing: border-box; }
@@ -81,7 +81,7 @@ function consentResponse(options: {
       .frame {
         min-height: 100vh;
         padding: 8px;
-        background: #fff;
+        background: #eadfcd;
       }
 
       .surface {
@@ -89,8 +89,7 @@ function consentResponse(options: {
         display: flex;
         overflow: hidden;
         border-radius: 24px;
-        background: #d9f52b;
-        background: oklch(0.9 0.18 120);
+        background: #f2e5cf;
       }
 
       .column {
@@ -109,12 +108,12 @@ function consentResponse(options: {
         content: "";
         position: absolute;
         inset: 0 auto 0 0;
-        border-left: 2px dotted #000;
+        border-left: 2px dotted #2a2724;
       }
 
       .wordmark {
         width: auto;
-        height: 56px;
+        height: 28px;
         align-self: flex-start;
         margin: 0 0 32px;
       }
@@ -147,9 +146,9 @@ function consentResponse(options: {
         max-width: 580px;
         margin: 24px 0;
         padding: 18px 20px;
-        border: 1px solid rgba(0, 0, 0, 0.35);
+        border: 1px solid #867a68;
         border-radius: 12px;
-        background: rgba(255, 255, 255, 0.35);
+        background: #fffdf9;
       }
 
       .permissions p {
@@ -189,8 +188,8 @@ function consentResponse(options: {
         padding: 8px 16px;
         border: 0;
         border-radius: 8px;
-        background: #000;
-        color: #fff;
+        background: #964a35;
+        color: #fffaf3;
         font: inherit;
         font-size: 17px;
         font-weight: 700;
@@ -198,14 +197,14 @@ function consentResponse(options: {
         transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease;
       }
 
-      button:hover { background: rgba(0, 0, 0, 0.8); color: #d9f52b; }
+      button:hover { background: #7b3a28; }
       button:active { opacity: 0.8; }
-      button:focus-visible { outline: 2px solid #000; outline-offset: 3px; }
+      button:focus-visible { outline: 2px solid #3c5a92; outline-offset: 3px; }
 
       .trust-note {
         max-width: 384px;
         margin: 10px 0 0;
-        color: rgba(0, 0, 0, 0.65);
+        color: #625a50;
         font-size: 12px;
         line-height: 1.45;
       }
@@ -218,7 +217,7 @@ function consentResponse(options: {
         }
 
         .column::before { display: none; }
-        .wordmark { height: 48px; margin-bottom: 40px; }
+        .wordmark { height: 24px; margin-bottom: 40px; }
       }
 
       @media (prefers-reduced-motion: reduce) {

@@ -46,7 +46,7 @@ export function buildTeamsAppManifest(params: TeamsAppManifestParams): string {
         color: COLOR_ICON_FILENAME,
         outline: OUTLINE_ICON_FILENAME,
       },
-      accentColor: '#d6ee26',
+      accentColor: '#a5604e',
       webApplicationInfo: {
         id: params.botAppId,
         resource: origin,
