@@ -9,17 +9,24 @@ import {
 
 const SESSION_ID = '6a1f8f1e-0000-4000-8000-000000000001';
 
+const SETUP_NEW_STATUS_KEY = ['setupNew.status'];
+
 const mocks = vi.hoisted(() => ({
   user: { isAdmin: true },
   loadSetupStatus: vi.fn(),
   loadSessionStatus: vi.fn(),
   continueGuided: vi.fn(),
+  chooseManual: vi.fn(),
+  push: vi.fn(),
   toastInfo: vi.fn(),
   toastError: vi.fn(),
 }));
 
 vi.mock('sonner', () => ({
   toast: { info: mocks.toastInfo, error: mocks.toastError },
+}));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: mocks.push }),
 }));
 vi.mock('@/hooks/useUser', () => ({
   useUser: () => ({ user: mocks.user }),
@@ -52,8 +59,14 @@ vi.mock('@/trpc/client', () => ({
           mutationFn: mocks.continueGuided,
         }),
       },
+      chooseManual: {
+        mutationOptions: (options: object) => ({
+          ...options,
+          mutationFn: mocks.chooseManual,
+        }),
+      },
     },
-    setupNew: { status: { queryKey: () => ['setupNew.status'] } },
+    setupNew: { status: { queryKey: () => SETUP_NEW_STATUS_KEY } },
   }),
 }));
 
@@ -74,6 +87,7 @@ async function renderControls() {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
   }
+  return queryClient;
 }
 
 const button = (name: string) => screen.queryByRole('button', { name });
@@ -89,16 +103,18 @@ describe('SetupSessionControls', () => {
       completed: false,
     });
     mocks.continueGuided.mockResolvedValue({ status: 'started' });
+    mocks.chooseManual.mockResolvedValue({ success: true });
   });
 
-  it('offers both actions to the owner of the setup session', async () => {
+  it('offers every action to the owner of the setup session', async () => {
     await renderControls();
 
     expect(button('Continue setup')).toBeInTheDocument();
+    expect(button('Manual setup')).toBeInTheDocument();
     expect(button('Finish setup')).toBeInTheDocument();
   });
 
-  it('offers only Finish setup to another administrator', async () => {
+  it('lets another administrator leave guided setup but not continue it', async () => {
     mocks.loadSessionStatus.mockResolvedValue({
       ready: false,
       sessionId: SESSION_ID,
@@ -107,6 +123,7 @@ describe('SetupSessionControls', () => {
     await renderControls();
 
     expect(button('Continue setup')).toBeNull();
+    expect(button('Manual setup')).toBeInTheDocument();
     expect(button('Finish setup')).toBeInTheDocument();
   });
 
@@ -114,6 +131,7 @@ describe('SetupSessionControls', () => {
     mocks.user.isAdmin = false;
     await renderControls();
 
+    expect(button('Manual setup')).toBeNull();
     expect(button('Finish setup')).toBeNull();
     expect(mocks.loadSetupStatus).not.toHaveBeenCalled();
     expect(mocks.loadSessionStatus).not.toHaveBeenCalled();
@@ -123,6 +141,7 @@ describe('SetupSessionControls', () => {
     mocks.loadSetupStatus.mockResolvedValue({ setupCompletedAt: new Date() });
     await renderControls();
 
+    expect(button('Manual setup')).toBeNull();
     expect(button('Finish setup')).toBeNull();
     expect(mocks.loadSessionStatus).not.toHaveBeenCalled();
   });
@@ -140,6 +159,7 @@ describe('SetupSessionControls', () => {
     await renderControls();
 
     expect(mocks.loadSessionStatus).toHaveBeenCalled();
+    expect(button('Manual setup')).toBeNull();
     expect(button('Finish setup')).toBeNull();
   });
 
@@ -191,5 +211,88 @@ describe('SetupSessionControls', () => {
 
     await waitFor(() => expect(button('Finish setup')).toBeNull());
     expect(mocks.toastError).toHaveBeenCalledTimes(errors);
+  });
+
+  it('asks before switching to manual setup', async () => {
+    await renderControls();
+
+    fireEvent.click(button('Manual setup')!);
+
+    expect(
+      screen.getByRole('dialog', { name: 'Switch to manual setup?' }),
+    ).toHaveAccessibleDescription(
+      'Roomote stops its current setup response. The conversation is kept.',
+    );
+
+    fireEvent.click(button('Stay here')!);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.chooseManual).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('opens the checklist once the cached setup status is manual', async () => {
+    const queryClient = await renderControls();
+    queryClient.setQueryData(SETUP_NEW_STATUS_KEY, {});
+    let finishRefresh = (_status: object) => {};
+    mocks.loadSessionStatus.mockReturnValue(
+      new Promise((resolve) => {
+        finishRefresh = resolve;
+      }),
+    );
+
+    fireEvent.click(button('Manual setup')!);
+    fireEvent.click(button('Switch')!);
+
+    await waitFor(() =>
+      expect(mocks.loadSessionStatus).toHaveBeenCalledTimes(2),
+    );
+    expect(mocks.chooseManual).toHaveBeenCalledOnce();
+    expect(button('Switch')).toBeDisabled();
+    expect(button('Stay here')).toBeDisabled();
+    expect(mocks.push).not.toHaveBeenCalled();
+
+    const manual = { mode: 'manual', sessionId: null, completed: false };
+    finishRefresh(manual);
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/setup'));
+    expect(queryClient.getQueryData(['setup.sessionStatus'])).toEqual(manual);
+    expect(queryClient.getQueryState(SETUP_NEW_STATUS_KEY)?.isInvalidated).toBe(
+      true,
+    );
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it('stays and can switch again after a failure', async () => {
+    mocks.chooseManual.mockRejectedValueOnce(new Error('Try again later.'));
+    await renderControls();
+
+    fireEvent.click(button('Manual setup')!);
+    fireEvent.click(button('Switch')!);
+
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith('Try again later.'),
+    );
+    expect(mocks.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(button('Switch')).toBeEnabled());
+
+    fireEvent.click(button('Switch')!);
+
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith('/setup'));
+  });
+
+  it('disappears when setup was completed before the switch', async () => {
+    mocks.chooseManual.mockRejectedValue(
+      new Error('Setup is already complete.'),
+    );
+    await renderControls();
+    mocks.loadSetupStatus.mockResolvedValue({ setupCompletedAt: new Date() });
+
+    fireEvent.click(button('Manual setup')!);
+    fireEvent.click(button('Switch')!);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.toastError).toHaveBeenCalledWith('Setup is already complete.');
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 });

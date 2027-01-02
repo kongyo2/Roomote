@@ -183,7 +183,7 @@ already know where it should run.
 | What you see | What to check |
 | --- | --- |
 | The conversation fails before answering | Check the saved provider in **Settings > Models**, its credentials, and available credit or quota. |
-| The setup conversation reports an error | Correct the provider in **Settings > Models** if the message points to it, then select **Retry** or send a reply. |
+| The setup conversation reports an error | Correct the provider in **Settings > Models** if the message points to it, then select **Retry** or send a reply. An administrator can instead select **Manual setup** to continue from the checklist, or **Finish setup** to complete setup with what is connected. |
 | Roomote cannot find or clone the repository | Check source-control authorization and repository permissions. On a self-hosted deployment, also check that the configured application URL is reachable for provider callbacks. |
 | The task cannot start its sandbox | Check **Settings > Sandboxes**. For Docker, inspect host capacity and the error in the task logs. For a hosted provider, check its credentials and connectivity to your deployment. |
 | A setup command or project check fails | Open the task logs. Add missing tools, services, or setup guidance through an [environment](/environments), then retry with that environment. |
@@ -199,7 +199,8 @@ configuration cards also leave the message composer available, so you can
 keep talking while deciding what to connect. **Not now** skips an initial
 offer; Roomote can offer that capability again when later work needs it. If
 you delete the setup conversation during guided setup, Roomote asks again how
-you want to set up.
+you want to set up. If you delete it after switching to manual setup, you
+stay in the checklist.
 
 To return to the manual checklist, open `/setup` on your deployment URL. It shows
 what is already connected. Select **Use guided setup** there to continue in a
@@ -212,9 +213,14 @@ During guided setup, administrators see these actions above the conversation:
   inference provider, and is available to the administrator who started the
   conversation. Select it after you configure a sandbox in **Settings**, or
   when automation suggestions have not appeared yet.
+- **Manual setup** opens the checklist instead and stops further setup
+  messages. The conversation is kept, and tasks that are already running
+  continue.
 - **Finish setup** completes setup with what is connected and stops further
   setup messages. Tasks that are already running continue. You can add missing
   providers later in **Settings**.
+
+You can switch between guided and manual setup until setup is complete.
 
 **Finish setup** leaves automatic pull request reviews as they are, so they are
 not turned on by manual setup. To turn them on, open **Review Code** in

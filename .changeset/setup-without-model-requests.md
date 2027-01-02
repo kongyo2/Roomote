@@ -2,4 +2,4 @@
 '@roomote/web': minor
 ---
 
-Added **Finish setup**, which completes first-run setup at any time with whatever is connected. Checking setup progress no longer starts another setup response. Setup now asks before it starts a guided conversation with your inference provider, and deleting that conversation returns to the same choice. Manual setup lists source control, integrations, and a sandbox as a checklist and does not use your inference provider.
+Added **Finish setup**, which completes first-run setup at any time with whatever is connected. Checking setup progress no longer starts another setup response. Setup now asks before it starts a guided conversation with your inference provider, and deleting that conversation returns to the same choice. Manual setup lists source control, integrations, and a sandbox as a checklist and does not use your inference provider. You can switch between guided and manual setup until setup is complete.
