@@ -1140,6 +1140,13 @@ describe('optional setup integration discovery', () => {
     );
   });
 
+  async function unlink() {
+    await db
+      .update(deploymentSettings)
+      .set({ setupNewState: normalizeSetupNewState({}) })
+      .where(eq(deploymentSettings.id, 'default'));
+  }
+
   async function offer(
     capability: FastAgentCapabilityId,
     offeredAt: number,
@@ -1165,12 +1172,17 @@ describe('optional setup integration discovery', () => {
       },
       source: 'web',
     });
-    return (resolution: 'completed' | 'dismissed', actor = auth) =>
+    return (
+      resolution: 'completed' | 'dismissed',
+      actor = auth,
+      selectedIds?: string[],
+    ) =>
       actualFastSessions.resolveFastSessionCapabilityOfferCommand(actor, {
         sessionId: target.sessionId,
         offerId,
         capability,
         resolution,
+        ...(selectedIds ? { selectedIds } : {}),
       });
   }
 
@@ -1896,6 +1908,20 @@ describe('optional setup integration discovery', () => {
       expect(response?.payload).toMatchObject({ resolution: 'completed' });
     });
 
+    it('answers a starter card from before leaving, because only a click completes it', async () => {
+      const resolve = await offer('starter_work', Date.parse(PAST) - 1);
+      await choose('manual');
+
+      await resolve('completed', auth, ['speed-up-ci']);
+
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      const { userActionAt } = mocks.schedule.mock.calls[0]![0];
+      expect(Date.parse(userActionAt)).toBeGreaterThan(Date.parse(PAST));
+      expect(
+        (await readState()).setupSession?.starterTaskSelection?.taskIds,
+      ).toEqual(['speed-up-ci']);
+    });
+
     it('still advances the recorded setup progress of such a card', async () => {
       const resolve = await offer('integrations', Date.parse(PAST) - 1);
       await choose('manual');
@@ -1957,14 +1983,6 @@ describe('optional setup integration discovery', () => {
   });
 
   describe('choosing guided setup', () => {
-    async function unlink() {
-      await db
-        .update(deploymentSettings)
-        .set({
-          setupNewState: normalizeSetupNewState({}),
-        })
-        .where(eq(deploymentSettings.id, 'default'));
-    }
     async function removeSession(id: string) {
       const [session] = await db
         .delete(sessions)
@@ -2132,6 +2150,88 @@ describe('optional setup integration discovery', () => {
         expect(await getSetupModeChoice()).toEqual(choice);
         expect(mocks.schedule).not.toHaveBeenCalled();
         await db.delete(users).where(eq(users.id, other.id));
+      },
+    );
+
+    it('opens one session when guided setup is started twice at once', async () => {
+      await unlink();
+
+      const results = await Promise.all([
+        getOrCreateSetupSessionCommand(auth),
+        getOrCreateSetupSessionCommand(auth),
+      ]);
+
+      expect(results[0].sessionId).toBe(results[1].sessionId);
+      expect(results.filter(({ created }) => created)).toHaveLength(1);
+      await removeSession(results[0].sessionId);
+    });
+
+    it.each([
+      { mode: 'guided', choose: () => getOrCreateSetupSessionCommand(auth) },
+      { mode: 'manual', choose: () => chooseManualSetupCommand(auth) },
+    ])(
+      'stores no $mode choice while setup is being completed',
+      async ({ choose }) => {
+        let outcome!: Promise<unknown>;
+        await db.transaction(async (tx) => {
+          await tx
+            .update(deploymentSettings)
+            .set({ setupCompletedAt: new Date() })
+            .where(eq(deploymentSettings.id, 'default'));
+          outcome = choose().catch((error: unknown) => error);
+          // Commit only once the choice waits for this transaction.
+          await vi.waitFor(async () => {
+            const waiting = await db.execute(
+              sql`SELECT 1 FROM pg_stat_activity
+                  WHERE datname = current_database()
+                    AND pg_backend_pid() <> pid
+                    AND wait_event = 'transactionid'`,
+            );
+            expect(waiting).not.toHaveLength(0);
+          });
+        });
+
+        expect(await outcome).toEqual(new Error('Setup is already complete.'));
+        expect(await getSetupModeChoice()).toBeNull();
+      },
+    );
+
+    it.each(['no linked session', 'a deleted session'] as const)(
+      'starts nothing when providers change with %s',
+      async (kind) => {
+        if (kind === 'no linked session') await unlink();
+        else await db.delete(sessions).where(eq(sessions.id, sessionId));
+        const readConversations = () =>
+          db
+            .select({
+              id: fastAgentConversations.id,
+              sessionId: sessions.id,
+            })
+            .from(fastAgentConversations)
+            .leftJoin(
+              sessions,
+              eq(sessions.fastConversationId, fastAgentConversations.id),
+            )
+            .where(eq(fastAgentConversations.userId, auth.userId));
+        const before = await readConversations();
+
+        await reconcileSetupPlatformEvents(auth);
+        await notifySetupSourceControlSynchronized(auth);
+        await expect(
+          scheduleSetupPlatformEvent(auth, {
+            kind: 'source_connection',
+            fingerprint: 'test',
+            payload: {},
+          }),
+        ).resolves.toEqual({ scheduled: false });
+
+        expect(mocks.schedule).not.toHaveBeenCalled();
+        expect(await getSetupModeChoice()).toBeNull();
+        expect(await readConversations()).toEqual(before);
+        // Scoring a repository needs no model request.
+        expect(mocks.startRecommendations).toHaveBeenCalledTimes(
+          kind === 'no linked session' ? 0 : 1,
+        );
       },
     );
 
