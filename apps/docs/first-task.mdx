@@ -182,6 +182,19 @@ configuration cards also leave the message composer available, so you can
 keep talking while deciding what to connect. **Not now** skips an initial
 offer; Roomote can offer that capability again when later work needs it.
 
+Until setup is complete, administrators see these actions above the
+conversation:
+
+- **Continue setup** asks Roomote to take the next step. It uses your
+  inference provider, and is available to the administrator who started the
+  conversation.
+- **Finish setup** completes setup with what is connected and stops further
+  setup messages. Tasks that are already running continue. You can add missing
+  providers later in **Settings**.
+
+**Finish setup** leaves automatic pull request reviews as they are. To turn
+them on, open **Review Code** in **Automations**.
+
 Only deployment administrators can configure providers through these
 controls. Other members should ask an administrator to connect anything
 their task needs. If you chose a suggested starter task and its launch

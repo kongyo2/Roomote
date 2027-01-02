@@ -120,6 +120,11 @@ vi.mock('./SessionWorkspace', () => ({
     <div data-testid="session-header-pull-requests" />
   ),
 }));
+vi.mock('./setup/SetupSessionControls', () => ({
+  SetupSessionControls: ({ sessionId }: { sessionId: string }) => (
+    <div data-testid="setup-session-controls" data-session-id={sessionId} />
+  ),
+}));
 vi.mock('./SessionReadTracker', () => ({
   SessionReadTracker: sessionReadTrackerMock,
 }));
@@ -461,6 +466,9 @@ describe('Session detail page', () => {
     expect(html).not.toContain(
       'data-session-id="6a1f8f1e-0000-4000-8000-000000000005"',
     );
+    expect(html).toMatch(
+      /data-testid="setup-session-controls" data-session-id="6a1f8f1e-0000-4000-8000-000000000002"><\/div><div data-testid="transcript"/,
+    );
     expect(sessionReadTrackerMock).toHaveBeenCalledWith(
       { sessionId: '6a1f8f1e-0000-4000-8000-000000000002' },
       undefined,
@@ -638,6 +646,7 @@ describe('Session detail page', () => {
       'headerActions',
     );
     expect(html).not.toContain('data-testid="session-viewers"');
+    expect(html).not.toContain('data-testid="setup-session-controls"');
     expect(sessionReadTrackerMock).not.toHaveBeenCalled();
     expect(getSessionByIdCommandMock).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user-1' }),

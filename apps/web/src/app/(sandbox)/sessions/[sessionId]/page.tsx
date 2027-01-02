@@ -38,6 +38,7 @@ import {
   SESSION_HEADER_TITLE_CLASS_NAME,
 } from './session-header-layout';
 import { LiveSessionTitle } from './LiveSessionTitle';
+import { SetupSessionControls } from './setup/SetupSessionControls';
 
 const getSessionPageData = cache(async (sessionId: string) => {
   const authorizedUser = await authorize();
@@ -164,6 +165,7 @@ export default async function SessionDetailPage({
           {session ? (
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <SetupSessionControls sessionId={unifiedSession.id} />
                 <FastSessionTranscript
                   key={session.id}
                   sessionId={session.id}
