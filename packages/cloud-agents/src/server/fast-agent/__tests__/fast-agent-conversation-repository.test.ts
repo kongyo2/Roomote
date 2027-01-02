@@ -2741,6 +2741,7 @@ describe('Fast conversation repository', () => {
         turnSeq: 10,
       },
       prompt: { ts: 990, turnSeq: 0 },
+      failedOrchestrationModelIds: [],
     });
     await expect(
       loadFastAgentTurnAttemptSummary(session.id, 'turn-none'),
@@ -2753,6 +2754,7 @@ describe('Fast conversation repository', () => {
         turnSeq: 0,
       },
       prompt: null,
+      failedOrchestrationModelIds: [],
     });
   });
 
@@ -2940,6 +2942,63 @@ describe('Fast conversation repository', () => {
       await expect(
         loadFastAgentTurnAttemptSummary(id, 'turn-a'),
       ).resolves.toMatchObject({ events: [], next: { turnSeq: 5 } });
+    });
+
+    it('lists the session models a turn switched away from, once each and oldest first', async () => {
+      const { id } = await createConversation();
+      const store = (
+        eventId: string,
+        position: { turnSeq: number; ts: number },
+        notice: Partial<typeof modelFallbackNotice>,
+        turnId = 'turn-a',
+      ) =>
+        fastAgentConversationRepository.upsertMessage({
+          conversationId: id,
+          message: fallbackNoticeMessage({
+            eventId,
+            turnId,
+            ...position,
+            metadata: {
+              [MODEL_FALLBACK_NOTICE_PAYLOAD_KEY]: {
+                ...modelFallbackNotice,
+                ...notice,
+              },
+            },
+          }),
+        });
+      // An earlier release stored its notice after everything else.
+      await store(
+        'first',
+        { turnSeq: 1_999_999_999, ts: 1_000 },
+        { fromModelId: 'provider-c/model' },
+      );
+      await store(
+        'second',
+        { turnSeq: 2, ts: 2_000 },
+        { fromModelId: 'provider-b/model' },
+      );
+      await store(
+        'third',
+        { turnSeq: 3, ts: 3_000 },
+        { fromModelId: 'provider-c/model' },
+      );
+      await store(
+        'subagent',
+        { turnSeq: 4, ts: 4_000 },
+        { role: 'explore', fromModelId: 'provider-d/model' },
+      );
+      await store(
+        'other-turn',
+        { turnSeq: 5, ts: 5_000 },
+        { fromModelId: 'provider-e/model' },
+        'turn-b',
+      );
+
+      await expect(
+        loadFastAgentTurnAttemptSummary(id, 'turn-a'),
+      ).resolves.toMatchObject({
+        failedOrchestrationModelIds: ['provider-c/model', 'provider-b/model'],
+      });
     });
   });
 

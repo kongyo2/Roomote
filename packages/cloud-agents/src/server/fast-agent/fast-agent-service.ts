@@ -70,8 +70,12 @@ import {
   LIST_REPOSITORIES_MAX_LIMIT,
   matchIntegrationTools,
   classifyModelFallbackTrigger,
+  formatTriedModelsText,
   getDisplayModelProviderId,
   MODEL_FALLBACK_NOTICE_PAYLOAD_KEY,
+  readModelFallbackChain,
+  resolveNextModelFallback,
+  stripTriedModelsText,
 } from '@roomote/types';
 import {
   and,
@@ -2255,6 +2259,8 @@ export async function answerFastAgentQuestion({
   let lastResolvedInferenceModel: string | undefined;
   /** Undoes a fallback that did not help. Assigned once the session loads. */
   let restoreSessionModel: () => Promise<void> = async () => undefined;
+  /** Every model this turn ran on, for the failure closeout. */
+  let triedOrchestrationModels: () => string[] = () => [];
   let currentInstructionVersion = 0;
   const assistantInstructionVersions = new Map<string, number>();
   const closedInstructionVersions = new Set<number>();
@@ -3798,16 +3804,48 @@ export async function answerFastAgentQuestion({
     } catch {
       // A missing or unavailable fallback config preserves existing behavior.
     }
-    const orchestrationFallbackModel =
-      modelRuntimeEnv.R_ORCHESTRATION_MODEL_FALLBACK;
-    const orchestrationFallbackReasoning =
-      modelRuntimeEnv['R_ORCHESTRATION_MODEL_FALLBACK_REASONING_EFFORT'];
-    let orchestrationFallbackEnabled = Boolean(orchestrationFallbackModel);
-    let orchestrationFallbackUsed = false;
-    let expectedStoredModel = session.model;
+    let orchestrationFallbacks = readModelFallbackChain(
+      modelRuntimeEnv,
+      'orchestration',
+    );
+    /** Models this turn switched away from. None of them is tried again. */
+    const failedOrchestrationModels: string[] = [];
+    const resolveActiveOrchestrationModel = () => {
+      // "Same as coding model" leaves R_ORCHESTRATION_MODEL unset; the
+      // request then runs on the coding model.
+      const active =
+        model ??
+        modelRuntimeEnv.R_ORCHESTRATION_MODEL ??
+        modelRuntimeEnv.R_MODEL;
+      return active ? resolveTaskModelIdAlias(active) : undefined;
+    };
+    const nextOrchestrationFallback = () => {
+      const activeModel = resolveActiveOrchestrationModel();
+      return activeModel
+        ? resolveNextModelFallback(
+            orchestrationFallbacks,
+            activeModel,
+            failedOrchestrationModels,
+          )
+        : null;
+    };
+    triedOrchestrationModels = () => {
+      const activeModel = resolveActiveOrchestrationModel();
+      return activeModel
+        ? [...failedOrchestrationModels, activeModel]
+        : failedOrchestrationModels;
+    };
+    /** What the conversation stores, as far as this turn knows. */
+    let storedSelection: FastAgentModelSelection = {
+      model: session.model,
+      reasoningEffort: session.reasoningEffort,
+    };
+    /** Where the latest switch of this turn returns to if it fails. */
+    let latestSwitchOrigin: FastAgentModelSelection | null = null;
     /** The latest failure called for a fallback and none was left to try. */
     let chainExhausted = false;
     restoreSessionModel = async () => {
+      const expectedStoredModel = storedSelection.model;
       if (!chainExhausted || expectedStoredModel === null) return;
       try {
         const origin = await loadFastAgentModelFallbackOrigin({
@@ -3885,6 +3923,9 @@ export async function answerFastAgentQuestion({
       nextToolOrdinal = previousAttempt.next.toolOrdinal;
       nextRetryNoticeOrdinal = previousAttempt.next.retryNoticeOrdinal;
       nextTurnSeq = previousAttempt.next.turnSeq;
+      failedOrchestrationModels.push(
+        ...previousAttempt.failedOrchestrationModelIds,
+      );
     }
     // A resumed execution of this same turn inherits the retry notice its
     // predecessor left active, so the eventual answer edits that notice in
@@ -7443,40 +7484,26 @@ export async function answerFastAgentQuestion({
               },
               switchToFallback: async (error, _failure, retriesUsed) => {
                 chainExhausted = false;
-                if (
-                  !orchestrationFallbackEnabled ||
-                  !orchestrationFallbackModel
-                ) {
-                  return false;
-                }
-                // "Same as coding model" leaves R_ORCHESTRATION_MODEL unset;
-                // the request then runs on the coding model.
-                const fromModel =
-                  model ??
-                  modelRuntimeEnv.R_ORCHESTRATION_MODEL ??
-                  modelRuntimeEnv.R_MODEL;
+                if (orchestrationFallbacks.length === 0) return false;
+                const fromModel = resolveActiveOrchestrationModel();
                 if (!fromModel) return false;
                 const trigger = classifyModelFallbackTrigger(error, {
                   retriesUsed,
                 });
                 if (!trigger) return false;
-                if (
-                  orchestrationFallbackUsed ||
-                  fromModel === orchestrationFallbackModel
-                ) {
+                const fallback = nextOrchestrationFallback();
+                if (!fallback) {
                   chainExhausted = true;
                   return false;
                 }
-                const nextReasoning = REASONING_EFFORT_VALUES.includes(
-                  orchestrationFallbackReasoning as ReasoningEffort,
-                )
-                  ? (orchestrationFallbackReasoning as ReasoningEffort)
-                  : null;
+                const nextSelection = {
+                  model: fallback.modelId,
+                  reasoningEffort: fallback.reasoningEffort,
+                };
                 const fromProvider =
                   getDisplayModelProviderId(fromModel) ?? 'opencode';
                 const toProvider =
-                  getDisplayModelProviderId(orchestrationFallbackModel) ??
-                  'opencode';
+                  getDisplayModelProviderId(fallback.modelId) ?? 'opencode';
                 const errorSummary = redactSecrets(
                   classifyNonTaskInferenceError(error).message,
                 ).slice(0, 280);
@@ -7487,23 +7514,21 @@ export async function answerFastAgentQuestion({
                   fromModelId: fromModel,
                   errorSummary,
                   toProvider,
-                  toModelId: orchestrationFallbackModel,
-                  toReasoningEffort: nextReasoning,
+                  toModelId: fallback.modelId,
+                  toReasoningEffort: fallback.reasoningEffort,
                 };
-                // An earlier turn may have left the session on a fallback.
+                // An earlier switch may have put the session on a fallback.
                 // Keep pointing at the model it used before that one.
-                let origin: FastAgentModelSelection = {
-                  model: expectedStoredModel,
-                  reasoningEffort: session.reasoningEffort,
-                };
-                if (expectedStoredModel !== null) {
+                let origin = storedSelection;
+                if (storedSelection.model !== null) {
                   try {
                     origin =
                       (await loadFastAgentModelFallbackOrigin({
                         conversationId: session.id,
-                        activeModelId: expectedStoredModel,
+                        activeModelId: storedSelection.model,
                       })) ?? origin;
                   } catch (originError) {
+                    origin = latestSwitchOrigin ?? origin;
                     console.warn(
                       `[Fast Agent] Failed to load the session's starting model: ${formatErrorForLog(originError)}`,
                     );
@@ -7513,9 +7538,8 @@ export async function answerFastAgentQuestion({
                 try {
                   switched = await switchFastAgentConversationModel({
                     conversationId: session.id,
-                    expectedModel: expectedStoredModel,
-                    model: orchestrationFallbackModel,
-                    reasoningEffort: nextReasoning,
+                    expectedModel: storedSelection.model,
+                    ...nextSelection,
                     notice: {
                       // The same turn can enter this model again when its
                       // event is delivered again; each switch keeps a row.
@@ -7548,10 +7572,10 @@ export async function answerFastAgentQuestion({
                 }
                 if (!switched) {
                   // Someone chose another model during this turn.
-                  orchestrationFallbackEnabled = false;
+                  orchestrationFallbacks = [];
                   return false;
                 }
-                const announcement = `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${orchestrationFallbackModel}.`;
+                const announcement = `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${fallback.modelId}.`;
                 if (!holdFallbackAnnouncements) {
                   try {
                     await adapter.postReply({
@@ -7572,12 +7596,12 @@ export async function answerFastAgentQuestion({
                   fromProvider,
                   fromModel,
                   toProvider,
-                  toModel: orchestrationFallbackModel,
+                  toModel: fallback.modelId,
                 });
-                model = orchestrationFallbackModel;
-                reasoningEffort = nextReasoning;
-                expectedStoredModel = orchestrationFallbackModel;
-                orchestrationFallbackUsed = true;
+                failedOrchestrationModels.push(fromModel);
+                ({ model, reasoningEffort } = nextSelection);
+                storedSelection = nextSelection;
+                latestSwitchOrigin = origin;
                 return true;
               },
               prepareRetry: () => {
@@ -7980,7 +8004,11 @@ export async function answerFastAgentQuestion({
       throw error;
     }
 
-    const failureMessage = storageFull
+    const modelsTried =
+      !storageFull && error instanceof FastAgentInferenceError
+        ? formatTriedModelsText(triedOrchestrationModels())
+        : '';
+    const failureSummary = storageFull
       ? formatFastAgentStorageFullMessage(storageDiagnostic?.kind ?? 'unknown')
       : error instanceof FastAgentInferenceError
         ? formatFastAgentInferenceFailure(
@@ -7999,6 +8027,9 @@ export async function answerFastAgentQuestion({
             },
           )
         : 'I hit an error while handling that request. Please try again in a moment.';
+    const failureMessage = modelsTried
+      ? `${failureSummary}\n\n${modelsTried}`
+      : failureSummary;
     // Setup has just connected the provider, so its admin can act on an
     // inference failure. A content filter block is about the request instead.
     const message =
@@ -8014,8 +8045,14 @@ export async function answerFastAgentQuestion({
     // Every platform event on a misconfigured deployment fails the same
     // way; the conversation only needs to hear it once. A setup event is the
     // exception: the user just acted, and silence would look like a stall.
+    // The models tried depend on where the turn started, so an outage that
+    // names different ones is still the same outage.
     const repeatedPlatformFailure =
-      platformEvent && !requiredSetupEvent && priorAssistantMessage === message;
+      platformEvent &&
+      !requiredSetupEvent &&
+      priorAssistantMessage !== undefined &&
+      stripTriedModelsText(priorAssistantMessage) ===
+        stripTriedModelsText(message);
     setupTurnFailed = setupSession;
     if (!isInstructionClosed() && !repeatedPlatformFailure) {
       try {

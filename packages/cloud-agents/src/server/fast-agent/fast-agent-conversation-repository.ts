@@ -344,6 +344,8 @@ export type FastAgentTurnAttemptSummary = {
   };
   /** The attempt's prompt row, so the resumed run keeps its place and time. */
   prompt: { ts: number; turnSeq: number } | null;
+  /** Session models this turn already switched away from, oldest first. */
+  failedOrchestrationModelIds: string[];
 };
 
 const TURN_ATTEMPT_RESULT_MAX_CHARS = 1_200;
@@ -410,6 +412,7 @@ export async function loadFastAgentTurnAttemptSummary(
     turnSeq: 0,
   };
   let prompt: FastAgentTurnAttemptSummary['prompt'] = null;
+  const orchestrationSwitches: Array<{ ts: number; fromModelId: string }> = [];
   const ordinalOf = (slot: string, eventId: string) => {
     const match = new RegExp(`:${slot}:(\\d+)$`, 'u').exec(eventId);
     return match ? Number(match[1]) + 1 : 0;
@@ -440,7 +443,16 @@ export async function loadFastAgentTurnAttemptSummary(
     const metadata = (row.metadata ?? {}) as Record<string, unknown>;
     // The system wrote this row, not the model: it is neither a reply to
     // repeat to the model nor the event that ended the attempt.
-    if (getModelFallbackNoticeFromMessageData(metadata)) continue;
+    const fallbackNotice = getModelFallbackNoticeFromMessageData(metadata);
+    if (fallbackNotice) {
+      if (fallbackNotice.role === 'orchestration') {
+        orchestrationSwitches.push({
+          ts: Number(row.ts),
+          fromModelId: fallbackNotice.fromModelId,
+        });
+      }
+      continue;
+    }
     if (
       row.eventType === ACP_ENVELOPE_EVENT_TYPES.ToolCall ||
       row.eventType === ACP_ENVELOPE_EVENT_TYPES.ToolResult
@@ -508,7 +520,16 @@ export async function loadFastAgentTurnAttemptSummary(
       });
     }
   }
-  return { events, next, prompt };
+  // Notices from earlier releases have no place in the turn's numbering.
+  orchestrationSwitches.sort((a, b) => a.ts - b.ts);
+  return {
+    events,
+    next,
+    prompt,
+    failedOrchestrationModelIds: [
+      ...new Set(orchestrationSwitches.map(({ fromModelId }) => fromModelId)),
+    ],
+  };
 }
 
 export type FastAgentUnresolvedRequest = {

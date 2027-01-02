@@ -409,7 +409,8 @@ Session turns also survive API or worker interruptions. Roomote durably admits t
 When an admin configured an orchestration fallback, an eligible provider failure
 switches the session to that model. It stays selected for later turns and
 resumed work until someone changes the session model. If the fallback fails too,
-the next message starts on the model the session used before the switch.
+the next message starts on the model the session used before the switch, and the
+error names the models tried.
 
 In a chat thread, Roomote announces the switch right away when it is answering a
 message, and together with its next reply when it is handling a background
