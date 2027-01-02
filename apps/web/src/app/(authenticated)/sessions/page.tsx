@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 
@@ -18,7 +19,13 @@ import {
   type SessionArchiveFilter,
   type SessionScope,
 } from '@/lib/server/sessions';
-import { Empty, EmptyDescription, EmptyHeader } from '@/components/system';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  Search,
+} from '@/components/system';
 import { SessionSelection } from '@/components/sessions/SessionSelection';
 
 import { SessionsFilters } from './SessionsFilters';
@@ -161,6 +168,9 @@ export default async function SessionsPage({
               <EmptyHeader>
                 {hasAppliedFilters ? (
                   <>
+                    <EmptyMedia variant="icon">
+                      <Search />
+                    </EmptyMedia>
                     <EmptyDescription>
                       No sessions match your filters.
                     </EmptyDescription>
@@ -175,7 +185,17 @@ export default async function SessionsPage({
                     </EmptyDescription>
                   </>
                 ) : (
-                  <EmptyDescription>No sessions found.</EmptyDescription>
+                  <>
+                    <EmptyMedia className="rounded-3xl bg-info-soft px-12 py-4">
+                      <Image
+                        src="/elements/welcome.png"
+                        alt=""
+                        width={176}
+                        height={176}
+                      />
+                    </EmptyMedia>
+                    <EmptyDescription>No sessions found.</EmptyDescription>
+                  </>
                 )}
               </EmptyHeader>
             </Empty>
@@ -209,7 +229,7 @@ export default async function SessionsPage({
               ))}
             </SessionBoard>
           ) : (
-            <div className="divide-y divide-card">
+            <div className="m-4 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
               {result.sessions.map((session) => (
                 <SessionCard
                   key={session.id}

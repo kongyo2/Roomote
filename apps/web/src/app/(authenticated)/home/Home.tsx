@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import { useQuery } from '@tanstack/react-query';
 
 import { cn } from '@/lib/utils';
@@ -183,9 +184,21 @@ export function Home({
               shouldDimMainForm && 'scale-90 blur-[3px] opacity-70',
             )}
           >
-            <h1 className="text-2xl tracking-tight font-bold animate-[enter-down_1s_1] pt-10 md:pt-0">
-              {initialHeading}
-            </h1>
+            {/* The character looks out from behind the composer. The picture,
+                the heading's inset and the height kept free for it share one
+                media query, so they come and go together. */}
+            <div className="relative [@media(min-width:48rem)_and_(min-height:44rem)]:flex [@media(min-width:48rem)_and_(min-height:44rem)]:min-h-20 [@media(min-width:48rem)_and_(min-height:44rem)]:items-end">
+              <h1 className="text-2xl tracking-tight font-bold text-balance animate-[enter-down_1s_1] pt-10 md:pt-0 [@media(min-width:48rem)_and_(min-height:44rem)]:pr-48">
+                {initialHeading}
+              </h1>
+              <Image
+                src="/elements/welcome-peek.png"
+                alt=""
+                width={148}
+                height={92}
+                className="pointer-events-none absolute right-7 -bottom-3 hidden animate-[enter-down_1s_1] [@media(min-width:48rem)_and_(min-height:44rem)]:block"
+              />
+            </div>
 
             <NewTaskForm
               onTaskStarted={handleTaskStarted}

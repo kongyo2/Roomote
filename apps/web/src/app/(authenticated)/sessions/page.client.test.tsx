@@ -411,13 +411,15 @@ describe('Sessions list', () => {
   it('offers to clear filters when no sessions match', async () => {
     sessionStatusState.current = [];
 
-    render(
+    const { container } = render(
       await SessionsPage({
         searchParams: Promise.resolve({ q: 'no-match' }),
       }),
     );
 
     expect(screen.getByText('No sessions match your filters.')).toBeVisible();
+    expect(container.querySelector('main img')).toBeNull();
+    expect(container.querySelector('main .lucide-search')).toBeVisible();
     expect(screen.getByRole('link', { name: 'Clear filters' })).toHaveAttribute(
       'href',
       '/sessions',
@@ -451,9 +453,12 @@ describe('Sessions list', () => {
   ])('shows the unfiltered empty state with %s', async (_, searchParams) => {
     sessionStatusState.current = [];
 
-    render(await SessionsPage({ searchParams: Promise.resolve(searchParams) }));
+    const { container } = render(
+      await SessionsPage({ searchParams: Promise.resolve(searchParams) }),
+    );
 
     expect(screen.getByText('No sessions found.')).toBeVisible();
+    expect(container.querySelector('main img')).toHaveAttribute('alt', '');
     expect(
       screen.queryByRole('link', { name: 'Clear filters' }),
     ).not.toBeInTheDocument();
