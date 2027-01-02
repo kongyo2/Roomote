@@ -18,6 +18,7 @@ import { StepWelcome } from './StepWelcome';
 import { StepInferenceProvider } from './StepInferenceProvider';
 import { StepConfigureInference } from './StepConfigureInference';
 import { StepSetupMode } from './StepSetupMode';
+import { ManualSetupChecklist } from './ManualSetupChecklist';
 import { FinishSetupButton } from './FinishSetupButton';
 import { useSetupFlow } from './hooks';
 import { useStartGuidedSetup } from './useStartGuidedSetup';
@@ -30,6 +31,7 @@ import { LoadingSetupFlow, stepTransitionVariants } from './SetupBootstrapFlow';
  * Once inference is usable, this page asks how to continue and starts nothing
  * by itself. In guided setup, repository access, starter work, sandbox
  * configuration, and recommended automations belong to the setup conversation.
+ * In manual setup, this page is the checklist.
  */
 export function SetupSignedInFlow() {
   const router = useRouter();
@@ -59,8 +61,10 @@ export function SetupSignedInFlow() {
       refetchOnMount: 'always',
     }),
   );
-  const mode = sessionStatus.isError ? undefined : sessionStatus.data?.mode;
-  const setupUndecided = mode === 'choice' || mode === 'manual';
+  // A failed refresh keeps the open checklist, and what is typed in it.
+  const sessionStatusFailed =
+    sessionStatus.isError && sessionStatus.data?.mode !== 'manual';
+  const mode = sessionStatusFailed ? undefined : sessionStatus.data?.mode;
   const {
     step,
     transitionDirection,
@@ -74,7 +78,7 @@ export function SetupSignedInFlow() {
     syncUrl,
     status,
     isLoading,
-    isError,
+    isError: flowStatusIsError,
   } = useSetupFlow({
     enabled: isSignedIn && isAdmin,
     // setup.status drives the redirect Home below and is cached separately
@@ -84,8 +88,10 @@ export function SetupSignedInFlow() {
     syncUrl:
       !setupStatus.isLoading &&
       setupStatus.data?.setupCompletedAt == null &&
-      setupUndecided,
+      mode === 'choice',
   });
+  // A failed refresh keeps what is shown; the status is polled.
+  const isError = flowStatusIsError && !status;
 
   const selectedModelProvider =
     pendingModelProvider ?? status?.setupNewState.modelProvider;
@@ -177,18 +183,20 @@ export function SetupSignedInFlow() {
     if (guidedSessionId) router.replace(`/sessions/${guidedSessionId}`);
   }, [guidedSessionId, router]);
 
-  const choosingMode =
-    setupUndecided &&
+  // The checklist does not depend on inference, so it stays available when the
+  // provider is removed later.
+  const inferenceStepsOver =
     !setupAlreadyCompleted &&
-    status?.modelSetup.setupSatisfied === true;
+    (mode === 'manual' ||
+      (mode === 'choice' && status?.modelSetup.setupSatisfied === true));
   // The inference steps are over, so their docs and results no longer apply.
   const searchParams = useSearchParams();
   const cleanedSearchParams = useMemo(
     () =>
-      choosingMode
+      inferenceStepsOver
         ? withoutInferenceSetupParams(new URLSearchParams(searchParams))
         : null,
-    [choosingMode, searchParams],
+    [inferenceStepsOver, searchParams],
   );
   useEffect(() => {
     if (cleanedSearchParams) commitSetupUrl(cleanedSearchParams);
@@ -217,7 +225,7 @@ export function SetupSignedInFlow() {
     return <LoadingSetupFlow />;
   }
 
-  if (sessionStatus.isError) {
+  if (sessionStatusFailed) {
     return (
       <div className="mx-auto max-w-md space-y-4 text-center">
         <p className="font-semibold">Setup progress could not be loaded.</p>
@@ -235,11 +243,13 @@ export function SetupSignedInFlow() {
     );
   }
   // Loading, or on the way Home or to the setup session.
-  if (!setupUndecided) return <LoadingSetupFlow />;
+  if (mode !== 'choice' && mode !== 'manual') return <LoadingSetupFlow />;
 
-  if (choosingMode) {
+  if (inferenceStepsOver) {
     if (cleanedSearchParams) return <LoadingSetupFlow />;
-    return (
+    return mode === 'manual' ? (
+      <ManualSetupChecklist startGuided={startGuided} />
+    ) : (
       <StepSetupMode
         modelSetup={status.modelSetup}
         savedProvider={status.setupNewState.modelProvider}

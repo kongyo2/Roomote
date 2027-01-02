@@ -24,6 +24,7 @@ import {
 
 import {
   SetupSessionActionCard,
+  SetupSessionActionCardActions,
   type SetupCardPresentation,
 } from './SetupSessionActionCard';
 import { SourceControlConfiguration } from './SourceControlConfiguration';
@@ -165,6 +166,13 @@ export function SetupSessionSourceControlCardBody({
         ? `Add the ${providerLabel} app credentials.`
         : `Authorize ${providerLabel} and choose which repositories Roomote can use.`;
 
+  const configureButton = (
+    <Button type="button" onClick={() => setConfigOpen(true)}>
+      Configure {providerLabel}
+      <ArrowRight />
+    </Button>
+  );
+
   return (
     <SetupSessionActionCard
       title={cardTitle}
@@ -187,10 +195,14 @@ export function SetupSessionSourceControlCardBody({
         />
       ) : stage === 'config' ? (
         <>
-          <Button type="button" onClick={() => setConfigOpen(true)}>
-            Configure {providerLabel}
-            <ArrowRight />
-          </Button>
+          {presentation === 'checklist' ? (
+            // The checklist stays open, so another provider can be chosen.
+            <SetupSessionActionCardActions onBack={() => setStage('provider')}>
+              {configureButton}
+            </SetupSessionActionCardActions>
+          ) : (
+            configureButton
+          )}
           <Dialog open={configOpen} onOpenChange={setConfigOpen}>
             <DialogContent size="2xl">
               <DialogHeader>

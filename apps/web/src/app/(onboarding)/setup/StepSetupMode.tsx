@@ -1,10 +1,14 @@
 'use client';
 
+import type { ReactNode } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { SetupModelProviderId, SetupModelStatus } from '@roomote/types';
 
+import { useTRPC } from '@/trpc/client';
 import {
   ArrowRight,
   Button,
+  ListChecks,
   MessagesSquare,
   Spinner,
 } from '@/components/system';
@@ -15,7 +19,7 @@ import { SetupFooter } from './SetupFooter';
 import { StepTitle } from './StepTitle';
 import type { useStartGuidedSetup } from './useStartGuidedSetup';
 
-function getProviderLabel(
+export function getProviderLabel(
   modelSetup: SetupModelStatus,
   savedProvider: SetupModelProviderId | null,
 ): string {
@@ -32,6 +36,56 @@ function getProviderLabel(
   );
 }
 
+export function SetupStartError({
+  title,
+  error,
+}: {
+  title: string;
+  error: { message: string };
+}) {
+  return (
+    <div role="alert" className="space-y-1 text-sm">
+      <p className="font-semibold text-destructive">{title}</p>
+      <p className="text-muted-foreground">{error.message}</p>
+    </div>
+  );
+}
+
+function ModeButton({
+  icon,
+  title,
+  description,
+  busy,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  description: ReactNode;
+  busy: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      className={cn(
+        'group flex h-auto w-full items-center gap-3 py-4 text-left whitespace-normal',
+        'hover:text-accent-foreground hover:bg-foreground',
+      )}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {busy ? <Spinner /> : icon}
+      <span className="grow space-y-1">
+        <span className="block">{title}</span>
+        <span className="block text-sm font-normal">{description}</span>
+      </span>
+      <ArrowRight />
+    </Button>
+  );
+}
+
 /** Asks how to continue setup once inference is usable. */
 export function StepSetupMode({
   modelSetup,
@@ -42,43 +96,72 @@ export function StepSetupMode({
   savedProvider: SetupModelProviderId | null;
   startGuided: ReturnType<typeof useStartGuidedSetup>;
 }) {
+  const trpc = useTRPC();
+  const queryClient = useQueryClient();
+  const chooseManual = useMutation(
+    trpc.setup.chooseManual.mutationOptions({
+      // The checklist replaces this page once the status says so.
+      onSuccess: () =>
+        queryClient.invalidateQueries({
+          queryKey: trpc.setup.sessionStatus.queryKey(),
+        }),
+      onError: () => {
+        // Setup may have been completed elsewhere.
+        void queryClient.invalidateQueries({
+          queryKey: trpc.setup.sessionStatus.queryKey(),
+        });
+      },
+    }),
+  );
   // Stay busy after success, until the session replaces this page.
-  const starting = startGuided.isPending || startGuided.isSuccess;
+  const startingGuided = startGuided.isPending || startGuided.isSuccess;
+  const busy = startingGuided || chooseManual.isPending;
 
   return (
     <div className="relative w-full max-w-2xl space-y-6 py-2 md:py-0">
       <StepTitle text="How do you want to set up Roomote?" />
       <div className="max-w-xl space-y-4">
         <div className="max-w-md space-y-0.5">
-          <Button
-            type="button"
-            className={cn(
-              'group flex h-auto w-full items-center gap-3 py-4 text-left whitespace-normal',
-              'hover:text-accent-foreground hover:bg-foreground',
-            )}
-            disabled={starting}
-            onClick={() => startGuided.mutate()}
-          >
-            {starting ? <Spinner /> : <MessagesSquare />}
-            <span className="grow space-y-1">
-              <span className="block">Guided setup</span>
-              <span className="block text-sm font-normal">
+          <ModeButton
+            icon={<MessagesSquare />}
+            title="Guided setup"
+            description={
+              <>
                 Roomote helps you connect everything in a conversation. It uses{' '}
                 {getProviderLabel(modelSetup, savedProvider)} and starts right
                 away.
-              </span>
-            </span>
-            <ArrowRight />
-          </Button>
+              </>
+            }
+            busy={startingGuided}
+            disabled={busy}
+            onClick={() => {
+              chooseManual.reset();
+              startGuided.mutate();
+            }}
+          />
+          <ModeButton
+            icon={<ListChecks />}
+            title="Manual setup"
+            description="Connect everything yourself from a checklist. Your provider is not used unless you start a task."
+            busy={chooseManual.isPending}
+            disabled={busy}
+            onClick={() => {
+              startGuided.reset();
+              chooseManual.mutate();
+            }}
+          />
         </div>
 
         {startGuided.isError ? (
-          <div role="alert" className="space-y-1 text-sm">
-            <p className="font-semibold text-destructive">
-              The setup conversation could not be started.
-            </p>
-            <p className="text-muted-foreground">{startGuided.error.message}</p>
-          </div>
+          <SetupStartError
+            title="The setup conversation could not be started."
+            error={startGuided.error}
+          />
+        ) : chooseManual.isError ? (
+          <SetupStartError
+            title="Manual setup could not be opened."
+            error={chooseManual.error}
+          />
         ) : null}
 
         <SetupFooter>

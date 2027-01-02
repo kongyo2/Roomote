@@ -103,6 +103,21 @@ vi.mock('./FinishSetupButton', () => ({
   FinishSetupButton: () => <button type="button">Finish setup</button>,
 }));
 
+vi.mock('./ManualSetupChecklist', () => ({
+  ManualSetupChecklist: ({
+    startGuided,
+  }: {
+    startGuided: { mutate: () => void };
+  }) => (
+    <div>
+      manual-checklist
+      <button type="button" onClick={() => startGuided.mutate()}>
+        Use guided setup
+      </button>
+    </div>
+  ),
+}));
+
 import { SetupSignedInFlow } from './SetupSignedInFlow';
 
 const COMPLETED_AT = '2026-09-04T12:02:14.782Z';
@@ -200,6 +215,7 @@ describe('SetupSignedInFlow', () => {
       sessionId: 'session-1',
       created: true,
     });
+    mocks.mutations.chooseManual.mockResolvedValue({ success: true });
   });
 
   it('configures inference first', async () => {
@@ -270,6 +286,11 @@ describe('SetupSignedInFlow', () => {
         `Roomote helps you connect everything in a conversation. It uses ${label} and starts right away.`,
       );
       expect(
+        screen.getByRole('button', { name: /^Manual setup/ }),
+      ).toHaveTextContent(
+        'Connect everything yourself from a checklist. Your provider is not used unless you start a task.',
+      );
+      expect(
         screen.getByRole('button', { name: 'Finish setup' }),
       ).toBeInTheDocument();
       await settle();
@@ -326,6 +347,109 @@ describe('SetupSignedInFlow', () => {
     await waitFor(() =>
       expect(mocks.router.replace).toHaveBeenCalledWith('/sessions/session-1'),
     );
+  });
+
+  it('opens the checklist when manual setup is chosen', async () => {
+    mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
+    mocks.mutations.chooseManual.mockImplementation(async () => {
+      mocks.loaders.sessionStatus.mockResolvedValue(sessionStatus('manual'));
+      return { success: true };
+    });
+    renderFlow();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^Manual setup/ }),
+    );
+
+    expect(await screen.findByText('manual-checklist')).toBeInTheDocument();
+    expect(mocks.mutations.chooseManual).toHaveBeenCalledOnce();
+    expect(mocks.mutations.startGuided).not.toHaveBeenCalled();
+    expect(mocks.router.replace).not.toHaveBeenCalled();
+  });
+
+  it('explains a failed manual choice and keeps both choices usable', async () => {
+    mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
+    mocks.mutations.chooseManual.mockRejectedValueOnce(
+      new Error('The database is unavailable.'),
+    );
+    renderFlow();
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: /^Manual setup/ }),
+    );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Manual setup could not be opened.');
+    expect(alert).toHaveTextContent('The database is unavailable.');
+    expect(screen.getByRole('button', { name: /^Manual setup/ })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Guided setup/ }));
+    await waitFor(() =>
+      expect(mocks.router.replace).toHaveBeenCalledWith('/sessions/session-1'),
+    );
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([true, false])(
+    'shows the checklist in manual setup (inference usable: %s)',
+    async (satisfied) => {
+      window.history.replaceState(
+        {},
+        '',
+        '/setup?step=welcome&setup=source-control&provider=gitlab&sync=1',
+      );
+      mocks.loaders.flowStatus.mockResolvedValue(
+        flowStatus({ satisfied, modelProvider: 'openrouter' }),
+      );
+      mocks.loaders.sessionStatus.mockResolvedValue(sessionStatus('manual'));
+      renderFlow();
+
+      expect(await screen.findByText('manual-checklist')).toBeInTheDocument();
+      await settle();
+      expect(window.location.search).toBe(
+        '?setup=source-control&provider=gitlab&sync=1',
+      );
+      expect(mocks.router.replace).toHaveBeenCalledOnce();
+      expectNothingStarted();
+    },
+  );
+
+  it('opens guided setup from the checklist', async () => {
+    mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
+    mocks.loaders.sessionStatus.mockResolvedValue(sessionStatus('manual'));
+    const queryClient = renderFlow(sessionStatus('manual'));
+    await screen.findByText('manual-checklist');
+    await settle();
+    let cachedOnNavigation: unknown;
+    mocks.router.replace.mockImplementationOnce(() => {
+      cachedOnNavigation = queryClient.getQueryData(['setup.sessionStatus']);
+    });
+
+    fireEvent.click(screen.getByText('Use guided setup'));
+
+    await waitFor(() =>
+      expect(mocks.router.replace).toHaveBeenCalledExactlyOnceWith(
+        '/sessions/session-1',
+      ),
+    );
+    await settle();
+    expect(cachedOnNavigation).toEqual(sessionStatus('guided', 'session-1'));
+    expect(screen.getByText('loading-setup')).toBeInTheDocument();
+    expect(mocks.router.replace).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the checklist open when a status refresh fails', async () => {
+    mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
+    mocks.loaders.sessionStatus.mockResolvedValue(sessionStatus('manual'));
+    const queryClient = renderFlow();
+    await screen.findByText('manual-checklist');
+
+    mocks.loaders.sessionStatus.mockRejectedValue(new Error('unavailable'));
+    mocks.loaders.flowStatus.mockRejectedValue(new Error('unavailable'));
+    await act(() => queryClient.invalidateQueries());
+    await settle();
+
+    expect(screen.getByText('manual-checklist')).toBeInTheDocument();
+    expect(mocks.router.replace).not.toHaveBeenCalled();
   });
 
   it('goes Home when a failed start finds setup completed elsewhere', async () => {

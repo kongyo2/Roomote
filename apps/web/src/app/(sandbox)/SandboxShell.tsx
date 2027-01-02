@@ -80,7 +80,9 @@ export function SandboxShell({
   const needsAdminSetup =
     user?.isAdmin === true &&
     setupStatus?.setupCompletedAt == null &&
-    setupSessionStatus?.completed !== true;
+    setupSessionStatus?.completed !== true &&
+    // Manual setup has no session to return to, and tasks can be open during it.
+    setupSessionStatus?.mode !== 'manual';
   const isAllowedSetupSession =
     setupSessionPath !== null && pathname === setupSessionPath;
   const sandboxLayoutValue = useMemo(

@@ -36,6 +36,8 @@ export function SetupSandboxCard({
   const queryClient = useQueryClient();
   const [selectedProvider, setSelectedProvider] =
     useState<ComputeProvider | null>(null);
+  // The choice is saved on selection, so going back must outrank it.
+  const [choosingProvider, setChoosingProvider] = useState(false);
   const statusQuery = useQuery(
     trpc.setupNew.status.queryOptions(undefined, {
       refetchInterval: 2_000,
@@ -46,6 +48,7 @@ export function SetupSandboxCard({
     trpc.setupNew.saveComputeProviderChoice.mutationOptions({
       onSuccess: async (_result, variables) => {
         setSelectedProvider(variables.provider);
+        setChoosingProvider(false);
         await queryClient.invalidateQueries({
           queryKey: trpc.setupNew.status.queryKey(),
         });
@@ -72,8 +75,9 @@ export function SetupSandboxCard({
     return null;
   }
 
-  const effectiveProvider =
-    selectedProvider ?? computeSetup.selectedProvider ?? null;
+  const effectiveProvider = choosingProvider
+    ? null
+    : (selectedProvider ?? computeSetup.selectedProvider ?? null);
 
   return (
     <SetupSessionActionCard
@@ -95,7 +99,7 @@ export function SetupSandboxCard({
               queryKey: trpc.setupNew.status.queryKey(),
             });
           }}
-          onBack={() => setSelectedProvider(null)}
+          onBack={() => setChoosingProvider(true)}
         />
       ) : (
         <SandboxProviderPicker

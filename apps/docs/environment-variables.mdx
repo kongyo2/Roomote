@@ -68,10 +68,11 @@ Use environment variables when:
 
 `/setup` also respects env-managed provider configuration. If an inference
 provider is fully configured from environment variables, setup skips the
-inference-provider step. If a hosted sandbox provider such as Modal, E2B, or
-Daytona is fully configured from environment variables, setup skips the sandbox
-provider step too. Local Docker is still treated as the default local fallback,
-so Docker-only configuration does not skip that step.
+inference-provider step and asks how you want to continue. If a hosted sandbox
+provider such as Modal, E2B, or Daytona is fully configured from environment
+variables, setup skips the sandbox provider step too. Local Docker is still
+treated as the default local fallback, so Docker-only configuration does not
+skip that step.
 
 ## Production recommendations
 
