@@ -51,7 +51,10 @@ import {
   createInitialTaskState,
   createServer,
 } from '../sandbox-server';
-import { TaskCommandName } from '../sandbox-server/lib/harness';
+import {
+  TaskCommandName,
+  type HarnessEvents,
+} from '../sandbox-server/lib/harness';
 import { recordChatTurnStart } from '../mcp/roomote-mcp-server/chat-reply-satisfaction';
 import { recordSandboxPromptSlackTurnStart } from '../sandbox-server/procedures/slackReplyTurnTracking';
 import { type IntegrationMcpOptions } from '../commands/setup/setup-mcps';
@@ -1467,12 +1470,16 @@ export const runTask = async ({
     // Stored fallbacks whose run could not be reread, so the task continued on
     // its previous model. A second time means the fallback cannot be reached.
     const unconfirmedFallbacks = new Set<string>();
-    harness.on('modelFallbackRequested', async (request) => {
+    type ModelFallbackRequest = HarnessEvents['modelFallbackRequested'][0];
+    type TaskFallbackRequest = ModelFallbackRequest & {
+      role: Exclude<ModelFallbackRequest['role'], 'orchestration'>;
+    };
+    const persistFallbackSwitch = async (
+      request: TaskFallbackRequest,
+    ): Promise<boolean> => {
       const { role } = request;
-      if (role === 'orchestration') return;
-
       const { saved, payload } = await persistModelFallback({
-        request: { ...request, role },
+        request,
         runId: taskRun.id,
         taskId: taskRun.taskId,
         taskRuns: sdk.taskRuns,
@@ -1488,19 +1495,54 @@ export const runTask = async ({
         // again, the same request finds it applied and rereads the run.
         unconfirmedFallbacks.add(fallbackKey);
       }
+      return payload !== null;
+    };
 
-      const reconnectReason = payload
-        ? 'Switching to fallback model'
-        : 'Recovering after model fallback failed to persist';
-      for (let attempt = 1; attempt <= 2; attempt += 1) {
-        try {
-          await harness.requestReconnect?.({ reason: reconnectReason });
-          break;
-        } catch (error) {
-          logger.error(
-            `[runTask] Failed to reconnect after a model fallback (attempt ${attempt}/2): ${error instanceof Error ? error.message : String(error)}`,
-          );
+    // Parallel delegations can fail together. Every switch is stored before
+    // the harness restarts, because a restart only applies what is stored when
+    // it begins.
+    const pendingFallbackRequests: TaskFallbackRequest[] = [];
+    let handlingFallbackRequests = false;
+    harness.on('modelFallbackRequested', async (incomingRequest) => {
+      const { role } = incomingRequest;
+      if (role === 'orchestration') return;
+      pendingFallbackRequests.push({ ...incomingRequest, role });
+      if (handlingFallbackRequests) return;
+
+      const switchedAgentTypes = new Set<string>();
+      let needsGeneralRecovery = false;
+      handlingFallbackRequests = true;
+      try {
+        while (pendingFallbackRequests.length > 0) {
+          let switched = false;
+          let request = pendingFallbackRequests.shift();
+          while (request) {
+            const applied = await persistFallbackSwitch(request);
+            switched ||= applied;
+            if (applied && request.agentType) {
+              switchedAgentTypes.add(request.agentType);
+            } else {
+              needsGeneralRecovery = true;
+            }
+            request = pendingFallbackRequests.shift();
+          }
+
+          const reconnectReason = switched
+            ? 'Switching to fallback model'
+            : 'Recovering after model fallback failed to persist';
+          for (let attempt = 1; attempt <= 2; attempt += 1) {
+            try {
+              await harness.requestReconnect?.({ reason: reconnectReason });
+              break;
+            } catch (error) {
+              logger.error(
+                `[runTask] Failed to reconnect after a model fallback (attempt ${attempt}/2): ${error instanceof Error ? error.message : String(error)}`,
+              );
+            }
+          }
         }
+      } finally {
+        handlingFallbackRequests = false;
       }
 
       // A stop during the switch ends the request. The reconnect above still
@@ -1511,10 +1553,15 @@ export const runTask = async ({
       harness.sendCommand({
         commandName: TaskCommandName.SendMessage,
         data: {
-          text:
-            payload && request.agentType
-              ? `The ${request.agentType} delegation failed because its provider was unavailable. Its model fallback is active now. Re-run that delegation and continue without repeating completed work.`
-              : buildInferenceProviderRecoveryPrompt(),
+          text: [
+            ...(needsGeneralRecovery
+              ? [buildInferenceProviderRecoveryPrompt()]
+              : []),
+            ...[...switchedAgentTypes].map(
+              (agentType) =>
+                `The ${agentType} delegation failed because its provider was unavailable. Its model fallback is active now. Re-run that delegation and continue without repeating completed work.`,
+            ),
+          ].join('\n\n'),
           visibleInTranscript: false,
           source: 'model-fallback-recovery',
         },

@@ -5158,7 +5158,8 @@ describe('runTask', () => {
         requestReconnect,
         sendCommand,
         markFallbackTargetUnavailable,
-        emitRequest: () => harness.emit('modelFallbackRequested', request),
+        emitRequest: (overrides: Record<string, unknown> = {}) =>
+          harness.emit('modelFallbackRequested', { ...request, ...overrides }),
         async fail(overrides: Record<string, unknown> = {}) {
           sendCommand.mockClear();
           harness.emit('modelFallbackRequested', { ...request, ...overrides });
@@ -5256,6 +5257,80 @@ describe('runTask', () => {
       expect(task.markFallbackTargetUnavailable.mock.calls).toEqual([
         ['coding', 'provider-b/b'],
       ]);
+    });
+
+    it('stores switches that fail together before one reconnect and prompt', async () => {
+      const resolveSaves: Array<() => void> = [];
+      const payloads = [
+        { modelRoleOverrides: { explore: { model: 'provider-b/b' } } },
+        {
+          modelRoleOverrides: {
+            explore: { model: 'provider-b/b' },
+            planning: { model: 'provider-b/b' },
+          },
+        },
+      ];
+      persistModelFallbackMock.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            const payload = payloads[resolveSaves.length];
+            resolveSaves.push(() => resolve({ saved: true, payload }));
+          }),
+      );
+      const task = await startTask();
+      task.requestReconnect.mockImplementation(async () => {
+        expect(task.taskRun.payload).toEqual(payloads[1]);
+      });
+
+      task.emitRequest({ role: 'explore', agentType: 'explore' });
+      task.emitRequest({ role: 'planning', agentType: 'advisor' });
+      expect(resolveSaves).toHaveLength(1);
+      resolveSaves[0]!();
+      await vi.waitFor(() => expect(resolveSaves).toHaveLength(2));
+      expect(task.requestReconnect).not.toHaveBeenCalled();
+      resolveSaves[1]!();
+      await vi.waitFor(() => expect(task.sendCommand).toHaveBeenCalled());
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(task.requestReconnect).toHaveBeenCalledTimes(1);
+      expect(task.sendCommand).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            text: expect.stringMatching(
+              /The explore delegation failed[^]*The advisor delegation failed/,
+            ),
+          }),
+        }),
+      );
+    });
+
+    it('reconnects again for a switch requested during a reconnect', async () => {
+      persistModelFallbackMock.mockResolvedValue({
+        saved: true,
+        payload: storedPayload,
+      });
+      const task = await startTask();
+      let finishReconnect!: () => void;
+      task.requestReconnect.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            finishReconnect = resolve;
+          }),
+      );
+
+      task.emitRequest({ role: 'explore', agentType: 'explore' });
+      await vi.waitFor(() =>
+        expect(task.requestReconnect).toHaveBeenCalledTimes(1),
+      );
+      task.emitRequest();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(persistModelFallbackMock).toHaveBeenCalledTimes(1);
+
+      finishReconnect();
+      await vi.waitFor(() => expect(task.sendCommand).toHaveBeenCalled());
+      expect(persistModelFallbackMock).toHaveBeenCalledTimes(2);
+      expect(task.requestReconnect).toHaveBeenCalledTimes(2);
+      expect(task.sendCommand).toHaveBeenCalledTimes(1);
     });
 
     it('retries a failed reconnect without skipping the fallback', async () => {
