@@ -3049,7 +3049,7 @@ describe('updateModelFallbackConfigCommand', () => {
         id: LOW_ONLY_MODEL,
         metadata: { ...metadata, supportedReasoningEfforts: ['low'] },
       },
-      { id: 'openrouter/example/not-enabled' },
+      { id: 'openrouter/example/not-enabled', displayName: 'Not Enabled' },
     ].map((model) => ({ displayName: model.id, family: 'Test', ...model }));
     mockFindDeploymentSettings.mockResolvedValue({
       taskModelSettings: {
@@ -3130,12 +3130,12 @@ describe('updateModelFallbackConfigCommand', () => {
     [
       'a later model that is not enabled',
       [entry(FALLBACK), entry('openrouter/example/not-enabled')],
-      'Choose an enabled fallback model for coding.',
+      'Choose an enabled fallback model for coding. Not Enabled is not enabled.',
     ],
     [
       'a later model that equals the default',
       [entry(FALLBACK), entry(DEFAULT_MODEL)],
-      'The coding fallback must differ from its default model.',
+      `The coding fallback must differ from its default model, ${DEFAULT_MODEL}.`,
     ],
     [
       'reasoning on a later model without reasoning',
@@ -3173,8 +3173,73 @@ describe('updateModelFallbackConfigCommand', () => {
         roles: { helper: [entry(FALLBACK), entry(HELPER_MODEL)] },
       }),
     ).rejects.toThrow(
-      'The helper fallback must differ from its default model.',
+      `The helper fallback must differ from its default model, ${HELPER_MODEL}.`,
     );
+  });
+
+  describe('when an env override selects a stored fallback', () => {
+    const coding = [entry(FALLBACK, 'high'), entry(NEXT_FALLBACK)];
+    const codeReview = [entry(FALLBACK)];
+    const helper = [entry(DEFAULT_MODEL)];
+
+    beforeEach(async () => {
+      vi.stubEnv('R_MODEL', FALLBACK);
+      const persisted = await mockFindDeploymentSettings();
+      mockFindDeploymentSettings.mockResolvedValue({
+        ...persisted,
+        modelFallbackConfig: {
+          enabled: true,
+          roles: {
+            coding: { ...coding[0], next: [coding[1]] },
+            codeReview: codeReview[0],
+            helper: helper[0],
+          },
+        },
+      });
+    });
+
+    it.each([
+      ['turning fallbacks off', false, { coding, codeReview, helper }],
+      [
+        'removing the coding entry',
+        true,
+        { coding: [entry(NEXT_FALLBACK)], codeReview, helper },
+      ],
+      ['removing the code review entry', true, { coding, helper }],
+      [
+        'editing another role',
+        true,
+        { coding, codeReview, helper: [entry(NEXT_FALLBACK)] },
+      ],
+    ])('allows %s', async (_label, enabled, roles) => {
+      await expect(
+        updateModelFallbackConfigCommand(buildMockAuth(), { enabled, roles }),
+      ).resolves.toEqual({
+        success: true,
+        modelFallbacks: { enabled, roles },
+      });
+    });
+
+    it.each([
+      [
+        'adding the active model to another role',
+        { coding, codeReview, helper, planning: [entry(FALLBACK)] },
+        `The advisor fallback must differ from its default model, ${FALLBACK}.`,
+      ],
+      [
+        'changing the reasoning level of the unusable entry',
+        { coding, codeReview: [entry(FALLBACK, 'low')], helper },
+        `The code review fallback must differ from its default model, ${FALLBACK}.`,
+      ],
+    ])('rejects %s', async (_label, roles, message) => {
+      await expect(
+        updateModelFallbackConfigCommand(buildMockAuth(), {
+          enabled: true,
+          roles,
+        }),
+      ).rejects.toThrow(message);
+      expect(mockInsertDeploymentSettings).not.toHaveBeenCalled();
+    });
   });
 
   it('requires an admin', async () => {

@@ -21,6 +21,7 @@ import {
   XAI_SUBSCRIPTION_PROVIDER_ID,
   TASK_MODEL_CATALOG,
   TASK_MODEL_ROLE_DESCRIPTORS,
+  TASK_MODEL_ROLE_DISPLAY_NAMES,
   TASK_MODEL_ROLES,
   SETUP_MODEL_PROVIDER_CATALOG,
   OPENAI_COMPATIBLE_PROTOCOL_OPTIONS,
@@ -382,9 +383,10 @@ export async function updateModelFallbackConfigCommand(
 ): Promise<{ success: true; modelFallbacks: ModelFallbackConfig }> {
   assertAdmin(auth);
   assertValidModelFallbackLists(input.roles);
-  const [settings, runtimeModelConfig] = await Promise.all([
+  const [settings, runtimeModelConfig, storedFallbacks] = await Promise.all([
     getDeploymentTaskModelSettings(),
     getDeploymentRuntimeModelConfig(),
+    getDeploymentModelFallbackConfig(),
   ]);
   const enabledModels = new Map(
     getEnabledTaskModels(settings).map((model) => [model.id, model]),
@@ -401,13 +403,32 @@ export async function updateModelFallbackConfigCommand(
       runtimeModels[descriptor.runtimeStatusKey].effectiveModelId ??
       runtimeModels.codingModel.effectiveModelId;
 
+    const roleName = TASK_MODEL_ROLE_DISPLAY_NAMES[role];
+
     for (const fallback of normalized.roles[role] ?? []) {
+      // A stored entry can become unusable without a save, for example when an
+      // env override selects it. Rejecting it again here would block every
+      // other edit, including removing the same model from another role.
+      const isStoredUnchanged = storedFallbacks.roles[role]?.some(
+        ({ modelId, reasoningEffort }) =>
+          modelId === fallback.modelId &&
+          reasoningEffort === fallback.reasoningEffort,
+      );
+      if (isStoredUnchanged) continue;
+
       const model = enabledModels.get(fallback.modelId);
-      if (!model)
-        throw new Error(`Choose an enabled fallback model for ${role}.`);
+      if (!model) {
+        const displayName =
+          getTaskModelCatalog(settings).find(
+            ({ id }) => id === fallback.modelId,
+          )?.displayName ?? fallback.modelId;
+        throw new Error(
+          `Choose an enabled fallback model for ${roleName}. ${displayName} is not enabled.`,
+        );
+      }
       if (fallback.modelId === activeModel) {
         throw new Error(
-          `The ${role} fallback must differ from its default model.`,
+          `The ${roleName} fallback must differ from its default model, ${model.displayName}.`,
         );
       }
       const metadata = model.metadata;
