@@ -149,7 +149,9 @@ export function ManualSetupChecklist({
               : null
           }
         >
-          <div className="text-sm sm:[&_ul]:grid sm:[&_ul]:grid-cols-2 sm:[&_ul]:gap-x-8 [&_li]:border-foreground/15">
+          {/* In two columns each line belongs to the row below it, so that none
+              is left over under the last entry of a column. */}
+          <div className="text-sm sm:[&_ul]:grid sm:[&_ul]:grid-cols-2 sm:[&_ul]:gap-x-8 [&_li]:border-foreground/15 sm:[&_li]:border-t sm:[&_li]:border-b-0 sm:[&_li:nth-child(-n+2)]:border-t-0">
             <SetupIntegrationList
               // Without any, the list explains that they are turned off.
               integrationIds={
