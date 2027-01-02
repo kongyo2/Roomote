@@ -414,7 +414,7 @@ export function SourceControlConfigForm({
             href="https://docs.roomote.dev/providers/source-control/azure-devops#required-api-permissions"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-foreground underline"
+            className="font-medium text-secondary-foreground underline underline-offset-4 hover:text-foreground"
           >
             Setup guide
           </a>

@@ -204,7 +204,7 @@ function TeamsBotStatus() {
         Bot configured. Team members can link Microsoft Teams accounts from{' '}
         <Link
           href={SETTINGS_PATHS.personal}
-          className="font-medium text-foreground underline-offset-2 hover:underline"
+          className="font-medium text-secondary-foreground underline underline-offset-4 hover:text-foreground"
         >
           Personal settings
         </Link>
