@@ -114,7 +114,7 @@ export function SandboxShell({
 
   if (shouldRedirectToSignIn) {
     return (
-      <div className="flex h-viewport items-center justify-center">
+      <div className="flex h-effective-viewport items-center justify-center">
         <Spinner />
       </div>
     );
@@ -122,7 +122,7 @@ export function SandboxShell({
 
   return (
     <SessionNavigationStateProvider>
-      <div className="h-viewport flex flex-col overflow-hidden">
+      <div className="h-effective-viewport flex flex-col overflow-hidden">
         {isManualSetupOpen ? (
           <div className="shrink-0 bg-sidebar px-2">
             <div className="overflow-clip rounded-b-2xl">

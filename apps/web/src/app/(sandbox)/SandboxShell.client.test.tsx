@@ -73,6 +73,17 @@ function renderShell(pathname: string) {
   expect(screen.getByText('page')).toBeInTheDocument();
 }
 
+it('leaves room for the status banner above the shell', () => {
+  mocks.pathname = '/task/task-1';
+  const { container } = render(
+    <SandboxShell>
+      <div>page</div>
+    </SandboxShell>,
+  );
+
+  expect(container.firstElementChild).toHaveClass('h-effective-viewport');
+});
+
 describe('SandboxShell during administrator setup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
