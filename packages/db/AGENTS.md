@@ -23,10 +23,9 @@ boundary: `@roomote/db` is the client-safe/type-oriented surface, while
   expected to roll back safely by one release against the current database.
   When retiring a product feature, stop reading and writing its columns in
   application code first, but keep the physical columns (and any tables the
-  previous release still selects or inserts into) in `src/schema.ts` with an
-  explicit N-1 rollback comment until the following release is the supported
-  rollback target. Do not drop those columns in the same release that removes
-  the code path.
+  previous release still selects or inserts into) in `src/schema.ts` until the
+  following release is the supported rollback target. Do not drop those
+  columns in the same release that removes the code path.
 
 ## Don'ts
 

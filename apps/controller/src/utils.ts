@@ -221,8 +221,7 @@ export async function updateTaskRunMachine(
           : undefined,
       ...(sourceSnapshotId === null
         ? { sourceSnapshotId: null }
-        :
-          sourceSnapshotId && !taskRun.sourceSnapshotId
+        : sourceSnapshotId && !taskRun.sourceSnapshotId
           ? { sourceSnapshotId }
           : {}),
       ...(authBypassValue ? { authBypassValue } : {}),

@@ -1,6 +1,5 @@
 const { fetchRawFile, sendTextFile } = require('./_github');
 
-// Only proxy the deployment files used by the installer and roomote host CLI.
 const ALLOWED_PATHS = new Set([
   'deploy/install.sh',
   'deploy/compose/docker-compose.prod.yml',
@@ -12,8 +11,6 @@ module.exports = async (req, res) => {
   const { ref, path } = req.query;
   const filePath = Array.isArray(path) ? path.join('/') : path;
 
-  // Tags and branch names the installer uses (v1.2.3, develop) never contain
-  // slashes; rejecting them keeps refs from smuggling extra path segments.
   if (typeof ref !== 'string' || !/^[A-Za-z0-9._-]+$/.test(ref)) {
     res.status(400).send('invalid ref\n');
     return;

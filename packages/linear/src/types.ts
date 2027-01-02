@@ -140,16 +140,11 @@ export type AgentSessionState =
   | 'paused'
   | 'awaiting_input';
 
-export type AgentSessionEventAction =
-  | 'created'
-  | 'create'
-  | 'prompted';
+export type AgentSessionEventAction = 'created' | 'create' | 'prompted';
 
 export type HumanToAgentSignal = 'stop';
 
-export type AgentToHumanSignal =
-  | 'select'
-  | 'auth';
+export type AgentToHumanSignal = 'select' | 'auth';
 
 export interface LinearIssue {
   id: string;

@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Full pre-push suite with parallel independent gates.
- * Always runs the same checks as before; only the wall-clock order changes:
- * oxlint first (fail-fast), then residual ESLint + check-types:fast + knip together.
- */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +31,6 @@ function run(label, args) {
 }
 
 async function main() {
-  // Fail fast on the cheap monorepo lint pass before spinning up heavier work.
   await run('oxlint', ['exec', 'oxlint', '--deny-warnings']);
 
   await Promise.all([

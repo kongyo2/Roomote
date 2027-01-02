@@ -27,8 +27,8 @@
   "scripts": {
     "format": "oxfmt \"**/*.{js,jsx,ts,tsx,json,css}\"",
     "format:check": "oxfmt --check \"**/*.{js,jsx,ts,tsx,json,css}\"",
-    "check-types": "tsc --noEmit",
-    "check-types:fast": "tsgo --noEmit",
+    "check-types": "tsrs --noEmit",
+    "check-types:fast": "tsrs --noEmit --fast",
     "test": "dotenvx run -f ../../.env.test -- vitest",
     "development:create-auth-token": "dotenvx run --quiet -f ../../.env.local -- tsx scripts/create-auth-token.ts",
     "development:create-run-token": "dotenvx run --quiet -f ../../.env.local -- tsx scripts/create-run-token.ts",

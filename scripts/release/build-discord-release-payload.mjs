@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-/**
- * Convert GitHub Release JSON from stdin into a Discord webhook payload.
- */
 
 import { buildDiscordReleasePayload } from './lib.mjs';
 

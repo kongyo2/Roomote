@@ -119,14 +119,12 @@ function replaceMarkdownLinks(
 }
 
 function convertInlineMarkdown(escaped: string): string {
-  return (
-    replaceMarkdownLinks(escaped, (label, url, source) =>
-      SAFE_LINK_PATTERN.test(url) ? `<a href="${url}">${label}</a>` : source,
-    )
-      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(?<![\w*])\*([^*\n]+)\*(?![\w*])/g, '<em>$1</em>')
-      .replace(/^_([^_\n](?:[^\n]*[^_\n])?)_$/gm, '<em>$1</em>')
-  );
+  return replaceMarkdownLinks(escaped, (label, url, source) =>
+    SAFE_LINK_PATTERN.test(url) ? `<a href="${url}">${label}</a>` : source,
+  )
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(?<![\w*])\*([^*\n]+)\*(?![\w*])/g, '<em>$1</em>')
+    .replace(/^_([^_\n](?:[^\n]*[^_\n])?)_$/gm, '<em>$1</em>');
 }
 
 function convertInlineText(line: string): string {

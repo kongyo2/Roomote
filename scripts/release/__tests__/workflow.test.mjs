@@ -146,7 +146,6 @@ test('release preparation delegates duplicated broad checks to PR CI', () => {
   assert.doesNotMatch(skill, /pnpm exec oxfmt --check/);
   assert.doesNotMatch(skill, /node scripts\/pre-push-checks\.mjs/);
 
-  // Release-specific transition guards remain local to the canonical procedure.
   assert.match(skill, /Start from the current `origin\/develop` tip/);
   assert.match(skill, /`HEAD` is exactly `origin\/main`/);
   assert.match(skill, /root version is exactly one patch above/);
@@ -343,7 +342,6 @@ test('published app and worker images carry LICENSE and NOTICE', () => {
     /^COPY LICENSE NOTICE \/usr\/share\/doc\/roomote\/$/m,
   );
 
-  // The worker image job only runs for paths listed in this CI allowlist.
   const ci = YAML.parse(
     readFileSync(join(repoRoot, '.github/workflows/CI.yml'), 'utf8'),
   );

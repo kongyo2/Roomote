@@ -1,22 +1,3 @@
-// Synthesize the demo's narrative BEFORE capture, so the narration drives
-// the visuals: each line's real spoken duration paces its beat during
-// recording, and no post-hoc retiming is needed.
-//
-// Reads the demo script's captioned beats — the captions ARE the spoken
-// lines, verbatim — posts them to the Roomote control plane (which holds
-// the TTS credentials; no provider key exists in this sandbox), writes
-// vo/<i>.mp3 next to the script, and emits narration.json with each clip's
-// measured duration plus per-word timings (from the provider's character
-// alignment) so the renderer can highlight the word being spoken.
-// startSeconds is stamped later by the capture runner at the moment each
-// beat actually lands.
-//
-// Exit codes: 0 = narration written; 3 = TTS not configured on this
-// deployment (callers proceed captions-only; capture then paces beats from
-// estimated speaking time instead); 1 = real failure.
-//
-// Usage: SCRIPT=/tmp/feature-demo/demo-script.json node build-narration.mjs
-
 import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -24,7 +5,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const SCRIPT_PATH = process.env.SCRIPT || '/tmp/feature-demo/demo-script.json';
 const OUT_DIR = dirname(SCRIPT_PATH);
 
-// Same base-URL/token resolution as the roomote MCP server config.
 const rawBaseUrl =
   process.env.ROOMOTE_PLATFORM_API_URL ||
   process.env.TRPC_URL ||
@@ -38,8 +18,6 @@ if (!token) {
 }
 
 const script = JSON.parse(readFileSync(SCRIPT_PATH, 'utf8'));
-// The captions are the spoken lines, verbatim — what the viewer reads is
-// exactly what the voice says.
 const lines = (script.beats ?? [])
   .filter((beat) => beat.caption)
   .map((beat) => beat.caption);
@@ -49,8 +27,6 @@ if (lines.length === 0) {
   process.exit(1);
 }
 
-// Roll the provider's character-level alignment up into word timings
-// (seconds relative to clip start) for spoken-word caption highlighting.
 function wordTimingsFromAlignment(text, alignment) {
   if (
     !alignment ||
@@ -85,9 +61,6 @@ function wordTimingsFromAlignment(text, alignment) {
     words.push(current);
   }
 
-  // Sanity: the roll-up should reproduce the spoken words in order; if the
-  // provider's alignment disagrees with the text, skip highlighting rather
-  // than highlight the wrong words.
   const expected = String(text).trim().split(/\s+/);
   if (words.length !== expected.length) {
     return null;

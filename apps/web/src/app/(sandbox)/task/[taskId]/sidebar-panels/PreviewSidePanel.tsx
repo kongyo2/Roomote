@@ -386,9 +386,7 @@ export function PreviewSidePanel({
       const now = Date.now();
       if (now - lastTouchRef.current >= KEEPALIVE_TOUCH_THROTTLE_MS) {
         lastTouchRef.current = now;
-        client?.commands.touchKeepalive.mutate().catch(() => {
-          // Ignore keepalive failures from disconnected sandboxes.
-        });
+        client?.commands.touchKeepalive.mutate().catch(() => {});
       }
     }
 

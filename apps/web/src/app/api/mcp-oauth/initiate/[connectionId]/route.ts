@@ -273,8 +273,7 @@ export async function GET(
 
     const redirectUri = new URL('/api/mcp-oauth/callback', webUrl).toString();
     const requestedScope = customTarget
-      ?
-        protectedResourceMetadata?.scopes_supported?.join(' ') || undefined
+      ? protectedResourceMetadata?.scopes_supported?.join(' ') || undefined
       : getRequestedScope(
           protectedResourceMetadata?.scopes_supported ??
             serverMetadata.scopes_supported,

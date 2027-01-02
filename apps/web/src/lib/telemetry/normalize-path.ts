@@ -74,7 +74,7 @@ function normalizeSessionPath(pathname: string): string | null {
   return /^\/sessions\/[^/]+$/.test(pathname) ? '/sessions/[sessionId]' : null;
 }
 
-export interface NormalizedPath {
+interface NormalizedPath {
   path: string;
   search?: string;
 }

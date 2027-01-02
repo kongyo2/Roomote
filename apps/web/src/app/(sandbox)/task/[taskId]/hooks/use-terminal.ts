@@ -184,9 +184,7 @@ export function useTerminal(
         }
       };
 
-      ws.onerror = () => {
-        // `onclose` will fire after this.
-      };
+      ws.onerror = () => {};
     }
 
     connectRef.current = connect;

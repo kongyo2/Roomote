@@ -54,7 +54,6 @@ test('the rehearsal gets a disposable runner and no credentials', () => {
   const checkout = job.steps.find((step) =>
     step.uses?.startsWith('actions/checkout@'),
   );
-  // build-site.sh looks at the newest 50 commits.
   assert.ok(checkout.with['fetch-depth'] >= 50);
   assert.equal(checkout.with['persist-credentials'], false);
   assert.doesNotMatch(source, /secrets\.|github\.token/);
@@ -64,7 +63,6 @@ test('a rehearsal that is cut off still reports the state', () => {
   const index = job.steps.findIndex((step) => step.run?.includes(scriptPath));
   assert.ok(job.steps[index]['timeout-minutes'] < job['timeout-minutes']);
   const report = job.steps[index + 1];
-  // Never on a machine that the first step refused: its logs are not ours.
   assert.equal(
     report.if,
     "(failure() || cancelled()) && runner.environment == 'github-hosted'",
@@ -86,7 +84,6 @@ case "$1" in
   ps) [ -z "$FAKE_DOCKER_DOWN" ] || exit 1; printf '%s' "$FAKE_CONTAINERS" ;;
   volume) printf '%s' "$FAKE_VOLUMES" ;;
 esac`,
-    // Nothing may get this far; if it did, it would stop here.
     git: 'echo "git $*" >>"$LOG"; exit 1',
     curl: 'echo "curl $*" >>"$LOG"; exit 1',
     systemctl: 'echo "systemctl $*" >>"$LOG"; exit 1',
@@ -136,7 +133,6 @@ esac`,
   });
   refused(accepted, /Docker does not answer/, { FAKE_DOCKER_DOWN: '1' });
 
-  // A copy that looks for an existing installation below the test's directory.
   const host = join(root, 'host');
   const copy = join(root, 'rehearsal.sh');
   let script = readFileSync(join(repoRoot, scriptPath), 'utf8');
@@ -151,9 +147,7 @@ esac`,
   writeFileSync(copy, script);
   for (const name of ['opt', 'cli', 'roomote-compose.service']) {
     mkdirSync(host);
-    // A link whose target is gone counts as well.
     symlinkSync(join(root, 'gone'), join(host, name));
-    // Without this refusal, the script stops at the docker that does not answer.
     const env = { FAKE_DOCKER_DOWN: '1' };
     refused(accepted, new RegExp(`/${name} exists; .*clean`), env, copy);
     rmSync(join(host, name));

@@ -624,9 +624,7 @@ async function readMatchingSseJsonRpcResponse(
       }
     }
   } finally {
-    reader.cancel().catch(() => {
-      // Ignore cancel failures on an already-settled reader.
-    });
+    reader.cancel().catch(() => {});
   }
 }
 

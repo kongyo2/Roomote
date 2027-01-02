@@ -51,8 +51,7 @@ export function BrainStatusSection({ settings }: { settings: BrainSettings }) {
                 ? 'Semantic + keyword'
                 : settings.recall.mode === 'keyword-only'
                   ? 'Keyword only'
-                  :
-                    settings.embeddingsAvailable
+                  : settings.embeddingsAvailable
                     ? 'Semantic + keyword'
                     : 'Keyword only'
             }

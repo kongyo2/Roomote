@@ -120,9 +120,7 @@ async function setNotificationFavicon(state: FaviconState): Promise<void> {
 function playNotificationSound(): HTMLAudioElement {
   const audio = new Audio(NOTIFICATION_SOUND_URL);
   audio.volume = 0.5;
-  audio.play().catch(() => {
-    // Browser may block autoplay — silently ignore.
-  });
+  audio.play().catch(() => {});
 
   return audio;
 }

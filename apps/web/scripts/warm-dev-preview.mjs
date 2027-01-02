@@ -1,6 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-/** Warm only the sandbox's opt-in dev login and authenticated home page. */
 export async function warmDevPreview({
   port = 3000,
   signal,
@@ -53,7 +52,6 @@ export async function warmDevPreview({
       }
 
       if (cookie && response.status === 200) {
-        // A streamed Next response can send headers long before rendering ends.
         for await (const _chunk of response.body ?? []) {
           shutdown.throwIfAborted();
         }
@@ -66,7 +64,6 @@ export async function warmDevPreview({
         throw new Error(`Authenticated preview unavailable: ${lastResult}`);
       }
     } catch (error) {
-      // Configuration/auth failures should not repeatedly create login sessions.
       if (terminal) {
         throw error;
       }

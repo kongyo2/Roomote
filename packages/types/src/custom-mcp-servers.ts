@@ -67,7 +67,6 @@ const DENIED_CUSTOM_MCP_HEADER_NAMES: ReadonlySet<string> = new Set([
 
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
-// eslint-disable-next-line no-control-regex
 const HEADER_VALUE_ILLEGAL_PATTERN = /[\u0000-\u0008\u000a-\u001f\u007f]/;
 
 export function validateCustomMcpHeaderName(name: string): string | null {

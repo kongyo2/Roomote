@@ -1,0 +1,10 @@
+diff --git a/bin/tsc b/bin/tsc
+index 19c62bf7a0004aab7bd188aae51ff2564fdfc18d..5ddac73f90439d1f5fcd5f07fee7e2743206e6cb 100755
+--- a/bin/tsc
++++ b/bin/tsc
+@@ -1,2 +1,4 @@
+ #!/usr/bin/env node
+-require('../lib/tsc.js')
++const { dirname, join } = require('node:path');
++
++require(join(dirname(require.resolve('tsrs/package.json')), 'bin/tsrs'));

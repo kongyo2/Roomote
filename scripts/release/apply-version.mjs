@@ -1,15 +1,4 @@
 #!/usr/bin/env node
-/**
- * Apply pending changesets as one product version bump.
- *
- * Roomote ships a single product version: the root package.json field.
- * This script prepends the release section to the root CHANGELOG.md, bumps
- * the root version by the highest pending changeset level, and deletes the
- * consumed changeset files. Workspace package versions are never touched.
- *
- * Usage: node scripts/release/apply-version.mjs [--amend | --supersede LEVEL]
- * Runs as `pnpm run version` while preparing the release PR.
- */
 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

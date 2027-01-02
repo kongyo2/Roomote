@@ -1,5 +1,17 @@
 # Dependency compatibility patches
 
+## TypeScript 5.9.3 / tsrs
+
+Type checking runs on tsrs. The `typescript` package stays installed because
+typescript-eslint, Knip, Next.js and Storybook load its JavaScript API, which
+tsrs does not provide. The patch makes the package's `tsc` command start tsrs,
+so `pnpm exec tsc`, `npx tsc` and the type check inside `next build` use it too.
+The JavaScript API and `tsserver` are unchanged.
+
+When upgrading TypeScript, recreate the patch for the new version: pnpm stops
+the install when a patch matches no installed version. `tsc --version` names
+tsrs while the patch is active.
+
 ## BullMQ 5.78.0 / cron-parser 5.10.6
 
 BullMQ 5 still depends on vulnerable cron-parser 4.9.0, including in its latest

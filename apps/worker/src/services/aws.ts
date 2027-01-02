@@ -65,9 +65,7 @@ export function createAwsService(): ServiceDefinition {
       }
     },
 
-    async start(_executor, _port) {
-      // AWS CLI is a CLI tool, no server to start.
-    },
+    async start(_executor, _port) {},
 
     async healthCheck(_port) {
       try {
@@ -81,8 +79,7 @@ export function createAwsService(): ServiceDefinition {
     getConnectionInfo(_port) {
       return {
         connectionString: 'aws-cli',
-        envVars: {
-        },
+        envVars: {},
       };
     },
   };

@@ -25,14 +25,11 @@ export const logger = developmentPrettyStream
   : pino(loggerOptions);
 
 export function escapeForLog(input: string): string {
-  return (
-    input
-      .replace(/\n/g, '\\n')
-      .replace(/\r/g, '\\r')
-      .replace(/\t/g, '\\t')
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\x00-\x1F\x7F-\x9F]/g, (char) => {
-        return `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`;
-      })
-  );
+  return input
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\t/g, '\\t')
+    .replace(/[\x00-\x1F\x7F-\x9F]/g, (char) => {
+      return `\\x${char.charCodeAt(0).toString(16).padStart(2, '0')}`;
+    });
 }

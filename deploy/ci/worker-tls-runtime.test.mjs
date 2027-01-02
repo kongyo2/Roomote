@@ -24,8 +24,6 @@ test('worker bootstrap warns about outdated restored runtimes without stopping',
       PATH: `${directory}:${process.env.PATH}`,
     };
 
-    // Execute the real function definitions without running installation on the
-    // test host. Positive cases must pass the guard, not a mocked comparator.
     const definitions = source.slice(
       0,
       source.indexOf('# Fail fast per phase:'),
@@ -37,9 +35,6 @@ test('worker bootstrap warns about outdated restored runtimes without stopping',
         encoding: 'utf8',
         env: { ...environment, TEST_NODE_VERSION: version },
       });
-    // Outdated runtimes are reported but do not stop the bootstrap: a hard
-    // stop would break every task launched from an older snapshot until the
-    // daily environment refresh rebuilds it from the current base image.
     for (const version of [
       'v20.20.0',
       'v22.17.1',
@@ -89,7 +84,6 @@ test('worker bootstrap warns when a restored snapshot baked an older release', (
         env: { ...process.env, ROOMOTE_APPLICATION_PRODUCT_VERSION: '' },
       });
 
-    // Task snapshots cannot boot fresh, so an older baked release only warns.
     const stale = run(
       'APPLICATION_PRODUCT_VERSION=1.19.0\nBAKED_WORKER_PRODUCT_VERSION=1.18.0',
     );
@@ -99,7 +93,6 @@ test('worker bootstrap warns when a restored snapshot baked an older release', (
       /Warning: worker release v1\.19\.0 differs from baked_worker_product_version 1\.18\.0/,
     );
 
-    // The worker must still match the application release it serves.
     const mismatched = run(
       'APPLICATION_PRODUCT_VERSION=1.18.2\nBAKED_WORKER_PRODUCT_VERSION=1.19.0',
     );

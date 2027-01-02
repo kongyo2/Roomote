@@ -173,10 +173,7 @@ export function buildRoomoteSlackReplyBlocks(
     const needsDivider = Boolean(summary);
     const maxDetailBlocks = Math.max(
       0,
-      maxBlocks -
-        blocks.length -
-        (needsDivider ? 1 : 0) -
-        1,
+      maxBlocks - blocks.length - (needsDivider ? 1 : 0) - 1,
     );
     const detailSectionTexts = buildRoomoteSlackReplyDetailSectionTexts({
       findings: params.findings,

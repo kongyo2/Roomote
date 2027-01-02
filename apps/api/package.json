@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check-types": "tsc --noEmit",
-    "check-types:fast": "tsgo --noEmit",
+    "check-types": "tsrs --noEmit",
+    "check-types:fast": "tsrs --noEmit --fast",
     "test": "dotenvx run  -f ../../.env.test -- vitest",
     "dev": "bash ./scripts/watchman.sh",
     "dev:prepare": "rimraf dist",

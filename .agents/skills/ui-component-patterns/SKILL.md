@@ -367,9 +367,6 @@ const channelSelectRef = useRef<SelectHandoffTarget>(null);
   The shared API coordinates with Radix focus restoration and respects a close
   handler that deliberately takes focus ownership.
 
-See [the current candidate audit](references/select-focus-handoff-audit.md) for
-the approved adoptions and intentionally skipped flows.
-
 ### Standard form with validation
 
 ```tsx

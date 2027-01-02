@@ -355,7 +355,5 @@ export const workerClient = createTRPCProxyClient<AppRouter>({
 });
 
 export const workerHeartbeatClient = createTRPCProxyClient<AppRouter>({
-  links: [
-    httpLink(createWorkerLinkOptions()),
-  ],
+  links: [httpLink(createWorkerLinkOptions())],
 });

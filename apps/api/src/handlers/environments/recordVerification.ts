@@ -77,8 +77,7 @@ async function resolveVerificationCaller(
   const authorizedEnvironmentId =
     typeof marker === 'string' && marker.trim().length > 0
       ? marker.trim()
-      :
-        getEnvironmentDefinitionIdFromPayload(payload);
+      : getEnvironmentDefinitionIdFromPayload(payload);
 
   if (
     !authorizedEnvironmentId ||

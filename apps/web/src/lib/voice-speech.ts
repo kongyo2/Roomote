@@ -28,14 +28,12 @@ export function toSpeakableText(markdown: string): string {
 }
 
 export function stripVoiceAnnotations(text: string): string {
-  return (
-    text
-      .replace(/\[[a-z][a-z\s'-]{0,40}\]/gi, '')
-      .replace(/\[[a-z][a-z\s'-]{0,40}$/i, '')
-      .replace(/^[a-z][a-z\s'-]{0,40}\]/i, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-  );
+  return text
+    .replace(/\[[a-z][a-z\s'-]{0,40}\]/gi, '')
+    .replace(/\[[a-z][a-z\s'-]{0,40}$/i, '')
+    .replace(/^[a-z][a-z\s'-]{0,40}\]/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export function splitSpeakableSentences(text: string): string[] {

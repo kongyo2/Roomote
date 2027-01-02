@@ -825,9 +825,7 @@ export class ModalClient implements ComputeProviderClient {
             }
           } finally {
             if (!stdinCloseStarted) {
-              await process.stdin.close().catch(() => {
-                // Best-effort cleanup if the streamed write path aborted.
-              });
+              await process.stdin.close().catch(() => {});
             }
           }
 
@@ -891,9 +889,7 @@ export class ModalClient implements ComputeProviderClient {
             });
           }
         } finally {
-          await handle.close().catch(() => {
-            // Best-effort cleanup if the write path aborted.
-          });
+          await handle.close().catch(() => {});
         }
 
         console.log(
@@ -1296,9 +1292,7 @@ function streamInBackground(
         const msg = error instanceof Error ? error.message : String(error);
         console.warn(`[${label}] Detached process exit handler error: ${msg}`);
       }),
-  ]).catch(() => {
-    // Swallow — individual handlers already log.
-  });
+  ]).catch(() => {});
 }
 
 function isSandboxUnavailableError(error: unknown): boolean {

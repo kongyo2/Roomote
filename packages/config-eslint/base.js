@@ -50,6 +50,5 @@ export const config = [
       ],
     },
   },
-  // Disable rules already covered by monorepo `oxlint` (run oxlint first in lint scripts).
   ...oxlint.buildFromOxlintConfigFile(oxlintrcPath),
 ];
