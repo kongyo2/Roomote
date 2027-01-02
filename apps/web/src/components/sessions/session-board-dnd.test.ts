@@ -105,5 +105,21 @@ describe('session board drag-and-drop rules', () => {
       },
     );
     expect(secondMove).toMatchObject({ x: 180, y: 45 });
+
+    context.collisionRect = { width: 80, height: 30 } as NonNullable<
+      typeof context.collisionRect
+    >;
+    context.draggableNodes.get('session-1')!.data.current!.keyboardColumn =
+      undefined;
+    expect(
+      sessionBoardKeyboardCoordinates(
+        new KeyboardEvent('keydown', { code: 'ArrowRight' }),
+        {
+          active: 'session-1',
+          currentCoordinates: { x: 0, y: 0 },
+          context,
+        },
+      ),
+    ).toMatchObject({ x: 20, y: 30 });
   });
 });

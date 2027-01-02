@@ -11,9 +11,11 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   DndContext,
+  DragOverlay,
   KeyboardSensor,
   MouseSensor,
   TouchSensor,
@@ -191,7 +193,9 @@ export function SessionBoard({ children }: { children: ReactNode }) {
   );
   const [activeDrag, setActiveDrag] = useState<{
     column: SessionBoardColumnStatus;
+    preview: ReactNode;
   } | null>(null);
+  const reducedMotion = useReducedMotion() ?? false;
   const statusMutation = useSessionStatusMutation();
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
@@ -223,7 +227,7 @@ export function SessionBoard({ children }: { children: ReactNode }) {
     const data = getDragData(event.active);
     if (!data?.canManage) return;
     data.keyboardColumn = undefined;
-    setActiveDrag({ column: data.column });
+    setActiveDrag({ column: data.column, preview: data.preview });
   }, []);
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
@@ -307,6 +311,25 @@ export function SessionBoard({ children }: { children: ReactNode }) {
           </SessionBoardCardRegistryContext.Provider>
         </SessionBoardDndContext.Provider>
       </MotionConfig>
+      {activeDrag
+        ? createPortal(
+            // Outside the board, so that no scrolling column clips the card.
+            <DragOverlay
+              dropAnimation={null}
+              transition={reducedMotion ? 'none' : undefined}
+            >
+              <div
+                inert
+                aria-hidden="true"
+                data-session-board-drag-overlay
+                className="overflow-hidden rounded-xl border border-input bg-card shadow-lg"
+              >
+                {activeDrag.preview}
+              </div>
+            </DragOverlay>,
+            document.body,
+          )
+        : null}
     </DndContext>
   );
 }
@@ -470,6 +493,7 @@ export function SessionBoardCard({
   dragData.current.column = column;
   dragData.current.canManage = canManage;
   dragData.current.title = title;
+  dragData.current.preview = children;
   const draggable = useDraggable({
     id: sessionId,
     data: dragData.current,
@@ -484,9 +508,6 @@ export function SessionBoardCard({
     return () => registry?.unregister(sessionId, column);
   }, [column, reducedMotion, registry, sessionId]);
 
-  const dragTransform = draggable.transform
-    ? `translate3d(${draggable.transform.x}px, ${draggable.transform.y}px, 0)`
-    : undefined;
   const isDragging = draggable.isDragging;
   const setDragNodeRef = useCallback(
     (node: HTMLElement | null) => {
@@ -514,9 +535,7 @@ export function SessionBoardCard({
       data-session-board-layout-id={`session-board-card-${sessionId}`}
       data-session-board-moving={isFlying ? 'true' : 'false'}
       data-session-board-dragging={isDragging ? 'true' : 'false'}
-      className={
-        isFlying || isDragging ? 'relative z-30 bg-card' : 'relative bg-card'
-      }
+      className={isFlying ? 'relative z-30 bg-card' : 'relative bg-card'}
     >
       <motion.div
         initial={false}
@@ -531,8 +550,7 @@ export function SessionBoardCard({
       >
         <div
           ref={setDragNodeRef}
-          style={{ transform: dragTransform }}
-          className={`focus-inset relative w-full ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''}`}
+          className={`focus-inset relative w-full ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${isDragging ? 'opacity-50' : ''}`}
           {...(canDrag ? draggable.attributes : {})}
           {...(canDrag ? dragListeners : {})}
           role={canDrag ? 'group' : undefined}

@@ -3,6 +3,7 @@ import {
   type SessionBoardColumn,
   type SessionManualStatus,
 } from '@roomote/types';
+import type { ReactNode } from 'react';
 import {
   closestCenter,
   KeyboardCode,
@@ -16,6 +17,7 @@ export type SessionBoardDragData = {
   column: SessionBoardColumn;
   canManage: boolean;
   title: string;
+  preview?: ReactNode;
   keyboardColumn?: SessionBoardColumn;
 };
 
@@ -84,8 +86,10 @@ export const sessionBoardKeyboardCoordinates: KeyboardCoordinateGetter = (
 
   data.keyboardColumn = targetColumn;
 
+  // The coordinates place the card's top left corner; center the card itself.
+  const cardRect = context.collisionRect;
   return {
-    x: targetRect.left + targetRect.width / 2,
-    y: targetRect.top + targetRect.height / 2,
+    x: targetRect.left + (targetRect.width - (cardRect?.width ?? 0)) / 2,
+    y: targetRect.top + (targetRect.height - (cardRect?.height ?? 0)) / 2,
   };
 };

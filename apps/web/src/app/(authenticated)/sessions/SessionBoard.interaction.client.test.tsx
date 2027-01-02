@@ -42,6 +42,7 @@ vi.mock('@dnd-kit/core', async () => {
       testState.dndProps = props;
       return children;
     },
+    DragOverlay: ({ children }: { children: ReactNode }) => children,
     KeyboardCode: {
       Down: 'ArrowDown',
       Right: 'ArrowRight',
@@ -167,6 +168,7 @@ function activeDragEvent() {
           column: 'active',
           canManage: true,
           title: 'Build the board',
+          preview: <p>Card preview</p>,
         },
       },
     },
@@ -314,6 +316,20 @@ describe('SessionBoard drag interaction', () => {
       sessionId: 'session-active',
       status: 'done',
     });
+  });
+
+  it('shows the dragged card outside the scrolling columns', () => {
+    const { container } = renderInteractionBoard();
+    const event = activeDragEvent();
+
+    act(() => testState.dndProps?.onDragStart?.(event));
+    const overlay = document.querySelector('[data-session-board-drag-overlay]');
+    expect(overlay).toHaveTextContent('Card preview');
+    expect(overlay).toHaveAttribute('aria-hidden', 'true');
+    expect(container).not.toContainElement(overlay as HTMLElement);
+
+    act(() => testState.dndProps?.onDragCancel?.(event));
+    expect(screen.queryByText('Card preview')).not.toBeInTheDocument();
   });
 
   it('cancels without changing the authoritative card or mutation state', () => {
