@@ -167,7 +167,7 @@ export function EnvironmentVerificationBadge({
           }
         >
           {wrapBadge(
-            <Badge variant="secondary" className={badgeClassName}>
+            <Badge variant="info" className={badgeClassName}>
               <Icon
                 className={['size-3', iconClassName].filter(Boolean).join(' ')}
               />

@@ -29,7 +29,7 @@ export function SnapshotStatusBadge({
       case 'ready':
         return 'success';
       case 'pending':
-        return 'secondary';
+        return 'info';
       case 'expired':
       case 'failed':
         return 'destructive';
