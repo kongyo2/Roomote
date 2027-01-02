@@ -770,35 +770,40 @@ describe('createHarness', () => {
       R_EXPLORE_MODEL_FALLBACK_CHAIN: chainOf(MODEL_B, MODEL_C),
     };
 
-    it('tries each model once across respawns and starts over on the next turn', async () => {
-      const task = await createFallbackHarness({ runtimeEnv: codingEnv });
-      expect(task.start()).toMatchObject({
-        fallbackRole: 'coding',
-        activeModelId: MODEL_A,
-      });
-      expect(task.next('coding', MODEL_A)).toBe(MODEL_B);
+    it.each([TaskEventName.TaskCompleted, TaskEventName.TaskAborted])(
+      'tries each model once across respawns and starts over after %s',
+      async (endEvent) => {
+        const task = await createFallbackHarness({ runtimeEnv: codingEnv });
+        expect(task.start()).toMatchObject({
+          fallbackRole: 'coding',
+          activeModelId: MODEL_A,
+        });
+        expect(task.next('coding', MODEL_A)).toBe(MODEL_B);
 
-      await task.switchMain(MODEL_A, MODEL_B);
-      expect(task.start().activeModelId).toBe(MODEL_B);
-      expect(task.next('coding', MODEL_B)).toBe(MODEL_C);
+        await task.switchMain(MODEL_A, MODEL_B);
+        expect(task.start().activeModelId).toBe(MODEL_B);
+        expect(task.next('coding', MODEL_B)).toBe(MODEL_C);
 
-      await task.switchMain(MODEL_B, MODEL_C);
-      expect(task.next('coding', MODEL_C)).toBeNull();
-      expect(task.logger.warn).toHaveBeenCalledWith(
-        expect.stringContaining(
-          `Models tried: ${MODEL_A}, ${MODEL_B}, ${MODEL_C}.`,
-        ),
-      );
-      expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([
-        MODEL_A,
-        MODEL_B,
-        MODEL_C,
-      ]);
+        await task.switchMain(MODEL_B, MODEL_C);
+        expect(task.next('coding', MODEL_C)).toBeNull();
+        expect(task.logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining(
+            `Models tried: ${MODEL_A}, ${MODEL_B}, ${MODEL_C}.`,
+          ),
+        );
+        expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([
+          MODEL_A,
+          MODEL_B,
+          MODEL_C,
+        ]);
 
-      task.endTurn(TaskEventName.TaskAborted);
-      expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([MODEL_C]);
-      expect(task.next('coding', MODEL_C)).toBe(MODEL_B);
-    });
+        task.endTurn(endEvent);
+        expect(task.start().getTriedModels('coding', MODEL_C)).toEqual([
+          MODEL_C,
+        ]);
+        expect(task.next('coding', MODEL_C)).toBe(MODEL_B);
+      },
+    );
 
     it('uses the single fallback variables and stops after them', async () => {
       const task = await createFallbackHarness({
@@ -835,6 +840,11 @@ describe('createHarness', () => {
 
       await task.switchMain('openai/review', MODEL_C);
       expect(task.next('codeReview', MODEL_C)).toBe(MODEL_B);
+
+      task.endTurn();
+      expect(task.start().getTriedModels('codeReview', MODEL_C)).toEqual([
+        MODEL_C,
+      ]);
     });
 
     it('does not pass a fallback role without fallbacks', async () => {
