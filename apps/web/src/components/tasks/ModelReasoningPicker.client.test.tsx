@@ -461,6 +461,21 @@ describe('ModelReasoningPicker', () => {
     expect(label).toHaveAttribute('data-transition-direction', 'down');
   });
 
+  it.each([
+    ['the selected option', 'provider/beta', 'Beta'],
+    ['the first option without a selection', '', 'Alpha'],
+  ])('makes only %s tabbable', (_case, initialModel, tabbable) => {
+    render(<Harness initialModel={initialModel} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
+
+    expect(
+      screen
+        .getAllByRole('option')
+        .filter((option) => option.tabIndex === 0)
+        .map((option) => option.textContent),
+    ).toEqual([tabbable]);
+  });
+
   it('supports list keyboard navigation and no-reasoning models', async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));

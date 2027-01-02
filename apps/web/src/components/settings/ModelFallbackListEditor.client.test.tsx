@@ -1,12 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 
+const mobileState = vi.hoisted(() => ({ current: false }));
+
 vi.mock('next/navigation', () => ({
   usePathname: () => '/settings/models',
 }));
 
 vi.mock('@/hooks/useIsMobile', () => ({
-  useIsMobile: () => false,
+  useIsMobile: () => mobileState.current,
 }));
 
 vi.mock('@/hooks/useUser', () => ({
@@ -46,11 +48,13 @@ function renderEditor(
 ) {
   const onChange = vi.fn();
   let settle = () => {};
+  let replaceEntries = (_entries: ModelFallbackEntry[]) => {};
 
   function Harness() {
     const [entries, setEntries] = useState(initialEntries);
     const [saving, setSaving] = useState(false);
     settle = () => act(() => setSaving(false));
+    replaceEntries = (next) => act(() => setEntries(next));
 
     return (
       <ModelFallbackListEditor
@@ -80,7 +84,12 @@ function renderEditor(
   }
 
   render(<Harness />);
-  return { onChange, settle: () => settle() };
+  return {
+    onChange,
+    settle: () => settle(),
+    /** Shows another stored list, like a refetch does. */
+    replaceEntries: (next: ModelFallbackEntry[]) => replaceEntries(next),
+  };
 }
 
 function button(name: string) {
@@ -93,6 +102,7 @@ function listedOptions() {
 
 describe('ModelFallbackListEditor', () => {
   beforeEach(() => {
+    mobileState.current = false;
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
@@ -120,6 +130,23 @@ describe('ModelFallbackListEditor', () => {
     expect(
       button('Coding model fallback 2 model and reasoning'),
     ).toHaveTextContent('Model B');
+  });
+
+  it('opens the add picker on its first model for the keyboard', () => {
+    const { onChange } = renderEditor([fallback('a')]);
+
+    fireEvent.click(button('Add Coding model fallback'));
+    const first = screen.getByRole('option', { name: 'Model B' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    const second = screen.getByRole('option', { name: 'Model C' });
+    expect(second).toHaveFocus();
+    fireEvent.click(second);
+
+    expect(onChange).toHaveBeenCalledExactlyOnceWith([
+      fallback('a'),
+      fallback('c', 'high'),
+    ]);
   });
 
   it('stores no reasoning level for a model without one', () => {
@@ -237,6 +264,37 @@ describe('ModelFallbackListEditor', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith([fallback('b', 'medium')]);
   });
 
+  it('drops an unsaved reasoning level when its row shows another model', () => {
+    const { onChange, replaceEntries } = renderEditor([
+      fallback('b', 'low'),
+      fallback('c', 'low'),
+    ]);
+
+    const trigger = button('Coding model fallback 1 model and reasoning');
+    fireEvent.click(trigger);
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Reasoning level' }), {
+      key: 'End',
+    });
+    expect(trigger).not.toHaveTextContent('Low');
+
+    replaceEntries([fallback('c', 'low')]);
+    expect(trigger).toHaveTextContent('Model CLow');
+    fireEvent.keyDown(document, { key: 'Enter' });
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('tells phone screen readers when a reasoning level is saved', () => {
+    mobileState.current = true;
+    renderEditor([fallback('a')]);
+
+    fireEvent.click(button('Coding model fallback 1 model and reasoning'));
+
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
+      /reasoning level is saved when you close this picker/,
+    );
+  });
+
   it('allows at most five entries', () => {
     renderEditor(['a', 'b', 'c', 'd', 'e'].map((letter) => fallback(letter)));
     expect(
@@ -296,6 +354,34 @@ describe('ModelFallbackListEditor', () => {
     fireEvent.click(button('Move Coding model fallback 2 up'));
     settle();
     expect(button('Move Coding model fallback 1 down')).toHaveFocus();
+  });
+
+  it('returns the focus after a replacement picker closes during the save', async () => {
+    const { settle } = renderEditor([fallback('a')], { holdSaves: true });
+
+    const trigger = button('Coding model fallback 1 model and reasoning');
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: 'Model B' }));
+    fireEvent.keyDown(document, { key: 'Enter' });
+    // The closed picker tries to focus its trigger in a timer.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+    expect(trigger).not.toHaveFocus();
+
+    settle();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('keeps the focus in a replacement picker that is still open', () => {
+    const { settle } = renderEditor([fallback('a')], { holdSaves: true });
+
+    const trigger = button('Coding model fallback 1 model and reasoning');
+    fireEvent.click(trigger);
+    const focusTrigger = vi.spyOn(trigger, 'focus');
+    fireEvent.click(screen.getByRole('option', { name: 'Model B' }));
+    settle();
+
+    expect(focusTrigger).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeVisible();
   });
 
   it('leaves the focus alone after a pointer click', () => {

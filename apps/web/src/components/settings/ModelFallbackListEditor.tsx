@@ -67,25 +67,27 @@ function FallbackRow({
   modelDefaultReasoningEffort: ReasoningEffort | null;
   defaultReasoningEffort: ReasoningEffort;
   disabled: boolean;
-  onEntryChange: (
-    entry: ModelFallbackEntry,
-    focusLabels: string[] | null,
-  ) => void;
+  onEntryChange: (entry: ModelFallbackEntry, focusLabels: string[]) => void;
   onMove: (direction: MoveDirection, event: MouseEvent) => void;
   onRemove: (event: MouseEvent) => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   // Every save disables the picker, which would cut a drag of the reasoning
   // slider short. The level is therefore saved once, when the picker closes.
-  const [draftReasoningEffort, setDraftReasoningEffort] =
-    useState<ReasoningEffort | null>(null);
+  // A refetch can put another model in this row, which must not get the level.
+  const [draft, setDraft] = useState<ModelFallbackEntry | null>(null);
+  const draftReasoningEffort =
+    draft?.modelId === entry.modelId ? draft.reasoningEffort : null;
   const reasoningEffort = draftReasoningEffort ?? entry.reasoningEffort;
 
   const handleOpenChange = (open: boolean) => {
     setPickerOpen(open);
-    if (open || draftReasoningEffort === null) return;
-    setDraftReasoningEffort(null);
-    if (draftReasoningEffort !== entry.reasoningEffort) {
+    if (open) return;
+    setDraft(null);
+    if (
+      draftReasoningEffort !== null &&
+      draftReasoningEffort !== entry.reasoningEffort
+    ) {
       onEntryChange({ ...entry, reasoningEffort: draftReasoningEffort }, [
         getPickerLabel(roleLabel, index),
       ]);
@@ -121,19 +123,21 @@ function FallbackRow({
           model={entry.modelId}
           onModelChange={() => {}}
           onModelSelectionChange={(selection) => {
-            setDraftReasoningEffort(null);
-            // The picker stays open, so focus stays inside it.
+            setDraft(null);
             onEntryChange(
               {
                 modelId: selection.model,
                 reasoningEffort: selection.reasoningEffort,
               },
-              null,
+              [getPickerLabel(roleLabel, index)],
             );
           }}
           reasoningEffort={reasoningEffort}
           defaultReasoningEffort={defaultReasoningEffort}
-          onReasoningEffortChange={setDraftReasoningEffort}
+          onReasoningEffortChange={(effort) =>
+            setDraft({ modelId: entry.modelId, reasoningEffort: effort })
+          }
+          drawerDescription="A model change applies immediately. The reasoning level is saved when you close this picker. Swipe down or tap outside to dismiss."
           disabled={disabled}
         />
         <div className="-ml-2 flex shrink-0 items-center sm:ml-0">
@@ -226,12 +230,13 @@ export function ModelFallbackListEditor({
     const { activeElement, body } = document;
     if (activeElement !== body && !root.contains(activeElement)) return;
     const buttons = [...root.querySelectorAll('button:enabled')];
-    labels
+    const target = labels
       .map((label) =>
         buttons.find((button) => button.getAttribute('aria-label') === label),
       )
-      .find((button) => button instanceof HTMLElement)
-      ?.focus();
+      .find((button) => button instanceof HTMLElement);
+    // An open picker keeps the focus and returns it to its trigger on closing.
+    if (target?.getAttribute('aria-expanded') !== 'true') target?.focus();
   }, [disabled]);
 
   const save = (next: ModelFallbackEntry[], focusLabels: string[] | null) => {

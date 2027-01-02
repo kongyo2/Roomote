@@ -468,6 +468,9 @@ function PickerContent({
     reasoningDisabled,
   ]);
 
+  // Without a selected option, the first one keeps the list reachable by keyboard.
+  const tabbableOption = options.find(({ id }) => id === model) ?? options[0];
+
   const renderModelOption = (option: ModelReasoningPickerModel) => {
     const selected = option.id === model;
     return (
@@ -477,7 +480,7 @@ function PickerContent({
         type="button"
         role="option"
         aria-selected={selected}
-        tabIndex={selected ? 0 : -1}
+        tabIndex={option === tabbableOption ? 0 : -1}
         disabled={disabled || modelDisabled}
         className={cn(
           'flex h-10 w-full cursor-pointer items-center rounded-md px-3 text-left text-sm transition-colors motion-reduce:transition-none',
@@ -656,12 +659,15 @@ function PickerContent({
 export function ModelReasoningPicker({
   trigger,
   tooltip,
+  drawerDescription = 'Changes apply immediately. Swipe down or tap outside to dismiss.',
   open,
   onOpenChange,
   ...contentProps
 }: React.ComponentProps<typeof PickerContent> & {
   trigger: ReactNode;
   tooltip?: string;
+  /** Tells screen readers on phones when changes apply. */
+  drawerDescription?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -709,7 +715,7 @@ export function ModelReasoningPicker({
               Choose model and reasoning
             </DrawerTitle>
             <DrawerDescription className="sr-only">
-              Changes apply immediately. Swipe down or tap outside to dismiss.
+              {drawerDescription}
             </DrawerDescription>
             <PickerContent
               {...contentProps}
