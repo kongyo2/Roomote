@@ -304,7 +304,7 @@ export function Environments() {
                                   )}
                                 </Button>
                               </PopoverTrigger>
-                              <PopoverContent className="w-64">
+                              <PopoverContent align="end" className="w-64">
                                 <p className="mb-2 text-sm font-medium">
                                   Delete environment?
                                 </p>
