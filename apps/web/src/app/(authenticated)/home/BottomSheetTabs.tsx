@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MouseEvent,
 } from 'react';
 import { useQuery } from '@tanstack/react-query';
 
@@ -28,6 +29,8 @@ export function BottomSheetTabs({ onExpandedChange }: BottomSheetTabsProps) {
   const [renderedTab, setRenderedTab] = useState<HomeTab | null>(null);
   const [panelHeight, setPanelHeight] = useState(0);
   const contentRef = useRef<HTMLDivElement>(null);
+  const recentTabRef = useRef<HTMLButtonElement>(null);
+  const pullRequestsTabRef = useRef<HTMLButtonElement>(null);
   const pullRequestsQuery = useQuery(
     trpc.tasks.recentPullRequests.queryOptions(),
   );
@@ -38,6 +41,18 @@ export function BottomSheetTabs({ onExpandedChange }: BottomSheetTabsProps) {
     setActiveTab(null);
     setPanelHeight(0);
   }, []);
+
+  const onCloseClick = (event: MouseEvent<HTMLButtonElement>) => {
+    // The button is disabled once the sheet is closed and would drop the
+    // keyboard focus. A click from the keyboard has no click count.
+    if (event.detail === 0) {
+      const openTabRef =
+        activeTab === 'recent' ? recentTabRef : pullRequestsTabRef;
+      openTabRef.current?.focus();
+    }
+
+    closeSheet();
+  };
 
   const onTabClick = useCallback(
     (tab: HomeTab) => {
@@ -117,6 +132,7 @@ export function BottomSheetTabs({ onExpandedChange }: BottomSheetTabsProps) {
         <div className="flex divide-x divide-border items-center text-sm font-medium transition-all bg-card">
           <BasicTooltip content="Opt/Alt + T">
             <button
+              ref={recentTabRef}
               type="button"
               onClick={() => onTabClick('recent')}
               className={cn(
@@ -132,6 +148,7 @@ export function BottomSheetTabs({ onExpandedChange }: BottomSheetTabsProps) {
 
           <BasicTooltip content="Opt/Alt + P">
             <button
+              ref={pullRequestsTabRef}
               type="button"
               onClick={() => onTabClick('pullRequests')}
               className={cn(
@@ -151,7 +168,7 @@ export function BottomSheetTabs({ onExpandedChange }: BottomSheetTabsProps) {
           <div className="ml-auto flex min-w-0 items-center">
             <button
               type="button"
-              onClick={closeSheet}
+              onClick={onCloseClick}
               disabled={!isExpanded}
               aria-label="Close bottom sheet"
               className={cn(
