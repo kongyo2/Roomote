@@ -178,9 +178,12 @@ are healthy. It replaces the application images, the Compose file, the Caddyfile
 and the `roomote` command.
 
 If a step fails, the script puts the old files back and starts the old release
-again. Let it finish; this can take ten minutes. If the script or the server was
-stopped in the middle, run the same command again: it finds the unfinished switch
-and offers to restore the old release before it does anything else.
+again. Let it finish; this can take ten minutes. When the new release did not
+start, its last log lines are kept in
+`/opt/roomote/backups/switch-<time>/failed-release.log`. If the script or the
+server was stopped in the middle, run the same command again: it finds the
+unfinished switch and offers to restore the old release before it does anything
+else.
 
 To test a particular build, add `-s -- --version develop-<sha8>` after
 `sudo bash`. `-s -- --help` lists all options.

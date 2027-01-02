@@ -390,6 +390,16 @@ finish() {
   rm -rf "$stage"
   if [ "$status" -ne 0 ] && [ -n "$saved" ]; then
     warn 'The switch failed.'
+    # Restoring replaces the containers of a target that did not start, and
+    # their logs, which are all that tells why, would be gone.
+    if [ "$(read_env_value ROOMOTE_VERSION)" = "$version" ]; then
+      if (umask 077 && timeout 60 docker compose --env-file "$env_file" -f "$compose_file" \
+        logs --no-color --tail 200 >"$saved/failed-release.log" 2>&1); then
+        warn "The last log lines of $version are in $saved/failed-release.log"
+      else
+        rm -f "$saved/failed-release.log" # incomplete, perhaps on a full disk
+      fi
+    fi
     if recover "$saved"; then
       warn "$old_repo $old_version is running again. No data was lost; the cause is shown above."
     else
@@ -515,7 +525,8 @@ volume_mb() { # <service> <container path>
   echo "$size"
 }
 free_mb() { df -Pk "$1" | awk 'NR == 2 { print int($4 / 1024) }'; }
-mount_of() { df -Pk "$1" | awk 'NR == 2 { print $NF }'; }
+# The device, not the mount point: Docker's directory is often a bind mount.
+disk_of() { df -Pk "$1" | awk 'NR == 2 { print $1 }'; }
 
 if [ "$skip_disk_check" = 'true' ]; then
   disk_line='not checked'
@@ -547,7 +558,7 @@ else
     die "could not measure the free space of $docker_root and $root/backups; check it yourself and pass --skip-disk-check"
   disk_line="images need about $images_mb MB ($free_docker MB free)${other_images:+, not counting$other_images}, backup about $backup_mb MB ($free_backup MB free)"
   need_docker="$images_mb" need_backup="$backup_mb"
-  if [ "$(mount_of "$docker_root")" = "$(mount_of "$root/backups")" ]; then
+  if [ "$(disk_of "$docker_root")" = "$(disk_of "$root/backups")" ]; then
     need_docker=$((images_mb + backup_mb)) need_backup="$need_docker"
     disk_line="$disk_line, on the same disk"
   fi

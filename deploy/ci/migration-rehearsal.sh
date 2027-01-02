@@ -70,7 +70,7 @@ finish() {
     ls -la "$root" "$root/backups" >&2
     compose ps --all >&2
     compose logs --no-color --tail 80 >&2
-    tail -n 40 "$root"/backups/switch-*/recovery.log >&2
+    tail -n 40 "$root"/backups/switch-*/{recovery,failed-release}.log >&2
     printf '::endgroup::\n' >&2
   fi
   [ -z "$site_pid" ] || kill "$site_pid"

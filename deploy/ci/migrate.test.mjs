@@ -152,6 +152,7 @@ case "$*" in
       "$NODE" -e "$SIGNAL_SCRIPT" "$(cat "$PID_FILE")" "$SIGNAL_START" || exit
     fi
     if [ -n "\${FAIL_UP:-}" ] && grep -q '^IMAGE_NAMESPACE=kongyo2' "$env"; then exit 1; fi ;;
+  *' logs '*) echo "web-1 | logs of $(sed -n 's/^ROOMOTE_VERSION=//p' "$env")" ;;
   *'config --images')
     for image in app \${OPTIONAL_IMAGES:-}; do
       echo "ghcr.io/\${IMAGE_NAMESPACE:-roocodeinc}/roomote-$image:\${ROOMOTE_VERSION:-${oldVersion}}"
@@ -172,9 +173,12 @@ esac
 `;
 
 const fakeDf = `#!/bin/sh
-free="\${FREE_MB:-90000}" mount=/
-case "$2" in "$DOCKER_ROOT") free="\${FREE_DOCKER_MB:-$free}"; mount="\${DOCKER_MOUNT:-/}" ;; esac
-echo header; echo "/dev/x 1 1 $((free * 1024)) 1% $mount"
+free="\${FREE_MB:-90000}" disk=/dev/x mount=/
+# A mount point of its own, which can still be a bind mount of the same disk.
+case "$2" in "$DOCKER_ROOT")
+  free="\${FREE_DOCKER_MB:-$free}" disk="\${DOCKER_DISK:-/dev/x}" mount="$2" ;;
+esac
+echo header; echo "$disk 1 1 $((free * 1024)) 1% $mount"
 `;
 
 function write(path, content, mode = 0o600) {
@@ -513,6 +517,29 @@ for (const [name, env, args] of [
   });
 }
 
+test('the logs of a target that did not start are kept', (t) => {
+  const host = createHost(t);
+  const savedLog = () => {
+    const saved = readdirSync(host.backups).find((entry) =>
+      entry.startsWith('switch-'),
+    );
+    return resolve(host.backups, saved, 'failed-release.log');
+  };
+  const failed = host.run(['--yes'], { FAIL_UP: '1' });
+  assert.match(failed.output, /last log lines .*failed-release\.log/);
+  assert.equal(
+    readFileSync(savedLog(), 'utf8'),
+    `web-1 | logs of ${forkVersion}\n`,
+  );
+  assert.equal(statSync(savedLog()).mode & 0o777, 0o600);
+
+  // A failed backup does not replace any container.
+  rmSync(host.backups, { recursive: true });
+  const early = host.run(['--yes'], { FAIL_DUMP: '1' });
+  assert.doesNotMatch(early.output, /failed-release/);
+  assert.equal(existsSync(savedLog()), false);
+});
+
 // Ctrl-C ends the tee of `migrate.sh 2>&1 | tee log` as well.
 for (const [name, terminal] of [
   ['with a terminal', true],
@@ -793,7 +820,7 @@ test('a second run does not interfere with a running one', (t) => {
 });
 
 const forkImages = `ghcr.io/kongyo2/roomote-app:${forkVersion} ghcr.io/kongyo2/roomote-worker:${forkVersion}`;
-const otherDisk = { DOCKER_MOUNT: '/data', MISSING_IMAGES: forkImages };
+const otherDisk = { DOCKER_DISK: '/dev/y', MISSING_IMAGES: forkImages };
 for (const [name, args, env, message] of [
   [
     'failed image download',
