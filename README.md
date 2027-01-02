@@ -37,8 +37,6 @@ printf 'R_PUBLIC_URL=https://your-public-domain.example\n' >> .env.local
 pnpm dev
 ```
 
-[AGENTS.md](AGENTS.md) has the checks and the rules for changes.
-
 ## License
 
 [Apache License 2.0](LICENSE), with attribution in [NOTICE](NOTICE). The license
