@@ -108,7 +108,8 @@ function hasSynchronizedSourceControl(
   );
 }
 
-async function assertSetupStarterWorkReady(
+/** Throws unless a repository is synchronized and the requested parts are ready. */
+export async function assertSetupStarterWorkReady(
   auth: UserAuthSuccess,
   options: { requireStarterSelection?: boolean; requireCompute?: boolean } = {},
 ): Promise<void> {

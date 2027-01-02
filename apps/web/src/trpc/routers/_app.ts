@@ -388,6 +388,7 @@ import {
   getSetupStatusCommand,
 } from '../commands/setup';
 import { completeSetupWithStarterTasksCommand } from '../commands/setup/starter-tasks';
+import { startManualStarterTasksCommand } from '../commands/setup/manual-starter-tasks';
 import {
   getOrCreateSetupSessionCommand,
   getSetupSessionStatusCommand,
@@ -3080,6 +3081,20 @@ export const appRouter = createRouter({
     continueGuided: protectedProcedure.mutation(({ ctx: { auth } }) =>
       continueGuidedSetupCommand(auth),
     ),
+
+    startStarterTasks: protectedProcedure
+      .input(
+        z.object({
+          requestId: z.guid(),
+          taskIds: z
+            .array(z.enum(SETUP_STARTER_TASK_IDS))
+            .min(1)
+            .max(SETUP_STARTER_TASK_IDS.length),
+        }),
+      )
+      .mutation(({ ctx: { auth }, input }) =>
+        startManualStarterTasksCommand(auth, input),
+      ),
 
     sessionStatus: protectedProcedure.query(({ ctx: { auth } }) =>
       getSetupSessionStatusCommand(auth),
