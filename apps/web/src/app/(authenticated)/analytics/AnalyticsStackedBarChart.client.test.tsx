@@ -427,7 +427,7 @@ describe('AnalyticsStackedBarChart', () => {
       'var(--color-chart-4)',
       'var(--color-chart-5)',
       'var(--color-chart-7)',
-      'var(--color-chart-1)',
+      'color-mix(in oklab, var(--color-chart-1), var(--color-foreground) 45%)',
     ]);
   });
 
