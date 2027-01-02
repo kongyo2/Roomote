@@ -91,7 +91,6 @@ export function createFastAgentSlackSessionActivity({
       settlement = (async () => {
         if (disposed) return;
         if (!processingUpdate) {
-          // Create the session during settlement; late titles must not reset a newer turn's status.
           const response = await slack.setAgentSessionStatus({
             channel,
             threadTs,

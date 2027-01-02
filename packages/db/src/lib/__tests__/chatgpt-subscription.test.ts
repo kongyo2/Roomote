@@ -317,7 +317,6 @@ describe('getFreshChatGptAccessToken', () => {
     expect(result!.access).toBe('at-new');
     expect(result!.refresh).toBe('rt-new');
     expect(fetchImpl).toHaveBeenCalled();
-    // The persisted record was updated inside the transaction.
     expect(chain.insert).toHaveBeenCalled();
     const persisted = JSON.parse(
       chain.insert.mock.results[0]!.value.values.mock.calls[0]![0].value,
@@ -487,7 +486,6 @@ describe('classifyDeviceAuthRefusal', () => {
       status: 'failed',
       reason: 'blocked',
     });
-    // No usable code: stay pending, bounded by the caller's expiry deadline.
     expect(classifyDeviceAuthRefusal(undefined)).toEqual({ status: 'pending' });
   });
 
@@ -615,7 +613,6 @@ describe('pollChatGptDeviceAuth', () => {
       });
     const { pollChatGptDeviceAuth } = await import('../chatgpt-subscription');
 
-    // Avoid persisting to a real DB: pass an executor whose save is a no-op.
     const executor = {
       select: vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({

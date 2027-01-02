@@ -103,7 +103,6 @@ it('refreshes global skills after create, edit and delete in the same store with
     source: 'instance',
   });
 
-  // A different active member can load by ID without first listing the skill.
   const otherStore = storeFor(otherMember.id);
   await expect(otherStore.read(id)).resolves.toMatchObject({
     content: renderManualSkillMarkdown(skill),
@@ -126,7 +125,6 @@ it('refreshes global skills after create, edit and delete in the same store with
     .update(instanceSkills)
     .set(edited)
     .where(eq(instanceSkills.id, skillId));
-  // Read before relisting to prove loading does not reuse the old document.
   await expect(store.read(id)).resolves.toMatchObject({
     id,
     name: edited.name,

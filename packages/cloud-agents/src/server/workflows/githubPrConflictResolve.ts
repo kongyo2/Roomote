@@ -20,8 +20,6 @@ export function githubPrConflictResolve({
   const {
     payload: { repo, prNumber, prTitle, prUrl, headRef, baseRef },
   } = taskSpec;
-  // The payload kind stays GithubPrConflictResolve for every provider; the
-  // stamped payload provider decides which surface the task reports under.
   const provider = resolveSourceControlProviderFromPayload(taskSpec.payload);
   const delimiter = getSkillCommandDelimiter(taskSpec.harness);
   const description = buildStructuredTaskRequest({

@@ -24,28 +24,12 @@ export {
 } from '@roomote/cloud-agents/server';
 
 const LOG_PREFIX = '[SessionWakeups]';
-/**
- * The recovery sweep re-adds delayed hints for rows due within this window,
- * so a hint lost to a Redis restart shortly before its time still fires on
- * time rather than one sweep late.
- */
 export const SESSION_WAKEUP_RECOVERY_LOOKAHEAD_MS = 2 * 60_000;
 
 export type FireSessionWakeupResult =
   | { outcome: 'fired'; eventId: string; nextRunAt: Date | null }
   | { outcome: 'skipped'; reason: string };
 
-/**
- * Fire one occurrence of a wakeup: admit the platform event into the
- * conversation's durable inbox, then claim the occurrence on the row and
- * schedule the next one.
- *
- * The event is admitted before the claim. Its key derives from the wakeup id
- * and run number, so a crash between the two steps leaves a pending event
- * and an unadvanced row; the recovery sweep re-fires, the duplicate
- * admission is a no-op on its key, and the claim then succeeds. The reverse
- * order could lose an occurrence.
- */
 export async function fireSessionWakeup(
   job: SessionWakeupFireJob,
 ): Promise<FireSessionWakeupResult> {
@@ -75,8 +59,6 @@ export async function fireSessionWakeup(
     id: row.conversationId,
   });
   if (!record) {
-    // Claim first so the row does not fire again every sweep, then count
-    // the failure so a conversation that stays missing retires the wakeup.
     await claimSessionWakeupFire({
       id: row.id,
       expectedNextRunAt: row.nextRunAt,
@@ -159,12 +141,6 @@ export async function fireSessionWakeup(
   return { outcome: 'fired', eventId: event.eventId, nextRunAt };
 }
 
-/**
- * Recreate delayed hints for active rows that are due or nearly due. Runs on
- * the queue's recovery schedule and at worker start so Redis restarts and
- * lost jobs cannot strand a wakeup; the compare-and-set claim keeps a
- * duplicate hint harmless.
- */
 export async function recoverPendingSessionWakeups(
   now = new Date(),
 ): Promise<number> {

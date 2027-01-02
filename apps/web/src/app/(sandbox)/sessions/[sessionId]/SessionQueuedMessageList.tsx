@@ -15,16 +15,11 @@ import { cn } from '@/lib/utils';
 export type SessionQueuedMessage = {
   id: string;
   clientMessageId: string;
-  /** Sender; only they may delete the message while it waits. */
   userId?: string;
   text: string;
   images?: string[];
 };
 
-/**
- * `withdrawn` once the message has left the queue; `not_queued` when the
- * agent already has it, so it can no longer be deleted.
- */
 export type SessionQueuedMessageDeleteOutcome = 'withdrawn' | 'not_queued';
 export type SessionQueuedMessageSteerOutcome =
   | 'steered'
@@ -34,13 +29,10 @@ export type SessionQueuedMessageSteerOutcome =
 
 type SessionQueuedMessageListProps = {
   queuedMessages: SessionQueuedMessage[];
-  /** The viewer; the delete control is enabled on their own messages. */
   currentUserId?: string | null;
-  /** Omitted for viewers who cannot act on the Session. */
   onDelete?: (
     message: SessionQueuedMessage,
   ) => Promise<SessionQueuedMessageDeleteOutcome>;
-  /** Force the oldest queued message through by interrupting active work. */
   onSteer?: (
     message: SessionQueuedMessage,
   ) => Promise<SessionQueuedMessageSteerOutcome>;
@@ -183,8 +175,6 @@ export function SessionQueuedMessageList({
       className={cn('border-b border-border/50', className)}
     >
       {queuedMessages.map((message, index) => (
-        // The client id survives the optimistic entry being replaced by the
-        // server's row, so a pending delete keeps its state.
         <QueuedMessageRow
           key={message.clientMessageId}
           message={message}

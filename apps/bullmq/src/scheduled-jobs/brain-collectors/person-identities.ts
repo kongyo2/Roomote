@@ -35,10 +35,6 @@ import {
 } from './identity';
 import { formatUtcDay } from './shared';
 
-/**
- * Active records in ascending userId order — the single tie-break rule for
- * which record owns an email or alias when several share one.
- */
 function activeIdentityRecordsByUserId(
   records: PersonIdentityRecord[],
 ): PersonIdentityRecord[] {
@@ -161,8 +157,6 @@ export function buildPersonIdentityLookup(
       effectiveDate: record.createdAt,
     };
 
-    // Email is an internal linking hint for meeting attendees, not Brain page
-    // content. It never leaves this process through the person-card projection.
     for (const alias of [...personIdentityAliases(record), record.email]) {
       const normalized = normalizeIdentityAlias(alias);
       if (normalized && !lookup.has(normalized)) {
@@ -299,9 +293,6 @@ export async function loadPersonIdentityRecords(): Promise<
     });
   }
 
-  // Link Notion identities from the durable directory snapshot, never the
-  // live Notion API: person-identity sync must not depend on Notion
-  // availability, and links may only change when a directory refresh lands.
   return linkNotionUsersToPersonIdentities(
     [...byUserId.values()],
     notionDirectoryRows
@@ -389,11 +380,6 @@ function personIdentityProjectionHash(records: PersonIdentityRecord[]): string {
   return createHash('sha256').update(JSON.stringify(projection)).digest('hex');
 }
 
-/**
- * One sweep slice over a stable id ordering. Sorting and cursor filtering use
- * the same code-unit comparison so a persisted cursor can never skip ids the
- * two orderings disagree on (localeCompare and `>` diverge on case-mixed ids).
- */
 export function selectSweepSlice<T>(input: {
   items: T[];
   idOf: (item: T) => string;

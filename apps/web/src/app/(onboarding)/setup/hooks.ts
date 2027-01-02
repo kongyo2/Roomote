@@ -67,11 +67,6 @@ function hasBootstrapProgress(status: {
 export function useSetupFlow(
   options: {
     enabled?: boolean;
-    // False while the caller is about to leave /setup (for example the
-    // completed-deployment redirect Home) or does not know yet what to show.
-    // The flow then never rewrites the setup URL, so it cannot supersede that
-    // navigation. It also leaves the URL alone once inference is usable,
-    // because its steps are over then.
     syncUrl?: boolean;
   } = {},
 ) {

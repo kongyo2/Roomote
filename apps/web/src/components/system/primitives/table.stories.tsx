@@ -26,7 +26,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic table
 export const Basic: Story = {
   render: () => (
     <Table>
@@ -62,7 +61,6 @@ export const Basic: Story = {
   ),
 };
 
-// With caption
 export const WithCaption: Story = {
   render: () => (
     <Table>
@@ -93,7 +91,6 @@ export const WithCaption: Story = {
   ),
 };
 
-// With footer
 export const WithFooter: Story = {
   render: () => (
     <Table>
@@ -135,7 +132,6 @@ export const WithFooter: Story = {
   ),
 };
 
-// Striped rows
 export const StripedRows: Story = {
   render: () => (
     <Table>
@@ -195,7 +191,6 @@ export const StripedRows: Story = {
   ),
 };
 
-// Different cell types
 export const DifferentCellTypes: Story = {
   render: () => (
     <Table>
@@ -314,7 +309,6 @@ export const DifferentCellTypes: Story = {
   ),
 };
 
-// Sortable columns
 export const SortableColumns: Story = {
   render: function SortableTable() {
     const [sortField, setSortField] = useState<string | null>(null);
@@ -480,7 +474,6 @@ export const SortableColumns: Story = {
   },
 };
 
-// Responsive table (horizontal scroll)
 export const ResponsiveTable: Story = {
   render: () => (
     <div className="w-full">
@@ -566,7 +559,6 @@ export const ResponsiveTable: Story = {
   ),
 };
 
-// Selected rows
 export const SelectableRows: Story = {
   render: function SelectableTable() {
     const [selectedRows, setSelectedRows] = useState<number[]>([]);
@@ -654,7 +646,6 @@ export const SelectableRows: Story = {
   },
 };
 
-// Empty state
 export const EmptyState: Story = {
   render: () => (
     <Table>

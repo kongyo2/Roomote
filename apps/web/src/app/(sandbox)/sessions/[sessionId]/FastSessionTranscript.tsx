@@ -129,8 +129,6 @@ import {
 } from '../../task/[taskId]/hooks/services/acp-protocol-service';
 import type { AcpUiMessage } from '../../task/[taskId]/types';
 
-/** Rows arriving over the SSE stream have `createdAt` serialized to a string;
- * the transcript only sorts on ts/turnSeq/id, so both shapes are accepted. */
 type TranscriptMessage = Omit<FastSessionMessage, 'createdAt'> & {
   createdAt: Date | string;
 };
@@ -154,7 +152,6 @@ function getTranscriptMessageText(message: TranscriptMessage) {
     : text;
 }
 
-/** A completed `prepare_integration_key` call: the agent just asked the owner for a key. */
 function isIntegrationKeyRequest(message: TranscriptMessage) {
   if (message.eventType !== ACP_ENVELOPE_EVENT_TYPES.ToolResult) return false;
   const payload = message.payload as {
@@ -167,11 +164,6 @@ function isIntegrationKeyRequest(message: TranscriptMessage) {
   );
 }
 
-/**
- * The approval a key request created, read from the tool's JSON output. The
- * native tool persists `{ pending, sessionUrl }` as is; a `{ success, result }`
- * wrapper is accepted too. Null when the output is missing or another shape.
- */
 function integrationKeyRequestPendingRef(message: TranscriptMessage) {
   const output = (message.payload as { output?: unknown } | null)?.output;
   if (typeof output !== 'string') return null;
@@ -326,7 +318,6 @@ function isVisibleResponseActivity(message: TranscriptMessage) {
   return (
     message.role !== 'user' &&
     message.metadata?.visibleInTranscript !== false &&
-    // Both of these say that the answer is still to come.
     message.metadata?.inferenceRetryActive !== true &&
     !getModelFallbackNoticeFromMessageData(message.metadata)
   );
@@ -340,8 +331,6 @@ export function pendingResponseReducer(
     return { ...state, pendingAfter: null, optimisticRollback: null };
   }
   if (action.type === 'turnPending') {
-    // A turn nobody typed has no visible row, so only the server knows that
-    // the newest row on the page is older than the turn.
     if (
       state.pendingAfter !== null ||
       (state.latestVisibleResponse !== null &&
@@ -426,8 +415,6 @@ export function pendingResponseReducer(
     optimisticRollback: null,
   };
 }
-
-/** Query param that opens a session straight into a voice conversation. */
 
 function RunningTasksMessage({
   count,
@@ -660,7 +647,6 @@ export function FastSessionTranscript({
   initialQueuedMessages?: FastSessionQueuedMessage[];
   initialMessagesCursor?: FastSessionMessageCursor | null;
   initialStreamCursor?: number | null;
-  /** When the turn still running or waiting to retry was admitted, if any. */
   initialPendingTurnSince?: number | null;
   canReply?: boolean;
   initialTitle?: string | null;
@@ -677,11 +663,6 @@ export function FastSessionTranscript({
   titleSessionId?: string;
   secretSessionId?: string;
   sessionGoal?: SessionGoal | null;
-  /**
-   * Begin a voice conversation as soon as the page loads: set when the
-   * session was opened from a voice utterance in the new-session composer,
-   * so the first reply is spoken rather than read.
-   */
   autoStartVoice?: boolean;
 }) {
   const trpc = useTRPC();
@@ -758,8 +739,6 @@ export function FastSessionTranscript({
   const [localQueuedMessages, setLocalQueuedMessages] = useState<
     FastSessionQueuedMessage[]
   >([]);
-  // Withdrawn follow-ups never return, so a queue snapshot polled before the
-  // withdrawal cannot bring one back.
   const [withdrawnClientMessageIds, setWithdrawnClientMessageIds] = useState<
     ReadonlySet<string>
   >(() => new Set());
@@ -860,8 +839,6 @@ export function FastSessionTranscript({
     const source = new EventSource(streamUrl);
     const onOpen = () => {
       hasReceivedInitialSessionStateRef.current = false;
-      // Chunks missed while disconnected cannot be recovered; the persisted
-      // row fills the gap.
       clearStreamMessages();
     };
     const onMessages = (event: MessageEvent) => {
@@ -879,17 +856,12 @@ export function FastSessionTranscript({
         const canonicalMessages = messages.filter(
           (message) => !previous.has(message.eventId),
         );
-        // The stream overlaps the server-rendered transcript on connect. A
-        // replayed lease can be stale, so only new output proves that the
-        // parent response should suppress hydrated nested-task activity.
         if (
           responding !== undefined &&
           (responding !== true || canonicalMessages.length > 0)
         ) {
           setConversationResponding(responding);
         }
-        // A turn can keep running long after the session moved to a fallback
-        // model, so the picker follows the notice, not the end of the turn.
         if (
           canonicalMessages.some(
             (message) =>
@@ -965,7 +937,6 @@ export function FastSessionTranscript({
             });
           });
         }
-        // A persisted reply row supersedes the live text streamed for it.
         const persistedStreamIds = new Set(
           messages
             .filter((message) => message.role === 'assistant')
@@ -1036,8 +1007,6 @@ export function FastSessionTranscript({
           !hasReceivedInitialSessionStateRef.current;
         hasReceivedInitialSessionStateRef.current = true;
         const pendingTurnSince = update.pendingTurnSince ?? null;
-        // The lease the page connects to can be stale, so it counts only with
-        // a turn that is known to be pending.
         if (
           update.conversationResponding !== undefined &&
           (!isInitialSessionState ||
@@ -1056,7 +1025,6 @@ export function FastSessionTranscript({
           });
         }
         if (update.conversationResponding === false) {
-          // The turn is over: any text no reply delivered is withdrawn.
           dispatchPendingResponse({ type: 'settled' });
           clearStreamMessages();
         }
@@ -1064,8 +1032,6 @@ export function FastSessionTranscript({
         // Ignore malformed frames.
       }
     };
-    // Live reply text arrives as the same `assistant_message_chunk` events
-    // the task runtime streams, reassembled by the same protocol service.
     const onChunk = (event: MessageEvent) => {
       try {
         const { event: chunk } = JSON.parse(event.data) as {
@@ -1086,8 +1052,6 @@ export function FastSessionTranscript({
         if (
           !current.some((message) => message.id === `assistant:${chunk.id}`)
         ) {
-          // A new reply begins: the previous one is complete and only waits
-          // for its persisted row.
           const sessionId = chunk.metadata?.sessionId;
           const finalized = service.finalizeActiveStreams(
             current,
@@ -1209,9 +1173,6 @@ export function FastSessionTranscript({
     );
   }, [serverMessages, optimisticMessages]);
 
-  // Persisted user/assistant history only, matching the server's suggestion
-  // cache: optimistic sends must not advance the suggestion query key, and
-  // only a completed agent turn (a new assistant message) regenerates.
   const suggestionHistory = useMemo(() => {
     let messageCount = 0;
     let assistantCount = 0;
@@ -1382,8 +1343,6 @@ export function FastSessionTranscript({
       }
 
       let uiMessage = toAcpUiMessage({
-        // A reply keeps the id its streamed chunks rendered under, so the
-        // persisted row reconciles in place instead of remounting.
         id:
           message.role === 'assistant' &&
           message.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantMessage
@@ -1406,8 +1365,6 @@ export function FastSessionTranscript({
         userImageUrl: message.userImageUrl,
       });
 
-      // Keep the persisted source in the UI pipeline so it reconciles the
-      // streamed reply in place, but hide this internal voice delivery.
       if (
         message.role === 'assistant' &&
         message.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantMessage &&
@@ -1538,9 +1495,6 @@ export function FastSessionTranscript({
       }),
     [messages],
   );
-  // Words on the call show up as they are spoken, on both sides, and hand
-  // over to the persisted voice-turn row once it arrives. A delegated
-  // request hands over to the reply's optimistic row instead.
   const [liveVoiceTurns, setLiveVoiceTurns] = useState<{
     user: { text: string; eventId: string | null } | null;
     assistant: { text: string; eventId: string | null } | null;
@@ -1675,13 +1629,7 @@ export function FastSessionTranscript({
     isWorking: transcriptWorking && pendingInputRequestOrder !== null,
   });
 
-  // Every Fast turn started by the call, keyed by its turn id (the client
-  // message id), with the GPT-Live delegation it answers (null for a turn
-  // the voice did not delegate, such as a typed kickoff). Both streamed
-  // chunks and persisted rows carry the turn id, so each piece of a reply is
-  // attributed to exactly the delegation that asked for it.
   const voiceDelegationByTurnIdRef = useRef(new Map<string, string | null>());
-  // Fast turn id of each streamed reply, from the chunk envelope.
   const streamTurnIdsRef = useRef(new Map<string, string>());
   const sendReply = useCallback(
     async (
@@ -1744,8 +1692,6 @@ export function FastSessionTranscript({
           userImageUrl: currentUser?.imageUrl ?? null,
           createdAt: new Date(),
         };
-        // The reply carries no model: the session's stored choice applies,
-        // which the server may have changed since this page loaded.
         const result = await trpcClient.fastSessions.reply.mutate({
           sessionId,
           clientMessageId,
@@ -1847,9 +1793,6 @@ export function FastSessionTranscript({
           sessionId,
           clientMessageId: message.clientMessageId,
         });
-      // Either way the server no longer holds it as waiting, so this tab's
-      // optimistic copy stops standing in for it; the server snapshot and
-      // the transcript show whatever is left.
       setLocalQueuedMessages((current) =>
         current.filter(
           (queued) => queued.clientMessageId !== message.clientMessageId,
@@ -1915,25 +1858,17 @@ export function FastSessionTranscript({
     [sessionId, trpcClient],
   );
 
-  // --- Live voice conversation -------------------------------------------
-
   const voiceEnabled = useVoiceEnabled();
-  /** Assistant messages at or before this ts predate the conversation. */
   const voiceCutoffTsRef = useRef(0);
-  /** Persisted assistant messages already returned to the Live conversation. */
   const spokenSentenceCountsRef = useRef(new Map<string, number>());
   const pendingUtterancesRef = useRef<
     Array<{ text: string; delegationId: string | null }>
   >([]);
   const [utteranceQueueVersion, setUtteranceQueueVersion] = useState(0);
 
-  // Spoken requests between being queued and their reply mutation settling.
-  // Counted explicitly so spoken acknowledgements are never recorded in the
-  // gap between dequeue and the request actually being sent.
   const [voiceRequestsInFlight, setVoiceRequestsInFlight] = useState(0);
   const enqueueVoiceUtterance = useCallback(
     (text: string, delegationId: string | null) => {
-      // The reply's optimistic row takes over from the live speech bubble.
       setLiveVoiceTurns((current) => ({ ...current, user: null }));
       setVoiceRequestsInFlight((count) => count + 1);
       pendingUtterancesRef.current.push({ text, delegationId });
@@ -1945,9 +1880,6 @@ export function FastSessionTranscript({
   const recordVoiceTurnRef = useRef<
     (role: 'user' | 'assistant', text: string) => void
   >(() => undefined);
-  // GPT-Live acknowledges a request the moment it delegates, before the
-  // request itself has been cleaned up and sent. Spoken turns wait until no
-  // request is in flight so the acknowledgement lands after what it answers.
   const heldSpokenTurnsRef = useRef<string[]>([]);
   const requestInFlightRef = useRef(false);
   const liveVoice = useLiveVoice({
@@ -1976,9 +1908,6 @@ export function FastSessionTranscript({
     liveVoice.active,
   );
 
-  // Utterances queue rather than dropping when one lands while the previous
-  // reply is still in flight; the queue drains as each send settles. A model
-  // choice still being saved holds the queue too, so the request runs on it.
   useEffect(() => {
     if (isSending || isSavingModelSelection) {
       return;
@@ -2018,12 +1947,6 @@ export function FastSessionTranscript({
   const speakRef = useRef(liveVoice.speak);
   speakRef.current = liveVoice.speak;
 
-  // Fast's answers to spoken requests are written for the voice, not the
-  // screen: they go to GPT-Live as commentary, every completed sentence as
-  // soon as it exists while the reply streams, and the persisted row (same
-  // id as the stream) finishes the trailing sentence. Progress is tracked per
-  // message so nothing is read twice. GPT-Live reports them aloud and its
-  // words become the transcript's reply.
   useEffect(() => {
     if (!liveVoiceActive) {
       return;
@@ -2056,9 +1979,6 @@ export function FastSessionTranscript({
         }
       }
     }
-    // A streamed reply is commentary only when its turn was started by the
-    // call; that turn's delegation is known from the moment the request was
-    // sent, so no sentence is ever attributed to a later request.
     for (const message of streamMessages) {
       if (
         message.role !== 'assistant' ||
@@ -2085,7 +2005,6 @@ export function FastSessionTranscript({
       if (message.ts <= voiceCutoffTsRef.current) continue;
 
       const sentences = splitSpeakableSentences(toSpeakableText(message.text));
-      // While streaming, the last sentence may still be growing.
       const readyCount = message.partial
         ? Math.max(sentences.length - 1, 0)
         : sentences.length;
@@ -2100,12 +2019,8 @@ export function FastSessionTranscript({
     }
   }, [messages, streamMessages, liveVoiceActive]);
 
-  // The call is transcribed into the Session: what the person said when the
-  // voice answered directly, what the voice said, and where the call started
-  // and ended. Delegated requests are recorded by the Fast turn they start.
   const recordVoiceTurn = useCallback(
     (role: 'user' | 'assistant', text: string) => {
-      // The finished words stay on screen until their persisted row arrives.
       setLiveVoiceTurns((current) => ({
         ...current,
         [role]: { text, eventId: null },
@@ -2177,15 +2092,11 @@ export function FastSessionTranscript({
   }, [liveVoice.active, liveVoice.startedAt, recordVoiceCallEvent]);
 
   const handleVoiceToggle = useCallback(() => {
-    // Toggling while the handshake is still connecting cancels it.
     if (liveVoice.active || liveVoice.status === 'connecting') {
       liveVoice.stop();
       return;
     }
 
-    // Replies that predate the conversation stay silent. The cutoff comes
-    // from the transcript's own (server-assigned) timestamps rather than the
-    // browser clock, which may run ahead of the server.
     voiceCutoffTsRef.current = 0;
     for (const message of serverMessages.values()) {
       voiceCutoffTsRef.current = Math.max(voiceCutoffTsRef.current, message.ts);
@@ -2196,15 +2107,6 @@ export function FastSessionTranscript({
     void liveVoice.start();
   }, [liveVoice, serverMessages]);
 
-  // A session opened from a spoken prompt picks the conversation straight
-  // up: voice starts once the deployment confirms it is configured, with no
-  // cutoff so the reply to that first utterance is spoken. The flag is
-  // dropped from the URL so a reload does not restart the conversation.
-  //
-  // No "already started" ref guard here: React StrictMode (dev) mounts,
-  // unmounts, and remounts effects, and the simulated unmount runs the voice
-  // hook's cleanup, which stops the handshake. The effect must be able to
-  // start again on the remount, which its dependencies already ensure.
   const startLiveVoiceRef = useRef(liveVoice.start);
   startLiveVoiceRef.current = liveVoice.start;
 
@@ -2216,8 +2118,6 @@ export function FastSessionTranscript({
     voiceCutoffTsRef.current = 0;
     spokenSentenceCountsRef.current.clear();
     voiceDelegationByTurnIdRef.current.clear();
-    // The Session was opened for this call, so a kickoff already in it (text
-    // typed before the call) is the voice's turn too, with no delegation.
     for (const message of serverMessagesRef.current.values()) {
       if (message.role === 'user') {
         voiceDelegationByTurnIdRef.current.set(message.turnId, null);
@@ -2235,18 +2135,10 @@ export function FastSessionTranscript({
     }
   }, [autoStartVoice, voiceEnabled]);
 
-  // A structured input request replaces the composer (and with it the voice
-  // controls), so end the conversation rather than leaving the microphone
-  // open with no way to stop it.
   const liveVoiceConnecting = liveVoice.status === 'connecting';
   const stopLiveVoiceRef = useRef(liveVoice.stop);
   stopLiveVoiceRef.current = liveVoice.stop;
 
-  // The key request the conversation is still waiting on: the newest one with
-  // no human message after it. Once the owner replies without saving a key
-  // (or after saving one, since that posts a reply), the ask is over and the
-  // card goes away, even though the approval stays open in the dialog. A
-  // request that arrives while the owner is watching also opens the dialog.
   const openIntegrationKeyRequest = useMemo(() => {
     let latest: TranscriptMessage | null = null;
     let latestHumanMessage: TranscriptMessage | null = null;
@@ -2277,8 +2169,6 @@ export function FastSessionTranscript({
       pendingRef: integrationKeyRequestPendingRef(latest),
     };
   }, [messages]);
-  // The error a setup turn ended with, while it is still the latest thing the
-  // conversation said. Replying to it, including by retrying, resolves it.
   const failedSetupMessage = useMemo(() => {
     let latest: TranscriptMessage | null = null;
     for (const message of messages) {
@@ -2472,9 +2362,6 @@ export function FastSessionTranscript({
                   onClick={() =>
                     void sendReply(
                       { text: 'Try that setup step again.', files: [] },
-                      // The failed row's own id (a GUID, as the reply input
-                      // requires), so repeated attempts to send the same retry
-                      // are admitted once.
                       { clientMessageId: failedSetupMessage.id },
                     )
                   }

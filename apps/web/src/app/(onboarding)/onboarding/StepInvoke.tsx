@@ -46,8 +46,6 @@ export function StepInvoke({
   const completeOnboarding = useMutation(
     trpc.onboarding.complete.mutationOptions({
       onSuccess: async () => {
-        // Optimistically mark onboarding as completed in the cache so the
-        // authenticated layout doesn't redirect back to /onboarding.
         queryClient.setQueryData(trpc.onboarding.status.queryKey(), (old) =>
           old ? { ...old, onboardingCompletedAt: new Date() } : old,
         );
@@ -56,7 +54,6 @@ export function StepInvoke({
           queryKey: trpc.onboarding.status.queryKey(),
         });
 
-        // Remove cached query data so the home page loads fresh.
         queryClient.removeQueries({
           queryKey: trpc.github.installations.queryKey(),
         });

@@ -13,11 +13,6 @@ import { preserveToolConfigGuard } from '../../../workspace/tool-config-policy';
 
 import { timedStep } from '../logging';
 
-/**
- * The compute provider that launched this worker. Providers inject
- * COMPUTE_PROVIDER into the worker's process env at sandbox creation; it is
- * not part of the deployment or user-facing env vars.
- */
 export function resolveComputeProviderFromEnv(): ComputeProvider | undefined {
   const providerFromEnv =
     process.env.COMPUTE_PROVIDER ?? process.env.WORKER_TARGET;
@@ -48,8 +43,6 @@ export function createWorkspaceManager(
   const workspaceManager = new WorkspaceManager(
     workspaceRoot,
     envVars,
-    // If you want to expose verbose logging on development, use:
-    // process.env.APP_ENV === 'development',
     false,
     logger
       ? (label, fn) => timedStep(logger, `initializeRepositories: ${label}`, fn)
@@ -72,7 +65,6 @@ export function applyEnvironmentEnvVars(
         getDefinedEnvVars(envVars),
       ),
     );
-    // Environment env vars cannot widen what mise may load or install.
     preserveToolConfigGuard(envVars, guardedPaths);
   }
 

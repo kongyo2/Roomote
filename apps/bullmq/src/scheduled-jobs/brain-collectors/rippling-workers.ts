@@ -35,16 +35,6 @@ import {
 } from './person-identities';
 import { asObject, asString, parseDate } from './shared';
 
-/**
- * Rippling: authoritative employee directory
- * -------------------------------------------
- *
- * Rippling's V2 workers endpoint is cursor paginated but Worker Changes is a
- * separately entitled API product. Use complete, resumable snapshots here so
- * every installation gets correct lifecycle handling without assuming that
- * optional entitlement. Reconciliation starts only after the final page.
- */
-
 const RIPPLING_WORKERS_COLLECTOR_ID = BRAIN_COLLECTOR_IDS.ripplingWorkers;
 const RIPPLING_SNAPSHOT_STATE_ID = `${RIPPLING_WORKERS_COLLECTOR_ID}:snapshot`;
 const RIPPLING_WORKER_EXPANSIONS =

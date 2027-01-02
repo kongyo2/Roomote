@@ -22,16 +22,8 @@ import type {
 
 const LOG_PREFIX = '[pullRequestFactsEnrichment]';
 
-/**
- * Pull requests enriched per pass. Each costs one to three provider
- * requests; the pass runs on the hourly analytics sync, so this is the
- * steady-state ceiling on enrichment traffic and on how fast a backlog
- * drains (~1k PRs a day).
- */
 const ENRICHMENT_BUDGET_PER_PASS = 40;
-/** A failed read is not retried sooner than this. */
 const ENRICHMENT_RETRY_AFTER_MS = 6 * 60 * 60 * 1000;
-/** Paths stored per PR; the count and line totals stay exact regardless. */
 export const STORED_CHANGED_FILE_CAP = 40;
 
 function isRateLimitError(error: unknown): boolean {
@@ -54,12 +46,6 @@ type EnrichmentCandidate = {
   repository: RepositoryRow;
 };
 
-/**
- * Rows needing enrichment, merged PRs first (their file set is final and
- * they are what the Brain cites), then the most recently updated. A row is
- * due when it was never enriched or its remote update time moved past what
- * the enrichment reflects; a failed attempt holds it for a while.
- */
 async function selectEnrichmentCandidates(
   now: Date,
   limit: number,
@@ -91,11 +77,6 @@ async function selectEnrichmentCandidates(
             pullRequestFacts.updatedAtRemote,
           ),
         ),
-        // The hold applies to FAILED reads only. Gating on every attempt
-        // would park a row for six hours when its remote update time moved
-        // between candidate selection and the write, leaving
-        // enrichedForUpdatedAt stale and the change unseen until the hold
-        // expired.
         or(
           isNull(pullRequestFacts.enrichmentFailedAt),
           lt(pullRequestFacts.enrichmentFailedAt, retryBefore),
@@ -124,11 +105,6 @@ async function selectEnrichmentCandidates(
   }));
 }
 
-/**
- * Enrich a bounded batch of pull-request facts with files touched and
- * reviews. Bumps the row's local updatedAt so the Brain's PR-facts sync,
- * which walks that column, re-posts the page with the new sections.
- */
 export async function enrichPullRequestFacts(
   params: {
     now?: Date;
@@ -173,7 +149,6 @@ export async function enrichPullRequestFacts(
         }`,
       );
       if (isRateLimitError(error)) {
-        // The rest of the batch would only burn more of the same window.
         return {
           attempted: enriched + failed,
           enriched,
@@ -191,11 +166,6 @@ export async function enrichPullRequestFacts(
         changedFiles: enrichment.files
           .slice(0, STORED_CHANGED_FILE_CAP)
           .map((file) => file.path),
-        // How many files were READ, which is the truth available: when the
-        // provider listing was capped this is a lower bound, and
-        // `filesCapped` says so. Storing null here would let the page fall
-        // back to the stored path count and publish "40 files changed" for
-        // a 301-file PR.
         changedFileCount: enrichment.files.length,
         filesCapped: enrichment.filesTruncated,
         reviewsCapped: enrichment.reviewsTruncated,

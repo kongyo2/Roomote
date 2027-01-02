@@ -1,7 +1,3 @@
-/**
- * True when a tRPC call failed because the Slack reply-target procedure does
- * not exist on the API, which identifies the supported N-1 rollback target.
- */
 export function isMissingSlackReplyTargetProcedureError(
   error: unknown,
 ): boolean {
@@ -13,7 +9,6 @@ export function isMissingSlackReplyTargetProcedureError(
 
   return (
     data?.code === 'NOT_FOUND' ||
-    // Backstop for responses that lose the typed code after a proxy rewrite.
     /no .*procedure.* on path/i.test(error.message)
   );
 }

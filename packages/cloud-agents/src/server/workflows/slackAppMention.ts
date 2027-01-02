@@ -236,12 +236,6 @@ export function buildTeamsMessageInstructions(): string {
   return buildChatProviderMessageInstructions('teams');
 }
 
-/**
- * Email cadence differs deliberately from the chat providers: every reply
- * lands in someone's inbox and spends the deployment's daily send quota, so
- * the default is roughly two emails per task (an acknowledgement and the
- * result), batched updates, and no reactions or play-by-play.
- */
 export function buildAgentMailMessageInstructions(): string {
   return `
 <email_message_instructions>
@@ -298,10 +292,6 @@ function formatWorkspaceReadinessContext({
   return lines.join('\n');
 }
 
-/**
- * Generates a prompt for Slack app mentions using the StandardTask workflow
- * plus Slack-specific wrapping instructions.
- */
 export async function slackAppMention({
   taskSpec,
   repoFullNames,

@@ -189,18 +189,12 @@ function requireFastAgentActorUserId(
   return userId;
 }
 
-/** Deterministic uuid-shaped Slack client_msg_id so a retried delivery of the
- * same event posts with the same idempotency key instead of duplicating. */
 export function buildSlackClientMessageId(seed: string): string {
   return buildDeterministicMessageId(seed);
 }
 
 export class FastAgentParentEventDeliveryError extends Error {
-  /** True once the orchestrator's reply reached the chat; callers must not
-   * release their delivery claim in that case or a retry double-posts. */
   readonly replyPosted: boolean;
-  /** True when no retry can ever succeed (parent session or surface
-   * installation is gone); callers should stop retrying. */
   readonly permanent: boolean;
 
   constructor(
@@ -234,15 +228,12 @@ export type FastAgentParentEvent =
       automationId: string;
       automationName: string;
       launchClaimedAt?: string;
-      /** Original trigger time used to keep run recency monotonic at settlement. */
       occurrenceAt?: string;
       prompt: string;
       trigger: 'schedule' | 'manual' | 'webhook';
-      /** Saved criteria are immutable for this occurrence. */
       launchCriteria?: string | null;
       runWhen?: import('@roomote/types').CustomAutomationRunWhen | null;
       targetKind?: AutomationTarget['targetKind'];
-      /** Environment the automation was configured for; `all` for every repository. */
       preferredEnvironmentId?: string;
       rootMessageId?: string;
     }
@@ -250,7 +241,6 @@ export type FastAgentParentEvent =
       type: 'child_message';
       taskId: string;
       runId: number;
-      /** Trusted latest actor copied from task_runs when the report is queued. */
       actingUserId?: string;
       messageId: string;
       admittedAtMs?: number;
@@ -260,13 +250,10 @@ export type FastAgentParentEvent =
       charts?: DataVisualizationInput[];
     }
   | {
-      /** Condensed delegated-task activity; only produced while the
-       * `sessionTaskCommunicationTriage` experiment is on. */
       type: 'task_activity';
       taskId: string;
       runId: number;
       actingUserId?: string;
-      /** Latest `task_messages.ts` covered; the next digest starts after it. */
       throughTs: number;
       items: TaskActivityDigestItem[];
     }
@@ -286,10 +273,8 @@ export type FastAgentParentEvent =
       type: 'task_settled';
       taskId: string;
       runId: number;
-      /** Trusted latest actor copied from task_runs at settle time. */
       actingUserId?: string;
       customAutomationId?: string;
-      /** Task updates triage kept from the user, attached at delivery. */
       unsharedTaskUpdates?: string[];
       title?: string;
       status: string;
@@ -495,11 +480,6 @@ export function buildEventClientMessageSeed(
   }
 }
 
-/**
- * Events whose closeout is a custom automation's report: the run's own turn,
- * and the settle of a task that turn delegated. Both may carry launchable
- * suggestions.
- */
 function isFastAutomationReportEvent(
   event: FastAgentParentEvent,
 ): event is Extract<
@@ -523,7 +503,6 @@ function buildTelegramAutomationMessage(params: {
   return `<h3>${automationName}</h3>\n\n${params.message}`;
 }
 
-/** Groups a report's suggestion cards; unique per run occurrence. */
 function buildFastAutomationSuggestionEventId(
   event: Extract<
     FastAgentParentEvent,
@@ -611,7 +590,6 @@ async function loadFastAgentCommunicationParent<
   };
 }
 
-/** The custom automation a Fast conversation is running for, when known. */
 type FastAutomationLaunchContext = {
   automationId: string;
   automationName: string;
@@ -621,12 +599,6 @@ type FastAutomationLaunchContext = {
 const AUTOMATION_OCCURRENCE_ID_PATTERN =
   /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):/iu;
 
-/**
- * Custom automation conversations on Slack, Teams, Telegram, and Discord DMs
- * are keyed by the run occurrence, `<automationId>:<claimedAt>`. A Discord
- * channel run is keyed by its thread instead, so only the event can name
- * the automation there.
- */
 function parseCustomAutomationIdFromConversationId(
   conversationId: string,
 ): string | undefined {
@@ -683,7 +655,6 @@ async function findFastAutomationRootMessage(input: {
   return row ?? null;
 }
 
-/** Create the provider root only after a criteria-bearing run continues. */
 async function prepareFastAutomationDestinationRoot(params: {
   event: Extract<FastAgentParentEvent, { type: 'automation_triggered' }>;
   sessionId: string;
@@ -837,12 +808,6 @@ async function prepareFastAutomationDestinationRoot(params: {
   return conversation;
 }
 
-/**
- * Launch options that make a delegated task the automation's own work: it
- * is attributed to the automation (acting as the run's user), carries the
- * automation id so its settle is a report, and updates the automation's
- * last-launched task.
- */
 function buildFastAutomationLaunchOptions(params: {
   userId: string;
   automation: FastAutomationLaunchContext;
@@ -1005,8 +970,6 @@ async function createWebFastAgentParentTurn(params: {
       launchTask: createFastAgentWebTaskLauncher({
         userId: actorUserId,
       }),
-      // Web replies are read from the canonical transcript; posting is the
-      // persistence the service already performs.
       postReply: async () => {
         params.onReplyPosted();
       },
@@ -1121,9 +1084,6 @@ async function createSlackFastAgentParentTurn(
             channelId: conversation.replyTarget.channelId,
             threadTs: threadId!,
             visibleInTranscript: false,
-            // A bound automation thread keeps delegating as the automation,
-            // so later launches settle as its reports too. A person's own
-            // request stays theirs, as it does when the turn runs inline.
             ...(customAutomationId && params.event.type !== 'human_follow_up'
               ? {
                   customAutomationId,
@@ -1139,9 +1099,6 @@ async function createSlackFastAgentParentTurn(
                 }
               : {}),
           }),
-      // A resumed turn edits the retry notice its predecessor posted, so the
-      // queue-side adapter needs the same in-place replacement as the
-      // webhook handler.
       ...(pendingAutomationRoot
         ? {}
         : {
@@ -1243,9 +1200,7 @@ async function createSlackFastAgentParentTurn(
                 'Slack did not create the Fast automation result.',
               );
             }
-            // Text-only roots are already delivered; selected videos still need a retry on failure.
             if (!videoArtifactIds.length) params.onReplyPosted();
-            // Video delivery authorizes against the persisted Session destination.
             await fastAgentConversationRepository.getOrCreate({
               userId: actorUserId,
               conversation: {
@@ -1431,8 +1386,6 @@ async function createSlackFastAgentParentTurn(
           }
         }
         params.onReplyPosted();
-        // The handle lets the turn edit this message later (a retry notice
-        // becoming the answer), including from a run the queue resumes.
         return { messageId: messageTs };
       },
     },
@@ -1449,9 +1402,7 @@ export function createFastAgentDiscordTaskLauncher(params: {
   >;
   userId: string;
   conversation: Extract<FastAgentConversation, { surface: 'discord' }>;
-  /** Set when the conversation is a custom automation run. */
   automation?: FastAutomationLaunchContext | null;
-  /** Per-turn attribution and prompt visibility from an automated mention. */
   delegatedTaskInitiator?: FastAgentHumanFollowUpEvent['delegatedTaskInitiator'];
   visibleInTranscript?: boolean;
 }): LaunchFastAgentTask {
@@ -1543,9 +1494,7 @@ export function createFastAgentCommunicationTaskLauncher(params: {
     { surface: 'teams' | 'telegram' | 'agentmail' }
   >;
   serviceUrl?: string;
-  /** Set when the conversation is a custom automation run. */
   automation?: FastAutomationLaunchContext | null;
-  /** Enables Telegram's single-message live task status for Fast delegation. */
   telegramLiveTaskProvider?: TelegramLiveTaskStreamProvider;
 }): LaunchFastAgentTask {
   const { payload: automationPayload, ...automationLaunchOptions } =
@@ -1910,13 +1859,9 @@ async function createDiscordFastAgentParentTurn(
         }
       }
       params.onReplyPosted();
-      // The handle lets the turn edit this message later (a retry notice
-      // becoming the answer), including from a run the queue resumes.
       return { messageId: posted.messageId };
     },
   };
-  // A resumed turn edits the retry notice its predecessor posted; an
-  // oversized replacement falls back to a fresh reply through this adapter.
   const replaceReply = createDiscordFastReplyReplacer({
     provider,
     conversation,
@@ -2143,10 +2088,6 @@ async function createAgentMailFastAgentParentTurn(
         conversation,
         automation,
       }),
-      // Email is a low-frequency surface: one coalesced reply per event, no
-      // suggestion buttons or reactions. The adapter resolves the reply
-      // anchor and recipient from the durable conversation row; threadId
-      // carries the internal conversation id.
       postReply: async ({ message, kickoff }) => {
         const quote = params.pendingReplyQuote?.peek(buildMarkdownReplyQuote);
         const bodyText = quote ? `${quote}\n\n${message}` : message;
@@ -2175,13 +2116,9 @@ async function createAgentMailFastAgentParentTurn(
             text: `${bodyText}\n\n${buildFastSessionReplyFooterText({ provider: 'agentmail', sessionId: params.parent.sessionId, ...params.footerContext })}`,
             textFormat: 'markdown',
             ...(buttons ? { buttons } : {}),
-            // Durable parent events retry after crashes that may land AFTER the
-            // provider accepted the email; the event's stable identity makes
-            // the replay a no-op instead of a duplicate result email.
             idempotencyKey: `agentmail:${conversation.conversationId}:parent-event:${createHash('sha256').update(buildEventClientMessageSeed(params.event)).update('\0').update(bodyText).digest('hex').slice(0, 24)}`,
           })
           .catch((error: unknown) => {
-            // A revoked recipient identity does not recover on retry.
             if (error instanceof AgentMailRecipientUnavailableError) {
               throw new FastAgentParentEventDeliveryError(error.message, {
                 replyPosted: false,
@@ -2441,10 +2378,6 @@ async function createTelegramFastAgentParentTurn(
   };
 }
 
-/**
- * A Linear agent session has no thread to post into: child outcomes land in
- * the session as agent responses, the same way the Session's own replies do.
- */
 async function createLinearFastAgentParentTurn(params: {
   parent: FastAgentParent;
   event: FastAgentParentEvent;
@@ -2494,10 +2427,6 @@ async function createLinearFastAgentParentTurn(params: {
   };
 }
 
-/**
- * A pull request or issue discussion: child outcomes post as comments the
- * same way the Session's own replies do.
- */
 async function createSourceControlFastAgentParentTurn(params: {
   parent: FastAgentParent;
   event: FastAgentParentEvent;
@@ -2539,8 +2468,6 @@ async function createSourceControlFastAgentParentTurn(params: {
       delivery,
       userId: actorUserId,
       sessionId: session.id,
-      // Mentions reach this turn through the durable queue, so the quote of
-      // the answered comment has to come from the queued event itself.
       quote:
         params.event.type === 'human_follow_up'
           ? buildSourceControlReplyQuote({ text: params.event.question })
@@ -2551,11 +2478,6 @@ async function createSourceControlFastAgentParentTurn(params: {
   };
 }
 
-/**
- * Attribution line for the home surface when a human turn arrived on a
- * source-control discussion: who wrote it and where, quoted the way a web
- * reply is quoted into a Slack thread.
- */
 function buildSourceControlOriginAttribution(
   event: FastAgentHumanFollowUpEvent,
   target: FastAgentSourceControlReplyTarget,
@@ -2571,13 +2493,6 @@ function buildSourceControlOriginAttribution(
   return `> **${who}** on ${where}:\n${quoted}`;
 }
 
-/**
- * A human turn that arrived on a source-control discussion this Session owns
- * through a task (a mention on the pull request a Slack Session's task opened)
- * answers in both places: the Session's home surface as usual, and the
- * discussion the message came from. Delegated work targets the discussion's
- * branch while staying attached to this Session.
- */
 async function withSourceControlReplyTarget(
   turn: FastAgentParentTurn,
   params: {
@@ -2602,7 +2517,6 @@ async function withSourceControlReplyTarget(
     ...(target.replyCommentId ? { replyCommentId: target.replyCommentId } : {}),
   };
   const conversation = buildSourceControlFastConversation(discussion);
-  // The Session's own discussion: the home adapter already posts there.
   if (
     isFastAgentSourceControlConversation(turn.conversation) &&
     turn.conversation.workspaceId === conversation.workspaceId &&
@@ -2657,8 +2571,6 @@ async function withSourceControlReplyTarget(
     }
     return postOnDiscussion(message);
   };
-  // Web and automation homes keep only the transcript, so there is nothing
-  // on the home surface to replace; the discussion still needs the update.
   const homeHoldsNoMessages =
     turn.conversation.surface === 'web' ||
     turn.conversation.surface === 'automation';
@@ -2683,10 +2595,6 @@ async function withSourceControlReplyTarget(
           discussion: discussionHandle,
         });
       },
-      // Replacement is offered whenever either side can honor it. A home that
-      // holds messages but cannot edit them (Linear) still receives the
-      // replacement as a fresh reply, the same outcome it has without a
-      // routed target, while the discussion comment is edited in place.
       ...(turn.adapter.replaceReply ||
       discussionAdapter.replaceReply ||
       homeHoldsNoMessages
@@ -2712,13 +2620,6 @@ async function withSourceControlReplyTarget(
   };
 }
 
-/**
- * Separates the home and discussion message ids inside one reply handle. The
- * service persists only `messageId` for a retry notice and hands that string
- * back on a resumed turn, so both sides have to travel in it for the
- * replacement to reach the pull request after a process change. The marker
- * cannot occur in a Slack ts, a Discord snowflake, or a provider comment id.
- */
 const ROUTED_REPLY_HANDLE_MARKER = '|scm:';
 
 function encodeRoutedReplyHandle({
@@ -2849,34 +2750,21 @@ type FastAgentParentEventDeliveryParams = {
   retryTaskStart?: () => Promise<
     { success: true; runId: number } | { success: false; error: string }
   >;
-  /** Cap the turn-lock wait so callers holding an HTTP request can fail fast
-   * and lean on their own retry instead of blocking. */
   lockWaitMs?: number;
-  /** The queue is re-running an inline-admitted human turn that was
-   * interrupted before it finished. */
   resumedAfterInterruption?: boolean;
-  /** The queue is re-running an inline-admitted human turn whose previous
-   * execution parked it for a durable inference retry. */
   resumedAfterInferenceRetry?: boolean;
-  /** The inline-admitted row the resumed run executes and settles, with the
-   * automatic retries earlier executions already consumed. */
   durableAdmission?: { eventId: string; inferenceRetries?: number };
-  /** Queue wakeups a resumed run uses when it hands the row back again:
-   * immediately after an interruption, or at a scheduled retry time. */
   requestDurableResume?: () => Promise<void>;
   requestDurableRetry?: (retryAt: Date) => Promise<void>;
-  /** Schedule the next setup state turn after a server-only preset completion. */
   onSetupIntegrationDiscoveryCompleted?: () => Promise<void>;
 };
 
-/** Give a structured child event to the Fast orchestrator for presentation. */
 function buildFastAutomationFailureReport(
   event: Extract<FastAgentParentEvent, { type: 'task_settled' }>,
   surface: FastAgentConversation['surface'],
 ): string {
   const subject = event.title ? `"${event.title}"` : 'The delegated task';
   const detail = event.error ? `: ${event.error}` : '.';
-  // The Slack card carries the task link itself.
   return surface === 'slack'
     ? `${subject} failed${detail}`
     : `${subject} failed${detail}\n${event.taskUrl}`;
@@ -2912,12 +2800,6 @@ async function resolveDelegatedTaskActor(
   return actor ? { userId: actor.id } : { denialReason: 'no_acting_user' };
 }
 
-/**
- * A scheduled or manual custom automation run acts for the user who created
- * the automation, so it may use that user's integration keys, provided the
- * run's Session is owned by the same active user. Webhook-triggered runs carry
- * caller-supplied payloads and stay without a credential actor.
- */
 async function resolveAutomationCredentialActor(
   parent: FastAgentParent,
   event: Extract<FastAgentParentEvent, { type: 'automation_triggered' }>,
@@ -2956,18 +2838,6 @@ export async function deliverFastAgentParentEvent(
   }
 }
 
-/**
- * Process one already-admitted event while a queue drainer owns the parent
- * conversation. The caller owns lock release and may invoke this repeatedly
- * to preserve durable queue order without letting another turn interleave.
- */
-/**
- * Whether a scheduled wakeup may still speak. The row is authoritative: a
- * cancelled or failed wakeup must not run, and an archived Session must stay
- * quiet even if its cancel-on-archive step failed. A row that is already
- * `completed` is fine, because the claim that completes a one-shot or final
- * run happens before delivery.
- */
 async function isScheduledWakeupDeliverable(params: {
   wakeupId: string;
   conversationId: string;
@@ -2993,13 +2863,6 @@ type ScheduledWakeupReplyGuard = {
   ) => FastAgentTurnAdapter['postReply'];
 };
 
-/**
- * Wrap a wakeup turn's reply path so the wakeup is re-checked immediately
- * before anything user-visible goes out. If it was cancelled or its Session
- * archived while the model was working, the post is dropped and the turn's
- * signal is aborted so no further tool calls run. The next drain of the
- * event sees the same state and settles it as skipped.
- */
 function createScheduledWakeupReplyGuard(params: {
   wakeupId: string;
   conversationId: string;
@@ -3053,9 +2916,6 @@ export async function deliverFastAgentParentEventWithLock(
   turnLock: FastAgentTurnLockHandle,
 ): Promise<'delivered' | 'skipped'> {
   let replyPosted = false;
-  // A wakeup turn revalidates at reply time as well as at start: a cancel or
-  // archive that lands while the model is generating must still win, so the
-  // guard suppresses the post and cancels the rest of the turn.
   const wakeupGuard =
     params.event.type === 'scheduled_wakeup'
       ? createScheduledWakeupReplyGuard({
@@ -3076,11 +2936,6 @@ export async function deliverFastAgentParentEventWithLock(
         return 'skipped';
       }
     }
-    // A wakeup can be cancelled (or its Session archived) after its
-    // occurrence was admitted here but before this turn runs. The row is
-    // authoritative: a cancelled or failed wakeup must not speak. A row that
-    // is already `completed` is fine, because the claim that completes a
-    // one-shot or final run happens before delivery.
     if (
       params.event.type === 'scheduled_wakeup' &&
       !(await isScheduledWakeupDeliverable({
@@ -3112,8 +2967,6 @@ export async function deliverFastAgentParentEventWithLock(
       params.event.type === 'task_settled'
         ? await withUnsharedTaskUpdates(params.event)
         : params.event;
-    // A web settle must normally speak so the user sees an outcome; when
-    // triage already relayed the task's closeout, it speaks only for news.
     const settleCloseoutAlreadyRelayed =
       params.event.type === 'task_settled' &&
       (params.event.status === RunStatus.Completed ||
@@ -3357,9 +3210,6 @@ export async function deliverFastAgentParentEventWithLock(
         },
       };
     }
-    // A failed automation run always reaches its destination. The model
-    // judges what a result is worth, but a broken automation must not stay
-    // silent, so this closeout is fixed text rather than a model turn.
     if (
       params.event.type === 'task_settled' &&
       params.event.customAutomationId &&
@@ -3375,16 +3225,11 @@ export async function deliverFastAgentParentEventWithLock(
       });
       return 'delivered';
     }
-    // The same base URL must reach both the config resolver and the broker:
-    // the broker only injects its auth header on deployment-proxy URLs whose
-    // origin matches its own apiBaseUrl, so a mismatched pair silently drops
-    // every deployment MCP server from parent-event turns.
     const apiBaseUrl = resolveApiBaseUrl() ?? undefined;
     const voiceMode =
       params.event.type === 'scheduled_wakeup'
         ? await isFastAgentVoiceCallActive(params.parent.sessionId)
         : humanFollowUp?.voiceMode;
-    // Only the own-task check reads this; other turns see triage per event.
     const taskCommunicationTriageEnabled =
       params.event.type === 'scheduled_wakeup' &&
       (await isTaskCommunicationTriageEnabled());
@@ -3443,9 +3288,6 @@ export async function deliverFastAgentParentEventWithLock(
             })),
           }
         : {}),
-      // A durable human row can carry a reaction or a platform event that
-      // was admitted through the human path; a resumed run keeps that
-      // framing rather than reading the event text as a typed message.
       turnSource:
         humanFollowUp?.turnSource ??
         (humanFollowUp ? 'human' : 'platform_event'),

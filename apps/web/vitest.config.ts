@@ -2,7 +2,6 @@ import { resolve } from 'path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 
-// Suites that replace the shared 'default' deployment settings row.
 const globalDbStateTests = [
   'src/trpc/commands/snapshots/provider-cleanup.db.test.ts',
   'src/trpc/commands/task-models/model-fallbacks.db.test.ts',
@@ -13,8 +12,6 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve(__dirname, './src'),
-      // Mock the vscode module for tests since it's not available outside
-      // VS Code extension context.
       vscode: resolve(__dirname, './src/__mocks__/vscode.ts'),
     },
   },
@@ -35,7 +32,6 @@ export default defineConfig({
           ],
           environment: 'node',
           exclude: globalDbStateTests,
-          // Keep DB-backed server tests below the local Postgres connection limit.
           maxWorkers: 4,
           globalSetup: './vitest.setup.server.ts',
           setupFiles: './vitest.setup.mocks.ts',
@@ -49,8 +45,6 @@ export default defineConfig({
           environment: 'node',
           globalSetup: './vitest.setup.server.ts',
           setupFiles: './vitest.setup.mocks.ts',
-          // These fixtures temporarily change the shared deployment default;
-          // run them after ordinary server/client suites, one at a time.
           sequence: { groupOrder: 1 },
           fileParallelism: false,
           maxWorkers: 1,
@@ -60,7 +54,6 @@ export default defineConfig({
         extends: true,
         resolve: {
           alias: {
-            // The node export disables registration effects, even in jsdom.
             'react-resizable-panels': resolve(
               __dirname,
               'node_modules/react-resizable-panels/dist/react-resizable-panels.browser.development.esm.js',
@@ -74,8 +67,6 @@ export default defineConfig({
             'src/{hooks,components}/**/*.test.{js,jsx,ts,tsx}',
           ],
           environment: 'jsdom',
-          // Keep the full client suite below the CI runner's Node heap limit.
-          // The server project runs concurrently with its own four workers.
           maxWorkers: 4,
           setupFiles: './vitest.setup.client.ts',
         },

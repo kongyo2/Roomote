@@ -8,11 +8,6 @@ interface SlackDeploymentContext {
   slackTeamId: string;
 }
 
-/**
- * Local hour used when a schedule specifies a day but no time: daily/weekly
- * preset due-gating and the default time for natural-language custom
- * schedules that omit a time of day.
- */
 export const DAILY_WEEKLY_SCHEDULE_HOUR_LOCAL = 3;
 
 const MANAGER_STATS_SCHEDULES = {
@@ -23,12 +18,6 @@ const MANAGER_STATS_SCHEDULES = {
 
 type ManagerStatsScheduleFrequency = keyof typeof MANAGER_STATS_SCHEDULES;
 
-/**
- * Manager Stats ends its configured calendar period at 5 PM local time. The
- * scheduler still ticks hourly, but the due boundary is calculated from a
- * timezone-aware cron occurrence so DST and month length are not approximated
- * with elapsed milliseconds.
- */
 export function isManagerStatsRunDueOnLocalPeriod(params: {
   now: Date;
   timeZone: string;

@@ -10,9 +10,6 @@ vi.mock('../../discord-communication', () => ({
     mockCreateDiscordProvider,
 }));
 
-// This test covers the envelope -> notifier -> provider wiring, so keep the
-// duplicate-suppression claim in-memory. A live Redis roundtrip here would make
-// the assertion depend on connection latency rather than on the wiring.
 vi.mock('@roomote/redis', () => ({
   getRedis: () => ({
     set: mockRedisSet,
@@ -35,11 +32,6 @@ const PROVIDER_ERROR =
 
 let messageTs = 2_000;
 
-/**
- * Mirrors the assistant message the OpenCode harness emits when a provider
- * error is terminal for the turn: the error summary is stamped into both
- * metadata and payload.
- */
 function buildTerminalProviderErrorEnvelope(): AcpPersistedEnvelope {
   messageTs += 1;
 
@@ -134,9 +126,6 @@ describe('terminal provider error thread delivery wiring', () => {
       envelope: buildTerminalProviderErrorEnvelope(),
     });
 
-    // Delivery is scheduled off the message write, so let the fire-and-forget
-    // notifier settle before asserting. The timeout is generous because the
-    // notifier still performs a real task-run read.
     await vi.waitFor(
       () => expect(mockDiscordPostMessage).toHaveBeenCalledTimes(1),
       { timeout: 10_000, interval: 25 },

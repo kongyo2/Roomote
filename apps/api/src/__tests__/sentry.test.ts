@@ -59,9 +59,6 @@ describe('API Sentry integration', () => {
     delete process.env.API_SENTRY_DSN;
   });
 
-  // The ad-hoc error routes below live under the public `/health/api` prefix
-  // so the central route policy gate (default-deny for unclassified paths)
-  // lets the requests reach them.
   it('captures uncaught request errors and returns the shared 500 payload', async () => {
     const app = createApiApp();
 

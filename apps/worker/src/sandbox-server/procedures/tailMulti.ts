@@ -11,8 +11,6 @@ import { resolveSafeTailFilePath } from '../lib/tail-file-path';
 
 function validateFilePath(filePath: string): void {
   try {
-    // Validate only; CommandExecutor.tailStream resolves again immediately
-    // before spawn so the checked path matches the path passed to `tail`.
     resolveSafeTailFilePath(filePath);
   } catch (error) {
     throw new TRPCError({
@@ -22,13 +20,6 @@ function validateFilePath(filePath: string): void {
   }
 }
 
-/**
- * Multiplexed tail subscription: accepts multiple file paths and streams
- * all of their output over a single SSE connection. Each chunk is tagged
- * with the originating `filePath` so the client can demux into per-file
- * buffers. This avoids exhausting the browser's HTTP/1.1 connection limit
- * (6 per origin) when tailing many log files simultaneously.
- */
 export const tailMulti = publicProcedure
   .input(
     z.object({

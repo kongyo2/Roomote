@@ -142,9 +142,6 @@ async function startEnvironmentServices({
 }): Promise<ServiceInfo[]> {
   const services: ServiceInfo[] = [];
 
-  // Start port proxies if proxyPorts are configured.
-  // These proxies forward from the externally exposed proxy port to the internal app port.
-  // They also validate JWT tokens for users who access sandbox URLs directly.
   if (
     serviceContext?.proxyPorts &&
     serviceContext.appPorts &&

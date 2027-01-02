@@ -38,10 +38,6 @@ import type {
   SourceControlIssueResponse,
 } from './types.js';
 
-/**
- * Authenticated fetch against the platform API.
- * Handles error parsing and throws on non-2xx responses.
- */
 async function apiFetch<T>(
   config: RoomoteConfig,
   path: string,
@@ -171,9 +167,6 @@ function buildSearchParams(
   return qs ? `?${qs}` : '';
 }
 
-/**
- * Search tasks via the platform API.
- */
 export async function searchTasks(
   config: RoomoteConfig,
   params: {
@@ -188,9 +181,6 @@ export async function searchTasks(
   return apiFetch(config, `/api/mcp/tasks${qs}`, {}, 'Failed to search tasks');
 }
 
-/**
- * List models enabled for task model selection.
- */
 export async function listTaskModels(
   config: RoomoteConfig,
 ): Promise<ListTaskModelsResponse> {
@@ -202,9 +192,6 @@ export async function listTaskModels(
   );
 }
 
-/**
- * Get a task summary via the platform API.
- */
 export async function getTaskSummary(
   config: RoomoteConfig,
   taskId: string,
@@ -238,9 +225,6 @@ export async function recordAutomationResult(
   );
 }
 
-/**
- * Describe a task-local video through the platform API.
- */
 export async function describeVideo(
   config: RoomoteConfig,
   taskId: string,
@@ -262,9 +246,6 @@ export async function describeVideo(
   );
 }
 
-/**
- * Get task compute logs via the platform API.
- */
 export async function getTaskComputeLogs(
   config: RoomoteConfig,
   taskId: string,
@@ -277,9 +258,6 @@ export async function getTaskComputeLogs(
   );
 }
 
-/**
- * Get task messages via the platform API.
- */
 export async function getTaskMessages(
   config: RoomoteConfig,
   taskId: string,
@@ -311,9 +289,6 @@ export async function getTaskUpdates(
   );
 }
 
-/**
- * Cancel a task via the platform API.
- */
 export async function cancelTask(
   config: RoomoteConfig,
   taskId: string,
@@ -326,9 +301,6 @@ export async function cancelTask(
   );
 }
 
-/**
- * Update one model role for a task via the platform API.
- */
 export async function updateTaskModelSelection(
   config: RoomoteConfig,
   taskId: string,
@@ -350,9 +322,6 @@ export async function updateTaskModelSelection(
   );
 }
 
-/**
- * Stop a task via the platform API using the resumable sandbox stop path.
- */
 export async function stopTask(
   config: RoomoteConfig,
   taskId: string,
@@ -365,9 +334,6 @@ export async function stopTask(
   );
 }
 
-/**
- * Send a message to a running task via the platform API.
- */
 export async function sendMessageToTask(
   config: RoomoteConfig,
   taskId: string,
@@ -390,9 +356,6 @@ export async function sendMessageToTask(
   );
 }
 
-/**
- * Mutate source-control state through the platform API.
- */
 export async function manageSourceControl(
   config: RoomoteConfig,
   taskId: string,
@@ -400,8 +363,6 @@ export async function manageSourceControl(
     action: 'create_or_update_pull_request';
     repositoryFullName: string;
     sourceBranch: string;
-    // Omitted when updating an existing open PR; the platform defaults to
-    // that PR's current base and only requires it for creation.
     targetBranch?: string;
     title: string;
     body: string;
@@ -423,9 +384,6 @@ export async function manageSourceControl(
   );
 }
 
-/**
- * Read pull request state through the platform API.
- */
 export async function readSourceControl(
   config: RoomoteConfig,
   taskId: string,
@@ -435,7 +393,6 @@ export async function readSourceControl(
       | 'list_pull_request_comments'
       | 'list_pull_requests';
     repositoryFullName: string;
-    // Required for the single-PR actions; unused by list_pull_requests.
     prNumber?: number;
     state?: 'open';
     limit?: number;
@@ -454,9 +411,6 @@ export async function readSourceControl(
   );
 }
 
-/**
- * Write pull request state and review interactions through the platform API.
- */
 export async function writeSourceControl(
   config: RoomoteConfig,
   taskId: string,
@@ -506,10 +460,6 @@ export async function writeSourceControl(
   );
 }
 
-/**
- * Read or comment on a plain issue through the platform API. Provider tokens
- * remain server-side; the task supplies only its scoped issue coordinates.
- */
 export async function manageSourceControlIssue(
   config: RoomoteConfig,
   taskId: string,
@@ -533,9 +483,6 @@ export async function manageSourceControlIssue(
   );
 }
 
-/**
- * Submit task suggestions for the current task via the platform API.
- */
 export type TaskSuggestionInput = {
   title: string;
   brief: string;
@@ -569,9 +516,6 @@ export async function submitTaskSuggestions(
   );
 }
 
-/**
- * Submit automation work items for the current task via the platform API.
- */
 export async function submitAutomationWorkItems(
   config: RoomoteConfig,
   taskId: string,
@@ -605,9 +549,6 @@ export async function submitAutomationWorkItems(
   );
 }
 
-/**
- * Send a message to a running task via the platform API, steering when possible.
- */
 export async function steerMessageToTask(
   config: RoomoteConfig,
   taskId: string,
@@ -629,9 +570,6 @@ export async function steerMessageToTask(
   );
 }
 
-/**
- * Create a new environment via the platform API.
- */
 export async function createEnvironment(
   config: RoomoteConfig,
   params: { config: unknown },
@@ -648,9 +586,6 @@ export async function createEnvironment(
   );
 }
 
-/**
- * Update an existing environment via the platform API.
- */
 export async function updateEnvironment(
   config: RoomoteConfig,
   params: {
@@ -670,12 +605,6 @@ export async function updateEnvironment(
   );
 }
 
-/**
- * Finalize a worker-resolved environment recipe through the trusted
- * finalization endpoint. The bound verification task submits the resolution;
- * the API preserves the verification binding and idempotently accepts or
- * rejects.
- */
 export async function finalizeEnvironmentRecipeResolution(
   config: RoomoteConfig,
   params: {
@@ -695,9 +624,6 @@ export async function finalizeEnvironmentRecipeResolution(
   );
 }
 
-/**
- * Record the terminal result of an environment verification task.
- */
 export async function recordEnvironmentVerification(
   config: RoomoteConfig,
   params: {
@@ -721,10 +647,6 @@ export async function recordEnvironmentVerification(
   );
 }
 
-/**
- * Save this run's agent-authored task memory. The platform API places it in
- * the Brain; the sandbox never touches the Brain's write credential.
- */
 export async function saveTaskMemory(
   config: RoomoteConfig,
   runId: number,

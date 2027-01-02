@@ -10,11 +10,6 @@ import { createGitlabMcp } from './gitlab';
 import { createLinearMcp } from './linear';
 import { roomoteMcp } from './roomote';
 
-/**
- * Router-facing MCP endpoints.
- * These accept user-scoped auth tokens so the LLM router can gather context
- * before a task run exists.
- */
 export const mcpRouting = new Hono<{ Variables: Variables }>();
 
 const requireCuratedIntegrations: MiddlewareHandler<{

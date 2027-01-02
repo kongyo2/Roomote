@@ -5,7 +5,6 @@ import { createMemoryMcpInstructions } from '@roomote/types';
 import { buildRoomoteSystemPrompt } from '../../../system-prompt';
 import { ROOMOTE_OWNERSHIP_GUIDANCE } from '../../../style-guidance';
 
-// Prompt assembly regressions, not model-response behavior evaluations.
 describe.each([
   ['Fast', buildFastAgentSystemPrompt({ availableEnvironments: [] })],
   ['direct-user coding', buildRoomoteSystemPrompt()],
@@ -501,7 +500,6 @@ describe('buildFastAgentSystemPrompt', () => {
     expect(triaged).toContain(
       'it has made no progress since the previous check',
     );
-    // Inspection, correction, and rearming are unchanged.
     expect(triaged).toContain('send one specific corrective instruction');
     expect(triaged).toContain(
       'ensure exactly one equivalent next one-shot check exists',
@@ -1338,13 +1336,8 @@ describe('buildFastAgentSystemPrompt', () => {
     expect(prompt).toContain('Tools: search_code, list_issues');
     expect(prompt).not.toContain('call_integration_tool');
     expect(prompt).toContain('`find_integration_tools` remains read-only');
-    // Hyphenated and otherwise non-identifier server names must get bracket
-    // notation; `tools.smoke-one.read_item(...)` would be invalid JavaScript.
     expect(prompt).toContain('tools["smoke-one"].read_item(...)');
-    // Non-identifier tool names need the same treatment on the tool segment.
     expect(prompt).toContain('tools.exa["web-search"](...)');
-    // The global mechanics rule must not contradict that with unconditional
-    // dot notation.
     expect(prompt).toContain('tools["my-server"]["my-tool"](input)');
     expect(prompt).not.toContain('### On-demand servers');
     expect(prompt).not.toContain('GitHub [tool prefix: github_]');
@@ -1933,8 +1926,6 @@ describe('buildFastAgentSystemPrompt', () => {
     expect(prompt).toContain(
       'Assume the user may know their domain better than you do',
     );
-    // Deference is about the user's choices; a terse trigger is a reason to
-    // investigate, not to ask.
     expect(prompt).toContain(
       'find the specifics yourself first from the conversation, the repositories, recent failures, and memory, and ask a question only when that search leaves the work genuinely ambiguous',
     );
@@ -2460,7 +2451,6 @@ describe('buildFastAgentSystemPrompt', () => {
     expect(prompt).toContain(
       'connect the built-in anyway only when they accept the shared connection',
     );
-    // A per-user built-in is already private; it must not be routed elsewhere.
     expect(prompt).toContain(
       "`user` means the human's own credentials, so connecting it is already private to them",
     );
@@ -2613,7 +2603,6 @@ describe('buildFastAgentSystemPrompt', () => {
     expect(nonAdminPrompt).toContain(
       'mention the MCP in one sentence as an option',
     );
-    /* Superseded unavailable-route wording stays absent from the prompt. */
     expect(nonAdminPrompt).not.toContain(
       'Remote MCP setup is not available from this Session',
     );

@@ -141,7 +141,6 @@ export async function resolveTaskByIdAccessCommand(
     includeArtifacts = false,
   }: { taskId: string; includeArtifacts?: boolean },
 ): Promise<TaskByIdAccessResult> {
-  // Execution, sandbox and secret callers rely on this restrictive resolver.
   if (!(await canAccessTask(auth, taskId))) return { kind: 'not-found' };
   const task = await getTaskByIdForCurrentOrg(auth, {
     taskId,
@@ -171,7 +170,6 @@ export async function getTaskByIdCommand(
   });
   if (!task) return null;
 
-  // Direct-link readers receive a read model, never the sandbox's raw run.
   const run = task.taskRun;
   return {
     ...task,

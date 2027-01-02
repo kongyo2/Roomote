@@ -73,11 +73,6 @@ let gatewaySecretCache: {
   expiresAtMs: number;
 } | null = null;
 
-/**
- * Accept a raw token or the value copied from an Authorization header. Discord
- * bot tokens contain no whitespace, so paste-introduced whitespace is safe to
- * remove after stripping an optional `Bot` prefix.
- */
 export function normalizeDiscordBotToken(
   value: string | null | undefined,
 ): string | null {
@@ -161,12 +156,6 @@ async function readDiscordJson(
   return { response, body };
 }
 
-/**
- * Validate a token against both Discord identities Roomote relies on. The
- * current-user endpoint proves this is a bot token; the current-application
- * endpoint provides the application id used for commands and installation
- * URLs. A mismatch is rejected rather than silently combining two identities.
- */
 export async function validateDiscordBotToken(
   rawBotToken: string,
 ): Promise<DiscordBotIdentity> {
@@ -297,12 +286,6 @@ function credentialsFromIdentity(input: {
   };
 }
 
-/**
- * Resolve the deployment-owned Discord token and its validated identity.
- * Process environment configuration wins over encrypted settings. Identity is
- * persisted by token fingerprint so restarts and transient Discord outages do
- * not erase the application id needed by the Gateway and command registrar.
- */
 export async function resolveDiscordRuntimeCredentials(): Promise<DiscordRuntimeCredentials> {
   const nowMs = Date.now();
   if (cachedCredentials && cachedCredentials.expiresAtMs > nowMs) {
@@ -400,7 +383,6 @@ export async function resolveDiscordRuntimeCredentials(): Promise<DiscordRuntime
   }
 }
 
-/** Drop the process cache after settings changes or an explicit repair. */
 export function invalidateDiscordRuntimeCredentialsCache(): void {
   cachedCredentials = null;
   gatewaySecretCache = null;
@@ -409,12 +391,6 @@ export function invalidateDiscordRuntimeCredentialsCache(): void {
 const DISCORD_GATEWAY_SECRET_ENV_NAME = 'R_DISCORD_GATEWAY_SECRET';
 const DISCORD_GATEWAY_SECRET_LOCK_KEY = 'roomote-discord-gateway-secret';
 
-/**
- * Persist a new gateway↔API secret into the deployment vault when none exists.
- * Serialized with an advisory lock so concurrent gateway/API processes agree.
- * Replaces an existing blank vault row instead of failing on the name unique
- * index.
- */
 async function ensurePersistedDiscordGatewaySecret(): Promise<string> {
   return db.transaction(async (tx) => {
     await tx.execute(
@@ -458,13 +434,6 @@ async function ensurePersistedDiscordGatewaySecret(): Promise<string> {
   });
 }
 
-/**
- * Resolve the Discord gateway↔API transport secret. Process env wins over the
- * encrypted deployment vault (same source order as the bot token). When Discord
- * is already configured but the dedicated secret was never written (for example
- * upgrades that introduced the secret after Discord setup), create and persist
- * one automatically so event forwarding does not stay blocked.
- */
 export async function resolveDiscordGatewaySecret(): Promise<string | null> {
   const nowMs = Date.now();
   if (gatewaySecretCache && gatewaySecretCache.expiresAtMs > nowMs) {

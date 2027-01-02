@@ -180,10 +180,6 @@ vi.mock('@roomote/db/server', () => ({
   db: {
     insert: insertMock,
     update: updateMock,
-    // The Telegram job lookups moved from db.query.taskRuns.findFirst to
-    // db.select(...).from(taskRuns).innerJoin(tasks). Adapt the select chain
-    // onto the same sequential mock queue so per-test row sequences keep
-    // working; legacy `userId` keys map to run actingUserId.
     select: () => {
       const chain = {
         from: () => chain,
@@ -458,8 +454,6 @@ describe('Telegram webhook handler', () => {
       async (message: string) => message,
     );
 
-    // Some tests queue one-shot lookup results on these mocks. Reset them so
-    // later tests do not inherit stale values when the whole suite runs.
     authUsersFindFirstMock.mockReset();
     usersFindFirstMock.mockReset();
     downloadFileMock.mockResolvedValue({
@@ -1456,7 +1450,6 @@ describe('Telegram webhook handler', () => {
         ],
       }),
     );
-    // The debounce claims both the per-user and per-chat windows.
     expect(redisSetMock).toHaveBeenCalledWith(
       'telegram:link-nudge:user:-1007:111',
       '1',
@@ -1504,7 +1497,6 @@ describe('Telegram webhook handler', () => {
   });
 
   it('suppresses the group link nudge while the debounce window is claimed', async () => {
-    // Update dedup claims succeed; nudge debounce claims fail (already sent).
     redisSetMock.mockImplementation(async (key: string) =>
       key.startsWith('telegram:update:') ? 'OK' : null,
     );
@@ -2378,8 +2370,6 @@ describe('Telegram webhook handler', () => {
 
   it('/new bypasses a resumable snapshot and starts a fresh conversation', async () => {
     mockTelegramLinkedSender('launch-owner-5');
-    // First findFirst: active-run lookup (none). Second findFirst: completed
-    // snapshot lookup would normally resume, but /new skips it entirely.
     taskRunsFindFirstMock.mockResolvedValueOnce(null).mockResolvedValueOnce({
       id: 55,
       status: 'completed',
@@ -2408,7 +2398,6 @@ describe('Telegram webhook handler', () => {
       fastStartedNew: true,
     });
     expect(response.status).toBe(200);
-    // A plain private chat keeps one conversation, so the request joins it.
     expect(getFastSessionMock).toHaveBeenCalledWith({
       userId: 'launch-owner-5',
       userInitiated: { surface: 'telegram', trigger: 'message' },
@@ -2587,8 +2576,6 @@ describe('Telegram webhook handler', () => {
       77,
       expect.objectContaining({
         userId: 'launch-owner-9',
-        // The mid-sentence command is message content: delivered verbatim,
-        // not spliced out of the follow-up text.
         text: 'check the /status route in the build',
       }),
     );
@@ -2617,7 +2604,6 @@ describe('Telegram webhook handler', () => {
       fastAnswered: true,
       fastStartedNew: true,
     });
-    // A group without topics anchors the conversation on the command message.
     expect(getFastSessionMock).toHaveBeenCalledWith({
       userId: 'launch-owner-10',
       userInitiated: { surface: 'telegram', trigger: 'message' },
@@ -2715,8 +2701,6 @@ describe('Telegram webhook handler', () => {
     expect(response.status).toBe(200);
     expect(enqueueTaskMock).not.toHaveBeenCalled();
     expect(queueCommunicationMessageMock).not.toHaveBeenCalled();
-    // An unlinked sender has no user to attribute the primary chat capture
-    // to yet, so nothing should be persisted.
     expect(insertValuesMock).not.toHaveBeenCalledWith(
       expect.objectContaining({ name: 'TELEGRAM_PRIMARY_CHAT_ID' }),
     );
@@ -2841,7 +2825,6 @@ describe('Telegram webhook handler', () => {
       linked: true,
     });
     expect(enqueueTaskMock).not.toHaveBeenCalled();
-    // Mapping upsert + primary chat capture both insert.
     expect(insertValuesMock).toHaveBeenCalledWith(
       expect.objectContaining({
         telegramUserId: '111',

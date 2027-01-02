@@ -137,8 +137,6 @@ vi.mock('@/trpc/client', () => ({
   }),
 }));
 
-// The judgment model row renders inside Model mapping with its own query and
-// mutation; JudgmentModelRow.test.tsx covers its behavior.
 vi.mock('@/hooks/task-models/useJudgmentModelSettings', () => ({
   useJudgmentModelSettings: () => ({
     data: {
@@ -514,8 +512,6 @@ describe('ModelSettingsSection', () => {
     providerSetupData.current = buildProviderSetupData();
     suggestionData.current = undefined;
     suggestionQueryError.current = false;
-    // cmdk scrolls the highlighted command item into view; jsdom does not
-    // implement scrollIntoView.
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
 
     lookupMutateAsyncMock.mockResolvedValue({
@@ -636,8 +632,6 @@ describe('ModelSettingsSection', () => {
 
   it('uses option metadata for an explicitly selected Audio and video model', async () => {
     const data = buildSettingsData();
-    // The role option retains its catalog metadata even when the editable
-    // model list has not populated that model's metadata yet.
     data.models[1]!.metadata = null as never;
     settingsData.current = data;
     renderModelSettingsSection();
@@ -682,7 +676,6 @@ describe('ModelSettingsSection', () => {
       ),
     );
     expect(pickerTriggers).toHaveLength(8);
-    // The combined picker stays available because reasoning is not env-managed.
     for (const trigger of pickerTriggers) expect(trigger).not.toBeDisabled();
 
     expect(screen.queryByText('Make default')).toBeNull();
@@ -765,9 +758,6 @@ describe('ModelSettingsSection', () => {
 
     renderModelSettingsSection();
 
-    // Env model ids can be outside helperModelOptions, so they must still be
-    // rendered as SelectItems so disabled triggers show values instead of
-    // placeholders.
     expect(
       screen.getByText('openrouter/anthropic/claude-haiku-4'),
     ).toBeInTheDocument();
@@ -807,7 +797,6 @@ describe('ModelSettingsSection', () => {
     renderModelSettingsSection();
 
     const modelMappingSection = screen.getByTestId('section-Model mapping');
-    // Coding: Medium; orchestration, helper, vision, audio/video, and explore: Low; code review + planning: High.
     expect(within(modelMappingSection).getByText('Medium')).toBeInTheDocument();
     expect(within(modelMappingSection).getAllByText('Low')).toHaveLength(5);
     expect(within(modelMappingSection).getAllByText('High')).toHaveLength(2);
@@ -824,7 +813,6 @@ describe('ModelSettingsSection', () => {
     const modelMappingSection = screen.getByTestId('section-Model mapping');
     expect(within(modelMappingSection).getAllByText('High')).toHaveLength(2);
     expect(within(modelMappingSection).getByText('X-High')).toBeInTheDocument();
-    // Orchestration, helper, vision, audio/video, and explore fall back to Low.
     expect(within(modelMappingSection).getAllByText('Low')).toHaveLength(5);
   });
 
@@ -1033,7 +1021,6 @@ describe('ModelSettingsSection', () => {
     );
     fireEvent.click(routingModelTrigger);
     fireEvent.click(screen.getByRole('option', { name: 'GLM 5.2' }));
-    // The model/reasoning picker closes on Enter without dismissing its parent dialog.
     fireEvent.keyDown(document, { key: 'Enter' });
     const condition = screen.getByLabelText('Routing rule 1 condition');
     fireEvent.change(condition, {
@@ -1136,8 +1123,6 @@ describe('ModelSettingsSection', () => {
 
   it('hides the reasoning selector for models that do not support reasoning', () => {
     const data = buildSettingsData();
-    // The coding default model does not support reasoning; helper, vision,
-    // and code review resolve to it too ("Same as coding model").
     data.models[0]!.metadata.supportsReasoning = false;
     settingsData.current = data;
 
@@ -1151,8 +1136,6 @@ describe('ModelSettingsSection', () => {
 
   it('limits the same-as-coding picker to the effective coding model efforts', () => {
     const data = buildSettingsData();
-    // The coding default model publishes a restricted effort list; secondary
-    // roles resolve to it via the "Same as coding model" sentinel.
     (data.models[0]!.metadata as TaskModelMetadata).supportedReasoningEfforts =
       ['low', 'high'];
     settingsData.current = data;
@@ -1163,14 +1146,11 @@ describe('ModelSettingsSection', () => {
       screen.getByRole('button', { name: 'Orchestration model and reasoning' }),
     );
 
-    // Two supported efforts (low, high) rather than the unrestricted scale.
     const slider = screen.getByRole('slider', { name: 'Reasoning level' });
     expect(slider).toHaveAttribute('aria-valuemax', '1');
   });
 
   it('limits the same-as-coding sentinel for env-managed coding models', () => {
-    // The coding model comes from an env-only override; the settings catalog
-    // still lists it (with metadata), so the sentinel stays constrained.
     const data = buildSettingsData({
       codingManagedByEnv: true,
       codingEffectiveModelId: 'openrouter/openai/gpt-5.4',
@@ -1239,7 +1219,6 @@ describe('ModelSettingsSection', () => {
     });
     updateMutateAsyncMock
       .mockRejectedValueOnce(new Error('Network unavailable'))
-      // Bound a regression to one extra attempt instead of an infinite loop.
       .mockImplementationOnce(() => new Promise(() => {}));
     renderModelSettingsSection();
     const orchestrationTrigger = () =>
@@ -1349,8 +1328,6 @@ describe('ModelSettingsSection', () => {
 
     renderModelSettingsSection();
 
-    // Only Anthropic is connected, so it is preselected even though the
-    // default preference is OpenRouter.
     expect(
       screen.getByRole('combobox', { name: 'New model provider' }),
     ).toHaveTextContent('Anthropic');
@@ -1536,8 +1513,6 @@ describe('ModelSettingsSection', () => {
 
   it('locks recommended models of connected providers instead of offering delete', () => {
     const settings = buildSettingsData();
-    // The server merges recommended models of connected providers into the
-    // catalog; not-yet-persisted ones arrive disabled and without metadata.
     settings.models.push({
       id: 'anthropic/claude-sonnet-5',
       displayName: 'Sonnet 5',
@@ -1558,8 +1533,6 @@ describe('ModelSettingsSection', () => {
 
     renderModelSettingsSection();
 
-    // The recommended model renders as a normal toggleable row without a
-    // delete action; non-recommended models keep their delete button.
     expect(
       screen.getByRole('switch', { name: 'Toggle Sonnet 5' }),
     ).not.toBeChecked();
@@ -1618,8 +1591,6 @@ describe('ModelSettingsSection', () => {
       expect(updateMutateAsyncMock).toHaveBeenCalledTimes(1);
     });
 
-    // The macro resets every role to the provider's recommendation (coding =
-    // provider default; vision is unset, so "Same as coding model")...
     expect(updateMutateAsyncMock).toHaveBeenCalledWith(
       expect.objectContaining({
         defaultModelId: 'anthropic/default-model',
@@ -1631,7 +1602,6 @@ describe('ModelSettingsSection', () => {
       }),
     );
 
-    // ...and adds + enables any recommended models missing from the list.
     const payload = updateMutateAsyncMock.mock.calls[0]![0] as {
       models: Array<{ id: string }>;
       allowedModelIds: string[];
@@ -2035,8 +2005,6 @@ describe('ModelSettingsSection', () => {
       expect(updateMutateAsyncMock).toHaveBeenCalledTimes(1);
     });
 
-    // The helper model is env-managed, so the macro keeps the persisted
-    // helper selection (null) instead of the recommendation.
     expect(updateMutateAsyncMock).toHaveBeenCalledWith(
       expect.objectContaining({
         defaultModelId: 'anthropic/default-model',
@@ -2667,8 +2635,6 @@ describe('ModelSettingsSection', () => {
       expect(
         screen.getByRole('combobox', { name: 'New model provider' }),
       ).toHaveTextContent('ChatGPT (subscription)');
-      // The placeholder example comes from the OpenAI catalog entry because
-      // subscription models keep the openai/ model-id prefix.
       expect(screen.getByLabelText('New model slug')).toHaveAttribute(
         'placeholder',
         'Eg: gpt-5.6-luna',
@@ -2780,7 +2746,6 @@ describe('ModelSettingsSection', () => {
     expect(availableSection).toHaveTextContent('ChatGPT (subscription)');
     expect(availableSection).toHaveTextContent('GPT 5.6 Terra');
     expect(availableSection).toHaveTextContent('Anthropic');
-    // openai/ models should not surface under the native OpenAI group label.
     expect(
       within(availableSection).queryByText('OpenAI'),
     ).not.toBeInTheDocument();
@@ -2843,8 +2808,6 @@ describe('ModelSettingsSection', () => {
     renderModelSettingsSection();
 
     const availableSection = screen.getByTestId('section-Available Models');
-    // Connected OpenAI keeps the native provider heading even though ChatGPT
-    // is also connected (and still selectable when adding a model).
     expect(
       within(availableSection).getByText('OpenAI', { selector: 'p' }),
     ).toBeInTheDocument();

@@ -47,8 +47,6 @@ describe('credential write barrier', () => {
       engaged = true;
     });
 
-    // The barrier must not report engaged-and-drained while a write is
-    // still pending.
     await Promise.resolve();
     expect(engaged).toBe(false);
     expect(isCredentialWriteBarrierEngaged()).toBe(true);

@@ -16,38 +16,18 @@ import {
   type ModelRequestMessage,
 } from './fast-agent-model-authorization';
 
-/**
- * A named model needs this decision-model confidence. A capability request
- * resolves identity through its eligible agent hint, as before.
- */
 const REQUESTED_MODEL_MIN_CONFIDENCE = 0.6;
-/**
- * A user must want a model other than the default with at least this
- * probability before any non-default model is used from a request. In
- * synthetic runs, incidental mentions (attribution trailers, model questions,
- * hard work) scored at most 0.11 and clear asks at least 0.76; vaguer
- * capability asks ("the best model we have") scored around 0.43 to 0.5 and
- * may fall back to the default. Kept high because a false yes lets an
- * unrequested, possibly expensive model run. Not tuned on real traffic.
- */
 const WANTS_NON_DEFAULT_MIN_PROBABILITY = 0.5;
-/** A coding-model routing rule applies only at this confidence. */
 const ROUTING_RULE_MIN_CONFIDENCE = 0.8;
 
 const LAUNCH_MODEL_TIMEOUT_MS = 5_000;
-/** Bound administrator rules independently of the enabled model catalog. */
 const MAX_ROUTING_RULES = 20;
 const WORK_MAX_CHARS = 4_000;
-/**
- * Pasted briefs usually put the ask at one edge, so an oversized latest
- * message keeps its head and tail.
- */
 const LATEST_REQUEST_EDGE_CHARS = 2_000;
 const EARLIER_MESSAGE_MAX_CHARS = 1_000;
 const EARLIER_MESSAGES_MAX_CHARS = 4_000;
 const ASSISTANT_PROPOSAL_EDGE_CHARS = 1_000;
 
-/** Only the immediately preceding dialogue turn can supply a proposal. */
 export function selectAssistantModelProposal(
   messages: readonly { role: string; text: string }[],
 ): string | undefined {
@@ -75,7 +55,6 @@ function buildModelResolutionHints(models: readonly TaskModelOption[]) {
       ),
     ],
   }));
-  // A shorthand shared by enabled models cannot identify one on its own.
   return candidates.map((candidate) => ({
     ...candidate,
     aliases: candidate.aliases.filter(
@@ -103,14 +82,9 @@ const DEFAULT_MODEL = 'default_model';
 const UNCLEAR = 'unclear';
 
 type FastAgentLaunchModel = {
-  /** Null runs the launch on its deployment default model. */
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
   source: 'user_request' | 'routing_rule' | 'default';
-  /**
-   * Set when the agent asked for a model the launch does not use, so the
-   * agent can tell the user when it matters.
-   */
   modelNote?: string;
 };
 
@@ -124,7 +98,6 @@ function keepEdges(value: string, edgeChars: number): string {
     : value;
 }
 
-/** Earlier user messages, newest first, within a total character budget. */
 function selectEarlierMessages(messages: readonly string[]): string[] {
   const selected: string[] = [];
   let remaining = EARLIER_MESSAGES_MAX_CHARS;
@@ -218,12 +191,6 @@ function describeModelNote(params: {
   return `Launched on ${target} instead of "${params.claimedModel}" because ${reason}. Mention it to the user only if they asked for a model.`;
 }
 
-/**
- * Reads the request answers in two parts: whether a user wants a model other
- * than the default at all, then which one. A confident pick from the decision
- * model interprets only canonical human evidence and scoped proposals. A capability
- * request may use an agent hint to resolve which enabled model to run.
- */
 function selectNamedModel(
   answer: TypeSafeAnswers<{ q: TypeSafeChoiceQuestion }>['q'] | undefined,
   models: readonly TaskModelOption[],
@@ -252,50 +219,26 @@ function selectRequestedModel(params: {
   }
   const named = selectNamedModel(answer, requestableModels);
   if (named) return named;
-  // A confident rejection cannot be turned into consent by an agent hint.
-  // Capability-only requests have their own answer so they can still use it.
   if (
     answer.choice === NO_REQUESTED_MODEL &&
     answer.confidence >= REQUESTED_MODEL_MIN_CONFIDENCE
   ) {
     return undefined;
   }
-  // A hint can resolve a genuine capability request, never manufacture consent
-  // from an uncertain named-model/no-request answer.
   return answer.choice === CAPABILITY_REQUEST
     ? requestableModels.find((model) => model.id === params.claimedModel)
     : undefined;
 }
 
-/**
- * Decides the model for delegated Fast work in one place, in precedence
- * order: a model a user explicitly asked for, then an administrator's
- * coding-model routing rule whose condition fits the work, then the
- * deployment default. The agent's own `model` choice is treated as a claim to
- * check, never as the decision: a model that merely appears in the
- * conversation (for example an attribution trailer in a pasted brief) must
- * not silently move work onto a more expensive model.
- */
 export async function resolveFastAgentLaunchModel(params: {
-  /**
-   * The agent's model argument. Null is treated like an omitted argument:
-   * some orchestrator models fill every optional argument with null.
-   */
   claimedModel?: string | null;
   claimedReasoningEffort?: ReasoningEffort | null;
-  /** The delegated work: the launch prompt or the review target. */
   work: string;
-  /** User-authored message texts from this Session, oldest first. */
   userMessages: readonly string[];
-  /** Immediately preceding assistant dialogue, before this human request. */
   assistantProposal?: string;
-  /** Typed dialogue from canonical human/assistant events, not model wrappers. */
   dialogue?: readonly ModelRequestMessage[];
-  /** Models enabled for new tasks. */
   models: readonly TaskModelOption[];
-  /** Coding-model routing rules; empty where they do not apply. */
   codingModelRoutingRules: readonly CodingModelRoutingRule[];
-  /** The model a default launch runs on, when it is a task-model choice. */
   defaultModelId?: string;
   userId: string;
 }): Promise<FastAgentLaunchModel> {
@@ -325,8 +268,6 @@ export async function resolveFastAgentLaunchModel(params: {
       !claimedModel || claimsDefault ? (claimedReasoningEffort ?? null) : null,
     source: 'default',
   };
-  // The explicit-request question is asked on every launch, claim or not, so
-  // a user's model request still applies when the agent does not pass it.
   const requestableModels = [...params.models];
   if (requestableModels.length === 0 && rules.length === 0) {
     return defaultLaunch;
@@ -347,9 +288,6 @@ export async function resolveFastAgentLaunchModel(params: {
 
   let answers: TypeSafeAnswers<typeof questions> | null = null;
   try {
-    // Assistant text cannot authorize a model. First interpret whether each
-    // preceding terminal question is an owned model proposal, separately from
-    // the human-only request lane. No wording grammar decides consent.
     const proposalQuestions: Record<string, TypeSafeNoulQuestion> = {};
     for (const [index] of lanes.exchanges.entries()) {
       proposalQuestions[`proposal_${index}`] = {

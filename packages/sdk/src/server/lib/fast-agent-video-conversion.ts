@@ -7,7 +7,6 @@ import { promisify } from 'node:util';
 export const MAX_FAST_VIDEO_BYTES = 50 * 1024 * 1024;
 const execFileAsync = promisify(execFile);
 
-/** Convert a delivery copy only; the stored artifact is never changed. */
 export async function convertFastAgentWebmToMp4(
   bytes: Buffer,
   maxOutputBytes = MAX_FAST_VIDEO_BYTES,
@@ -27,8 +26,6 @@ export async function convertFastAgentWebmToMp4(
     const input = join(directory, 'input.webm');
     const output = join(directory, 'output.mp4');
     await writeFile(input, bytes);
-    // Unlike ffmpeg -fs (a successful early EOF), RLIMIT_FSIZE fails the process
-    // on overflow. Never infer completeness from a capped file's final size.
     await execFileAsync(
       'prlimit',
       [

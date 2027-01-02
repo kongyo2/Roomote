@@ -4,7 +4,6 @@ type SourceControlSetupCopy = {
   creationHref?: string;
   creationLinkLabel?: string;
   setupLabel: string;
-  /** Indefinite article for `setupLabel` ("a" unless the label needs "an"). */
   setupLabelArticle?: 'a' | 'an';
   creationHint?: string;
 };

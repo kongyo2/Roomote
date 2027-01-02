@@ -28,20 +28,12 @@ import { REQUESTED_WORK_KIND_QUESTION } from './requested-work-kind';
 import { TASK_MEMORY_GATE_QUESTIONS } from './task-run-memory-distillation';
 import type { TypeSafeQuestion } from './typesafe-judgment';
 
-/**
- * Every decision Roomote asks a judgment model, for the admin decision
- * tester: the questions are the ones the code sends (imported, never
- * copied), and each comes with a synthetic sample state in the shape its
- * caller builds. Decisions whose options depend on the deployment (the
- * delegated task's model) are rendered from sample models and rules.
- */
 export type JudgmentDecision = {
   id: string;
   label: string;
   description: string;
   questions: Record<string, TypeSafeQuestion>;
   sampleState: Record<string, unknown>;
-  /** Shown beside the decision when Roomote asks it only in some setups. */
   note?: string;
 };
 
@@ -89,12 +81,6 @@ const sampleTriageState: TaskCommunicationTriageState = {
   },
 };
 
-/**
- * The single registry for production judgment decisions. Production callers'
- * `decision` values are typed from its keys, while the tester list below is
- * derived from the same definitions so a new registered decision cannot be
- * added to runtime without appearing in Settings > Models > Test decisions.
- */
 export const JUDGMENT_DECISION_DEFINITIONS = {
   'fast-agent-post-turn-memory': {
     id: 'fast-agent-post-turn-memory',

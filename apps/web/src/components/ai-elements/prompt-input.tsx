@@ -47,10 +47,6 @@ import {
   BasicTooltip,
 } from '@/components/system';
 
-// ============================================================================
-// Provider Context & Types
-// ============================================================================
-
 interface AttachmentsContext {
   files: (FileUIPart & { id: string })[];
   add: (files: File[] | FileList) => void;
@@ -69,7 +65,6 @@ interface TextInputContext {
 interface PromptInputControllerProps {
   textInput: TextInputContext;
   attachments: AttachmentsContext;
-  /** INTERNAL: Allows PromptInput to register its file textInput + "open" callback */
   __registerFileInput: (
     ref: RefObject<HTMLInputElement | null>,
     open: () => void,
@@ -83,21 +78,15 @@ const ProviderAttachmentsContext = createContext<AttachmentsContext | null>(
   null,
 );
 
-// Optional variants (do NOT throw). Useful for dual-mode components.
 const useOptionalPromptInputController = () =>
   useContext(PromptInputController);
 
 const useOptionalProviderAttachments = () =>
   useContext(ProviderAttachmentsContext);
 
-// ============================================================================
-// Component Context & Hooks
-// ============================================================================
-
 const LocalAttachmentsContext = createContext<AttachmentsContext | null>(null);
 
 export const usePromptInputAttachments = () => {
-  // Prefer local context (inside PromptInput) as it has validation, fall back to provider
   const provider = useOptionalProviderAttachments();
   const local = useContext(LocalAttachmentsContext);
   const context = local ?? provider;
@@ -110,10 +99,6 @@ export const usePromptInputAttachments = () => {
 
   return context;
 };
-
-// ============================================================================
-// Referenced Sources (Local to PromptInput)
-// ============================================================================
 
 interface ReferencedSourcesContext {
   sources: (SourceDocumentUIPart & { id: string })[];
@@ -246,15 +231,12 @@ export interface PromptInputMessage {
 }
 
 type PromptInputProps = Omit<ComponentProps<'form'>, 'onSubmit' | 'onError'> & {
-  accept?: string; // e.g., "image/*" or leave undefined for any
+  accept?: string;
   multiple?: boolean;
-  // When true, accepts drops anywhere on document. Default false (opt-in).
   globalDrop?: boolean;
-  // Render a hidden input with given name and keep it in sync for native form posts. Default false.
   syncHiddenInput?: boolean;
-  // Minimal constraints
   maxFiles?: number;
-  maxFileSize?: number; // bytes
+  maxFileSize?: number;
   onError?: (err: {
     code: 'max_files' | 'max_file_size' | 'accept';
     message: string;
@@ -263,9 +245,7 @@ type PromptInputProps = Omit<ComponentProps<'form'>, 'onSubmit' | 'onError'> & {
     message: PromptInputMessage,
     event: FormEvent<HTMLFormElement>,
   ) => boolean | void | Promise<boolean | void>;
-  /** When false, the text input and attachments are NOT cleared after a successful submit. Default true. */
   clearOnSubmit?: boolean;
-  /** Restore focus to the composer after a successful submit unless the user interacts outside it. */
   keepFocusOnSubmit?: boolean;
 };
 
@@ -290,25 +270,20 @@ export const PromptInput = ({
 }: PromptInputProps) => {
   const promptInputId = useId().replace(/:/g, '');
   const generatedFormId = `prompt-input-form-${promptInputId}`;
-  // Try to use a provider controller if present.
   const controller = useOptionalPromptInputController();
   const usingProvider = !!controller;
 
-  // Refs.
   const inputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const submitFocusCleanupRef = useRef<(() => void) | null>(null);
 
-  // Local attachments (only used when no provider).
   const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
   const files = usingProvider ? controller.attachments.files : items;
 
-  // Local referenced sources (always local to PromptInput)/
   const [referencedSources, setReferencedSources] = useState<
     (SourceDocumentUIPart & { id: string })[]
   >([]);
 
-  // Keep a ref to files for cleanup on unmount (avoids stale closure)
   const filesRef = useRef(files);
   filesRef.current = files;
 
@@ -337,7 +312,7 @@ export const PromptInput = ({
         }
 
         if (normalizedPattern.endsWith('/*')) {
-          const prefix = normalizedPattern.slice(0, -1); // e.g. image/* -> image/.
+          const prefix = normalizedPattern.slice(0, -1);
           return normalizedFileType.startsWith(prefix);
         }
 
@@ -423,7 +398,6 @@ export const PromptInput = ({
     [],
   );
 
-  // Wrapper that validates files before calling provider's add.
   const addWithProviderValidation = useCallback(
     (fileList: File[] | FileList) => {
       const incoming = Array.from(fileList);
@@ -509,7 +483,6 @@ export const PromptInput = ({
     clearReferencedSources();
   }, [clearAttachments, clearReferencedSources]);
 
-  // Let provider know about our hidden file input so external menus can call openFileDialog().
   useEffect(() => {
     if (!usingProvider) {
       return;
@@ -518,15 +491,12 @@ export const PromptInput = ({
     controller.__registerFileInput(inputRef, () => inputRef.current?.click());
   }, [usingProvider, controller]);
 
-  // Note: File input cannot be programmatically set for security reasons.
-  // The syncHiddenInput prop is no longer functional.
   useEffect(() => {
     if (syncHiddenInput && inputRef.current && files.length === 0) {
       inputRef.current.value = '';
     }
   }, [files, syncHiddenInput]);
 
-  // Attach drop handlers on nearest form and document (opt-in).
   useEffect(() => {
     const form = formRef.current;
 
@@ -535,7 +505,7 @@ export const PromptInput = ({
     }
 
     if (globalDrop) {
-      return; // When global drop is on, let the document-level handler own drops.
+      return;
     }
 
     const onDragOver = (e: DragEvent) => {
@@ -614,7 +584,6 @@ export const PromptInput = ({
       add(event.currentTarget.files);
     }
 
-    // Reset input value to allow selecting files that were previously removed.
     event.currentTarget.value = '';
   };
 
@@ -752,12 +721,10 @@ export const PromptInput = ({
       }
     };
 
-    // Convert blob URLs to data URLs asynchronously.
     Promise.all(
       files.map(async ({ id: _id, ...item }) => {
         if (item.url?.startsWith('blob:')) {
           const dataUrl = await convertBlobUrlToDataUrl(item.url);
-          // If conversion failed, keep the original blob URL.
           return { ...item, url: dataUrl ?? item.url };
         }
 
@@ -768,7 +735,6 @@ export const PromptInput = ({
         try {
           const result = onSubmit({ text, files: convertedFiles }, event);
 
-          // Handle both sync and async onSubmit.
           if (result instanceof Promise) {
             result
               .then((succeeded) => {
@@ -776,7 +742,6 @@ export const PromptInput = ({
                 finishSubmit(succeeded !== false);
               })
               .catch(() => {
-                // Don't clear on error - user may want to retry.
                 finishSubmit(false);
               });
           } else {
@@ -784,17 +749,14 @@ export const PromptInput = ({
             finishSubmit(result !== false);
           }
         } catch {
-          // Don't clear on error - user may want to retry.
           finishSubmit(false);
         }
       })
       .catch(() => {
-        // Don't clear on error - user may want to retry.
         finishSubmit(false);
       });
   };
 
-  // Render with or without local provider.
   const inner = (
     <>
       <input
@@ -830,7 +792,6 @@ export const PromptInput = ({
     </LocalReferencedSourcesContext.Provider>
   );
 
-  // Always provide LocalAttachmentsContext so children get validated add function.
   return (
     <LocalAttachmentsContext.Provider value={attachmentsCtx}>
       {withReferencedSources}
@@ -848,12 +809,9 @@ export const PromptInputBody = ({
 );
 
 type PromptInputTextareaProps = ComponentProps<typeof InputGroupTextarea> & {
-  /** When true, only Cmd+Enter (or Ctrl+Enter) submits; plain Enter inserts a newline. */
   submitWithMetaKey?: boolean;
 };
 
-// Feature-detect CSS `field-sizing: content` once at module level.
-// When unsupported (e.g. Firefox), we fall back to JS-based auto-resize.
 const supportsFieldSizing =
   typeof CSS !== 'undefined' &&
   typeof CSS.supports === 'function' &&
@@ -878,8 +836,6 @@ export const PromptInputTextarea = ({
   const [isComposing, setIsComposing] = useState(false);
   const internalRef = useRef<HTMLTextAreaElement>(null);
 
-  // Merge the internal ref with any forwarded external ref so both
-  // the auto-resize logic and calling code can access the <textarea>.
   const mergedRef = useCallback(
     (node: HTMLTextAreaElement | null) => {
       internalRef.current = node;
@@ -893,7 +849,6 @@ export const PromptInputTextarea = ({
     [externalRef],
   );
 
-  // JS-based auto-resize for browsers that don't support field-sizing.
   const autoResize = useCallback(() => {
     const el = internalRef.current;
 
@@ -901,13 +856,10 @@ export const PromptInputTextarea = ({
       return;
     }
 
-    // Temporarily collapse so scrollHeight reflects content, not the
-    // previously expanded height.
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   }, []);
 
-  // Re-run auto-resize whenever the controlled value changes.
   const controlledValue = controller
     ? controller.textInput.value
     : (props.value as string | undefined);
@@ -917,16 +869,12 @@ export const PromptInputTextarea = ({
   }, [controlledValue, autoResize]);
 
   const handleKeyDown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
-    // Mobile keyboards use Enter for multiline input, including on callers
-    // that otherwise intercept plain Enter before the shared submit logic.
     if (e.key === 'Enter' && isMobile) {
       return;
     }
 
-    // Call the external onKeyDown handler first.
     onKeyDown?.(e);
 
-    // If the external handler prevented default, don't run internal logic.
     if (e.defaultPrevented) {
       return;
     }
@@ -943,8 +891,6 @@ export const PromptInputTextarea = ({
         return;
       }
 
-      // When submitWithMetaKey is enabled, only submit on Cmd/Ctrl+Enter.
-      // Plain Enter inserts a newline (default textarea behavior).
       if (submitWithMetaKey) {
         if (!e.metaKey && !e.ctrlKey) {
           return;
@@ -955,7 +901,6 @@ export const PromptInputTextarea = ({
 
       e.preventDefault();
 
-      // Check if the submit button is disabled before submitting.
       const form = e.currentTarget.form;
 
       const submitButton = form?.querySelector(
@@ -969,7 +914,6 @@ export const PromptInputTextarea = ({
       form?.requestSubmit();
     }
 
-    // Remove last attachment when Backspace is pressed and textarea is empty.
     if (
       e.key === 'Backspace' &&
       e.currentTarget.value === '' &&

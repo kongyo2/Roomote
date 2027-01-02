@@ -30,7 +30,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default radio group
 export const Default: Story = {
   render: () => (
     <RadioGroup defaultValue="option-1">
@@ -50,7 +49,6 @@ export const Default: Story = {
   ),
 };
 
-// Vertical orientation (default)
 export const VerticalOrientation: Story = {
   render: () => (
     <RadioGroup defaultValue="comfortable" className="space-y-2">
@@ -70,7 +68,6 @@ export const VerticalOrientation: Story = {
   ),
 };
 
-// Horizontal orientation
 export const HorizontalOrientation: Story = {
   render: () => (
     <RadioGroup defaultValue="card" className="flex flex-row gap-6">
@@ -94,7 +91,6 @@ export const HorizontalOrientation: Story = {
   ),
 };
 
-// With descriptions
 export const WithDescriptions: Story = {
   render: () => (
     <RadioGroup defaultValue="startup" className="space-y-4">
@@ -129,7 +125,6 @@ export const WithDescriptions: Story = {
   ),
 };
 
-// Disabled states
 export const DisabledStates: Story = {
   render: () => (
     <div className="space-y-8">
@@ -180,7 +175,6 @@ export const DisabledStates: Story = {
   ),
 };
 
-// Many options
 export const ManyOptions: Story = {
   render: () => (
     <RadioGroup defaultValue="option-3" className="space-y-2">
@@ -194,7 +188,6 @@ export const ManyOptions: Story = {
   ),
 };
 
-// Controlled state example
 export const ControlledState: Story = {
   render: () => {
     const [value, setValue] = React.useState('email');
@@ -247,7 +240,6 @@ export const ControlledState: Story = {
   },
 };
 
-// Card style options
 export const CardStyle: Story = {
   render: () => (
     <RadioGroup defaultValue="standard" className="grid gap-4">
@@ -288,7 +280,6 @@ export const CardStyle: Story = {
   ),
 };
 
-// Icon options
 export const WithIcons: Story = {
   render: () => (
     <RadioGroup defaultValue="light" className="flex gap-4">
@@ -365,7 +356,6 @@ export const WithIcons: Story = {
   ),
 };
 
-// Custom colors
 export const CustomColors: Story = {
   render: () => (
     <div className="space-y-6">
@@ -407,7 +397,6 @@ export const CustomColors: Story = {
   ),
 };
 
-// Size variations
 export const SizeVariations: Story = {
   render: () => (
     <div className="space-y-6">
@@ -464,7 +453,6 @@ export const SizeVariations: Story = {
   ),
 };
 
-// Form example
 export const FormExample: Story = {
   render: () => {
     const [notifications, setNotifications] = React.useState('all');
@@ -518,7 +506,6 @@ export const FormExample: Story = {
   },
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     defaultValue: 'option-1',

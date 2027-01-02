@@ -14,10 +14,6 @@ import {
 
 import { getPersistedEnvironmentVariableValues } from '../environment-variables';
 
-/**
- * Saves block on this check, so keep it short enough that a wedged network
- * does not look like a hung form.
- */
 const SAVE_VALIDATION_TIMEOUT_MS = 8_000;
 const STATUS_VALIDATION_TIMEOUT_MS = 5_000;
 const STATUS_CHECK_CACHE_TTL_MS = 60_000;
@@ -70,10 +66,6 @@ function getFieldDescription(
   return label ? `${label} (${envVarName})` : envVarName;
 }
 
-/**
- * Turn a validation failure into copy an admin can act on: which value
- * Microsoft rejected, what Microsoft said, and where to find the right value.
- */
 function describeTeamsBotCredentialFailure(
   error: TeamsBotCredentialValidationError,
   source: TeamsBotCredentialSource,
@@ -95,12 +87,6 @@ function describeTeamsBotCredentialFailure(
   }`;
 }
 
-/**
- * Resolve the Teams bot credentials a save is about to produce, the same way
- * `resolveTeamsBotRuntimeCredentials` resolves them at runtime: real
- * environment variables win, then the values being submitted, then what is
- * already stored.
- */
 async function resolvePendingTeamsBotCredentials(
   values: Partial<Record<string, string>> | undefined,
 ): Promise<TeamsBotRuntimeCredentials> {
@@ -117,20 +103,12 @@ async function resolvePendingTeamsBotCredentials(
   return resolveTeamsBotRuntimeCredentialsFromEnv(merged);
 }
 
-/**
- * Fail a Microsoft/Teams save when the credentials have never authenticated.
- * Presence of non-empty values used to be enough to report "Bot configured",
- * which left admins unable to tell a typo from a missing permission until the
- * Azure Bot Service started getting 401s from the messaging endpoint.
- */
 export async function assertTeamsBotCredentialsAuthenticate(
   values: Partial<Record<string, string>> | undefined,
 ): Promise<void> {
   const credentials = await resolvePendingTeamsBotCredentials(values);
 
   if (!credentials.botAppId || !credentials.botAppPassword) {
-    // The per-field required-value check reports missing values with copy that
-    // points at the specific empty field.
     return;
   }
 
@@ -155,11 +133,6 @@ export async function assertTeamsBotCredentialsAuthenticate(
 }
 
 export type TeamsBotCredentialCheck = {
-  /**
-   * `unchecked` means Roomote could not get an answer from Microsoft (no
-   * credentials configured, or the token endpoint was unreachable) — it is not
-   * a verdict on the credentials.
-   */
   status: 'ok' | 'failed' | 'unchecked';
   message: string | null;
 };
@@ -179,12 +152,6 @@ let cachedStatusCheck: {
   expiresAtMs: number;
 } | null = null;
 
-/**
- * Compare the resolved tuple directly instead of digesting it. A fast hash
- * over a client secret is indistinguishable from insecure password hashing,
- * and an exact comparison answers "are these the same credentials?" without
- * the collision surface a digest would add.
- */
 function isSameCredentialIdentity(
   a: TeamsBotCredentialIdentity,
   b: TeamsBotCredentialIdentity,
@@ -198,12 +165,6 @@ function isSameCredentialIdentity(
   );
 }
 
-/**
- * Report whether the currently resolved Teams bot credentials authenticate.
- * Credentials supplied through real environment variables never pass through a
- * save, and client secrets expire, so status cannot infer this from presence.
- * Cached briefly because the settings page polls it.
- */
 export async function checkTeamsBotCredentials(
   credentials: TeamsBotRuntimeCredentials,
 ): Promise<TeamsBotCredentialCheck> {
@@ -266,7 +227,6 @@ export async function checkTeamsBotCredentials(
   return value;
 }
 
-/** Drop the cached status verdict, e.g. right after credentials change. */
 export function invalidateTeamsBotCredentialCheckCache(): void {
   cachedStatusCheck = null;
 }

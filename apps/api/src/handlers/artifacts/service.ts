@@ -51,10 +51,6 @@ export async function getArtifactByPath(input: {
   return getTaskArtifactByPath(input);
 }
 
-/**
- * List a task's uploaded artifacts, keeping only the latest version per
- * artifact path. Optionally filtered by artifact type.
- */
 export async function listArtifactsByTask(input: {
   taskId: string;
   artifactType?: TaskArtifactType;

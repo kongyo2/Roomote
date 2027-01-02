@@ -114,7 +114,6 @@ vi.mock('@roomote/sdk/server', () => ({
   storeClientInformation: storeClientInformationMock,
   getClientInformation: getClientInformationMock,
   resolveCustomMcpAuthTarget: resolveCustomMcpAuthTargetMock,
-  // The real rule, so these suites exercise who may authorize a custom server.
   canManageCustomMcpServer: (
     server: { ownerUserId: string | null; createdByUserId: string | null },
     actor: { userId: string; isAdmin: boolean },
@@ -464,9 +463,6 @@ describe('GET /api/mcp-oauth/initiate/[connectionId]', () => {
     expect(response.headers.get('location')).toBe(
       'https://customer.example/settings?mcp=error&reason=disabled',
     );
-    // The kill switch now applies per connection kind (custom servers have
-    // their own flag), so it is evaluated after the connection lookup; no
-    // OAuth work may happen regardless.
     expect(registerOAuthClientMock).not.toHaveBeenCalled();
     expect(storeOAuthStateWithIdMock).not.toHaveBeenCalled();
   });

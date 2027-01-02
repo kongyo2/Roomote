@@ -184,8 +184,6 @@ describe('deliverFastAgentParentPrEvent', () => {
     });
     expect(deliverEvent).toHaveBeenCalledOnce();
     expect(mocks.completeConversationDelivery).toHaveBeenCalledOnce();
-    // The conversation claim is the sole arbiter, so the task-scoped claim
-    // predicate must never gate it.
     expect(mocks.claimReturning).not.toHaveBeenCalled();
   });
 

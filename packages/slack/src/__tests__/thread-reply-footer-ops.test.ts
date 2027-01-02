@@ -279,7 +279,6 @@ describe('thread-reply-footer-ops', () => {
         ],
       },
     });
-    // The prior carrier loses its footer and the pointer moves.
     expect(slack.updateMessage).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ ts: '111.000' }),

@@ -58,18 +58,11 @@ import { claimArtifactNotificationDelivery } from './artifacts/artifact-notifica
 export const FAST_AGENT_PARENT_EVENT_QUEUE_NAME = 'fast-agent-parent-events';
 const MAX_DIAGNOSTIC_DURATION_MS = 24 * 60 * 60 * 1_000;
 
-/**
- * Delivery attempts an event gets before the queue gives up on it. With the
- * backoff below this spans a little over a day, long enough to ride out a
- * provider outage and short enough that nothing is retried indefinitely.
- */
 export const FAST_AGENT_PARENT_EVENT_MAX_ATTEMPTS = 20;
-/** An event that has been attempted is abandoned once it is this old. */
 export const FAST_AGENT_PARENT_EVENT_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1_000;
 const RETRY_BACKOFF_BASE_MS = 30_000;
 const RETRY_BACKOFF_MAX_MS = 2 * 60 * 60 * 1_000;
 
-/** Exponential from 30 seconds, capped at two hours. */
 export function getFastAgentParentEventRetryDelayMs(attempts: number): number {
   const exponent = Math.max(0, Math.min(attempts - 1, 20));
   return Math.min(RETRY_BACKOFF_BASE_MS * 2 ** exponent, RETRY_BACKOFF_MAX_MS);
@@ -155,8 +148,6 @@ function getFastAgentParentEventQueue() {
         attempts: 3,
         backoff: { type: 'exponential', delay: 2_000 },
         removeOnComplete: true,
-        // PostgreSQL remains the source of truth. A scheduled recovery sweep
-        // recreates jobs for rows that exhaust a transient BullMQ attempt.
         removeOnFail: true,
       },
     },
@@ -187,7 +178,6 @@ type FastAgentParentEventAdmission = {
   eventKey: string;
 };
 
-/** Normalize every durable admission before deriving any related identity. */
 export function normalizeFastAgentParentEvent(params: {
   parent: FastAgentParent;
   event: FastAgentParentEvent;
@@ -211,11 +201,6 @@ async function addWakeupJob(request: FastAgentParentEventQueueRequest) {
   });
 }
 
-/**
- * Wake the queue for a persisted row right away, for an interrupted inline
- * owner handing its turn back. Failure is not fatal: the recovery sweep
- * recreates the wakeup within its interval.
- */
 export async function wakeFastAgentParentEventNow(
   request: FastAgentParentEventQueueRequest,
 ): Promise<void> {
@@ -226,20 +211,10 @@ async function wakeFastAgentParentEventAfterRelease(
   request: FastAgentParentEventQueueRequest,
 ): Promise<void> {
   await getFastAgentParentEventQueue().add('deliver', request, {
-    // The ordinary wakeup may still be delayed because the parent was busy.
-    // A release-specific id creates an immediately runnable nudge without
-    // disturbing that durable fallback.
     jobId: `${request.eventKey}-release-${Date.now()}`,
   });
 }
 
-/**
- * Wake the queue for a durably scheduled retry once its time arrives. The
- * job id carries the scheduled time so a repeated schedule (the owner's own
- * hint plus every recovery sweep before the time) collapses into one wakeup
- * while a later reschedule of the same row still gets its own. Failure is
- * not fatal: the recovery sweep re-adds the delayed wakeup.
- */
 export async function wakeFastAgentParentEventAt(
   request: FastAgentParentEventQueueRequest,
   retryAt: Date,
@@ -252,15 +227,12 @@ export async function wakeFastAgentParentEventAt(
 
 function wakeFastAgentParentEvent(request: FastAgentParentEventQueueRequest) {
   void addWakeupJob(request).catch((error) => {
-    // Admission is already durable. BullMQ startup and its periodic recovery
-    // sweep recreate the wakeup without making the child task wait or retry.
     console.error(
       `[FastAgentParentEventQueue] Persisted ${request.eventKey}, but its immediate wakeup failed: ${error instanceof Error ? error.message : String(error)}`,
     );
   });
 }
 
-/** Persist before acknowledging so child work never waits on the parent. */
 export async function enqueueFastAgentParentEvent(params: {
   parent: FastAgentParent;
   event: FastAgentParentEvent;
@@ -340,7 +312,6 @@ export async function enqueueFastAgentParentEvent(params: {
   return { eventKey, queued: true };
 }
 
-/** Nudge one pending row as soon as another owner releases this parent. */
 export function wakeFastAgentParentEventsOnTurnRelease(
   turnLock: FastAgentTurnLockHandle,
   conversationId: string,
@@ -363,7 +334,6 @@ export function wakeFastAgentParentEventsOnTurnRelease(
   };
 }
 
-/** Serialize PR-open admission with terminal run updates on the same row. */
 export async function enqueueFastAgentParentEventForRun(params: {
   parent: FastAgentParent;
   event: FastAgentPullRequestOpenedEvent;
@@ -409,14 +379,10 @@ function pendingPredicate(conversationId?: string) {
       : []),
     isNull(fastAgentParentEvents.deliveredAt),
     isNull(fastAgentParentEvents.discardedAt),
-    // An inline-admitted turn stays with its live owner while the owner's
-    // claim is current; the queue takes over once the claim is released or
-    // expires.
     or(
       isNull(fastAgentParentEvents.claimedUntil),
       lt(fastAgentParentEvents.claimedUntil, new Date()),
     ),
-    // A durably scheduled inference retry is not due before its time.
     or(
       isNull(fastAgentParentEvents.retryAt),
       lte(fastAgentParentEvents.retryAt, new Date()),
@@ -424,7 +390,6 @@ function pendingPredicate(conversationId?: string) {
   );
 }
 
-/** Pending rows parked for a durable inference retry that is not due yet. */
 function scheduledRetryPredicate() {
   return and(
     isNull(fastAgentParentEvents.deliveredAt),
@@ -433,11 +398,6 @@ function scheduledRetryPredicate() {
   );
 }
 
-/**
- * A worker-queued event parked for a later attempt. It holds the events
- * queued behind it in the same conversation until it is delivered, discarded,
- * or due again. Inline turns schedule their own retries and hold nothing.
- */
 function parkedHeadPredicate() {
   return and(
     isNull(fastAgentParentEvents.deliveredAt),
@@ -491,11 +451,6 @@ async function buildRetryTaskStart(
   return run ? () => retryFastAgentStartup(run, parent) : undefined;
 }
 
-/**
- * Why the queue should stop attempting an event, if it should. Only an event
- * that has already been attempted can age out: one the worker never reached
- * is still owed its first delivery however long it waited.
- */
 function getAbandonReason(row: {
   attempts: number;
   createdAt: Date | string | null;
@@ -609,11 +564,6 @@ async function finalizeScheduledWakeup(
   });
 }
 
-/**
- * A person is waiting on a setup platform turn, and nothing schedules it again
- * once its row is settled, so giving up on one has to be said in the session.
- * Best effort: the row is discarded whether or not the notice lands.
- */
 async function reportAbandonedSetupTurn(
   conversationId: string,
   event: FastAgentParentEvent,
@@ -637,10 +587,6 @@ async function reportAbandonedSetupTurn(
   }
 }
 
-/**
- * Whether this is a turn Roomote would run for setup although the
- * administrator has since left guided setup. Other events cost no query.
- */
 async function isClosedSetupRow(
   conversationId: string,
   event: FastAgentParentEvent,
@@ -660,8 +606,6 @@ async function discardClosedSetupRow(
   );
   await markDiscarded(id, 'Setup left guided mode.');
   if (admission !== 'inline') return;
-  // Only an inline turn hands a retry notice and the responding state over to
-  // the run that is now not going to happen.
   try {
     await settleDiscardedFastAgentTurns(conversationId);
   } catch (error) {
@@ -671,7 +615,6 @@ async function discardClosedSetupRow(
   }
 }
 
-/** Drain one parent's durable inbox in creation order under one turn lock. */
 export async function drainFastAgentParentEvents(
   request: FastAgentParentEventQueueRequest,
 ): Promise<void> {
@@ -684,9 +627,6 @@ export async function drainFastAgentParentEvents(
     return drainFastAgentParentEvents(request);
   }
 
-  // Admission is already durable, so a busy parent should not occupy a worker
-  // slot. BullMQ moves this wakeup to delayed and retries without consuming an
-  // attempt. Once acquired, event execution itself has no wall-clock cutoff.
   const turnLock = await acquireFastAgentTurnLock({
     conversation: parent.conversation,
     maxWaitMs: 0,
@@ -714,8 +654,6 @@ export async function drainFastAgentParentEvents(
     for (;;) {
       const row = await getNextPendingEvent(request.conversationId);
       if (!row) return;
-      // An aborted lock cannot carry another event. Leave the rest pending and
-      // let the worker retry this wakeup under a fresh lock.
       if (turnLock.signal.aborted) throw new FastAgentParentBusyError();
       if (
         row.parent.sessionId !== request.conversationId ||
@@ -725,8 +663,6 @@ export async function drainFastAgentParentEvents(
         continue;
       }
 
-      // Checked before the attempt budget: an administrator who left guided
-      // setup is not waiting for this turn, so its end is not reported.
       if (await isClosedSetupRow(request.conversationId, row.event)) {
         await discardClosedSetupRow(request.conversationId, row);
         continue;
@@ -771,10 +707,6 @@ export async function drainFastAgentParentEvents(
         }
       }
 
-      // Start the attempt only while the row is still pending: a follow-up
-      // its sender withdrew since the lookup must not be delivered. Starting
-      // it also clears a queued row's elapsed retry time, so a withdrawal
-      // sees the row in flight rather than parked.
       const [attempt] = await db
         .update(fastAgentParentEvents)
         .set({
@@ -793,9 +725,6 @@ export async function drainFastAgentParentEvents(
         .returning({ id: fastAgentParentEvents.id });
       if (!attempt) continue;
 
-      // Leaving guided setup commits the choice and then looks for running
-      // rows; the attempt is committed first and then the choice is read
-      // again. Whichever comes second sees the other, so no turn slips by.
       if (await isClosedSetupRow(request.conversationId, row.event)) {
         await discardClosedSetupRow(request.conversationId, row);
         continue;
@@ -815,11 +744,6 @@ export async function drainFastAgentParentEvents(
             ? row.event
             : null;
         if (row.admission === 'inline') {
-          // Bind the row to the lock the way the inline surfaces do, so a
-          // process shutdown that aborts this turn before it reaches its own
-          // abort handling (still in setup, no inference yet) can release
-          // the claim and wake the queue instead of leaving the row held
-          // until its lease expires.
           turnLock.durableRowId = row.id;
           turnLock.durableResume = () =>
             wakeFastAgentParentEventNow(wakeRequest);
@@ -829,24 +753,15 @@ export async function drainFastAgentParentEvents(
             parent: row.parent,
             event: row.event,
             ...(retryTaskStart ? { retryTaskStart } : {}),
-            // An inline-admitted row only reaches the queue after its owner
-            // was interrupted or parked it for a scheduled retry, so this
-            // delivery is a resumption of the same turn.
             ...(row.admission === 'inline'
               ? {
                   ...(row.retryAt
                     ? { resumedAfterInferenceRetry: true }
                     : { resumedAfterInterruption: true }),
-                  // The resumed run owns the same row and is told what the
-                  // earlier attempt already did, so it continues rather than
-                  // repeating actions. The consumed retry count keeps the
-                  // per-turn cap honest.
                   durableAdmission: {
                     eventId: row.id,
                     inferenceRetries: row.inferenceRetries,
                   },
-                  // A resumed run that is interrupted again, or parks itself
-                  // for another retry, hands the row back through these.
                   requestDurableResume: () =>
                     wakeFastAgentParentEventNow(wakeRequest),
                   requestDurableRetry: (retryAt: Date) =>
@@ -870,12 +785,6 @@ export async function drainFastAgentParentEvents(
           turnLock,
         );
         if (row.admission === 'inline') {
-          // The resumed run settles its own row (delivered, or withdrawn
-          // from replay before a terminal action), so nothing is written
-          // here. If it is still pending, the run handed it back without
-          // settling: its terminal revocation did not land and it released
-          // the claim for the next recovery sweep. Do not re-run it in a
-          // tight loop.
           if (await isStillPending(row.id)) {
             console.warn(
               `[FastAgentParentEventQueue] Resumed Fast turn ${row.id} handed itself back to the queue; leaving it pending.`,
@@ -889,9 +798,6 @@ export async function drainFastAgentParentEvents(
         await markDelivered(row.id);
       } catch (error) {
         if (findFastAgentDurableRetryScheduledError(error)) {
-          // The resumed run parked itself for a scheduled retry: the row
-          // already carries its retry time and its delayed wakeup is queued,
-          // so this drain is simply done with it.
           console.info(
             `[FastAgentParentEventQueue] Resumed Fast turn ${row.id} parked itself for a scheduled retry.`,
           );
@@ -904,8 +810,6 @@ export async function drainFastAgentParentEvents(
           stopReason instanceof FastAgentSessionStoppedError &&
           (row.admission === 'inline' || !deliveryError?.replyPosted)
         ) {
-          // A user stop is final for this event, so it is never parked to run
-          // again. A resumed inline turn normally settles its own row.
           if (row.admission !== 'inline') {
             await finalizeAutomationLaunch(row.event, 'failed', stopReason);
             await finalizeScheduledWakeup(row.event, 'failed', stopReason);
@@ -928,8 +832,6 @@ export async function drainFastAgentParentEvents(
           continue;
         }
 
-        // A failure that will repeat identically (rejected credentials, no
-        // credits, an unavailable model) is settled rather than retried.
         const inferenceFailure = findTerminalFastAgentInferenceFailure(error);
         if (inferenceFailure) {
           console.error(
@@ -944,9 +846,6 @@ export async function drainFastAgentParentEvents(
         const lastError =
           error instanceof Error ? error.message : String(error);
         if (row.admission === 'inline') {
-          // A resumed turn schedules its own inference retries and reads
-          // `retryAt` to tell a retry from an interruption, so the queue does
-          // not set it; the attempt budget above still bounds the row.
           await db
             .update(fastAgentParentEvents)
             .set({ lastError, updatedAt: new Date() })
@@ -954,9 +853,6 @@ export async function drainFastAgentParentEvents(
           throw error;
         }
 
-        // Park the event for a later attempt. It keeps holding the events
-        // queued behind it, because a conversation's events are delivered in
-        // order; failing the job instead would retry within seconds.
         const retryAt = new Date(
           Date.now() + getFastAgentParentEventRetryDelayMs(row.attempts + 1),
         );
@@ -971,15 +867,12 @@ export async function drainFastAgentParentEvents(
           { conversationId: request.conversationId, eventKey: row.eventKey },
           retryAt,
         ).catch((wakeError) => {
-          // The recovery sweep re-adds the delayed wakeup.
           console.warn(
             `[FastAgentParentEventQueue] Failed to schedule retry wakeup for ${row.id}: ${wakeError instanceof Error ? wakeError.message : String(wakeError)}`,
           );
         });
         return;
       } finally {
-        // The same lock carries every row this drain delivers; a settled or
-        // handed-back row must not stay bound to it.
         delete turnLock.durableRowId;
         delete turnLock.durableResume;
       }
@@ -989,14 +882,6 @@ export async function drainFastAgentParentEvents(
   }
 }
 
-/**
- * When the queue worker became responsible for a pending row. A row queued
- * at creation has waited since then; an inline-admitted row only since its
- * owner released the claim (`updated_at`, which the release stamps) or let
- * it expire (`claimed_until`); a durably scheduled retry only since its due
- * time. Any later bookkeeping write (`updated_at`) also restarts the clock,
- * since it proves something is still working the row.
- */
 const queueEligibleSince = () => sql`GREATEST(
   ${fastAgentParentEvents.createdAt},
   ${fastAgentParentEvents.updatedAt},
@@ -1004,28 +889,10 @@ const queueEligibleSince = () => sql`GREATEST(
   COALESCE(${fastAgentParentEvents.retryAt}, ${fastAgentParentEvents.createdAt})
 )`;
 
-/**
- * Pending events the queue worker has owed a delivery since before
- * `olderThan`: undelivered, undiscarded, not waiting on a scheduled retry,
- * and without a live inline claim, measured from the moment the queue became
- * responsible rather than from creation. A non-zero count means the queue
- * worker is not draining, which is what `/health/bullmq` reports.
- *
- * An event the worker attempted and could not deliver is not counted: it is
- * either settled or parked with a future `retryAt`. Events held behind a
- * parked one are not counted either, since the worker is deliberately not
- * delivering them yet. Both count again once the retry comes due and the
- * worker still does not pick them up.
- */
 export async function countOverdueQueuedFastAgentParentEvents(
   olderThan: Date,
 ): Promise<number> {
-  // A Date inside a raw fragment binds as Date#toString, which Postgres
-  // rejects; the drizzle column serializer only runs for column-typed
-  // comparisons. Bind the ISO text and cast to the columns' own type.
   const olderThanParam = sql`${olderThan.toISOString()}::timestamp`;
-  // Compared against `retry_at`, which the application clock wrote; the
-  // database clock and session time zone are deliberately not consulted.
   const nowParam = sql`${new Date().toISOString()}::timestamp`;
   const [row] = await db
     .select({ count: count() })
@@ -1049,7 +916,6 @@ export async function countOverdueQueuedFastAgentParentEvents(
   return row?.count ?? 0;
 }
 
-/** Recreate BullMQ wakeups for durable rows after restarts or Redis outages. */
 export async function recoverPendingFastAgentParentEvents(): Promise<number> {
   const rows = await db
     .select({
@@ -1067,9 +933,6 @@ export async function recoverPendingFastAgentParentEvents(): Promise<number> {
     await addWakeupJob(row);
   }
 
-  // Rows parked for a scheduled retry get their delayed wakeup re-added, so
-  // a Redis outage or a restart between the schedule and its time does not
-  // leave the retry waiting for a sweep that happens to land after it.
   const scheduled = await db
     .select({
       conversationId: fastAgentParentEvents.conversationId,

@@ -45,7 +45,6 @@ function OverflowMenuBase({
 
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
 
-  // Task deletion is deployment-wide: any member can delete any task.
   const canShutdown = !!taskRun && !isExitedRunStatus(taskRun.status);
   const canSleep =
     !!taskRun &&

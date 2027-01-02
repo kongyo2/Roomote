@@ -66,7 +66,6 @@ vi.mock('@/components/settings/SettingsShell', () => ({
 import { JudgmentDecisionTesterPage } from './JudgmentDecisionTesterPage';
 
 beforeAll(() => {
-  // Radix Select opens on pointer events jsdom does not implement.
   class MockPointerEvent extends MouseEvent {
     pointerType: string;
     constructor(type: string, init: PointerEventInit = {}) {
@@ -233,7 +232,6 @@ it('loads exact packets and production questions, keeps labels out of requests, 
     target: { value: '{"custom":true}' },
   });
   expect(screen.getByText(/Loaded:.*edited/)).toBeInTheDocument();
-  // Results retain the original packet metadata after editing the next request.
   expect(
     screen.getByText(/Expected: violation · Violation cutoff: 85% · expanded/),
   ).toBeInTheDocument();

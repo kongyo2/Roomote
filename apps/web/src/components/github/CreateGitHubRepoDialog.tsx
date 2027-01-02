@@ -95,15 +95,11 @@ export function CreateGitHubRepoDialog({
         .map((repository) => ({
           id: repository.id,
           fullName: repository.fullName,
-          // `isEmpty` is present because the query passes includeEmptyState,
-          // but the router output type does not narrow on that flag.
           isEmpty: (repository as { isEmpty?: boolean }).isEmpty,
         })),
     [repositories.data],
   );
 
-  // Snapshot the repos that existed when the dialog opened; anything beyond
-  // that baseline was just created (or just granted) and is offered back.
   const baselineRepositoryIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
@@ -129,16 +125,11 @@ export function CreateGitHubRepoDialog({
       return [];
     }
 
-    // The baseline ref is intentionally read during render: it only changes
-    // together with `githubRepositories`, which is a dependency.
     return githubRepositories.filter(
       (repository) => !baseline.has(repository.id),
     );
   }, [open, githubRepositories]);
 
-  // Returning from github.com is the most likely moment the new repo exists,
-  // so trigger one authoritative GitHub sync per return to the tab instead of
-  // waiting for a webhook or the next poll.
   const visibilitySyncPendingRef = useRef(false);
 
   useEffect(() => {

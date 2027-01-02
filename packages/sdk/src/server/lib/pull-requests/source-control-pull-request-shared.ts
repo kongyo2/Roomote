@@ -57,7 +57,6 @@ export function resolveSourceControlProviderForRepositoryFromPayload(
         payload.environmentId.trim() &&
         payload.sourceControlProvider === 'github'
       ) {
-        // Provisional selection; the subsequent scope assertion verifies the active same-installation target.
         return 'github';
       }
       throw new Error(
@@ -93,28 +92,6 @@ export function resolveSourceControlHostForRepositoryFromPayload(
     : undefined;
 }
 
-/**
- * Shared provider-resolution and name/url plumbing for the provider-neutral
- * source-control pull-request surface. HTTP transport lives in
- * `source-control-pull-request-http.ts`; credential resolve lives in
- * `source-control-pull-request-provider-context.ts`; create-or-update branch
- * lookup lives in `source-control-pull-request-branch-lookup.ts`; normalized
- * open/merged listing stays owned by `source-control-pull-request-reads.ts`.
- */
-
-/**
- * Resolves the active repository row for a (provider, fullName) identity,
- * optionally narrowed by source-control instance host.
- *
- * When `host` is provided (typically from the task payload's
- * `sourceControlHost`), only rows whose `host` matches exactly qualify.
- *
- * Without a `host`, a (provider, fullName) identity active on more than one
- * row is an error rather than an arbitrary pick: same-name repositories on
- * multiple hosts (self-managed GitLab/Gitea/ADO instances) could otherwise
- * silently resolve to the wrong instance. Launch sites disambiguate by
- * stamping `sourceControlHost` into the task payload.
- */
 export async function resolveRepositoryRow({
   provider,
   repositoryFullName,
@@ -273,16 +250,10 @@ async function resolveTaskRunRepositoryScope(
 
   const repo = typeof payload.repo === 'string' ? payload.repo.trim() : '';
 
-  // A Blank slate run checks repositories out on demand only when its launch
-  // stamped the deployment's provider map. An unstamped run started with no
-  // source-control credentials and must not gain access to repositories
-  // through the server-side operations, so nothing is in scope for it.
   if (repo === NO_REPOSITORIES) {
     return resolveRepositoryProvidersFromPayload(payload) ? null : [];
   }
 
-  // All-repositories runs check repositories out on demand, so any active
-  // deployment repository is in scope for them.
   if (repo && repo !== ALL_REPOSITORIES) {
     return [repo];
   }

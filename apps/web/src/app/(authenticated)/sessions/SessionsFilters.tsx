@@ -217,8 +217,6 @@ export function SessionsFilters({
     })),
   ];
   const isSearchActive = showSearch;
-  // Below sm the field has a line of its own under the buttons. It moves in the
-  // DOM too, so that the focus order follows what is on screen.
   const searchField = showSearch ? (
     <form
       key="search-field"

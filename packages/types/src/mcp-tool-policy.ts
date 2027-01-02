@@ -109,7 +109,6 @@ const JIRA_TOOL_RENAME_GROUPS = [
   ['getJiraIssueRemoteIssueLinks', 'listJiraIssueRemoteIssueLinks'],
 ] as const;
 
-/** Names for the same built-in operation, including its pre-upgrade name. */
 export function getIntegrationMcpToolAliases(
   integrationId: string,
   toolName: string,
@@ -121,7 +120,6 @@ export function getIntegrationMcpToolAliases(
     : [toolName];
 }
 
-/** Preserve disabled operations across provider tool renames without rewriting saved settings. */
 export function getIntegrationMcpDisabledToolNames(
   integrationOrId: McpIntegration | string,
   disabledToolNames: readonly string[] | null | undefined,
@@ -148,8 +146,6 @@ const JIRA_READ_ONLY_TOOL_NAMES = [
   'getIssueLinkTypes',
   'getTransitionsForJiraIssue',
   'getVisibleJiraProjects',
-  // v2 names for the existing project, issue-type, link, and transition reads.
-  // Keep v1 aliases for stored tool policies and in-flight clients.
   'listJiraProjects',
   'listJiraProjectIssueTypesMetadata',
   'listJiraIssueLinkTypes',
@@ -186,16 +182,6 @@ const MONDAY_READ_ONLY_TOOL_NAMES = [
   'get_type_details',
 ] as const;
 
-/**
- * X's hosted MCP server exposes a curated subset of X API v2 operations, one
- * tool per operation, named in snake_case (e.g. `search_posts_all`, not the
- * camelCase `searchPostsAll` operationId). This allowlist keeps the read-only,
- * public-data subset that works with an app-only bearer token; mutating
- * operations and user-context surfaces (posting, bookmarks, DMs, mentions,
- * timelines) are excluded. The exact set the server advertises varies with the
- * connected X API plan, so this lists every read-only public-data tool we
- * expect across plans; names the server does not advertise simply never match.
- */
 const X_READ_ONLY_TOOL_NAMES = [
   'search_posts_recent',
   'search_posts_all',
@@ -242,10 +228,6 @@ const INTEGRATION_MCP_ALLOWED_TOOL_NAMES: Readonly<
   monday: MONDAY_READ_ONLY_TOOL_NAMES,
   pylon: PYLON_READ_ONLY_TOOL_NAMES,
   railway: RAILWAY_READ_ONLY_TOOL_NAMES,
-  // Sentry is intentionally absent: mcp.sentry.dev is catalog-first, so
-  // tools/list advertises a small top-level surface and everything else runs
-  // through execute_sentry_tool. A static name list silently hid most of the
-  // server. Access is chosen by the admin in Sentry's consent dialog instead.
   x: X_READ_ONLY_TOOL_NAMES,
 };
 

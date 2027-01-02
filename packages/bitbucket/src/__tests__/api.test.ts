@@ -227,8 +227,6 @@ describe('pipeline helpers', () => {
       }
 
       if (url.includes('/pipelines/%7Bpipe-1%7D/steps/%7Bstep-1%7D/log')) {
-        // Bitbucket serves step logs as application/octet-stream and rejects
-        // Accept: text/plain with 406 Not Acceptable.
         const accept = new Headers(init?.headers).get('accept');
         if (accept !== null && accept !== 'application/octet-stream') {
           return new Response('{"code": 406}', { status: 406 });

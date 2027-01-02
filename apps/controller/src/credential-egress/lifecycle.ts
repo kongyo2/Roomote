@@ -12,30 +12,6 @@ import type { createCredentialEgressControllerClient } from '@roomote/sdk/server
 
 import { admitCredentialEgressApiProxy } from './api-proxy';
 
-/**
- * Controller-side Session-egress lifecycle.
- *
- * The controller is the only principal that registers, rotates, and
- * terminates workloads. It does so at the moments it already owns: fresh
- * spawn, standby resume (rotation: a new generation invalidates every earlier
- * substitute), and provisioning failure. Terminal run transitions (stop,
- * completion, failure, cancel, standby) terminate the workload inside the
- * centralized run-finalization path, so a workload never outlives its run
- * regardless of which process observed the transition.
- *
- * One admission exists: every supported provider gets substitutes and the
- * API-side proxy base URL, nothing else; the API is the gateway.
- *
- * Fail-closed rules:
- * - a provider whose capability is `unsupported` is never registered;
- * - a run without an active owner, eligible Session binding, or live grant is
- *   never registered;
- * - a control-plane error leaves the run without substitutes, never with
- *   partially provisioned ones.
- * In every one of those cases the run gets a nonsecret lifecycle event so the
- * Session shows why no service token is available.
- */
-
 export type CredentialEgressControllerClient = ReturnType<
   typeof createCredentialEgressControllerClient
 >;
@@ -50,11 +26,6 @@ type CredentialEgressRegistrationOutcome =
   | {
       status: 'registered';
       workload: CredentialEgressWorkloadRegistration;
-      /**
-       * The control plane still keys active workloads by this identity
-       * (`connector_identity`, N-1 column name). Synthetic and unique per
-       * generation; never a certificate claim.
-       */
       connectorIdentity: string;
     }
   | { status: 'skipped'; reason: CredentialEgressSkipReason }
@@ -62,7 +33,6 @@ type CredentialEgressRegistrationOutcome =
 
 const LEASE_SECONDS = 3_600;
 
-/** Unique per registration so a stale generation can never collide with a live one. */
 function buildWorkloadIdentity(runId: number): string {
   return `roomote://api-proxy/run/${runId}/${randomBytes(12).toString('hex')}`;
 }
@@ -75,14 +45,6 @@ export interface CredentialEgressLifecycleEvent {
   details: Record<string, string | number | boolean | null>;
 }
 
-/**
- * One sandbox launch's share of API-proxy admission. The launcher carries
- * `bootstrapEnv` so the worker pauses after its ordinary bootstrap, and
- * `admit` runs once the worker process is launched: it waits for the
- * bootstrap nonce, registers the run, and publishes the substitute-only
- * configuration. Every hosted provider uses the plan identically; a run that
- * needs no admission gets an empty plan whose `admit` does nothing.
- */
 interface CredentialEgressApiProxyPlan {
   required: boolean;
   bootstrapEnv: Record<string, string>;
@@ -93,14 +55,8 @@ interface CredentialEgressApiProxyPlan {
 
 export interface CredentialEgressLifecycleDependencies {
   client: CredentialEgressControllerClient | null;
-  /**
-   * Base URL sandboxes call the API-side proxy at. Without it admission
-   * stays closed: substitutes that cannot be delivered are never minted.
-   */
   apiProxyBaseUrl?: string;
-  /** Injectable for tests; production admission waits on Redis and the database. */
   admitApiProxy?: typeof admitCredentialEgressApiProxy;
-  /** Session/grant preflight; `null` for runs not attached to an owned Session. */
   findCandidate: (runId: number) => Promise<{
     sessionId: string;
     grantCount: number;
@@ -117,7 +73,6 @@ export class CredentialEgressLifecycle {
     this.logger = deps.logger ?? console;
   }
 
-  /** Whether this deployment can admit the provider through the API proxy. */
   admissionFor(provider: ComputeProvider): 'api_proxy' | null {
     if (!this.deps.client || !this.deps.apiProxyBaseUrl) return null;
     return getComputeProviderCredentialEgressCapability(provider) ===
@@ -126,14 +81,9 @@ export class CredentialEgressLifecycle {
       : null;
   }
 
-  /** Plan API-proxy admission for one launch; see `CredentialEgressApiProxyPlan`. */
   async planApiProxy(input: {
     taskRun: { id: number; taskId: string; payloadKind: TaskPayloadKind };
     provider: ComputeProvider;
-    /**
-     * Address the sandbox reaches the API at, when it differs from the
-     * deployment default (Docker task networks address the API by alias).
-     */
     baseUrl?: string;
   }): Promise<CredentialEgressApiProxyPlan> {
     const { taskRun, provider } = input;
@@ -145,9 +95,6 @@ export class CredentialEgressLifecycle {
       return { required: false, bootstrapEnv: {}, admit: async () => null };
     }
 
-    // The sandbox bootstraps with ordinary connectivity and no substitutes;
-    // only the controller publishes verified delivery, bound to this nonce,
-    // after the worker reports bootstrap done.
     const nonce = randomUUID();
     const admit = this.deps.admitApiProxy ?? admitCredentialEgressApiProxy;
     return {
@@ -163,8 +110,6 @@ export class CredentialEgressLifecycle {
           provider,
           nonce,
           baseUrl,
-          // A resumed sandbox may still hold an earlier generation's tokens;
-          // rotation invalidates them.
           resume: taskRun.payloadKind === TaskPayloadKind.SnapshotResume,
           signal,
         });
@@ -183,7 +128,6 @@ export class CredentialEgressLifecycle {
     };
   }
 
-  /** Planning only: do not mint a lease/token while repository bootstrap runs. */
   async needsBootstrapAdmission(
     runId: number,
     provider: ComputeProvider,
@@ -207,11 +151,6 @@ export class CredentialEgressLifecycle {
     return true;
   }
 
-  /**
-   * Register (or rotate) the run's workload. Called on fresh spawn and on
-   * resume, once the worker has reported bootstrap and before it receives
-   * any substitute.
-   */
   async register(input: {
     taskRun: { id: number; taskId: string };
     provider: ComputeProvider;
@@ -224,9 +163,6 @@ export class CredentialEgressLifecycle {
     try {
       candidate = await this.deps.findCandidate(taskRun.id);
     } catch {
-      // Unlike planning, a lookup failure here is an outage, not a changed
-      // run: report it as a failure so the start error does not blame the
-      // Session.
       this.logger.warn(
         `[credentialEgress] Candidate lookup failed for task run #${taskRun.id}`,
       );
@@ -327,7 +263,6 @@ export class CredentialEgressLifecycle {
     return { status: 'registered', workload, connectorIdentity };
   }
 
-  /** Best-effort termination; the run-finalization path is the backstop. */
   async terminate(
     runId: number,
     workloadId: string,
@@ -350,7 +285,6 @@ export class CredentialEgressLifecycle {
     }
   }
 
-  /** Start only after the controller has verified enforcement and published delivery. */
   startLeaseRenewal(runId: number, workloadId: string): void {
     if (!this.deps.client || this.renewals.has(workloadId)) return;
     const leaseSeconds = LEASE_SECONDS;
@@ -362,8 +296,6 @@ export class CredentialEgressLifecycle {
             await this.deps.client!.renewLease(workloadId, { leaseSeconds });
             if (this.renewals.has(workloadId)) schedule();
           } catch {
-            // Live API authorization rejects ended/reattached runs. Outages also
-            // stop renewal; the existing lease expires rather than failing open.
             this.renewals.delete(workloadId);
             this.logger.warn(
               `[credentialEgress] Lease renewal stopped for task run #${runId}`,
@@ -382,8 +314,6 @@ export class CredentialEgressLifecycle {
     try {
       return await this.deps.findCandidate(runId);
     } catch {
-      // Preflight failure must not block an ordinary run; it only means no
-      // substitutes this time, which is the fail-closed direction.
       this.logger.warn(
         `[credentialEgress] Candidate lookup failed for task run #${runId}`,
       );
@@ -404,7 +334,6 @@ export class CredentialEgressLifecycle {
   }
 }
 
-/** Keep control-plane errors to status + code; never echo payloads. */
 function sanitizeControlPlaneError(message: string): string {
   const status = message.slice(0, 100).match(/\b[45][0-9]{2}\b/)?.[0];
   return status

@@ -21,11 +21,6 @@ export const DEPLOYMENT_EXPERIMENT_AUDIENCES = [
 export type DeploymentExperimentAudience =
   (typeof DEPLOYMENT_EXPERIMENT_AUDIENCES)[number];
 
-/**
- * Every deployment experiment owns its audience, persisted metadata key, and
- * optional member-readable runtime surface in one descriptor. Unknown
- * experiments are never treated as customer-visible by default.
- */
 export type DeploymentExperimentDescriptor = {
   audience: DeploymentExperimentAudience;
   metadataKey: string;
@@ -55,7 +50,6 @@ export const DEPLOYMENT_EXPERIMENT_CONFIG = {
   },
   integrationToolAutoApprovals: {
     audience: 'internal-nightly',
-    // A new key deliberately leaves former customer-preview opt-ins dormant.
     metadataKey: 'integration_tool_auto_approvals_nightly_experiment_enabled',
     runtimeReadable: true,
   },
@@ -82,10 +76,6 @@ export type DeploymentExperimentValues = Record<
   boolean
 >;
 
-/**
- * Non-feature-flag boolean deployment metadata that is still actively read in
- * the product and should be treated as first-class admin controls.
- */
 export const DEPLOYMENT_METADATA_BOOLEAN_CONFIG: Record<
   string,
   MetadataBooleanDescriptor

@@ -19,21 +19,6 @@ import {
   type RepositoryRow,
 } from './source-control-pull-request-shared';
 
-/**
- * Per-pull-request enrichment the list payloads cannot carry: the files a
- * PR touched and who reviewed it. Every provider needs one to three extra
- * requests per PR for this, so it runs behind a budget (see
- * pull-request-facts-enrichment.ts) rather than inside the list sync.
- *
- * Field gaps by provider, resolved here so the shape stays uniform:
- * - GitLab's diff listing carries paths but no per-file line counts, so
- *   additions/deletions are null there.
- * - Azure DevOps lists changes per iteration; the latest iteration is the
- *   PR's current file set. Reviewer votes map to approval states.
- * - Bitbucket has no review objects; reviewer participants carry an
- *   `approved` flag and a `changes_requested` state.
- */
-
 type PullRequestReviewState =
   | 'approved'
   | 'changes_requested'
@@ -55,21 +40,13 @@ export type PullRequestChangedFile = {
 
 export type PullRequestEnrichment = {
   files: PullRequestChangedFile[];
-  /** True when the provider listing was cut off at the fetch cap. */
   filesTruncated: boolean;
   reviews: PullRequestReviewSummary[];
-  /** True when the review listing was cut off at the fetch cap. */
   reviewsTruncated: boolean;
 };
 
-/** Files fetched per PR before giving up on completeness (3 provider pages). */
 const FILE_FETCH_CAP = 300;
 const FILE_PAGE_SIZE = 100;
-/**
- * Reviews fetched per PR. Paginated for the same reason files are: a busy
- * PR's later reviewers are exactly the ones a "who approved this" question
- * is about, and a single unpaginated page would drop them silently.
- */
 const REVIEW_FETCH_CAP = 300;
 const REVIEW_PAGE_SIZE = 100;
 const ADO_API_VERSION = '7.1';
@@ -80,7 +57,6 @@ function sumOrNull(values: Array<number | null>): number | null {
     : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
 }
 
-/** Line totals across the fetched files, null when the provider gives none. */
 export function totalPullRequestLineChanges(files: PullRequestChangedFile[]): {
   additions: number | null;
   deletions: number | null;
@@ -90,8 +66,6 @@ export function totalPullRequestLineChanges(files: PullRequestChangedFile[]): {
     deletions: sumOrNull(files.map((file) => file.deletions)),
   };
 }
-
-// ── GitHub ─────────────────────────────────────────────────────────────
 
 async function readGitHubEnrichment(
   repository: RepositoryRow,
@@ -189,8 +163,6 @@ function mapGitHubReviewState(state: string): PullRequestReviewState | null {
   }
 }
 
-// ── GitLab ─────────────────────────────────────────────────────────────
-
 const gitLabDiffListSchema = z.array(
   z
     .object({
@@ -281,7 +253,6 @@ async function readGitLabEnrichment(
   return {
     files: files.slice(0, FILE_FETCH_CAP),
     filesTruncated,
-    // GitLab returns the whole approver set in one object.
     reviews: (approvals.approved_by ?? []).map((entry) => ({
       login: entry.user.username ?? null,
       state: 'approved' as const,
@@ -289,8 +260,6 @@ async function readGitLabEnrichment(
     reviewsTruncated: false,
   };
 }
-
-// ── Gitea ──────────────────────────────────────────────────────────────
 
 const giteaFileListSchema = z.array(
   z
@@ -408,8 +377,6 @@ function mapGiteaReviewState(state: string): PullRequestReviewState | null {
       return null;
   }
 }
-
-// ── Bitbucket ──────────────────────────────────────────────────────────
 
 const bitbucketDiffstatSchema = z
   .object({
@@ -536,12 +503,9 @@ async function readBitbucketEnrichment(
           ]
         : [];
     }),
-    // Bitbucket returns every participant with the PR itself.
     reviewsTruncated: false,
   };
 }
-
-// ── Azure DevOps ───────────────────────────────────────────────────────
 
 const adoIterationsSchema = z
   .object({ value: z.array(z.object({ id: z.number() }).passthrough()) })
@@ -652,8 +616,6 @@ async function readAdoEnrichment(
     files,
     filesTruncated,
     reviews: (details.reviewers ?? []).flatMap((reviewer) => {
-      // Votes: 10 approved, 5 approved with suggestions, 0 no vote,
-      // -5 waiting for author, -10 rejected.
       const vote = reviewer.vote ?? 0;
       const state: PullRequestReviewState | null =
         vote >= 5 ? 'approved' : vote < 0 ? 'changes_requested' : null;
@@ -666,12 +628,9 @@ async function readAdoEnrichment(
           ]
         : [];
     }),
-    // Azure DevOps returns every reviewer with the PR itself.
     reviewsTruncated: false,
   };
 }
-
-// ── Dispatch ───────────────────────────────────────────────────────────
 
 export async function readSourceControlPullRequestEnrichment({
   repository,

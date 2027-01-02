@@ -73,9 +73,6 @@ export async function getPersistedEnvironmentVariableValues(
   return values;
 }
 
-// Control-plane / provider / instance names are hidden from the generic
-// editor and reserved on create. Shares the canonical set with the job
-// env-injection denylist so the two cannot drift apart.
 const PROVIDER_MANAGED_ENV_VAR_NAME_LIST = [
   ...CONTROL_PLANE_ENV_VAR_NAMES,
   ...ROOMOTE_MANAGED_ENV_VAR_NAMES,

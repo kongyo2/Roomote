@@ -19,9 +19,7 @@ import {
 import { decideUnaskedTaskToolCall } from './unasked-task-tool-call';
 
 interface NativeToolApprovalGuard {
-  /** Refuse a call blocked by the same policy used by the proxy boundary. */
   checkCall(body: unknown): Promise<Response | null>;
-  /** Hide disabled tools from a successful native tools/list response. */
   filterToolsList(body: unknown, response: Response): Promise<Response>;
 }
 
@@ -30,7 +28,6 @@ const NOOP_GUARD: NativeToolApprovalGuard = {
   filterToolsList: async (_body, response) => response,
 };
 
-/** Read a native MCP request without consuming the body the transport needs. */
 export async function readNativeMcpRequestBody(
   request: Request,
 ): Promise<unknown> {
@@ -43,19 +40,10 @@ export async function readNativeMcpRequestBody(
   }
 }
 
-/**
- * Native in-process MCP handlers do not pass through createMcpProxy, so they
- * need the same policy guard explicitly. Reject hides a tool from tools/list;
- * ask still appears for the model and is held until the Session owner decides.
- * A tool nobody has made a choice about follows Auto mode exactly as it does
- * at the proxy: shadow-assessed, or held for a claim while Auto is on.
- */
 export async function resolveNativeToolApprovalGuard(input: {
   auth: McpAuthContext;
   integrationId: string;
-  /** The request's headers, for the Fast conversation a call names. */
   requestHeaders?: Headers;
-  /** Aborts when the caller goes away, which ends a wait for approval. */
   requestSignal?: AbortSignal;
 }): Promise<NativeToolApprovalGuard> {
   const approvals = await resolveProxyToolApprovalBlocks({
@@ -123,7 +111,6 @@ class NativeGuard implements NativeToolApprovalGuard {
           args,
         });
         if (approved) return null;
-        // Nothing to claim: the task's agent did not ask first. Ask for it.
         const decision = await decideUnaskedTaskToolCall({
           runId: this.input.auth.runId,
           taskId,

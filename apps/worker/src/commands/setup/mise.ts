@@ -34,13 +34,8 @@ const DEFAULT_MISE_TOOLS = [
   },
 ] as const;
 
-/** Upper bound on the Corepack yarn download during serial worker setup. */
 const COREPACK_ENABLE_TIMEOUT_MS = 120_000;
 
-/**
- * Upper bound on `yarn --version`. Once Corepack shims are active this is a
- * Corepack entrypoint that can reach the network, so it gets a bound too.
- */
 const YARN_PROBE_TIMEOUT_MS = 30_000;
 
 const DEFAULT_PYTHON_PACKAGES = [
@@ -85,10 +80,6 @@ else
 fi
 `;
 
-/**
- * Installs mise if it's missing and ensures dependent mise-managed tools exist.
- * Required by tool version setup (workspace manager).
- */
 export async function installMise(logger: StartupLogger): Promise<void> {
   if (await isCommandAvailable('mise')) {
     await ensureMiseManagedTools(logger);
@@ -125,13 +116,6 @@ async function ensureMiseManagedTools(logger: StartupLogger): Promise<void> {
   await installRipgrep(logger);
 }
 
-/**
- * Enable Corepack's yarn, prepare a concrete yarn binary, and reshim mise so
- * `yarn` is executable on PATH.
- * Many customer repos (packageManager: yarn@…) run husky pre-push with `yarn`;
- * the default mise toolset only installs node/npm/pnpm, so pushes fail with
- * `yarn: not found` and agents mis-report that as missing Git credentials.
- */
 async function ensureCorepackYarnShim(logger: StartupLogger): Promise<void> {
   if (await isYarnExecutable()) {
     logger.debug.log('yarn already available on PATH');
@@ -145,13 +129,6 @@ async function ensureCorepackYarnShim(logger: StartupLogger): Promise<void> {
       'bash',
       [
         '-lc',
-        // Corepack ships with Node and writes its shims next to the resolved
-        // corepack binary (`dirname $(which corepack)`), which in this image is
-        // inside the mise tree. Scope `enable` to yarn: the unscoped form also
-        // writes pnpm/pnpx there, which would shadow the mise-managed pnpm.
-        // `prepare … --activate` installs a concrete global yarn so husky works
-        // even without a packageManager field, and `mise reshim` republishes
-        // the node bin dir (yarn/yarnpkg) through the mise shim directory.
         [
           'corepack enable yarn',
           'corepack prepare yarn@stable --activate',
@@ -161,10 +138,6 @@ async function ensureCorepackYarnShim(logger: StartupLogger): Promise<void> {
       {
         cwd: homedir(),
         stdin: 'ignore',
-        // `prepare` downloads yarn from the registry, and this runs inside the
-        // serial setup block that gates task start. Bound it so a throttled or
-        // unreachable registry degrades to the warning below instead of
-        // hanging the sandbox boot.
         timeout: COREPACK_ENABLE_TIMEOUT_MS,
       },
     );
@@ -182,10 +155,6 @@ async function ensureCorepackYarnShim(logger: StartupLogger): Promise<void> {
   }
 }
 
-/**
- * True when `yarn --version` succeeds. A PATH entry alone is not enough;
- * Corepack shims can exist without a prepared yarn binary.
- */
 async function isYarnExecutable(): Promise<boolean> {
   try {
     const result = await execa('yarn', ['--version'], {
@@ -194,21 +163,12 @@ async function isYarnExecutable(): Promise<boolean> {
       stdin: 'ignore',
       timeout: YARN_PROBE_TIMEOUT_MS,
     });
-    // A missing binary surfaces as exitCode undefined (ENOENT), not 1.
     return result.exitCode === 0;
   } catch {
     return false;
   }
 }
 
-/**
- * Ensures the default shared runtime tools are configured as global mise tools.
- * The checked-in worker image now bakes this into the global mise config, but
- * we keep the runtime fallback for older images and local environments.
- *
- * Uses `mise use -g` which both installs the tool and registers it globally,
- * unlike `mise install` which only downloads without activating.
- */
 async function ensureDefaultMiseToolsInConfig(
   logger: StartupLogger,
 ): Promise<void> {
@@ -241,10 +201,6 @@ async function ensureDefaultMiseToolsInConfig(
   }
 }
 
-/**
- * Installs default Python packages for legacy images that predate the baked
- * worker image package set.
- */
 async function ensureDefaultPythonPackages(
   logger: StartupLogger,
 ): Promise<void> {
@@ -288,10 +244,6 @@ async function ensureDefaultPythonPackages(
   }
 }
 
-/**
- * Ensures ripgrep is available on PATH.
- * Required by the sandbox server's file search.
- */
 export async function installRipgrep(logger: StartupLogger): Promise<void> {
   const current = await validateRipgrepOnPath();
 

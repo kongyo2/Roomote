@@ -78,8 +78,6 @@ function setRequestScope(
 
   scope.setTag('roomote.token_type', authContext.tokenType);
 
-  // Deployment-principal run tokens carry a null userId; leave the Sentry
-  // user unset for those instead of fabricating an identity.
   if ('userId' in authContext && authContext.userId !== null) {
     scope.setUser({ id: authContext.userId });
   }

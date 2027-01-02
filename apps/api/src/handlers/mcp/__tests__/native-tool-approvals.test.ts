@@ -145,8 +145,6 @@ describe('resolveNativeToolApprovalGuard', () => {
       params: { name: 'ask_tool', arguments: {} },
     });
     expect(pending?.status).toBe(403);
-    // With no approval to claim, the guard asked on the task's behalf and
-    // passes on why the call was not run.
     expect(mockDecideUnasked).toHaveBeenCalledWith(
       expect.objectContaining({
         runId: 42,
@@ -154,7 +152,6 @@ describe('resolveNativeToolApprovalGuard', () => {
         integrationId: 'notion',
         toolName: 'ask_tool',
         args: {},
-        // A wait for approval ends when the caller goes away.
         signal: caller.signal,
       }),
     );
@@ -163,7 +160,6 @@ describe('resolveNativeToolApprovalGuard', () => {
         error: expect.objectContaining({ message: 'not approved' }),
       }),
     );
-    // A call decided that way runs without an earlier approval.
     mockDecideUnasked.mockResolvedValueOnce({ allowed: true });
     await expect(
       guard.checkCall({
@@ -182,7 +178,6 @@ describe('resolveNativeToolApprovalGuard', () => {
         params: { name: 'ask_tool', arguments: {} },
       }),
     ).resolves.toBeNull();
-    // An approval that was there to claim needs no second ask.
     expect(mockDecideUnasked).not.toHaveBeenCalled();
   });
 

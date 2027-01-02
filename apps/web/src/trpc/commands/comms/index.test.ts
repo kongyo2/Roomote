@@ -317,7 +317,6 @@ function buildMockAuth(
 
 describe('comms commands', () => {
   beforeAll(() => {
-    // The email channel is gated; the suite exercises it enabled.
     process.env.R_EMAIL_CHANNEL_ENABLED = 'true';
   });
 
@@ -777,8 +776,6 @@ describe('comms commands', () => {
       });
       mockGetPersistedEnvironmentVariableNames.mockResolvedValue([]);
 
-      // The mocked credentials resolver returns no token, so registration
-      // is reported as failed without touching the Bot API.
       await expect(
         saveCommsAuthConfigCommand(buildMockAuth(), {
           provider: 'telegram',
@@ -918,8 +915,6 @@ describe('comms commands', () => {
       mockDbTransaction.mockImplementation(async (callback) =>
         callback({} as never),
       );
-      // The message_read capability probe fetches a sentinel message id;
-      // 404 is the with-permission answer.
       mockAgentMailGetMessage.mockRejectedValue(
         new AgentMailApiError('AgentMail GET failed (404): Not Found', 404),
       );
@@ -945,15 +940,11 @@ describe('comms commands', () => {
         agentmail: { inboxAddress: INBOX, webhookUrl: expectedWebhookUrl },
       });
 
-      // Webhook management is addressed to the inbox, which is all an
-      // inbox-scoped key can reach.
       expect(mockAgentMailClientConstructor).toHaveBeenLastCalledWith(
         expect.objectContaining({ apiKey: 'am-key', webhookInboxId: INBOX }),
       );
       expect(mockAgentMailCreateWebhook).toHaveBeenCalledWith({
         url: expectedWebhookUrl,
-        // The client id embeds the deployment host hash so deployments
-        // sharing one inbox never adopt each other's webhook.
         clientId: `roomote-agentmail-webhook-${hostHash}`,
         eventTypes: [
           'message.received',
@@ -1192,7 +1183,6 @@ describe('comms commands', () => {
           {
             webhook_id: 'wh-1',
             url: 'https://old-deployment.example.com/api/webhooks/agentmail',
-            // Pre-hash client id from an earlier release.
             client_id: 'roomote-agentmail-webhook',
             inbox_ids: [INBOX],
           },
@@ -1466,7 +1456,6 @@ describe('comms commands', () => {
 
       expect(telegram?.savedSatisfied).toBe(true);
       expect(telegram?.setupSatisfied).toBe(true);
-      // No bot token resolvable in this test, so no webhook probe runs.
       expect(telegram?.telegramWebhook).toBeNull();
     });
 

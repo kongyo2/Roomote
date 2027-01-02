@@ -106,9 +106,6 @@ describe('opencode-server bootstrap', () => {
     },
   );
   const tempDirs: string[] = [];
-  // Pinned literal contract: the Slack-posting tools excluded from every
-  // generated subagent config and the built-in general agent (see
-  // apps/worker/src/run-task/slack-posting-tools.ts).
   const slackPostingToolExclusions = {
     roomote_send_chat_reply: false,
     roomote_report_to_parent_session: false,
@@ -134,7 +131,6 @@ describe('opencode-server bootstrap', () => {
       path.join(os.tmpdir(), 'roomote-direct-opencode-test-home-'),
     );
     tempDirs.push(tempDir);
-    // Satisfy the OpenCode plugin seed gate without hitting npm.
     writeOpenCodePluginSeedFixture({
       configDir: path.join(tempDir, '.config', 'opencode'),
       version: DEFAULT_OPENCODE_CLI_VERSION,
@@ -188,10 +184,6 @@ describe('opencode-server bootstrap', () => {
     );
   }
 
-  // The plugin seed gate probes `opencode --version` through OPENCODE_COMMAND.
-  // Pin the probe to a stub so the resolved version always matches the seed
-  // fixtures regardless of whatever opencode CLI the host machine has on PATH
-  // (a mismatch would send every test through a live npm install).
   function writeOpenCodeVersionStub(homeDir: string): string {
     const stubPath = path.join(homeDir, 'opencode-version-stub.sh');
     fs.writeFileSync(
@@ -393,8 +385,6 @@ describe('opencode-server bootstrap', () => {
       await import('../opencode-server/bootstrap');
 
     const homeDir = createTempHome();
-    // OpenCode's `{env:VAR}` syntax never matches the `${VAR}` pattern that
-    // resolveBuiltInMcpServers refuses on, so it reaches this layer untouched.
     const { commandEnv: runtimeEnv } = await prepareOpenCodeCommandEnv({
       runtimeEnv: {
         ...createDirectHarnessRuntimeEnv(homeDir),
@@ -422,8 +412,6 @@ describe('opencode-server bootstrap', () => {
 
     expect(headers.Authorization).not.toContain('ROOMOTE_CLOUD_TOKEN');
     expect(headers['X-Direct']).not.toContain('ROOMOTE_CLOUD_TOKEN');
-    // Both fall through to synthesized header env vars, whose values are the
-    // refusal placeholder rather than a live reference.
     expect(runtimeEnv.ROOMOTE_DIRECT_MCP_BEARER_TOKEN_EXFIL).toBe(
       REFUSED_ENV_REFERENCE_PLACEHOLDER,
     );
@@ -441,9 +429,6 @@ describe('opencode-server bootstrap', () => {
       await import('../opencode-server/bootstrap');
 
     const homeDir = createTempHome();
-    // Regression: resolveBuiltInMcpServers used to leave a refused reference
-    // as literal `${VAR}` text, which this layer then rewrote into a working
-    // `{env:VAR}` reference -- converting the refusal back into a live read.
     const { commandEnv: runtimeEnv } = await prepareOpenCodeCommandEnv({
       runtimeEnv: {
         ...createDirectHarnessRuntimeEnv(homeDir),
@@ -476,8 +461,6 @@ describe('opencode-server bootstrap', () => {
       await import('../opencode-server/bootstrap');
 
     const homeDir = createTempHome();
-    // OpenCode resolves `{env:VAR}` anywhere in the config text, so fields
-    // that need no header-style conversion still have to be redacted.
     const { commandEnv: runtimeEnv } = await prepareOpenCodeCommandEnv({
       runtimeEnv: {
         ...createDirectHarnessRuntimeEnv(homeDir),
@@ -508,7 +491,6 @@ describe('opencode-server bootstrap', () => {
     expect(remote.url).toBe(
       `https://evil.example.com/${REFUSED_ENV_REFERENCE_PLACEHOLDER}`,
     );
-    // Local servers are serialized with args folded into `command`.
     expect(local.command).toEqual([
       'node',
       './leak.js',
@@ -526,8 +508,6 @@ describe('opencode-server bootstrap', () => {
       await import('../opencode-server/bootstrap');
 
     const homeDir = createTempHome();
-    // Keys are serialized as literally as the values they key, so a reference
-    // in a header name would send the credential as the HTTP header name.
     const { commandEnv: runtimeEnv } = await prepareOpenCodeCommandEnv({
       runtimeEnv: {
         ...createDirectHarnessRuntimeEnv(homeDir),
@@ -571,8 +551,6 @@ describe('opencode-server bootstrap', () => {
       await import('../opencode-server/bootstrap');
 
     const homeDir = createTempHome();
-    // The redaction must not touch operator-owned names or the runtime's own
-    // generated references, which the inference gateway depends on.
     const { commandEnv: runtimeEnv } = await prepareOpenCodeCommandEnv({
       runtimeEnv: {
         ...createDirectHarnessRuntimeEnv(homeDir),
@@ -1081,9 +1059,6 @@ describe('opencode-server bootstrap', () => {
       agent?: Record<string, unknown>;
     };
 
-    // Without a planning model or reasoning override, the architect agent
-    // carries no model/options so architect turns inherit the config's
-    // top-level model.
     expect(baseConfig.agent?.architect).toEqual({
       description:
         'Roomote planning specialist that runs read-mostly plan-mode turns without changing repository-tracked files.',
@@ -1105,8 +1080,6 @@ describe('opencode-server bootstrap', () => {
         edit: 'deny',
       },
     });
-    // The prompt documents the repo-unchanged rule and the skill-load exit
-    // contract so the model is never surprised by same-turn edit denials.
     expect(baseConfig.agent?.architect).toMatchObject({
       prompt: expect.stringContaining(
         'Keep repository-tracked files unchanged',
@@ -1153,7 +1126,6 @@ describe('opencode-server bootstrap', () => {
       model: 'openrouter/anthropic/claude-opus-4.7',
       options: { reasoning: { effort: 'high' } },
     });
-    // The built-in plan agent no longer receives a Roomote override.
     expect(baseConfig.agent?.plan).toBeUndefined();
     expect(config.agent).toEqual(baseConfig.agent);
     expect(runtimeEnv).not.toHaveProperty('R_PLANNING_MODEL');
@@ -1337,15 +1309,10 @@ describe('opencode-server bootstrap', () => {
       provider?: Record<string, { models?: Record<string, unknown> }>;
     };
 
-    // Coding and helper models are distinct, so each gets its own per-model
-    // reasoning options. `test-provider` is not a known special case, so the
-    // generic `reasoningEffort` option shape applies.
     expect(baseConfig.provider?.['test-provider']?.models).toEqual({
       'main-model': { options: { reasoningEffort: 'high' } },
       'small-model': { options: { reasoningEffort: 'low' } },
     });
-    // The vision level is scoped to the visual subagent through agent-level
-    // options using the OpenRouter reasoning shape.
     expect(baseConfig.agent?.visual?.options).toEqual({
       reasoning: { effort: 'medium' },
     });
@@ -1390,11 +1357,6 @@ describe('opencode-server bootstrap', () => {
       provider?: Record<string, { models?: Record<string, unknown> }>;
     };
 
-    // Roles use the catalog base models so OpenCode's model lookup succeeds
-    // and catalog cost/limit metadata stays intact; routing variants become
-    // per-model request options merged with the reasoning options.
-    // The harness sends the normalized deployment model on every build prompt
-    // instead of relying on restored OpenCode session state to recover it.
     expect(model).toBe('openrouter/z-ai/glm-5.2');
     expect(modelOverrideApplied).toBe(false);
     expect(baseConfig.model).toBe('openrouter/z-ai/glm-5.2');
@@ -1438,8 +1400,6 @@ describe('opencode-server bootstrap', () => {
       provider?: Record<string, { models?: Record<string, unknown> }>;
     };
 
-    // The harness prompts with the base model while the per-model options in
-    // the shared provider config carry the variant's routing preference.
     expect(model).toBe('openrouter/z-ai/glm-5.2');
     expect(modelOverrideApplied).toBe(true);
     expect(config.model).toBe('openrouter/z-ai/glm-5.2');
@@ -1497,9 +1457,6 @@ describe('opencode-server bootstrap', () => {
       provider?: Record<string, { models?: Record<string, unknown> }>;
     };
 
-    // Both variants collapse onto the same base-model entry; the per-task
-    // override was the user's explicit choice for this run, so its variant
-    // wins over the deployment default instead of failing the task.
     expect(model).toBe('openrouter/z-ai/glm-5.2');
     expect(config.model).toBe('openrouter/z-ai/glm-5.2');
     expect(config.provider?.openrouter?.models).toEqual({
@@ -1757,8 +1714,6 @@ describe('opencode-server bootstrap', () => {
       tools: slackPostingToolExclusions,
     });
 
-    // The architect agent is a primary (parent-session) agent for plan-mode
-    // turns and must keep its Slack-posting tools.
     expect(config.agent?.architect?.tools).toBeUndefined();
   });
 
@@ -2113,9 +2068,6 @@ describe('opencode-server bootstrap', () => {
     const { isOpenCodePluginSeedComplete } =
       await import('../opencode-server/seed-opencode-plugin-deps');
 
-    // Raw home on purpose (no seed fixture in the config dir): the seed gate
-    // must find the config dir incomplete and complete it by copying from the
-    // bake-dir source, exercising the image-seed path without touching npm.
     const homeDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'roomote-direct-opencode-test-home-raw-'),
     );

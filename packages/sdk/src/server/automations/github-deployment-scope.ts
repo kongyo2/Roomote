@@ -25,11 +25,6 @@ export async function hasActiveGitHubInstallation(): Promise<boolean> {
   return Boolean(installation);
 }
 
-/**
- * Provider-agnostic repository gate. Suggestion scans work with any synced
- * active repository (GitHub, GitLab, Gitea, ADO), so eligibility must not
- * require a GitHub App installation specifically.
- */
 export async function hasAnyActiveRepository(): Promise<boolean> {
   const [row] = await db
     .select({ id: repositories.id })
@@ -79,15 +74,6 @@ export type ActiveRepositoryProviderPartition = {
   repositoryFullNames: string[];
 };
 
-/**
- * Group active repositories into per-(provider, host) partitions so scan
- * launchers can keep every launched run single-provider: a run's
- * source-control token is minted for exactly one provider, and a scope that
- * spans providers otherwise falls back to the GitHub default and fails token
- * creation on the non-GitHub repositories. Partition order is deterministic:
- * the provider enum order, then host lexicographically. Names that no longer
- * match an active repository are dropped.
- */
 export async function partitionActiveRepositoriesByProvider(
   repositoryFullNames: string[],
 ): Promise<ActiveRepositoryProviderPartition[]> {
@@ -147,9 +133,6 @@ type ActiveRepositoryRef = {
   defaultBranch: string;
 };
 
-/**
- * Active repositories limited to the given source-control providers.
- */
 export async function getActiveRepositoriesForProviders(
   providers: readonly SourceControlProvider[],
 ): Promise<ActiveRepositoryRef[]> {
@@ -181,8 +164,6 @@ export async function getActiveRepositoriesForProviders(
     if (!row.fullName) {
       continue;
     }
-    // Identity is provider + host + fullName; do not collapse same-path
-    // projects on different instances before Manual Run now inspects them.
     const identityKey = [
       row.sourceControlProvider,
       row.host ?? '',
@@ -204,12 +185,6 @@ export async function getActiveRepositoriesForProviders(
   return result;
 }
 
-/**
- * Resolve the environment mapped to a specific repository row (provider+host
- * scoped). Eval environments are excluded (same as findEnvironmentForRepo).
- * When multiple non-eval environments map the same repository, prefer the
- * most specific mapping (fewest repositories), then a stable environment id.
- */
 export async function findEnvironmentIdForRepositoryId(
   repositoryId: string,
 ): Promise<string | undefined> {

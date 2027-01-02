@@ -368,7 +368,6 @@ export function UsersSettings() {
             </div>
             <Button
               type="submit"
-              // Lines the button up with the fields, below their labels.
               className="md:mt-5.5"
               disabled={createInvite.isPending || !maxUsesIsValid}
             >

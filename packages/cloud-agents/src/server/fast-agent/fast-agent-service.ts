@@ -363,7 +363,6 @@ function selectFastRoomoteChannelTools(options: {
 export type FastAgentThreadMessage = SlackThreadPromptMessage;
 
 const chatReplyArgsSchema = z.object({
-  /** Omitted when the reply is the assistant text written before the call. */
   message: z.string().trim().min(1).optional(),
   purpose: z.enum(['ack', 'progress', 'closeout', 'clarification']),
   imageArtifactIds: z.array(z.string()).optional(),
@@ -403,9 +402,6 @@ const createArtifactArgsSchema = z.object({
   artifactType: z.enum(['general', 'plan']).optional().default('general'),
 });
 const FAST_AGENT_DEFAULT_SLACK_HISTORY_LOOKBACK_MS = 24 * 60 * 60 * 1000;
-// A reply tool call without a message reads the text the model wrote before
-// it. That text arrives on the OpenCode event stream, which may trail the
-// tool bridge request by a few milliseconds; bound how long to wait for it.
 const FAST_AGENT_REPLY_TEXT_SETTLE_TIMEOUT_MS = 750;
 const FAST_AGENT_REPLY_TEXT_SETTLE_POLL_MS = 25;
 const FAST_AGENT_EMPTY_REPLY_ERROR =
@@ -418,13 +414,6 @@ const FAST_AGENT_HUMAN_STEER_MAX_TEXT_BYTES = 64 * 1024;
 const FAST_AGENT_HUMAN_STEER_MAX_FILES = 16;
 const FAST_AGENT_HUMAN_STEER_MAX_FILE_BYTES = 24 * 1024 * 1024;
 
-/**
- * Process-local tool-config state for each per-conversation OpenCode instance.
- * Unconfirmed entries describe the tail of the queued config sequence until a
- * successful disposal boots that config. Entries die with the process, exactly
- * like the instances they describe: after a restart there is no live instance,
- * so a missing record is fresh state, never stale.
- */
 const fastAgentToolConfigStates = new Map<
   string,
   { fingerprint: string; confirmed: boolean }
@@ -451,14 +440,10 @@ async function getPendingFastAgentHumanFollowUps(
       eq(fastAgentParentEvents.conversationId, sessionId),
       isNull(fastAgentParentEvents.deliveredAt),
       isNull(fastAgentParentEvents.discardedAt),
-      // A queued-message Send now action reserves the row while stopping its
-      // predecessor. Native steering must not take it during that handoff.
       or(
         isNull(fastAgentParentEvents.claimedUntil),
         lt(fastAgentParentEvents.claimedUntil, now),
       ),
-      // An inline-admitted row is a whole turn owned by a live process (or
-      // awaiting queue resumption), never a steer for the current turn.
       isNull(fastAgentParentEvents.admission),
       sql`${fastAgentParentEvents.event} ->> 'type' = ${FAST_AGENT_HUMAN_FOLLOW_UP_EVENT_TYPE}`,
       ...(excludedEventId
@@ -495,8 +480,6 @@ async function markFastAgentHumanFollowUpsDelivered(
 async function setFastSessionResponding(
   fastConversationId: string,
   responding: boolean,
-  /** Re-checked after the session lookup, immediately before the write, so
-   * an owner fenced off mid-lookup cannot extend a successor's lease. */
   isOwnershipCurrent?: () => boolean,
 ): Promise<void> {
   const session = await getSessionForFastConversation(db, fastConversationId);
@@ -616,11 +599,6 @@ const reviewPullRequestArgsSchema = z.object({
   kickoffMessage: z.string().trim().min(1),
 });
 
-/**
- * The pull request a source-control Session is already discussing, so
- * review_pull_request can omit its target there. The workspaceId encodes
- * host/owner/name and the conversationId encodes pull/<number>.
- */
 function getConversationPullRequestTarget(conversation: {
   surface: string;
   workspaceId: string;
@@ -668,7 +646,6 @@ const ignoreEventArgsSchema = z.object({ reason: z.string().trim().min(1) });
 const findIntegrationToolsArgsSchema = z.object(
   FIND_INTEGRATION_TOOLS_TOOL.inputSchema,
 );
-// gpt-5.x fills every optional argument, so null means absent here.
 const listRepositoriesArgsSchema = z.object({
   query: z.string().trim().nullable().optional(),
   offset: z.number().int().nonnegative().nullable().optional(),
@@ -688,10 +665,6 @@ const callIntegrationToolArgsSchema = z.object(
   CALL_INTEGRATION_TOOL_TOOL.inputSchema,
 );
 
-/**
- * Resolve on-demand integration tools for `find_integration_tools` from the
- * in-memory catalog; keyword matching is shared with task sandboxes.
- */
 function findFastAgentIntegrationTools(
   integrations: FastAgentIntegration[],
   args: z.infer<typeof findIntegrationToolsArgsSchema>,
@@ -763,9 +736,6 @@ const setupIntegrationAnswersSchema = z.record(
   z.string(),
   z.object({ answers: z.array(z.string()) }),
 );
-// Some models fill every optional tool parameter, so a trusted preset may
-// arrive alongside placeholder questions. The preset wins: its questions are
-// server-supplied and model-provided ones are discarded rather than rejected.
 const requestUserInputArgsSchema = z.preprocess(
   (raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
@@ -775,14 +745,9 @@ const requestUserInputArgsSchema = z.preprocess(
       input.preset === 'setup_source_control' ||
       input.preset === 'setup_starter_tasks'
     ) {
-      // A trusted preset owns its questions. Models sometimes serialize
-      // optional fields as placeholders or null; discard them before schema
-      // validation so those fields cannot make the preset call fail.
       return { preset: input.preset };
     }
     if (input.preset === 'setup_integrations') {
-      // Integration answers are meaningful for this preset, but questions
-      // are still server-owned. Treat model-emitted placeholders as omitted.
       return {
         preset: input.preset,
         ...(input.setupIntegrationAnswers !== undefined &&
@@ -792,9 +757,6 @@ const requestUserInputArgsSchema = z.preprocess(
           : {}),
       };
     }
-    // Models can serialize unused optional arguments as null or an empty
-    // array. Generic questions do not accept integration answers, so discard
-    // those placeholders instead of rejecting an otherwise usable question.
     const {
       preset,
       setupIntegrationAnswers: _setupIntegrationAnswers,
@@ -876,22 +838,9 @@ function resolveFastAgentChatLookupProvider(
 
 export const FAST_AGENT_INFERENCE_MAX_RETRIES = INFERENCE_PROVIDER_MAX_RETRIES;
 export const FAST_AGENT_TRANSIENT_INFERENCE_MAX_RETRIES = 6;
-// Matches the standard-task recovery delay ceiling so a single Fast failure
-// burst gets a comparable bounded backoff window (~63-76s with jitter).
 const FAST_AGENT_RETRYABLE_INFERENCE_MAX_DELAY_MS = 60_000;
-// Recoveries shorter than this stay silent, like standard-task recovery that
-// never posts retry chatter to the user's chat surface. A notice appears only
-// when the user is about to wait longer than this without any progress.
 const FAST_AGENT_SILENT_RECOVERY_WINDOW_MS = 30_000;
-// Progress-based budget resets are bounded so one turn cannot retry forever:
-// this caps total automatic retries across every reset within a single turn.
 export const FAST_AGENT_MAX_INFERENCE_RETRIES_PER_TURN = 12;
-// Durable retry scheduling: a replay-safe turn parks instead of waiting out
-// provider backoff in process. Parks keep going for a wall-clock horizon
-// measured from the first failure (a real outage is meant to be ridden out,
-// not given up on), with a safety cap on handoffs since every park re-prompts
-// from scratch. The first short in-process retry stays in place: a one-off
-// blip is cheapest to absorb where it happened.
 export const FAST_AGENT_DURABLE_RETRY_HORIZON_MS = 15 * 60_000;
 export const FAST_AGENT_DURABLE_RETRY_MAX_PARKS = 30;
 const FAST_AGENT_DURABLE_RETRY_IMMEDIATE_PARK_WAIT_MS = 10_000;
@@ -905,13 +854,6 @@ const FAST_AGENT_IMAGE_INSPECTION_SYSTEM_PROMPT = [
   'If the visual evidence is ambiguous, say what is uncertain and what would disambiguate it. Do not speculate beyond what is visible, do not address the end user directly, and do not make product decisions.',
 ].join('\n');
 
-/**
- * How the images attached to a Fast turn reach a model. Mirrors the task
- * runtime: the turn model is never swapped for a vision model. When it can
- * view images they ride along as prompt parts; otherwise a helper model
- * inspects them on request through `inspect_images`, the way a hidden visual
- * subagent reads images for a coding model that cannot.
- */
 type FastAgentImageDelivery =
   | NonTaskInputModalityDelivery
   | { delivery: 'unsupported' };
@@ -958,40 +900,19 @@ type FastAgentInferenceRetryNotice = {
   attemptNumber: number;
   maxAttempts?: number;
   delayMs?: number;
-  /** The one fresh-start retry granted to a rejected request. */
   freshSession?: boolean;
 };
 
 type FastAgentInferenceRetryOptions = {
   canRetry?: (error: unknown, failure: FastAgentInferenceFailure) => boolean;
-  /**
-   * A provider rejection (a non-retryable `provider_error`, typically a 4xx
-   * on the request as sent) is not worth repeating as-is, but the same
-   * request from a fresh session usually succeeds: a human "try again" is
-   * exactly that. Return true to grant one such retry per turn; the caller
-   * must then rebuild rather than continue the rejected session.
-   */
   retryRejection?: (
     error: unknown,
     failure: FastAgentInferenceFailure,
   ) => boolean;
   prepareRetry?: () => Promise<void> | void;
-  /**
-   * Offered the pending backoff after its notice is recorded and before the
-   * process would sleep it out. Returning true means the wait now belongs to
-   * durable scheduling and this execution must stop without an outcome; the
-   * loop then throws FastAgentDurableRetryScheduledError.
-   */
   deferRetry?: (
     notice: FastAgentInferenceRetryNotice & { inProcessAttempt: number },
   ) => Promise<Date | null>;
-  /**
-   * Consume forward progress made since the previous failure. Returning true
-   * grants a fresh bounded retry budget, mirroring how standard-task provider
-   * recovery resets after every completed turn. Callers must only return true
-   * when the next retry continues the same session, so completed side effects
-   * are never replayed with the refreshed budget.
-   */
   consumeRetryBudgetReset?: () => boolean;
   signal?: AbortSignal;
   switchToFallback?: (
@@ -1001,11 +922,6 @@ type FastAgentInferenceRetryOptions = {
   ) => Promise<boolean>;
 };
 
-/**
- * Abort reason for the OpenCode prompt once the turn has delivered its
- * closeout. Any further model request would only produce post-closeout text
- * that is never shown, while holding the conversation's turn lock.
- */
 class FastAgentTurnClosedError extends Error {
   constructor() {
     super('The Fast turn delivered its closeout.');
@@ -1013,11 +929,6 @@ class FastAgentTurnClosedError extends Error {
   }
 }
 
-/**
- * Thrown out of a turn whose pending inference retry was parked durably: the
- * queue re-runs the same turn at the scheduled time, so this execution ends
- * with no user-visible outcome and no settlement of its own.
- */
 export class FastAgentDurableRetryScheduledError extends Error {
   constructor(public readonly retryAt: Date) {
     super(
@@ -1027,10 +938,6 @@ export class FastAgentDurableRetryScheduledError extends Error {
   }
 }
 
-/**
- * Find a park signal inside an error chain: an aborted OpenCode prompt may
- * surface the abort reason wrapped as a prompt error's cause.
- */
 export function findFastAgentDurableRetryScheduledError(
   error: unknown,
 ): FastAgentDurableRetryScheduledError | null {
@@ -1045,12 +952,7 @@ export function findFastAgentDurableRetryScheduledError(
 }
 
 class FastAgentInferenceError extends Error {
-  /** Provider status and message, redacted and bounded, for the closeout. */
   public readonly detail: string | undefined;
-  /**
-   * An earlier model of the turn failed only temporarily, so a later attempt
-   * can succeed even when this failure of the last model is permanent.
-   */
   public earlierModelMayRecover = false;
 
   constructor(
@@ -1066,13 +968,6 @@ class FastAgentInferenceError extends Error {
   }
 }
 
-/**
- * Inference failures that will repeat identically however often the turn is
- * re-delivered, because they describe the deployment's configuration or the
- * content itself rather than the state of the provider. A generic provider
- * rejection is deliberately not here: a later attempt from a rebuilt session
- * can still succeed, so it is retried within a bounded budget instead.
- */
 const TERMINAL_INFERENCE_FAILURE_REASONS: ReadonlySet<string> = new Set([
   'invalid_credentials',
   'insufficient_credits',
@@ -1091,11 +986,6 @@ function isTerminalInferenceFailure({
   );
 }
 
-/**
- * What a repeated platform failure is compared by. The models tried and the
- * provider that ran out of credits depend on where the turn started, so an
- * outage that names different ones is still the same outage.
- */
 function normalizePlatformFailureText(text: string): string {
   const [beforeProvider, afterProvider] =
     formatInferenceCreditsExhaustedMessage('{provider}').split('{provider}');
@@ -1106,11 +996,6 @@ function normalizePlatformFailureText(text: string): string {
     : comparable;
 }
 
-/**
- * The terminal inference failure inside an error chain, if there is one.
- * Callers that re-deliver a failed turn use it to stop re-delivering one
- * that cannot succeed.
- */
 export function findTerminalFastAgentInferenceFailure(
   error: unknown,
 ): FastAgentInferenceFailure | null {
@@ -1127,14 +1012,6 @@ export function findTerminalFastAgentInferenceFailure(
 
 const FAST_AGENT_INFERENCE_DETAIL_MAX_CHARS = 200;
 
-/**
- * The provider's own status and message, as OpenCode surfaces them
- * (`{name, data: {statusCode, message, responseBody}}`, possibly wrapped in
- * a prompt error's `providerError` or an Error `cause`). Secrets are
- * redacted and the text is bounded so it can be shown in the thread; a
- * closeout that only says "the provider returned an error" leaves the
- * reader guessing which provider and why.
- */
 function describeInferenceErrorForUser(error: unknown): string | undefined {
   let statusCode: number | undefined;
   let message: string | undefined;
@@ -1146,7 +1023,6 @@ function describeInferenceErrorForUser(error: unknown): string | undefined {
         statusCode = candidate;
       }
     }
-    // Prefer the innermost provider message over the wrapper's own text.
     const data = record.data;
     const dataMessage =
       data && typeof data === 'object'
@@ -1180,9 +1056,6 @@ function describeInferenceErrorForUser(error: unknown): string | undefined {
 function resolveFastAgentInferenceMaxRetries(
   failure: FastAgentInferenceFailure,
 ): number {
-  // Rate limits keep the shared Retry-After governed budget. Every other
-  // retryable failure gets the standard-task-sized budget so Fast stops
-  // giving up on transient provider errors that coding tasks recover from.
   return failure.reason === 'rate_limited'
     ? FAST_AGENT_INFERENCE_MAX_RETRIES
     : FAST_AGENT_TRANSIENT_INFERENCE_MAX_RETRIES;
@@ -1207,18 +1080,11 @@ function resolveFastAgentInferenceRetryDelayMs(
     return delayMs;
   }
 
-  // Positive jitter spreads concurrent recovery attempts without shortening
-  // the base backoff window. Six retries remain bounded below 76 seconds.
   return Math.round(
     delayMs * (1 + Math.random() * FAST_AGENT_TRANSIENT_RETRY_JITTER_RATIO),
   );
 }
 
-/**
- * Posted in the thread when Auto stops for a session because a call could
- * not be assessed. The turn ends here; the user's reply continues it, and
- * from then on tools ask before running.
- */
 function formatFastAgentAutoPausedNotice(tool: {
   integrationName: string;
   toolName: string;
@@ -1260,9 +1126,6 @@ function formatFastAgentInferenceFailure(
     retried,
     context.providerName,
   );
-  // The specific reasons already say what happened. The generic rejection
-  // is the one that leaves the reader guessing, so it carries the provider's
-  // own status and message, and the model that produced them.
   if (failure.reason !== 'provider_error' || !context.detail) return summary;
   const source = context.model ? ` (${context.model})` : '';
   return `${summary}\n\nProvider error${source}: ${context.detail}`;
@@ -1303,16 +1166,10 @@ function formatFastAgentInferenceFailureSummary(
   }
 }
 
-/**
- * Display name of the provider that served the failed request. A connected
- * ChatGPT or Grok subscription wins over the API key at runtime for `openai/`
- * and `xai/` models, so the connection decides which one ran out.
- */
 async function resolveFastAgentInferenceProviderName(
   model: string | undefined,
 ): Promise<string | undefined> {
   if (!model) return undefined;
-  // Naming the provider is best effort; the closeout must go out regardless.
   const isConnected = async (check: () => Promise<boolean>) => {
     try {
       return await check();
@@ -1368,12 +1225,8 @@ async function runFastAgentInferenceWithRetries<T>(
       options.signal?.throwIfAborted();
       return await run(totalRetryCount);
     } catch (error) {
-      // A prompt aborted because the turn parked itself on OpenCode's own
-      // provider backoff is not a failure to classify or retry here.
       const parked = findFastAgentDurableRetryScheduledError(error);
       if (parked) throw parked;
-      // Session loss is the session manager's bootstrap signal, not a
-      // provider failure this loop should absorb.
       if (isNonTaskOpenCodeSessionNotFoundError(error)) {
         throw error;
       }
@@ -1394,9 +1247,6 @@ async function runFastAgentInferenceWithRetries<T>(
         totalRetryCount < FAST_AGENT_MAX_INFERENCE_RETRIES_PER_TURN &&
         options.consumeRetryBudgetReset?.() === true
       ) {
-        // The failed attempt made real forward progress that the next warm
-        // continuation preserves, so grant a fresh bounded budget the same
-        // way standard-task recovery resets after each completed turn.
         retryNumber = 0;
       }
       const maxRetries = resolveFastAgentInferenceMaxRetries(failure);
@@ -1434,8 +1284,6 @@ async function runFastAgentInferenceWithRetries<T>(
           `[Fast Agent] Failed to post inference retry notice: ${formatErrorForLog(noticeError)}`,
         );
       }
-      // The notice is recorded first so a resumed run can find and keep
-      // editing it; only then may the wait leave this process.
       const parkedUntil = await options.deferRetry?.({
         failure,
         attemptNumber,
@@ -1540,9 +1388,6 @@ function wrapFastAgentMessage(
   sender?: { displayName?: string; githubLogin?: string },
   agentContext?: string,
 ): string {
-  // Surface context (a Linear issue, a pull request, auto-respond channel
-  // instructions) travels beside the message on every surface, the way the
-  // Slack envelope carries it.
   const normalizedAgentContext = agentContext?.trim();
   const contextBlock = normalizedAgentContext
     ? `<current_message_context>\n${escapeFastAgentEnvelopeText(normalizedAgentContext)}\n</current_message_context>\n\n`
@@ -1576,11 +1421,6 @@ const FAST_AGENT_RESUMED_RETRY_TURN_REASON =
 const PREVIOUS_ATTEMPT_MAX_CHARS = 12_000;
 const PREVIOUS_ATTEMPT_REPLY_MAX_CHARS = 600;
 const PREVIOUS_ATTEMPT_ARGUMENTS_MAX_CHARS = 800;
-/**
- * Stands in for the result of a call the process died on. It exists only in
- * the resumed run's model input; nothing is written to the transcript or
- * shown to the user.
- */
 const LOST_TOOL_RESULT_TEXT =
   'Tool result lost due to restart. The call may or may not have taken effect; check before repeating it.';
 
@@ -1592,18 +1432,6 @@ type FastAgentRecordedCloseout =
     }
   | { kind: 'lost'; purpose: 'closeout' | 'clarification'; text: string };
 
-/**
- * What the transcript says about the closeout of an interrupted attempt.
- * 'delivered' means the answer reached the surface: either a closing reply
- * row is the last event, or a closing reply call completed. The second form
- * matters because a closeout that replaces the visible retry notice, or
- * finalizes a streamed reply, writes its reply row under an earlier
- * sequence, so the call's result row is what ends the attempt. 'lost' means
- * the attempt was cut off inside a closing reply call whose text is known
- * but whose post was never recorded. Anything else (no closeout yet, or a
- * failed one whose error the model can read) is left to the resumed model
- * request.
- */
 function findRecordedCloseout(
   events: FastAgentTurnAttemptSummary['events'],
 ): FastAgentRecordedCloseout | null {
@@ -1673,13 +1501,6 @@ function clipText(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-/**
- * Replay of the previous attempt, rendered in the same role-block form the
- * model reads its history in, so it continues from the last entry instead
- * of being told about it. Every field is bounded first: a reply can be long
- * and a single argument (an artifact body, a task prompt) can run to many
- * kilobytes, and the resume envelope must stay a summary, not a copy.
- */
 function renderPreviousAttemptTranscript(
   attempt: FastAgentTurnAttemptSummary,
   { includeResults }: { includeResults: boolean },
@@ -1713,12 +1534,6 @@ function renderPreviousAttemptTranscript(
   return blocks.join('\n\n');
 }
 
-/**
- * The resumed-turn envelope. When the earlier attempt already did things, the
- * envelope carries its transcript so the model picks up at the cut: replies
- * were delivered, completed calls ran, and a lost result means the call may
- * or may not have taken effect.
- */
 function wrapFastAgentResumedTurn(
   reason: string,
   previousAttempt?: FastAgentTurnAttemptSummary | null,
@@ -1730,13 +1545,11 @@ function wrapFastAgentResumedTurn(
     includeResults: true,
   });
   if (transcript.length > PREVIOUS_ATTEMPT_MAX_CHARS) {
-    // Results are the bulkiest field; drop them before anything else.
     transcript = renderPreviousAttemptTranscript(previousAttempt, {
       includeResults: false,
     });
   }
   if (transcript.length > PREVIOUS_ATTEMPT_MAX_CHARS) {
-    // The hard cap holds no matter what the attempt contained.
     transcript = `${transcript.slice(0, PREVIOUS_ATTEMPT_MAX_CHARS)}… [previous attempt truncated]`;
   }
   return [
@@ -1814,7 +1627,6 @@ function buildFastAgentMessages({
   unresolvedRequest?: FastAgentUnresolvedRequest | null;
   resumedAfterInterruption?: boolean;
   resumedAfterInferenceRetry?: boolean;
-  /** What an earlier attempt at this same turn already did, when resuming. */
   previousAttempt?: FastAgentTurnAttemptSummary | null;
   voiceMode?: boolean;
 }): {
@@ -1860,8 +1672,6 @@ function buildFastAgentMessages({
     .filter((entry): entry is string => Boolean(entry))
     .join('\n\n');
   const turnMessage = buildUserTextMessage(currentUserMessageText);
-  // The envelope travels with the turn delta (not only the bootstrap) so a
-  // warm session also learns that the previous request is still owed.
   const unresolvedRequestText = unresolvedRequest
     ? wrapFastAgentUnresolvedRequest(unresolvedRequest)
     : undefined;
@@ -2104,7 +1914,6 @@ export async function answerFastAgentQuestion({
   userId: string;
   apiBaseUrl?: string;
   conversation: FastAgentConversation;
-  /** Stable Session identity when this turn is delivered on another surface. */
   canonicalConversation?: FastAgentConversation;
   currentMessageId?: string;
   senderDisplayName?: string;
@@ -2112,10 +1921,7 @@ export async function answerFastAgentQuestion({
   activeTasks?: FastAgentActiveTask[];
   adapter: FastAgentTurnAdapter;
   signal?: AbortSignal;
-  /** Original lock signal when inference uses a derived cancellation signal. */
   turnLockSignal?: AbortSignal;
-  /** Explicit turn overrides; undefined uses stored session settings,
-   * while null uses deployment defaults. */
   model?: string | null;
   reasoningEffort?: ReasoningEffort | null;
   turnSource?: FastAgentTurnSource;
@@ -2123,69 +1929,34 @@ export async function answerFastAgentQuestion({
   platformEventHandling?: FastAgentPlatformEventHandling;
   platformEventVisibility?: FastAgentPlatformEventVisibility;
   platformEventKind?: FastAgentPlatformEventKind;
-  /** True only for a custom automation occurrence with a saved launch rule. */
   automationLaunchCriteriaRequired?: boolean;
-  /** A continued automation run cannot safely report until this root exists. */
   automationLaunchRootRequired?: boolean;
-  /** Original durable admission time for a projected platform receipt. */
   platformEventTimestampMs?: number;
-  /** The settling delegated task ran for a custom automation; its closeout is
-   * the run's report and may carry launchable suggestions. */
   automationReport?: boolean;
-  /** Judgment-model triage of a delegated task update, when the experiment
-   * routed this turn to the parent model. */
   taskCommunicationTriage?: TaskCommunicationTriageHint;
-  /** The Session's task updates go through judgment-model triage. */
   taskCommunicationTriageEnabled?: boolean;
-  /** Trusted owner actor for a delegated-task continuation, resolved server-side. */
   serviceCredentialPlatformActorUserId?: string;
   serviceCredentialPlatformDenialReason?:
     | 'no_acting_user'
     | 'actor_owner_mismatch';
-  /** Child-selected images to carry through when the parent model omits the
-   * optional attachment argument while composing the child update. */
   defaultImageArtifactIds?: string[];
-  /** Child-selected charts to preserve when the parent model omits them. */
   defaultCharts?: DataVisualizationInput[];
-  /** True only for an unmentioned turn in a multi-human Fast conversation. */
   allowSilentAmbientReply?: boolean;
-  /** Surface-level classification; defaults to a direct human turn. */
   directedAtRoomote?: boolean;
-  /** Surface-level classification that this turn belongs to human peers. */
   peerDirectedTurn?: boolean;
-  /** Immutable child-task launch context bound by this turn's adapter. */
   delegatedTaskInitiator?: FastAgentHumanFollowUpEvent['delegatedTaskInitiator'];
   delegatedTaskVisibleInTranscript?: boolean;
   platformEventTranscriptPayload?: Record<string, unknown>;
   slackRoomoteUserId?: string;
-  /** The durable row currently running as a fallback whole turn. Excluding it
-   * keeps this turn's native steer poller from injecting its own prompt. */
   currentDurableHumanFollowUpEventId?: string;
-  /** Trusted setup snapshot injected into setup-session turns. */
   setupSnapshot?: string;
-  /** True only for the active conversational setup session; enables
-   * setup-only native tools. */
   setupSession?: boolean;
-  /**
-   * The human message was spoken on a voice call. The reply is returned to
-   * the call as commentary for the voice to report, so it is written for
-   * the ear and marked as voice commentary in the transcript.
-   */
   voiceMode?: boolean;
-  /**
-   * The inline-admitted parent-event row this turn is executing. While the
-   * turn stays replay-safe the row remains pending under this owner's claim,
-   * so an interruption hands it to the durable queue instead of the user.
-   */
   durableAdmission?: {
     eventId: string;
-    /** Automatic inference retries earlier executions already consumed. */
     inferenceRetries?: number;
   };
-  /** The durable queue is re-running this turn after an interruption. */
   resumedAfterInterruption?: boolean;
-  /** The durable queue is re-running this turn at its scheduled retry time
-   * after a previous execution parked it on a temporary provider failure. */
   resumedAfterInferenceRetry?: boolean;
 }): Promise<string> {
   const chatInitiationOrder = createChatInitiationOrder();
@@ -2201,8 +1972,6 @@ export async function answerFastAgentQuestion({
     userId,
   });
   const platformEvent = turnSource === 'platform_event';
-  // A setup step the user is waiting on: a setup lifecycle event, or the
-  // answer they just submitted to a question in the setup session.
   const requiredSetupEvent =
     platformEvent &&
     platformEventVisibility === 'required' &&
@@ -2234,9 +2003,6 @@ export async function answerFastAgentQuestion({
   const humanInput = input ?? ({ type: 'message' } as const);
   const reactionInput =
     !platformEvent && humanInput.type === FAST_AGENT_REACTION_INPUT_TYPE;
-  // Directed and silence-eligible together means the surface's judgment
-  // found this unmentioned message for Roomote: show that Roomote is working,
-  // but a sign-off or an explicit "don't reply" may still settle silently.
   const addressedToRoomote =
     !platformEvent &&
     humanInput.type !== FAST_AGENT_REACTION_INPUT_TYPE &&
@@ -2260,8 +2026,6 @@ export async function answerFastAgentQuestion({
   let currentPrivateOwnerUserId: string | null = null;
   let privateSessionsExperimentEnabled = false;
   let availableIntegrations: FastAgentIntegration[] = [];
-  /** Code-mode integrations experiment turn state: set once the turn's
-   * runtime and leased server are known, read by mid-turn connect handlers. */
   let codeModeIntegrationsActiveForTurn = false;
   let codeModeMcpCapabilityForTurn: string | null = null;
   let codeModeDirectoryForTurn: string | null = null;
@@ -2270,42 +2034,24 @@ export async function answerFastAgentQuestion({
   let codeModeOpenCodeServerUrl: string | null = null;
   let durableOpenCodeSessionId: string | null = null;
   let lastVisibleMessage = '';
-  /** Set when a setup session turn ends in an error the user can retry. */
   let setupTurnFailed = false;
-  /** The agent called `save_memory` itself, so the post-turn pass stands down. */
   let agentSavedMemoryThisTurn = false;
-  /** Human messages steered into this turn after it started, in order. */
   const steeredHumanRequests: string[] = [];
-  // The most recent assistant message already in the conversation, so a
-  // repeat of the same terminal failure does not post the same closeout again.
   let priorAssistantMessage: string | undefined;
   let modelAuthorizationDialogue: ModelRequestMessage[] = [];
   let modelAuthorizationModels: readonly TaskModelOption[] = [];
-  /** Last model OpenCode resolved for this turn, for the failure closeout. */
   let lastResolvedInferenceModel: string | undefined;
-  /** Undoes a fallback that did not help. Assigned once the session loads. */
   let restoreSessionModel: (
     error: FastAgentInferenceError,
   ) => Promise<void> = async () => undefined;
-  /** What a resumed run needs to count retries. Assigned with the session. */
   let currentInferenceRetryState: () => FastAgentInferenceRetryState | null =
     () => null;
-  /** The turn left a model that failed only temporarily. */
   let leftModelOnTemporaryFailure = false;
-  /** Every model this turn ran on, for the failure closeout. */
   let triedOrchestrationModels: () => string[] = () => [];
   let currentInstructionVersion = 0;
   const assistantInstructionVersions = new Map<string, number>();
   const closedInstructionVersions = new Set<number>();
-  // Set once a native steer injects a follow-up its surface did not mark as
-  // ambient. Ending silently after that drops a request, so it is never
-  // settled as an ignore.
   let steeredDirectedFollowUp = false;
-  /**
-   * Mirrors the `ignore_event` tool's rule: the turn may end without any
-   * visible reply only when an explicit ignore would have been accepted for
-   * it, and no steered follow-up since then was directed at Roomote.
-   */
   const silentCompletionAllowed = () =>
     !(platformEvent && platformEventVisibility === 'required') &&
     (Boolean(reactionInput) ||
@@ -2319,33 +2065,18 @@ export async function answerFastAgentQuestion({
     instructionVersion = currentInstructionVersion,
   ) => closedInstructionVersions.has(instructionVersion);
   let inferenceRetryReply: FastAgentReplyHandle | undefined;
-  // Whether the transcript shows the notice. The web posts through the
-  // transcript alone and has no message handle that could tell.
   let inferenceRetryNoticeVisible = false;
   let inferenceRetryMessageIndex: number | undefined;
   let inferenceRetryCanonicalEvent:
     | { eventId: string; turnSeq: number }
     | undefined;
   let inferenceRetryAttempted = false;
-  // Anchors the silent-recovery window: set on the first retry signal of a
-  // continuous no-progress stretch, cleared whenever the provider makes
-  // visible progress again (completed message or successful attempt).
   let inferenceRecoveryEpisodeStartedAt: number | undefined;
-  // Notice texts already shown during the current recovery episode. Cleared
-  // with the episode anchor so a later distinct episode in the same turn can
-  // surface an identical notice again.
   const reportedInferenceNotices = new Set<string>();
   const noteInferenceRecoveryProgress = () => {
     inferenceRecoveryEpisodeStartedAt = undefined;
     reportedInferenceNotices.clear();
-    // Deliberately leave inferenceRetryReply and inferenceRetryCanonicalEvent
-    // alone: the notice slot is owned by the replacement paths (real reply,
-    // terminal closeout, abort), and releasing it here would orphan a posted
-    // notice and let next-turn reconciliation rewrite it as interrupted.
   };
-  // Incremented on every completed OpenCode message and native tool call so
-  // the retry loop can distinguish attempts that advanced the turn from
-  // attempts that failed without any recoverable progress.
   let turnProgressMarker = 0;
   let consumedProgressMarker = 0;
   let activeOpenCodeSessionId: string | null = null;
@@ -2359,22 +2090,8 @@ export async function answerFastAgentQuestion({
   let nativeSteer: NonTaskOpenCodeNativeSteer | undefined;
   let activeToolExecutions = 0;
   let respondingLeaseRenewalTimer: ReturnType<typeof setInterval> | undefined;
-  // Renewals chain onto this promise so settlement can await the in-flight
-  // write before recording the terminal lease state; a fire-and-forget tick
-  // could otherwise commit after the settle write and leave an idle Session
-  // marked responding for another lease.
   let respondingLeaseRenewal: Promise<void> = Promise.resolve();
-  // Durable admission: while true, the persisted turn row is still pending
-  // and an interruption hands the turn to the queue instead of the user.
-  // Flips off, durably, before the first action a replay could duplicate.
   let durableTurnReplayable = Boolean(durableAdmission);
-  /**
-   * Withdraw the turn from replay before an action a re-run could duplicate.
-   * Resolves true only when this execution's revocation landed on its own
-   * still-pending row. A write that did not land, or a row that something
-   * else already settled (this execution is then a stale duplicate), both
-   * resolve false and the caller must not perform the action.
-   */
   const revokeDurableTurnReplay = async (reason: string): Promise<boolean> => {
     if (!durableAdmission || !durableTurnReplayable) return true;
     try {
@@ -2408,21 +2125,8 @@ export async function answerFastAgentQuestion({
       },
     );
   };
-  // Set once this execution has parked the turn for a scheduled retry: the
-  // row, its retry notice, and the responding lease now belong to the run
-  // the queue starts at the scheduled time, so nothing here may settle them.
   let durableTurnDeferred = false;
-  // Automatic retries this turn has consumed across all of its executions,
-  // whether Roomote's loop or OpenCode's internal backoff scheduled them.
   let durableRetriesConsumed = durableAdmission?.inferenceRetries ?? 0;
-  /**
-   * Move a pending inference retry out of this process. Only a turn that is
-   * still replay-safe can be re-run elsewhere; anything else keeps its
-   * backoff in process exactly as before. A schedule that does not land
-   * (row superseded or withdrawn, write failed) also falls back to the
-   * in-process wait, so durability here is best effort like admission.
-   */
-  /** Whether a pending retry could leave the process as a durable park. */
   const canParkDurableRetry = () =>
     Boolean(
       durableAdmission &&
@@ -2436,8 +2140,6 @@ export async function answerFastAgentQuestion({
   const deferInferenceRetry = async (
     notice: FastAgentInferenceRetryNotice & { inProcessAttempt: number },
   ): Promise<Date | null> => {
-    // The explicit checks repeat part of canParkDurableRetry so the
-    // admission row and the wakeup hook are narrowed for the calls below.
     if (
       !durableAdmission ||
       !adapter.requestDurableRetry ||
@@ -2446,11 +2148,6 @@ export async function answerFastAgentQuestion({
     ) {
       return null;
     }
-    // A one-off blip is cheapest to ride out where it happened: the first
-    // in-process retry stays in place unless its wait is already long.
-    // From the second attempt on, the wait leaves the process. A rejection
-    // always parks: the point of its one retry is a fresh session built
-    // from the recorded transcript, which only the resumed run provides.
     if (
       !notice.freshSession &&
       notice.inProcessAttempt < 2 &&
@@ -2458,10 +2155,6 @@ export async function answerFastAgentQuestion({
     ) {
       return null;
     }
-    // Parks back off across handoffs (each one re-prompts from scratch) and
-    // never shorten a provider-issued wait. The episode as a whole is bounded
-    // by the horizon from its first failure plus the handoff cap; past that,
-    // the in-process retries and their honest terminal failure take over.
     const now = Date.now();
     const episodeStartedAt = inferenceRecoveryEpisodeStartedAt ?? now;
     const parkDelayMs = Math.max(
@@ -2498,15 +2191,6 @@ export async function answerFastAgentQuestion({
     durableTurnDeferred = true;
     durableRetriesConsumed = inferenceRetries;
     if (notice.freshSession && canonicalConversationId) {
-      // The provider rejected this session's native history, so the resumed
-      // run must not reattach to it. Forget the durable OpenCode session so
-      // the resume rebuilds from the recorded transcript, which is what a
-      // human "try again" gets. This runs only once the park is committed:
-      // dropping the live session before that would send a failed schedule
-      // down the in-process cold-rebuild path and could repeat the tool
-      // side effects the durable guard exists to prevent. If forgetting
-      // fails, the resumed run reattaches, meets the same rejection, and
-      // closes out honestly, since a resumed run gets no second retry.
       try {
         await setFastAgentOpenCodeSession({
           sessionId: canonicalConversationId,
@@ -2536,8 +2220,6 @@ export async function answerFastAgentQuestion({
   const humanFollowUpTurnSeqs = new Map<string, number>();
   const injectedHumanFollowUpMessages: ModelMessage[] = [];
   const injectedHumanFollowUpFiles: NonTaskPromptFile[] = [];
-  // Images the turn model cannot view are held here, under IDs stable for
-  // the turn, for `inspect_images` instead of riding along as prompt parts.
   const turnImages = new Map<string, NonTaskPromptFile>();
   let imageDeliveryPromise: Promise<FastAgentImageDelivery> | undefined;
   let resolvedImageDelivery: FastAgentImageDelivery | undefined;
@@ -2557,9 +2239,6 @@ export async function answerFastAgentQuestion({
         if (error instanceof NonTaskInputModalityUnsupportedError) {
           return { delivery: 'unsupported' };
         }
-        // The lookup shares the inference server lease, so whatever failed
-        // here fails the prompt too, where the retry policy owns it. Attach
-        // the images directly so that prompt sees the input it always did.
         console.warn(
           `[Fast Agent] Could not resolve image delivery for conversation ${canonicalConversationId ?? 'unknown'}; attaching images directly. ${formatErrorForLog(error)}`,
         );
@@ -2576,11 +2255,6 @@ export async function answerFastAgentQuestion({
   const commitTurnImages = (held: HeldTurnImage[]) => {
     for (const { id, file } of held) turnImages.set(id, file);
   };
-  // Reserves IDs for `files` without holding them yet. The caller commits
-  // once the prompt that names those IDs is actually accepted, so a prompt
-  // abandoned in between leaves nothing behind for its next attempt to
-  // duplicate. Synchronous: nothing may run between reserving and building
-  // the prompt text.
   const holdImagesForPrompt = (
     files: NonTaskPromptFile[],
     text: string,
@@ -2612,9 +2286,6 @@ export async function answerFastAgentQuestion({
     commitTurnImages(prepared.held);
     return prepared;
   };
-  // Rebuilt prompts (bootstrap, clean retry) restate the whole turn, so they
-  // restate the notice for every held image too. Images are only held once
-  // the delivery has resolved to something other than direct.
   const withTurnImageNotice = (text: string): string => {
     if (turnImages.size === 0 || !resolvedImageDelivery) return text;
     return `${text}\n\n${buildFastAgentImageNotice(
@@ -2684,11 +2355,6 @@ export async function answerFastAgentQuestion({
     eventId: `${turnId}:${slot}`,
     turnSeq: nextTurnSeq++,
   });
-  // The model's assistant text is the reply. Its not-yet-delivered text
-  // streams to the web transcript as assistant message chunks under a
-  // reserved event; the reply that delivers it (a reply tool call or the
-  // terminal closeout) persists under that same event, so the live text is
-  // replaced in place.
   const replyTextTracker = createFastAgentReplyTextTracker();
   const replyStream = createFastAgentReplyStreamPublisher({
     getConversationId: () => canonicalConversationId,
@@ -2709,9 +2375,6 @@ export async function answerFastAgentQuestion({
   let streamedReply:
     | { eventId: string; turnSeq: number; sentText: string }
     | undefined;
-  // A chat surface with a streaming API renders the same undelivered text
-  // as it is written; the reply that delivers it takes over that message.
-  // Platform events (automation reports, task settlements) post whole.
   const surfaceReplyStream = createFastAgentSurfaceReplyStreamer({
     ...(adapter.createReplyStream && !platformEvent
       ? {
@@ -2724,8 +2387,6 @@ export async function answerFastAgentQuestion({
   });
   const onAssistantTextUpdated = (update: NonTaskOpenCodeAssistantText) => {
     replyTextTracker.apply(update);
-    // Text after a closeout belongs to the trailing model request that the
-    // turn is already cutting off; never show it.
     if (isInstructionClosed(getInstructionVersion(update.messageId))) return;
     const text = replyTextTracker.unconsumedText();
     if (!text.trim()) return;
@@ -2735,8 +2396,6 @@ export async function answerFastAgentQuestion({
       ...allocateCanonicalEvent(`assistant:${nextAssistantOrdinal++}`),
       sentText: '',
     };
-    // Only appends stream. A rewrite of earlier text (rare: a completing
-    // part correcting drift) is left to the persisted row.
     if (!text.startsWith(streamedReply.sentText)) return;
     const delta = text.slice(streamedReply.sentText.length);
     if (!delta) return;
@@ -2750,7 +2409,6 @@ export async function answerFastAgentQuestion({
       text: delta,
     });
   };
-  /** Hands the streamed text's event to the reply that finalizes it. */
   const takeStreamedReplyEvent = async () => {
     const streamed = streamedReply;
     streamedReply = undefined;
@@ -2758,8 +2416,6 @@ export async function answerFastAgentQuestion({
     await replyStream.flush();
     return { eventId: streamed.eventId, turnSeq: streamed.turnSeq };
   };
-  /** Forgets streamed text no reply will deliver; the transcript drops it
-   * when the turn settles. */
   const dropStreamedReply = () => {
     streamedReply = undefined;
   };
@@ -2776,11 +2432,6 @@ export async function answerFastAgentQuestion({
       );
     }
   };
-  /**
-   * The closeout owed when the model ends its turn with undelivered text.
-   * The prompt result is the final assistant message's full text; strip
-   * what an earlier reply already delivered from that same message.
-   */
   const resolveTerminalReplyText = (promptText: string) => {
     if (!replyTextTracker.sawText()) return promptText;
     const delivered = completedOpenCodeMessage?.id
@@ -2891,24 +2542,14 @@ export async function answerFastAgentQuestion({
           (followUp.delegatedTaskVisibleInTranscript ?? true) !==
             (delegatedTaskVisibleInTranscript ?? true)
         ) {
-          // Native steering cannot replace the active task launcher. Keep
-          // attribution/visibility changes and all later rows for their own
-          // turns, where the adapter is rebuilt from the durable context.
           requiresSeparateTurn = true;
           break;
         }
         if (followUp.userId !== userId) {
-          // The active turn's tools and integration clients are scoped to its
-          // initiating user. Preserve global queue order: deliver the current
-          // actor's contiguous prefix, then leave this participant and every
-          // later message durable for separately authorized turns.
           requiresSeparateTurn = true;
           break;
         }
         if (followUp.peerDirectedTurn) {
-          // Native steering keeps the active turn's existing system prompt.
-          // Run peer-directed messages separately so their highest-priority
-          // startup exception is present at inference time.
           requiresSeparateTurn = true;
           break;
         }
@@ -2916,19 +2557,10 @@ export async function answerFastAgentQuestion({
           followUp.directedAtRoomote === true &&
           followUp.allowSilentAmbientReply === true;
         if (followUpAddressed !== addressedToRoomote) {
-          // Addressed and non-addressed turns carry different participation
-          // guidance in the system prompt, which steering cannot change, so
-          // a follow-up of the other kind waits for its own turn.
           requiresSeparateTurn = true;
           break;
         }
         if (followUp.sourceControlReplyTarget) {
-          // A mention routed in from a pull request needs its own turn: the
-          // answer must also post on that discussion and delegated work must
-          // target its branch, which only the whole-turn delivery wires up.
-          // Steering would inject the text into this turn's home adapter and
-          // retire the row without either. Leave it and everything after it
-          // durable, in order.
           requiresSeparateTurn = true;
           break;
         }
@@ -2974,9 +2606,6 @@ export async function answerFastAgentQuestion({
           batchFileBytes + filesBytes > FAST_AGENT_HUMAN_STEER_MAX_FILE_BYTES;
         if (exceedsBatchLimit) {
           if (batch.length > 0) break;
-          // A single oversized follow-up cannot be split without changing its
-          // meaning or attachments. Leave it durable for the normal queued
-          // whole-turn fallback instead of hot-retrying promptAsync forever.
           deferredOversizedHumanFollowUpIds.add(row.id);
           console.info(
             `[Fast Agent] Native steer deferred. conversationId="${canonicalConversationId}" reason="oversized_singleton"`,
@@ -3004,10 +2633,6 @@ export async function answerFastAgentQuestion({
       }
 
       if (signal?.aborted) return;
-      // Claim the batch before any of its prompts persist. A follow-up
-      // withdrawn since the lookup drops out here and is never delivered;
-      // while the claim holds, a withdrawal can no longer succeed, so what
-      // this steer delivers is never also reported as withdrawn.
       const claimedIds = await claimFastAgentHumanFollowUpSteers(
         batch.map(({ row }) => row.id),
       );
@@ -3040,8 +2665,6 @@ export async function answerFastAgentQuestion({
               visibleInTranscript: true,
               turnSource: 'human',
               userId: followUp.userId,
-              // Same delivery acknowledgment the whole-turn path records: the
-              // web queue retires a follow-up once its client id is persisted.
               clientMessageId: followUp.currentMessageId,
               ...(followUp.senderDisplayName
                 ? {
@@ -3070,9 +2693,6 @@ export async function answerFastAgentQuestion({
           batchSourceFiles.length > 0
             ? await resolveImageDelivery()
             : undefined;
-        // The lookup above may have let a tool start or the turn end.
-        // Re-check before anything is reserved for this batch: it stays
-        // pending when abandoned here and must not have held images already.
         if (signal?.aborted || !nativeSteer || activeToolExecutions > 0) {
           return;
         }
@@ -3093,8 +2713,6 @@ export async function answerFastAgentQuestion({
           })),
         ];
         try {
-          // Persist received human intent before delivery/acknowledgment. A
-          // crash or failed steer must never resurrect a revoked model choice.
           await persistFastAgentModelAuthorizationSnapshot(
             canonicalConversationId!,
             turnId,
@@ -3117,9 +2735,6 @@ export async function answerFastAgentQuestion({
           }
           throw error;
         }
-        // Held images become addressable only once OpenCode has accepted the
-        // steer that names them. A rejected steer stays pending and reserves
-        // fresh IDs on its next attempt instead of stacking duplicates.
         commitTurnImages(batchInput.held);
         if (signal?.aborted) return;
         console.info(
@@ -3129,8 +2744,6 @@ export async function answerFastAgentQuestion({
           injectedHumanFollowUpIds.add(row.id);
           steeredHumanRequests.push(followUp.question);
         }
-        // Only a surface that explicitly marked the turn quiet-eligible may
-        // leave it unanswered; unmarked follow-ups and older rows require one.
         if (
           batch.some(
             ({ followUp }) => followUp.allowSilentAmbientReply !== true,
@@ -3141,14 +2754,10 @@ export async function answerFastAgentQuestion({
         } else if (
           batch.some(({ followUp }) => followUp.directedAtRoomote === true)
         ) {
-          // Addressed follow-ups show activity without forbidding silence.
           startSurfaceActivity();
         }
         injectedHumanFollowUpMessages.push(...batchMessages);
         injectedHumanFollowUpFiles.push(...batchFiles);
-        // Native steering starts a new human instruction boundary inside the
-        // same OpenCode run. Prior tool results remain in-session, while local
-        // action guards reset so the user may intentionally repeat an action.
         completedChatReactionSignatures.clear();
         completedChatReplySignatures.clear();
         completedTaskActions.clear();
@@ -3159,9 +2768,6 @@ export async function answerFastAgentQuestion({
         );
         steerDelivered = true;
       } finally {
-        // An undelivered batch goes back to the queue at once rather than
-        // waiting out the lease; its already persisted prompts still keep a
-        // later withdrawal from succeeding.
         if (!steerDelivered) {
           await releaseFastAgentHumanFollowUpSteerClaims([...claimedIds]).catch(
             (error: unknown) => {
@@ -3201,16 +2807,12 @@ export async function answerFastAgentQuestion({
     inferenceRetryNotice?: boolean;
     visibleInTranscript?: boolean;
     interruptionReason?: FastAgentInterruptionReason;
-    /** Explicit event time; retry notices pin it to the episode start. */
     ts?: number;
   }) =>
     persistCanonicalMessage(
       {
         ...event,
         turnId,
-        // createdAtMs predates the turn's tool events and would sort the
-        // reply above the tool activity that produced it, so fall straight
-        // through to the persist-time clock when completion time is missing.
         ts: ts ?? nativeMessage?.completedAtMs ?? Date.now(),
         eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
         role: 'assistant',
@@ -3221,8 +2823,6 @@ export async function answerFastAgentQuestion({
         metadata: {
           visibleInTranscript,
           purpose: reply.purpose,
-          // The voice reports this result aloud; the transcript shows the
-          // spoken words and keeps this as the collapsed source.
           ...(voiceMode ? { voiceCommentary: true } : {}),
           ...(inferenceRetryNotice
             ? {
@@ -3419,15 +3019,6 @@ export async function answerFastAgentQuestion({
       true,
     );
   };
-  /**
-   * Post a closeout the service authors itself (terminal or error) under the
-   * same recorded intent a model-authored `send_chat_reply` gets: a call row
-   * before the post and a result row after it. A run that resumes this turn
-   * then reads the closeout from the transcript, delivered or cut off inside
-   * the post, exactly as it would a model-authored one (see
-   * findRecordedCloseout), so neither can be posted a second time after the
-   * user already saw it.
-   */
   const postRecordedSystemCloseout = async (
     message: string,
     post: () => Promise<void>,
@@ -3518,7 +3109,6 @@ export async function answerFastAgentQuestion({
     bestEffort = false,
     onDelivered?: () => void,
     interruptionReason?: FastAgentInterruptionReason,
-    /** What the surface shows, when it differs from the recorded reply. */
     surfaceReply = reply,
   ): Promise<boolean> => {
     if (!inferenceRetryCanonicalEvent) {
@@ -3527,8 +3117,6 @@ export async function answerFastAgentQuestion({
 
     const retryEvent = inferenceRetryCanonicalEvent;
     const retryMessageIndex = inferenceRetryMessageIndex;
-    // A progress notice keeps the episode's start time; a terminal
-    // replacement takes the clock like any other reply.
     const noticeTs =
       reply.purpose === 'progress'
         ? inferenceRecoveryEpisodeStartedAt
@@ -3653,9 +3241,6 @@ export async function answerFastAgentQuestion({
   };
   signal?.addEventListener('abort', abortActivity, { once: true });
   let visibleUpdatePosted = false;
-  // Any post marks a background event as answered, so its queue would not
-  // deliver it again if the fallback fails too. Hold the announcement of a
-  // model switch until there is a reply to carry it.
   const holdFallbackAnnouncements =
     (platformEvent && !requiredSetupEvent) ||
     adapter.holdModelSwitchAnnouncements === true;
@@ -3670,8 +3255,6 @@ export async function answerFastAgentQuestion({
     kind: 'result_ready',
     presentationKind: 'response',
     eventId: turnId,
-    // Human web turns and their delegated-task results are manual attention;
-    // automation and scheduler platform events must never notify an absent user.
     manual:
       turnSource === 'human' ||
       (turnSource === 'platform_event' &&
@@ -3690,7 +3273,6 @@ export async function answerFastAgentQuestion({
     }
   };
   if (signal?.aborted || turnLockSignal?.aborted) {
-    // Setup can finish after an abort already released the lock.
     await disposeSurface().catch((error) => {
       console.warn(
         `[Fast Agent] Failed to dispose surface activity: ${formatErrorForLog(error)}`,
@@ -3821,9 +3403,6 @@ export async function answerFastAgentQuestion({
             );
             return null;
           }),
-      // The prompt catalog uses the same bounded, authorized sources as
-      // `list_skills`, so the model can recognize environment and repository
-      // playbooks without guessing a scope before discovery.
       loadFastAgentPromptSkillCatalog(
         createFastAgentPromptSkillCatalogSources({
           allowedEnvironmentIds: availableEnvironments.map(
@@ -3859,11 +3438,8 @@ export async function answerFastAgentQuestion({
       modelRuntimeEnv,
       'orchestration',
     );
-    /** Models this turn switched away from. None of them is tried again. */
     const failedOrchestrationModels: string[] = [];
     const resolveActiveOrchestrationModel = () => {
-      // "Same as coding model" leaves R_ORCHESTRATION_MODEL unset; the
-      // request then runs on the coding model.
       const active =
         model ??
         modelRuntimeEnv.R_ORCHESTRATION_MODEL ??
@@ -3886,26 +3462,15 @@ export async function answerFastAgentQuestion({
         ? [...failedOrchestrationModels, activeModel]
         : failedOrchestrationModels;
     };
-    /** What the conversation stores, as far as this turn knows. */
     let storedSelection: FastAgentModelSelection = {
       model: session.model,
       reasoningEffort: session.reasoningEffort,
     };
-    /** Where the latest switch of this turn returns to if it fails. */
     let latestSwitchOrigin: FastAgentModelSelection | null = null;
-    /** The latest failure called for a fallback and none was left to try. */
     let chainExhausted = false;
-    // Retries count toward a fallback until the active model makes progress.
-    // These hold the part of the turn's durable retries, and of Roomote's
-    // in-process retries on this model, that is already settled. Progress is
-    // stored only with the next retry notice, so a resumed run can also count
-    // parks that the model recovered from, which at most moves the turn to
-    // the fallback early.
     let settledDurableRetries = 0;
     let settledLoopRetries = 0;
-    /** Roomote's in-process retries on this model before the current prompt. */
     let loopRetries = 0;
-    /** OpenCode's own retry count inside the current prompt. */
     let promptProviderRetries = 0;
     const countActiveModelRetries = () =>
       loopRetries -
@@ -3919,8 +3484,6 @@ export async function answerFastAgentQuestion({
     restoreSessionModel = async (error) => {
       const expectedStoredModel = storedSelection.model;
       if (expectedStoredModel === null) return;
-      // Any failure of the fallback itself ends its turn, even one that does
-      // not call for another model, such as a timeout.
       if (
         !chainExhausted &&
         (error.failure.reason === 'content_filter' ||
@@ -3934,8 +3497,6 @@ export async function answerFastAgentQuestion({
           activeModelId: expectedStoredModel,
         });
         if (!origin || origin.model === expectedStoredModel) return;
-        // A model an admin has removed since would fail every later turn.
-        // An unavailable catalog says nothing about the model.
         const removed =
           origin.model !== null &&
           !degradedContextComponents.has('task_model_catalog') &&
@@ -3990,11 +3551,6 @@ export async function answerFastAgentQuestion({
         );
     }
     canonicalConversationId = session.id;
-    // A resumed run continues the same turn. Load what the earlier attempt
-    // already did before anything is written: the model is told about it,
-    // and this run numbers its canonical events after the attempt's rows so
-    // it extends the transcript instead of overwriting them. Do not resume
-    // without this history: an earlier task message may already be accepted.
     const previousAttempt =
       resumedAfterInterruption || resumedAfterInferenceRetry
         ? await loadFastAgentTurnAttemptSummary(session.id, turnId)
@@ -4007,16 +3563,11 @@ export async function answerFastAgentQuestion({
       failedOrchestrationModels.push(
         ...previousAttempt.failedOrchestrationModelIds,
       );
-      // A turn that is handed over without its retry count starts at zero.
       settledDurableRetries = Math.min(
         previousAttempt.parksConsumedAtLastSwitch ?? 0,
         durableRetriesConsumed,
       );
     }
-    // A resumed execution of this same turn inherits the retry notice its
-    // predecessor left active, so the eventual answer edits that notice in
-    // place; only when no such notice exists (or this is a new turn) does a
-    // still-active notice mean an interrupted turn to reconcile.
     const inheritedRetryNotice =
       durableAdmission &&
       (resumedAfterInterruption || resumedAfterInferenceRetry)
@@ -4044,8 +3595,6 @@ export async function answerFastAgentQuestion({
       inferenceRecoveryEpisodeStartedAt = inheritedRetryNotice.ts;
       const { retryState } = inheritedRetryNotice;
       if (retryState) {
-        // Someone can choose another model while the turn is parked. That
-        // model has not failed yet.
         settledDurableRetries =
           retryState.modelId === resolveActiveOrchestrationModel()
             ? Math.min(
@@ -4084,20 +3633,9 @@ export async function answerFastAgentQuestion({
         `[sessions] Failed to mark session active: ${formatErrorForLog(error)}`,
       );
     });
-    // Assistant-message persists extend the lease as a side effect, but a
-    // turn can spend longer than the lease inside tool calls or a streaming
-    // stretch without persisting one, and the expired-lease reconciler would
-    // then stamp its live retry notice as interrupted. Renew on wall clock
-    // for as long as this owner is executing; the tick stops renewing the
-    // moment ownership is aborted so a fenced-off owner cannot extend a
-    // successor's lease.
     respondingLeaseRenewalTimer = setInterval(() => {
       if (signal?.aborted) return;
       respondingLeaseRenewal = respondingLeaseRenewal.then(async () => {
-        // The abort check is only a cheap short-circuit; correctness comes
-        // from the renewal statement itself, which extends the lease only
-        // where it is still live, so a stale write cannot resurrect a lease
-        // a settlement or successor already cleared.
         if (signal?.aborted) return;
         await renewFastSessionRespondingLease(session.id).catch((error) => {
           console.warn(
@@ -4119,9 +3657,6 @@ export async function answerFastAgentQuestion({
     durableOpenCodeSessionId = session.openCodeSessionId;
     activeOpenCodeSessionId = session.openCodeSessionId;
     diagnostics.setCanonicalConversationId(session.id);
-    // Look up before this turn's own prompt is persisted, so "the latest
-    // turn" is the previous one. Only a substantive human turn can resume an
-    // owed request; platform events and reactions leave it for the next one.
     const unresolvedRequest = substantiveHumanInput
       ? await findFastAgentUnresolvedRequest(session.id).catch((error) => {
           console.warn(
@@ -4130,8 +3665,6 @@ export async function answerFastAgentQuestion({
           return null;
         })
       : null;
-    // A resumed run re-persists the same prompt; it keeps the attempt's
-    // place and time so the transcript still reads in order.
     const userPromptTs =
       previousAttempt?.prompt?.ts ?? platformEventTimestampMs ?? Date.now();
     const replay = resumedAfterInterruption || resumedAfterInferenceRetry;
@@ -4165,8 +3698,6 @@ export async function answerFastAgentQuestion({
         historyAvailable &&
         modelAuthorizationDialogue.length === 0
       ) {
-        // Cold Slack history retains platform-verified identity. Never recover
-        // roles by interpreting text inside compatibility/model envelopes.
         modelAuthorizationDialogue = threadContext
           .filter(
             (message) =>
@@ -4199,8 +3730,6 @@ export async function answerFastAgentQuestion({
           images,
         ),
         metadata: {
-          // Synthetic envelopes are useful model input but not readable
-          // transcript or title seeds.
           visibleInTranscript: substantiveHumanInput,
           turnSource,
           ...(voiceMode ? { voiceTurn: 'spoken_request' } : {}),
@@ -4208,8 +3737,6 @@ export async function answerFastAgentQuestion({
             ? { inputKind: FAST_AGENT_REACTION_INPUT_TYPE }
             : {}),
           ...(platformEvent ? { platformEventKind } : {}),
-          // Lineage back to the interrupted request this turn is resuming,
-          // so the original still surfaces if this turn is interrupted too.
           ...(unresolvedRequest
             ? { resumesTurnId: unresolvedRequest.turnId }
             : {}),
@@ -4306,11 +3833,6 @@ export async function answerFastAgentQuestion({
       Env.RELEASE_VERSION,
       packageJson.version,
     );
-    // Per-tool approval rules for code-mode integration calls: native ask
-    // rules pause gated tools behind a requester decision and deny rules hide
-    // rejected tools.
-    // Approvals and session overrides are keyed on the unified Session, not
-    // the Fast conversation; resolve it once for the rules and the bridge.
     const {
       sessionId: toolApprovalSessionId,
       ownerUserId: toolApprovalOwnerUserId,
@@ -4388,8 +3910,6 @@ export async function answerFastAgentQuestion({
       chainExhausted = false;
       settledDurableRetries = durableRetriesConsumed;
       promptProviderRetries = 0;
-      // The retry loop grants a fresh budget only after tools ran. Without
-      // one, its retries keep counting, or it gives up before the switch.
       if (nativeToolInvoked) settledLoopRetries = loopRetries;
     };
     let retriedTaskStart = false;
@@ -4415,12 +3935,6 @@ export async function answerFastAgentQuestion({
       }
     };
 
-    /**
-     * Opens a reply with the model switches that were held for it. They share
-     * one post because a surface can treat a second post for the same event as
-     * a duplicate. The transcript has a row for each switch, so the recorded
-     * reply stays as written.
-     */
     const withHeldAnnouncements = (reply: FastAgentReply): FastAgentReply =>
       heldFallbackAnnouncements.length > 0
         ? {
@@ -4440,13 +3954,9 @@ export async function answerFastAgentQuestion({
       mirrorImmediately = false,
       nativeMessage?: NonTaskOpenCodeCompletedMessage | null,
       instructionVersion = currentInstructionVersion,
-      /** The streamed partial this reply finalizes, if one was shown. */
       streamedEvent?: { eventId: string; turnSeq: number },
     ) => {
       startSurfaceActivity();
-      // A successful automation delegation makes this turn's closeout a
-      // handoff, not the report. Persist that distinction so replay cannot
-      // publish it before the delegated task settles.
       const eligibleReply =
         automationWorkDelegated &&
         (platformEventKind === 'automation' || automationReport) &&
@@ -4599,30 +4109,17 @@ export async function answerFastAgentQuestion({
 
     const reportInferenceRetry = async (
       notice: FastAgentInferenceRetryNotice,
-      /** The turn leaves this model now, so no retry is worth announcing. */
       switchingModel = false,
     ) => {
       inferenceRetryAttempted = true;
       const message = formatFastAgentInferenceRetryNotice(notice);
       const reply = { purpose: 'progress' as const, message };
 
-      // Silence is a presentation choice, not permission to keep recovery
-      // entirely in memory. Persist the first retry immediately so an owner
-      // crash during quiet backoff leaves a durable marker for the expired-
-      // lease reconciler to turn into a terminal interruption.
       inferenceRetryCanonicalEvent ??= allocateCanonicalEvent(
         `retry-notice:${nextRetryNoticeOrdinal++}`,
       );
-      // The marker's timestamp is the recovery episode's start. A run the
-      // queue resumes inherits it, so the silent window keeps counting from
-      // the first failure instead of restarting on every handoff.
       const now = Date.now();
       inferenceRecoveryEpisodeStartedAt ??= now;
-      // The upsert replaces metadata, so a notice that is already visible
-      // (posted by this run or inherited from a parked predecessor) keeps
-      // its message id and visibility; otherwise a later run could not
-      // find the message to edit and would post a second notice. Without a
-      // message to edit, a model switch leaves nothing for it to announce.
       inferenceRetryNoticeVisible =
         Boolean(inferenceRetryReply) ||
         (inferenceRetryNoticeVisible && !switchingModel);
@@ -4637,10 +4134,6 @@ export async function answerFastAgentQuestion({
 
       if (platformEvent || switchingModel) return;
 
-      // Stay silent while recovery is short enough that a standard task
-      // would absorb it invisibly. A notice is only worth interrupting the
-      // user for when the pending wait pushes the continuous no-progress
-      // stretch past the silent window.
       const projectedRecoveryMs =
         now - inferenceRecoveryEpisodeStartedAt + (notice.delayMs ?? 0);
       if (projectedRecoveryMs < FAST_AGENT_SILENT_RECOVERY_WINDOW_MS) {
@@ -4653,11 +4146,7 @@ export async function answerFastAgentQuestion({
 
       reportedInferenceNotices.add(message);
       startSurfaceActivity();
-      // Deliberately not the postReply closure: a system retry notice must
-      // not count as the model's visible response or close the turn.
       if (!(await replaceInferenceRetryReply(reply))) {
-        // A reply already streaming becomes the notice carrier rather than
-        // leaving a cut-off draft above it.
         inferenceRetryReply =
           (await surfaceReplyStream.deliver(reply)) ??
           (await adapter.postReply(reply)) ??
@@ -4680,9 +4169,6 @@ export async function answerFastAgentQuestion({
       switchingModel: boolean,
     ) => {
       diagnostics.recordOpenCodeProviderRetry(event.attempt, event.message);
-      // OpenCode schedules its own internal backoff; include that pending
-      // wait in the silent-window projection so an initial long stall
-      // surfaces a notice without needing a later retry event.
       const pendingDelayMs =
         event.nextRetryAtMs !== undefined
           ? Math.max(0, event.nextRetryAtMs - Date.now())
@@ -4721,13 +4207,6 @@ export async function answerFastAgentQuestion({
         return toolFailure(error);
       }
     };
-    /**
-     * Code-mode integrations experiment: a server connected mid-turn is not
-     * in the mounted set the leased OpenCode server booted with, so mount it
-     * live; otherwise tools.$codemode.search cannot see it until the next
-     * turn. Failures keep the successful connect result; the next turn mounts
-     * the server from the regenerated config instead.
-     */
     const mountNewlyConnectedCodeModeIntegrations = async (
       refreshedIntegrations: FastAgentIntegration[],
     ): Promise<void> => {
@@ -4780,14 +4259,6 @@ export async function answerFastAgentQuestion({
         }
       }
     };
-    /**
-     * A successful connect must make the integration usable in this same
-     * turn: the per-user tool cache otherwise keeps serving the pre-connect
-     * (empty) tool list for up to five minutes, and the built-in catalog
-     * keeps reporting the integration as not connected. Clear and refresh
-     * both, then mount the new server on the code-mode server when the
-     * experiment is active.
-     */
     const refreshIntegrationsAfterConnect = async (): Promise<void> => {
       clearFastAgentIntegrationToolCache();
       const refreshedIntegrations = await listFastAgentIntegrations(
@@ -4817,8 +4288,6 @@ export async function answerFastAgentQuestion({
         );
       }
       await mountNewlyConnectedCodeModeIntegrations(refreshedIntegrations);
-      // Next-turn durability is automatic: the refreshed integrations flow
-      // into the runtime config written at the next turn's setup.
     };
     const captureAutomationLaunchToolResult = (
       call: FastAgentMcpToolCall,
@@ -4927,10 +4396,6 @@ export async function answerFastAgentQuestion({
           );
           throw error;
         }
-        // A provider root is best effort after a continue. The automation
-        // still runs, and its adapter can use the rootless route if creation
-        // failed. Some destinations, such as Telegram DMs, require the root
-        // to keep the report in the automation's thread.
         console.warn(
           `[Fast Agent] Deferred automation destination setup failed; continuing with the existing route: ${formatErrorForLog(error)}`,
         );
@@ -4975,10 +4440,6 @@ export async function answerFastAgentQuestion({
           };
         }
 
-        // Reject undeclared top-level keys instead of letting the MCP server
-        // strip them silently: a model that wraps arguments in an `args`
-        // field would otherwise get a successful default result and repeat
-        // the shape for the rest of the session.
         const unknownArgumentsError = describeUnknownIntegrationArguments(
           call,
           call.args,
@@ -5075,8 +4536,6 @@ export async function answerFastAgentQuestion({
             privacy: currentSessionPrivacy,
             privateOwnerUserId: currentPrivateOwnerUserId,
             privateSessionsExperimentEnabled,
-            // Custom automation runs act for their creator once the parent
-            // event resolved that creator as the Session owner.
             humanTurn:
               !platformEvent ||
               (platformEventKind === 'automation' &&
@@ -5130,10 +4589,6 @@ export async function answerFastAgentQuestion({
       }
     };
 
-    // Natively mounted servers are excluded from both the lookup and the
-    // call path: their tools are already exposed by name, and the subagent
-    // tool filter denies some of them, which the shared call path must not
-    // bypass.
     const onDemandIntegrations = availableIntegrations.filter(
       (integration) => !isFastAgentNativeIntegration(integration.id),
     );
@@ -5220,9 +4675,6 @@ export async function answerFastAgentQuestion({
                 : {}),
       };
     };
-    // Subagents may look up and call on-demand deployment MCP tools; every
-    // other Fast tool stays with the parent. Calls run through the parent's
-    // MCP executor, so tool gating is shared.
     const executeSubagentNativeTool = async (
       call: FastAgentNativeToolCall,
     ): Promise<unknown> => {
@@ -5266,9 +4718,6 @@ export async function answerFastAgentQuestion({
         nativeToolInvoked = true;
         turnProgressMarker += 1;
         noteActiveModelProgress();
-        // No replay withdrawal here: every call is recorded before it runs and
-        // its result after, and a resumed run is handed that record, so an
-        // interrupted turn continues instead of failing closed.
 
         if (
           platformEventHandling === 'present_only' &&
@@ -5384,10 +4833,6 @@ export async function answerFastAgentQuestion({
             if (!message) {
               return { success: false, error: FAST_AGENT_EMPTY_REPLY_ERROR };
             }
-            // A closeout does not withdraw the turn from replay. Its call row
-            // is on record before the post and its reply row right after, so
-            // a run that resumes this turn finishes it from that record (see
-            // findRecordedCloseout) instead of failing closed.
             if (
               args.suggestions?.length &&
               (args.purpose !== 'closeout' ||
@@ -5433,11 +4878,6 @@ export async function answerFastAgentQuestion({
             }
             if (
               platformEvent &&
-              // On chat surfaces every reply is a separate message and push
-              // notification, so automated events are held to one closeout.
-              // Web platform events render in a session transcript where
-              // extra replies are ordinary conversation; the prompt alone
-              // governs reply style there (e.g. the setup kickoff's intro).
               conversation.surface !== 'web' &&
               args.purpose !== 'closeout' &&
               args.purpose !== 'clarification'
@@ -5474,8 +4914,6 @@ export async function answerFastAgentQuestion({
               };
             }
             throwIfTurnCancelled();
-            // Whatever the model wrote before this call is delivered by it,
-            // whether the call restates that text or leaves it implicit.
             replyTextTracker.consumeUnconsumed();
             const streamedEvent = await takeStreamedReplyEvent();
             await postReply(
@@ -5687,8 +5125,6 @@ export async function answerFastAgentQuestion({
                   }),
               });
             } catch (error) {
-              // The candidate stays visible without a verification binding;
-              // an identical create call reuses it and retries enqueueing.
               return {
                 success: false,
                 error: `The environment candidate "${candidate.name}" was created but the verification task could not be queued (${error instanceof Error ? error.message : String(error)}). A repeated identical create will resume it.`,
@@ -5795,12 +5231,6 @@ export async function answerFastAgentQuestion({
               };
             }
             if (args.mode === 'environment_verification') {
-              // Recipe verification is created server-side by ensure_environment
-              // create, bound to the exact candidate; ordinary environment
-              // verification retries go through Settings. No turn, human or
-              // platform, may launch verification directly: an unrelated
-              // delegated-task event would otherwise bypass the candidate
-              // binding for any environment.
               return {
                 success: false,
                 error:
@@ -5958,18 +5388,12 @@ export async function answerFastAgentQuestion({
                 model: selectedModel,
                 reasoningEffort: selectedReasoningEffort,
                 parentSessionId: session.id,
-                // Stable across a resumed run of this turn: a repeat of the
-                // same launch (the process died between launching and
-                // recording it) returns the existing task instead of a
-                // second one.
                 launchIdempotencyKey: `fast:${session.id}:${turnId}:${createHash(
                   'sha256',
                 )
                   .update(signature)
                   .digest('hex')
                   .slice(0, 32)}`,
-                // Providers still use this callback for task-card setup. The
-                // fallback link is posted after launch completes.
                 postKickoff: async (task) => {
                   preparedTaskLink = task;
                 },
@@ -5979,9 +5403,6 @@ export async function answerFastAgentQuestion({
               throw error;
             }
             if (!result.success) {
-              // A failed launch created nothing, so the model may retry the
-              // same task in this turn; keeping the signature would reject
-              // the retry as a duplicate.
               completedTaskActions.delete(signature);
             }
             if (result.success) {
@@ -6045,8 +5466,6 @@ export async function answerFastAgentQuestion({
                 error: `Model "${args.model}" is not enabled for new tasks. Choose an exact ID from Available Delegated Task Models.`,
               };
             }
-            // Coding-model routing rules do not apply to reviews, whose
-            // default is the deployment's code-review model.
             const reviewModel = await resolveFastAgentLaunchModel({
               claimedModel: args.model,
               claimedReasoningEffort: args.reasoningEffort,
@@ -6055,8 +5474,6 @@ export async function answerFastAgentQuestion({
               dialogue: modelAuthorizationDialogue,
               models: taskModelOptions.models,
               codingModelRoutingRules: [],
-              // An unoverridden review runs on the code-review model, which
-              // can differ from the task default.
               defaultModelId:
                 taskModelOptions.codeReviewModelId ??
                 taskModelOptions.defaultModelId,
@@ -6092,12 +5509,6 @@ export async function answerFastAgentQuestion({
               completedTaskActions.delete(signature);
               return result;
             }
-            // A reused already-active review keeps its original payload, so
-            // this Session will not hear its settle: skip the kickoff and let
-            // the reply set expectations instead of promising a callback. It
-            // also belongs to another launch (often an automation), so it is
-            // never registered as this turn's task — that would expose it to
-            // cancel_task and send_task_message here.
             if (result.alreadyRunning) {
               return {
                 ...result,
@@ -6204,9 +5615,6 @@ export async function answerFastAgentQuestion({
 
           case FAST_AGENT_NATIVE_TOOL_NAMES.prepareServiceCredential:
           case FAST_AGENT_NATIVE_TOOL_NAMES.listServiceCredentials: {
-            // The model only ever sees the generic message; the bounded reason
-            // goes to server logs so operators can distinguish the missing
-            // Session or actor binding.
             const unavailable = (reason: string, nameReason = false) => {
               console.warn(
                 `[Fast Agent] ${call.name} unavailable (reason=${reason})`,
@@ -6255,7 +5663,6 @@ export async function answerFastAgentQuestion({
                   : z.object({}).strict();
               const args = schema.safeParse(call.args);
               if (!args.success) {
-                // Argument paths are the model's own field names, never values.
                 const fields = [
                   ...new Set(
                     args.error.issues.map((issue) =>
@@ -6279,10 +5686,6 @@ export async function answerFastAgentQuestion({
               if (!canonicalSession) return unavailable('session_not_bound');
               throwIfTurnCancelled();
               const context = { sessionId: canonicalSession.id, userId };
-              // The secure entry link is nonsecret and the same for every
-              // approval in the Session, so both tools return it: Fast can
-              // re-share it for a pending approval on a later turn without
-              // preparing a duplicate.
               const sessionUrl = new URL(
                 `${Env.R_APP_URL}/sessions/${encodeURIComponent(canonicalSession.id)}`,
               );
@@ -6591,9 +5994,6 @@ export async function answerFastAgentQuestion({
             const genericQuestions =
               'questions' in args ? args.questions : undefined;
             let preset = 'preset' in args ? args.preset : undefined;
-            // Older setup guidance asked the model to create category questions.
-            // Keep an in-flight model call from reviving that UI: route it to
-            // the trusted compact integration offer instead.
             if (
               !preset &&
               setupSession &&
@@ -6622,8 +6022,6 @@ export async function answerFastAgentQuestion({
                   )
                 : await adapter.resolveUserInputPreset!(preset)
               : genericQuestions!;
-            // Trusted setup presets may complete entirely server-side. In
-            // that case no pending request or browser response is needed.
             if (preset && questions.length === 0) {
               visibleUpdatePosted = true;
               closedInstructionVersions.add(instructionVersion);
@@ -6807,9 +6205,6 @@ export async function answerFastAgentQuestion({
     ): Promise<unknown> => {
       activeToolExecutions += 1;
       try {
-        // The on-demand call is transport: the MCP executor it delegates to
-        // records the integration tool event, which is what the transcript
-        // should show, so no wrapper event is written for it.
         if (call.name === FAST_AGENT_NATIVE_TOOL_NAMES.callIntegrationTool) {
           return await executeNativeToolInner(call);
         }
@@ -6860,13 +6255,6 @@ export async function answerFastAgentQuestion({
       durableOpenCodeSessionId = openCodeSessionId;
       session.openCodeSessionId = openCodeSessionId;
     };
-    // A resumed run whose earlier attempt reached its closeout has nothing
-    // left to ask the model. Finish the turn from the record instead. A
-    // recorded closing reply was delivered: settle silently. A closing reply
-    // call the process died inside may or may not have reached the surface:
-    // post the same text once more and settle. The duplicate that can cause
-    // is bounded to the window between the surface accepting the post and
-    // the transcript recording it.
     const recordedCloseout = previousAttempt
       ? findRecordedCloseout(previousAttempt.events)
       : null;
@@ -6914,11 +6302,6 @@ export async function answerFastAgentQuestion({
       return lastVisibleMessage;
     }
     diagnostics.markInferenceQueued();
-    // Tool exposure and approval rules ride in the generated per-conversation
-    // agent config, which is rewritten on every turn. A persisted OpenCode
-    // session cannot carry stale config across a restart because its server is
-    // a disposable child process. Within one process, however, the directory's
-    // cached instance must be refreshed when either value changes.
     const brainEnabled = await isBrainEnabled();
     const toolApprovalRulesHash = toolApprovalRules?.hash ?? null;
     const toolConfigFingerprint = JSON.stringify({
@@ -7097,29 +6480,18 @@ export async function answerFastAgentQuestion({
           nativeRuntime.mcpCapability,
           executeMcpTool,
         );
-        // OpenCode owns retries while a provider turn remains active.
-        // After a terminal failure, continue an intact session when
-        // tools already ran; otherwise rebuild from visible history so
-        // the original user turn is not appended twice.
         const canRetryInference = (error: unknown) =>
           !signal?.aborted &&
           !isInstructionClosed() &&
           (!nativeToolInvoked || openCodeSession.id !== undefined) &&
           !isNonTaskOpenCodePromptTimeoutError(error) &&
           !isNonTaskOpenCodeSessionValidationError(error);
-        /**
-         * The provider failure that ended the current prompt so that the
-         * turn can move to a fallback. The prompt itself may only report
-         * that it was aborted.
-         */
         let pendingFallback: { error: Error; retriesUsed: number } | null =
           null;
         try {
           if (signal) {
             markFastAgentShutdownCloseoutPending(signal);
           }
-          // The session manager can start this over on a new session. The
-          // loop counts from zero again then.
           settledLoopRetries = 0;
           const result = await runFastAgentInferenceWithRetries(
             async (retriesUsed) => {
@@ -7136,19 +6508,11 @@ export async function answerFastAgentQuestion({
                 | ReturnType<typeof setTimeout>
                 | undefined;
               const attemptStartedAt = Date.now();
-              // When this prompt is ended for taking too long. An initial
-              // prompt has no deadline until the provider asks to wait.
               let attemptDeadlineMs =
                 promptTimeoutMs === null
                   ? null
                   : attemptStartedAt + promptTimeoutMs;
-              // A retry report can still be under way when the prompt ends.
-              // It must not act on the turn then, or on a later prompt.
               let attemptSettled = false;
-              /**
-               * The failure to leave the current model for, if the provider's
-               * error calls for another model and one is left.
-               */
               const findFailureForFallback = (
                 providerMessage: string,
                 waitIsTooLong: boolean,
@@ -7176,7 +6540,6 @@ export async function answerFastAgentQuestion({
                 }
                 return { error, retriesUsed };
               };
-              /** End the prompt so that the turn moves to the next model. */
               const endPromptForFallback = (
                 providerMessage: string,
                 waitIsTooLong: boolean,
@@ -7208,18 +6571,9 @@ export async function answerFastAgentQuestion({
                       beforeTs: userPromptTs,
                       currentEventId: userEvent.eventId,
                     }));
-                // Native per-tool approval bridge for gated code-mode
-                // integration calls. Web conversations surface the pending
-                // card in the Session transcript; chat-originated
-                // conversations additionally get a posted notification with
-                // the decision link so a gated call is never stranded
-                // silently. Deliberately direct adapter posts, like the
-                // retry notice: a system notification must not count as the
-                // model's visible response or close the turn.
                 const toolApprovalBridge = toolApprovalRules
                   ? createFastAgentToolApprovalBridge({
                       sessionId: toolApprovalSessionId,
-                      // The Session owner decides, even on a participant's turn.
                       userId: toolApprovalDeciderUserId,
                       surface: conversation.surface as FastAgentSurface,
                       integrations: availableIntegrations,
@@ -7260,10 +6614,6 @@ export async function answerFastAgentQuestion({
                             })
                           : undefined,
                       signal: promptSignal,
-                      // Auto stopped for this session: say so in the thread
-                      // and end the turn. The notice closes the instruction,
-                      // so the model's next message is cut off as a
-                      // trailing one; the user's reply continues with cards.
                       onAutoSuspended: async (tool) => {
                         const message = formatFastAgentAutoPausedNotice(tool);
                         await postRecordedSystemCloseout(
@@ -7314,9 +6664,6 @@ export async function answerFastAgentQuestion({
                           'provider_retry',
                           event.attempt,
                         );
-                        // Initial turns stay unbounded unless the provider enters
-                        // recovery. Start this deadline once so repeated provider
-                        // retry events cannot extend the conversation lock.
                         if (
                           promptTimeoutMs === null &&
                           providerRetryTimeout === undefined
@@ -7347,30 +6694,16 @@ export async function answerFastAgentQuestion({
                             ) !== null,
                           );
                         } catch (noticeError) {
-                          // A wait this prompt does not outlive is reported
-                          // once, so this may be the only chance to act on it.
                           console.warn(
                             `[Fast Agent] Failed to post provider retry notice: ${formatErrorForLog(noticeError)}`,
                           );
                         }
                         if (attemptSettled || promptSignal.aborted) return;
-                        // A rate limit or temporary error that persists
-                        // calls for the next model. This comes before the
-                        // park below, which would end this process and keep
-                        // the turn waiting for the same provider.
                         if (
                           endPromptForFallback(event.message, waitIsTooLong)
                         ) {
                           return;
                         }
-                        // OpenCode is about to sleep out its own backoff
-                        // inside this process, which is the wait a restart
-                        // interrupts most often. A replay-safe turn parks
-                        // at that time instead and lets the queue re-prompt;
-                        // the abort below ends this prompt with the park as
-                        // its reason. The horizon and handoff cap bound the
-                        // parks, after which OpenCode's in-process retries
-                        // resume.
                         if (event.nextRetryAtMs !== undefined) {
                           const parkedUntil = await deferInferenceRetry({
                             failure: classifyNonTaskInferenceError(
@@ -7391,8 +6724,6 @@ export async function answerFastAgentQuestion({
                             );
                             return;
                           }
-                          // The wait stays in this prompt, whose deadline
-                          // would end the turn before the wait is over.
                           if (
                             attemptDeadlineMs !== null &&
                             event.nextRetryAtMs >= attemptDeadlineMs
@@ -7412,11 +6743,6 @@ export async function answerFastAgentQuestion({
                       onServerLeased: (url) => {
                         codeModeOpenCodeServerUrl = url;
                       },
-                      // Approval rules live in the generated agent config,
-                      // never the session ruleset: the session record stays
-                      // policy-free, so a persisted session can never carry
-                      // stale approval rules across a restart or a policy
-                      // change.
                       permission: FAST_AGENT_SESSION_PERMISSIONS,
                       ...(toolConfigDisposeState
                         ? {
@@ -7424,9 +6750,6 @@ export async function answerFastAgentQuestion({
                               toolConfigDisposeState,
                           }
                         : {}),
-                      // A failed MCP client stays failed for the life of the
-                      // directory's OpenCode instance, which would leave
-                      // `execute` without that server on every later turn.
                       ...(nativeRuntime.codeModeIntegrationsActive
                         ? { reconnectFailedMcpServers: true }
                         : {}),
@@ -7437,10 +6760,6 @@ export async function answerFastAgentQuestion({
                       promptOnlySubagents: true,
                       trackSessionTreeUsage: true,
                       validateSession,
-                      // The generated build-agent config owns the parent tool
-                      // allowlist. Persist only explicit built-in restrictions
-                      // so warm sessions shed the old wildcard deny and child
-                      // sessions do not inherit it.
                       tools: FAST_AGENT_SESSION_TOOL_FILTER,
                       onModelResolved: (model) => {
                         resolvedInferenceModel = model;
@@ -7452,9 +6771,6 @@ export async function answerFastAgentQuestion({
                         completedOpenCodeMessage = message;
                         completedOpenCodeInstructionVersion =
                           getInstructionVersion(message.id ?? undefined);
-                        // A completed assistant message is provider progress:
-                        // it restarts the silent-recovery window and lets a
-                        // later failure earn a refreshed retry budget.
                         turnProgressMarker += 1;
                         noteActiveModelProgress();
                         noteInferenceRecoveryProgress();
@@ -7468,10 +6784,6 @@ export async function answerFastAgentQuestion({
                           currentInstructionVersion,
                         );
                         if (!isInstructionClosed()) return;
-                        // A model request starting after the closeout is the
-                        // trailing request that only ever produces unseen
-                        // text. Let an in-flight steer drain land first: a
-                        // queued follow-up reopens the turn instead.
                         await activeHumanSteerPoll.catch(() => undefined);
                         if (
                           !isInstructionClosed() ||
@@ -7496,9 +6808,6 @@ export async function answerFastAgentQuestion({
                       },
                       onNativeSteerReady: (steer) => {
                         nativeSteer = steer;
-                        // The prompt becoming active is the first native
-                        // pickup boundary. Messages admitted during setup are
-                        // already accumulated and can be submitted together.
                         schedulePendingHumanSteerDrain();
                       },
                       onNativeSteerClosed: () => {
@@ -7520,11 +6829,6 @@ export async function answerFastAgentQuestion({
                               allowSpillRecovery: true,
                               skillStore,
                               spillBudget,
-                              // The bridge answers skill catalog and load
-                              // calls before this executor sees them. Record
-                              // them like every other native tool so the
-                              // transcript and turn diagnostics show whether
-                              // a skill was actually loaded.
                               recordSkillToolCall: async (record) => {
                                 const finishRecord =
                                   diagnostics.recordNativeToolStarted(
@@ -7602,8 +6906,6 @@ export async function answerFastAgentQuestion({
                 return result;
               } catch (promptError) {
                 if (closeoutAbortController.signal.aborted) {
-                  // The visible closeout already went out; the aborted
-                  // request was the trailing one. The turn is complete.
                   captureFastAgentInferenceAttemptOutcome({
                     userId,
                     sessionId: session.id,
@@ -7620,8 +6922,6 @@ export async function answerFastAgentQuestion({
                   });
                   return '';
                 }
-                // A parked turn ended this prompt on purpose; the outer
-                // handler records the outcome, not a failed attempt.
                 const parked =
                   findFastAgentDurableRetryScheduledError(promptError);
                 if (parked) throw parked;
@@ -7632,9 +6932,6 @@ export async function answerFastAgentQuestion({
                   !imageHelperFallbackUsed &&
                   isNonTaskImageInputUnsupportedError(error)
                 ) {
-                  // The optimistic direct request proved this model is
-                  // text-only. Resolve a positively capable helper once; the
-                  // normal fresh-session retry rebuilds without image parts.
                   const fallback = await resolveNonTaskInputModalityDelivery({
                     modality: 'image',
                     modelRole: FAST_AGENT_MODEL_ROLE,
@@ -7689,13 +6986,6 @@ export async function answerFastAgentQuestion({
             reportRoomoteInferenceRetry,
             {
               canRetry: canRetryInference,
-              // A rejected request is retried once from a fresh start, the
-              // way a human "try again" would run it: before tools ran, an
-              // in-process rebuild from visible history; after tools ran, a
-              // durable park so the resumed run replays from the recorded
-              // transcript instead of the rejected native history.
-              // A run that is itself the resumed retry gets no second one:
-              // a rejection that survives a fresh session is terminal.
               retryRejection: (error, failure) =>
                 !signal?.aborted &&
                 !isInstructionClosed() &&
@@ -7705,10 +6995,6 @@ export async function answerFastAgentQuestion({
                 (pendingImageHelperFallback !== null ||
                   failure.reason === 'provider_error') &&
                 (!nativeToolInvoked || canParkDurableRetry()),
-              // Grant a fresh bounded budget only when the failed attempt
-              // advanced the turn and the next retry continues the same
-              // OpenCode session. Cold rebuilds replay from scratch, so
-              // resetting there could loop on the same later failure.
               consumeRetryBudgetReset: () => {
                 if (turnProgressMarker === consumedProgressMarker) {
                   return false;
@@ -7721,8 +7007,6 @@ export async function answerFastAgentQuestion({
                 return true;
               },
               switchToFallback: async (error, _failure, turnRetries) => {
-                // At the turn's retry cap the loop gives up after this, no
-                // matter how many of the retries the model recovered from.
                 const retriesUsed =
                   pendingFallback?.retriesUsed ??
                   (turnRetries >= FAST_AGENT_MAX_INFERENCE_RETRIES_PER_TURN
@@ -7763,8 +7047,6 @@ export async function answerFastAgentQuestion({
                   toModelId: fallback.modelId,
                   toReasoningEffort: fallback.reasoningEffort,
                 };
-                // An earlier switch may have put the session on a fallback.
-                // Keep pointing at the model it used before that one.
                 let origin = storedSelection;
                 if (storedSelection.model !== null) {
                   try {
@@ -7787,8 +7069,6 @@ export async function answerFastAgentQuestion({
                     expectedModel: storedSelection.model,
                     ...nextSelection,
                     notice: {
-                      // The same turn can enter this model again when its
-                      // event is delivered again; each switch keeps a row.
                       eventId: `${turnId}:model-fallback:${randomUUID()}`,
                       turnId,
                       turnSeq: nextTurnSeq++,
@@ -7820,15 +7100,12 @@ export async function answerFastAgentQuestion({
                   return false;
                 }
                 if (!switched) {
-                  // Someone chose another model during this turn.
                   orchestrationFallbacks = [];
                   return false;
                 }
                 const announcement = `Switching to fallback model: ${fromProvider} failed (${errorSummary}). Continuing with ${fallback.modelId}.`;
                 let announced = false;
                 try {
-                  // A visible retry notice says something that is no longer
-                  // true. It becomes the announcement, and later the reply.
                   const replacedNotice =
                     (inferenceRetryReply !== undefined ||
                       inferenceRetryNoticeVisible) &&
@@ -7849,10 +7126,6 @@ export async function answerFastAgentQuestion({
                     `[Fast Agent] Failed to announce the switch to the fallback model: ${formatErrorForLog(announcementError)}`,
                   );
                 }
-                // An automation's report goes out as the automation wrote it;
-                // only its transcript mentions the switch. So does an email:
-                // its body identifies it, and a resumed turn repeats only the
-                // recorded reply.
                 if (
                   !announced &&
                   !automationReply &&
@@ -7907,9 +7180,6 @@ export async function answerFastAgentQuestion({
                   imageFilesForAttempt = [];
                   promptKind = 'side_effect_retry_recovery';
                 } else {
-                  // OpenCode persists the user message before inference starts.
-                  // Before tools run, rebuild from visible history rather than
-                  // append the original turn to the failed session again.
                   openCodeSession.id = undefined;
                   promptForAttempt = withTurnImageNotice(
                     serializeFastAgentMessages([
@@ -7925,8 +7195,6 @@ export async function answerFastAgentQuestion({
                   attemptSessionPath = 'cold_rebuild';
                   diagnostics.recordSessionPath(attemptSessionPath);
                 }
-                // Keep every recovery attempt bounded so it cannot hold the
-                // conversation lock forever if the provider stalls again.
                 promptTimeoutMs = FAST_AGENT_INFERENCE_RETRY_ATTEMPT_TIMEOUT_MS;
               },
               deferRetry: deferInferenceRetry,
@@ -7951,9 +7219,6 @@ export async function answerFastAgentQuestion({
       },
     });
     if (toolConfigDisposeState) {
-      // The map tracks the tail of the queued config sequence. Only confirm
-      // this turn when no later distinct config replaced it; failed disposal
-      // leaves the tail unconfirmed so matching queued turns still refresh.
       void promptTextPromise
         .catch(() => undefined)
         .then(() => {
@@ -7994,9 +7259,6 @@ export async function answerFastAgentQuestion({
       !isInstructionClosed(terminalInstructionVersion)
     ) {
       const message = resolveTerminalReplyText(promptText).trim();
-      // The terminal closeout stays inside replay: its intent is recorded
-      // before the post and its reply row right after, so a resumed run
-      // settles on that record instead of posting again.
       if (message) {
         const streamedEvent = await takeStreamedReplyEvent();
         await postRecordedSystemCloseout(message, () =>
@@ -8009,13 +7271,6 @@ export async function answerFastAgentQuestion({
           ),
         );
       } else if (!visibleUpdatePosted) {
-        // The model ended the newest instruction with nothing to show: no
-        // reply tool, no undelivered text. Where an explicit ignore would
-        // have been accepted (an ambient message between people, an optional
-        // platform event, a reaction) settle exactly as an ignore does. The
-        // steered URL after an ignored aside is the typical case. Otherwise a
-        // request went unanswered, so say that plainly rather than narrate a
-        // budget that never existed.
         if (silentCompletionAllowed()) {
           closedInstructionVersions.add(terminalInstructionVersion);
           diagnostics.recordSilentCompletion();
@@ -8035,9 +7290,6 @@ export async function answerFastAgentQuestion({
           );
         }
       } else if (platformEvent && platformEventVisibility === 'required') {
-        // A visibility-required platform event promises a closeout even when
-        // an opening acknowledgement already posted a visible update
-        // (e.g. the setup kickoff ending on an empty terminal response).
         const fallback = 'I will post updates here as this progresses.';
         await postRecordedSystemCloseout(fallback, () =>
           postReply(
@@ -8064,13 +7316,10 @@ export async function answerFastAgentQuestion({
       !setupSession &&
       currentSessionPrivacy === 'shared'
     ) {
-      // Reply delivery has already settled before this detached best-effort
-      // pass starts; Jev and distillation never gate the visible response.
       void saveFastAgentPostTurnMemory({
         conversationId: session.id,
         turnId,
         userId,
-        // A platform event's own text is not something a person said.
         request: substantiveHumanInput ? question : '',
         steeredRequests: steeredHumanRequests,
         reply: lastVisibleMessage,
@@ -8114,10 +7363,6 @@ export async function answerFastAgentQuestion({
     return lastVisibleMessage;
   } catch (error) {
     if (error instanceof FastAgentDurableRetryScheduledError) {
-      // The turn is parked, not failed: its notice stays active for the
-      // resumed run to edit, its row waits for the scheduled time, and no
-      // closeout is owed by this execution. The process-local OpenCode
-      // session is dropped because the resumed run rebuilds from history.
       diagnostics.recordFailure('cancelled', error);
       if (canonicalConversationId) {
         fastAgentOpenCodeSessionManager.invalidate(canonicalConversationId);
@@ -8153,8 +7398,6 @@ export async function answerFastAgentQuestion({
           : lockOwnershipLost
             ? 'lock_lost'
             : 'turn_aborted';
-      // Only ownership losses the turn did not choose (a restart, a lost
-      // conversation lock) are resumable; a deliberate cancellation is not.
       const resumable =
         durableTurnReplayable &&
         Boolean(durableAdmission) &&
@@ -8167,10 +7410,6 @@ export async function answerFastAgentQuestion({
           fastAgentOpenCodeSessionManager.invalidate(canonicalConversationId);
         }
         if (resumable && durableAdmission) {
-          // Hand the turn back to the durable queue instead of the user: the
-          // claim release makes the row eligible at once, the wake hint asks
-          // the queue not to wait for its sweep, and no closeout is posted
-          // because the resumed run will deliver the real answer.
           durableTurnReplayable = false;
           await releaseFastAgentDurableTurnClaim(
             durableAdmission.eventId,
@@ -8185,9 +7424,6 @@ export async function answerFastAgentQuestion({
             );
           });
         }
-        // A terminal interruption closeout is only safe once the row can no
-        // longer be re-run; if that revocation did not land, post nothing
-        // and let recovery own the outcome.
         const terminalCloseoutAllowed =
           resumable || !durableAdmission
             ? !resumable
@@ -8198,10 +7434,6 @@ export async function answerFastAgentQuestion({
           // Resumable turns and unrevoked rows fall through to the rethrow
           // below without a user-facing closeout.
         } else if (!lockOwnershipLost && inferenceRetryReply) {
-          // A visible retry notice must not stay up claiming a retry that
-          // will never come: a deliberately cancelled turn, or the rare turn
-          // whose admission write failed and so has no row to resume from.
-          // Every admitted turn resumes instead and never reaches here.
           await replaceInferenceRetryReply(
             {
               purpose: 'closeout',
@@ -8216,9 +7448,6 @@ export async function answerFastAgentQuestion({
           canonicalConversationId &&
           inferenceRetryCanonicalEvent
         ) {
-          // This owner is fenced off from terminal writes, but the fill-only
-          // cause stamp is safe: it no-ops once a successor reconciles the
-          // notice, and the reconciler folds it into its later closeout.
           await markFastAgentInferenceRetryNoticeInterruption(
             canonicalConversationId,
             inferenceRetryCanonicalEvent.eventId,
@@ -8239,8 +7468,6 @@ export async function answerFastAgentQuestion({
     if (error instanceof FastAgentInferenceError) {
       error.earlierModelMayRecover = leftModelOnTemporaryFailure;
       if (!isInstructionClosed()) {
-        // Before any rethrow: a redelivered event must not start on the model
-        // that just failed either. A turn that already answered did not fail.
         await restoreSessionModel(error);
       }
     }
@@ -8249,27 +7476,11 @@ export async function answerFastAgentQuestion({
       automationLaunchGateState === 'pending' &&
       platformEvent
     ) {
-      // The read/evaluate turn never reached a safe decision. Do not deliver
-      // an error or create work before the gate can continue; let the durable
-      // parent event retry the Session turn.
       throw error;
     }
     if (canonicalConversationId) {
-      // The system-posted closeout below is mirrored to compatibility history,
-      // not to OpenCode's live transcript. Force the next turn to bootstrap so
-      // the model can see the failure the user saw in Slack or Discord.
       fastAgentOpenCodeSessionManager.invalidate(canonicalConversationId);
     }
-    // A platform event normally fails without a closeout so its queue can
-    // deliver it again. An inference failure that cannot succeed on a retry
-    // (rejected credentials, no credits, an unavailable model) would repeat
-    // forever, so it is settled here like a human turn: the user is told
-    // once, and the event is not re-delivered.
-    //
-    // A required setup event settles on any failure: a person is waiting on
-    // it, its in-turn and durable retries are already spent, and the user
-    // resumes it from the error. Without a loaded conversation there is
-    // nowhere to show that error, so the queue still owns the event.
     const terminalInferenceFailure =
       error instanceof FastAgentInferenceError &&
       isTerminalInferenceFailure(error);
@@ -8304,8 +7515,6 @@ export async function answerFastAgentQuestion({
     const failureMessage = modelsTried
       ? `${failureSummary}\n\n${modelsTried}`
       : failureSummary;
-    // Setup has just connected the provider, so its admin can act on an
-    // inference failure. A content filter block is about the request instead.
     const message =
       setupSession &&
       !storageFull &&
@@ -8313,12 +7522,6 @@ export async function answerFastAgentQuestion({
       error.failure.reason !== 'content_filter'
         ? `${failureMessage}\n\nCheck the inference provider in Settings > Models, then reply here to continue setup.`
         : failureMessage;
-    // The error closeout is recorded like any other closeout: its intent
-    // before the post and its reply row right after, so a run that resumes
-    // this turn sees it and does not post a second one.
-    // Every platform event on a misconfigured deployment fails the same
-    // way; the conversation only needs to hear it once. A setup event is the
-    // exception: the user just acted, and silence would look like a stall.
     const repeatedPlatformFailure =
       platformEvent &&
       !requiredSetupEvent &&
@@ -8395,22 +7598,12 @@ export async function answerFastAgentQuestion({
   } finally {
     if (respondingLeaseRenewalTimer) clearInterval(respondingLeaseRenewalTimer);
     respondingLeaseRenewalTimer = undefined;
-    // Wait out any renewal already in flight so the terminal lease write
-    // below cannot be overwritten by a stale extension.
     await respondingLeaseRenewal;
     signal?.removeEventListener('abort', stopHumanSteerPolling);
     stopHumanSteerPolling();
     await activeHumanSteerPoll;
-    // Once Redis reports ownership loss, this invocation is fenced off from
-    // the canonical lease/retry state below. A successor may already own and
-    // have renewed the Session lease; clearing it or reconciling the prior
-    // retry here would let the stale owner write an interruption over the
-    // successor. The new owner reconciles on entry, or the lease-gated
-    // scheduled reconciler repairs the marker later when no successor appears.
     const lockOwnershipLost =
       signal?.aborted && signal.reason instanceof FastAgentTurnLockLostError;
-    // A parked turn is still responding from the user's point of view: the
-    // lease and the active retry notice carry over to the scheduled run.
     if (canonicalConversationId && !lockOwnershipLost && !durableTurnDeferred) {
       await setFastSessionResponding(canonicalConversationId, false).catch(
         (error) => {
@@ -8427,8 +7620,6 @@ export async function answerFastAgentQuestion({
             ...(durableAdmission
               ? { excludeEventId: durableAdmission.eventId }
               : {}),
-            // Leaving setup stops its turn on purpose. A retry nobody saw
-            // must not then ask for the request to be sent again.
             keepHidden:
               setupSession &&
               signal?.reason instanceof FastAgentSessionStoppedError,
@@ -8441,8 +7632,6 @@ export async function answerFastAgentQuestion({
       }
     }
     dropStreamedReply();
-    // A stream no reply finished (a cancelled or parked turn) is closed so
-    // Slack stops showing it as still writing; its text stays.
     await finishSurface();
     await replyStream.dispose();
     signal?.removeEventListener('abort', abortActivity);

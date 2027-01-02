@@ -27,8 +27,6 @@ export type TaskSuggestionGenerationStatus =
 
 export type SuggestionHistoryAutomation = TaskSuggestionSource | 'onboarding';
 
-// Suggestions are now work_items(kind='suggestion'); the old 'started' status
-// maps to the merged model's 'launched'.
 export type VisibleTaskSuggestionStatus = Extract<
   WorkItemStatus,
   'open' | 'launched' | 'dismissed'

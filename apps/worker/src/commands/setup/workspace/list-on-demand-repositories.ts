@@ -29,18 +29,6 @@ function toOnDemandRepository(
   };
 }
 
-/**
- * Resolve the repositories an all-repositories workspace exposes for
- * on-demand checkout. A stamped provider map is the launch-time workspace
- * snapshot, so when it is present the live list is narrowed to it and each
- * entry keeps its stamped provider; otherwise the deployment's active
- * repositories for the run's source-control provider are used.
- *
- * The manifest keeps every stamped entry, because a repository prepared at
- * setup stays on disk even if it is deactivated later. `checkoutableOnly`
- * instead drops stamped entries that are no longer active under their stamped
- * provider, which is exactly what `clone_repository` would reject.
- */
 export async function listOnDemandRepositories(
   {
     sourceControlProvider = DEFAULT_SOURCE_CONTROL_PROVIDER,

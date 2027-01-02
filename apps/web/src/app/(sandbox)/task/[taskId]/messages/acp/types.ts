@@ -9,7 +9,6 @@ import type {
   TaskMessageRole,
 } from '@roomote/types';
 
-/** Artifact backing an inline transcript image, when the server knows it. */
 export interface AcpUiMessageImageArtifact {
   url: string;
   owner: { taskId: string } | { sessionId: string };
@@ -75,7 +74,6 @@ export interface AcpOtherUiMessage extends AcpUiMessageBase {
     'tool_call' | 'tool_result' | 'plan' | 'setup_receipt'
   >;
   data: Record<string, unknown>;
-  /** Source chunks before reasoning-only display normalization. */
   rawText?: string;
 }
 

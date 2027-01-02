@@ -945,19 +945,16 @@ describe('generateOpenCodeConfig provider support', () => {
     expect(summary).toContain(
       'ROOMOTE_SERVICE_TOKEN_STRIPE -> https://api.stripe.com (GET, POST)',
     );
-    // Only validated shapes reach the prompt: origin, not path; known methods.
     expect(summary).toContain(
       'ROOMOTE_SERVICE_TOKEN_LINEAR -> https://api.linear.app (GET)',
     );
     expect(summary).not.toContain('graphql');
     expect(summary).not.toContain('TRACE');
-    // Owner-typed labels never enter the instruction plane.
     expect(result.configContent).not.toContain('Ignore previous instructions');
     expect(summary).not.toContain('Stripe');
     expect(summary).not.toContain('Broken');
     expect(summary).not.toContain('PLAIN');
     expect(result.configContent).not.toContain('rses_secret');
-    // The summary precedes the usage paragraph it refers to.
     expect(config.instructions.indexOf(summary!)).toBeLessThan(
       config.instructions.findIndex((entry) =>
         entry.startsWith('Session-approved services are available'),
@@ -1060,7 +1057,6 @@ describe('generateOpenCodeConfig provider support', () => {
       >;
     };
 
-    // Direct mode: OpenCode reads the key from `env` and the URL from `api`.
     expect(config.provider['kimi-for-coding']).toMatchObject({
       npm: '@ai-sdk/anthropic',
       api: 'https://api.kimi.com/coding/v1',
@@ -1080,9 +1076,6 @@ describe('generateOpenCodeConfig provider support', () => {
   });
 
   it('rebases Kimi for Coding onto its gateway route while keeping the Anthropic SDK', () => {
-    // The gateway route only allows the Anthropic Messages paths, so the
-    // provider must stay on @ai-sdk/anthropic: an OpenAI-compatible fallback
-    // would call /chat/completions and be rejected.
     const result = generateOpenCodeConfig({
       homeDir: createHomeDir(),
       runtimeEnv: {
@@ -1136,8 +1129,6 @@ describe('generateOpenCodeConfig provider support', () => {
       provider: Record<string, { options?: Record<string, unknown> }>;
     };
 
-    // The gateway picks the region upstream; the sandbox only sees the
-    // gateway route and the run token.
     expect(config.provider['zai-coding-plan']?.options).toEqual({
       apiKey: '{env:ROOMOTE_CLOUD_TOKEN}',
       baseURL: 'https://api.example.com/api/inference/zai-coding-plan',
@@ -1390,9 +1381,6 @@ describe('generateOpenCodeConfig provider support', () => {
       baseURL: 'https://api.example.com/api/inference/github-copilot',
       apiKey: '{env:ROOMOTE_CLOUD_TOKEN}',
     });
-    // The env key enables the provider before OpenCode's custom-loader pass,
-    // which is what registers the Copilot endpoint router (GPT-5+ models must
-    // use /responses instead of /chat/completions).
     expect(config.provider['github-copilot']).toMatchObject({
       env: ['ROOMOTE_CLOUD_TOKEN'],
     });
@@ -1618,8 +1606,6 @@ describe('generateOpenCodeConfig provider support', () => {
       >;
     };
 
-    // The judge opens proof screenshots itself, so the vision model wins
-    // over the code-review model.
     expect(config.agent.judge?.model).toBe(
       'openrouter/google/gemini-3.6-flash',
     );
@@ -1758,8 +1744,6 @@ describe('generateOpenCodeConfig provider support', () => {
       mcp: Record<string, { environment?: Record<string, string> }>;
     };
 
-    // Member server, memory server, and local servers stay mounted; the
-    // remote integration does not.
     expect(Object.keys(config.mcp).sort()).toEqual([
       'custom-tools',
       'gbrain',
@@ -1773,8 +1757,6 @@ describe('generateOpenCodeConfig provider support', () => {
       ROOMOTE_CLOUD_TOKEN: 'cloud-token',
       ROOMOTE_ON_DEMAND_MCP_CATALOG_PATH: catalogPath,
     });
-    // The catalog carries the resolved proxy credential for the member
-    // server's own process, and only that process can read it.
     expect(JSON.parse(readFileSync(catalogPath, 'utf8'))).toEqual({
       servers: [
         {
@@ -1940,8 +1922,6 @@ describe('generateOpenCodeConfig provider support', () => {
   });
 
   it('creates a model entry for a price-only switchable model', () => {
-    // Known by pricing alone (no context-window metadata): the entry must
-    // still be generated so the cost block lands.
     const runtimeEnv = {
       R_MODEL: 'roomote/openai/gpt-5.6-luna',
       R_TRIAL_OPENROUTER_API_KEY: 'sk-or-trial',
@@ -2049,9 +2029,7 @@ describe('generateOpenCodeConfig provider support', () => {
       runtimeEnv: {
         R_MODEL: 'openai-compatible/gpt-4o',
         OPENAI_COMPATIBLE_BASE_URL: 'https://proxy.example.com/v1',
-        // Double underscore is rejected by shared named-env validation
         OPENAI_COMPATIBLE_BAD__SLUG_BASE_URL: 'https://bad.example.com/v1',
-        // Leading digit env segment is invalid
         OPENAI_COMPATIBLE_9PROXY_BASE_URL: 'https://nine.example.com/v1',
       },
     });

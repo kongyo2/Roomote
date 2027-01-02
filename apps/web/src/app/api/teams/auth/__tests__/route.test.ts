@@ -87,7 +87,6 @@ describe('GET /api/teams/auth', () => {
     expect(authRequest.url).toBe(
       'http://localhost:13000/api/auth/sign-in/social',
     );
-    // Better Auth rejects POSTs without an Origin (MISSING_OR_NULL_ORIGIN).
     expect(authRequest.headers.get('origin')).toBe('http://localhost:13000');
     expect(fetchMock).not.toHaveBeenCalled();
   });

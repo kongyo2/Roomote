@@ -24,7 +24,6 @@ vi.mock('@/lib/auth-client', () => ({
   },
 }));
 
-// Self-fetching via tRPC; covered by its own client test.
 vi.mock('@/components/layout', () => ({
   OriginMismatchAlert: () => null,
 }));
@@ -355,7 +354,6 @@ describe('AuthForm', () => {
     );
 
     expect(screen.getByText(/invitation is no longer valid/)).toBeVisible();
-    // Sign-in stays available alongside the notice.
     fireEvent.click(
       screen.getByRole('button', { name: 'Continue with email' }),
     );

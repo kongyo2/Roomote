@@ -25,7 +25,6 @@ function decodeOAuthState(
     return fromRecord;
   }
 
-  // Signed {payload}.{signature} form used by account-link OAuth.
   const [encodedPayload] = encodedState.split('.');
   if (!encodedPayload) {
     return undefined;
@@ -68,8 +67,6 @@ export default function Page() {
 
   const encodedCallbackState = params.get('state');
   const decodedCallbackState = decodeOAuthState(encodedCallbackState);
-  // Failures here are usually bad saved GitHub App credentials, so route the
-  // user back to where those can be fixed instead of dead-ending on the error.
   const cameFromSetup =
     decodedCallbackState?.redirect?.startsWith('/setup') === true;
   const completedSetupReturnTarget =
@@ -217,9 +214,6 @@ export default function Page() {
         finishAuthentication.mutate({ code, state: encodedState });
       }
     } else {
-      // TODO: This path works for both `install` and `update` setup actions,
-      // but we always show "GitHub Linking..."; we might want to differentiate
-      // the UI based on the setup action.
       if (!isSignedIn) {
         return;
       }
@@ -248,9 +242,6 @@ export default function Page() {
 
   return (
     <div className="flex flex-col items-center justify-center gap-2">
-      {/* The pending-request card carries its own explanation, so the status
-          header (and its success check) would just be a misleading tick while
-          the request is still awaiting approval. */}
       {!isInstallRequested && (
         <div className="flex items-center justify-center gap-2">
           {isLoading ? (
@@ -283,9 +274,6 @@ export default function Page() {
             variant="secondary"
             size="sm"
             onClick={() => {
-              // Full document navigation: the setup wizard consumes its
-              // ?step= deep link from window.location during the initial
-              // render, which a client-side router.push can race past.
               window.location.assign(errorReturnTarget);
             }}
           >

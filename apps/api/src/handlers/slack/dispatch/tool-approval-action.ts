@@ -31,8 +31,6 @@ export async function handleSlackToolApprovalAction(
     });
     return;
   }
-  // A web or other provider may have answered first. The conditional DB
-  // update above is the authority; this edit only retires this message's UI.
   const text = `Tool call ${decision!.decision === 'rejected' ? 'denied' : 'allowed'}.`;
   await postSlackInteractiveResponse(payload.response_url, {
     replace_original: true,

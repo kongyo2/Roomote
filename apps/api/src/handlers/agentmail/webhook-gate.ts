@@ -6,11 +6,6 @@ type AgentMailWebhookVerification =
   | { ok: true; deliveryId: string }
   | { ok: false; status: 401 | 503; error: string };
 
-/**
- * Verify an AgentMail webhook delivery. AgentMail delivers through Svix, so
- * verification uses the svix library (signature, timestamp tolerance, and
- * replay validation together) over the RAW body — never a hand-rolled HMAC.
- */
 export async function verifyAgentMailWebhook(input: {
   rawBody: string;
   headers: {

@@ -12,36 +12,6 @@ import {
   type PublicUrlFetchResult,
 } from '@roomote/types';
 
-/**
- * SSRF-guarded outbound fetch for operator- or remote-content-supplied URLs.
- *
- * Historically the control plane never fetched arbitrary operator URLs (see
- * the assumption documented in lib/mcp/oauth.ts), so no guard existed. Custom
- * MCP servers break that assumption: the API proxies task traffic to
- * admin-entered URLs and the OAuth flow fetches discovery documents from
- * URLs the *remote server* supplies (WWW-Authenticate hints,
- * authorization_servers lists). Every one of those fetches must go through
- * this module.
- *
- * Defenses:
- * - URL hygiene: http(s) only, no userinfo.
- * - Address vetting: every DNS answer (not just the first) is checked against
- *   a private/special-range blocklist before connecting; IP literals are
- *   vetted directly.
- * - Pinning: the undici Agent connects to the vetted address itself, so a
- *   second resolution cannot rebind the hostname to an internal address
- *   between check and connect (DNS-rebinding TOCTOU).
- * - Redirects are refused by default. The explicit HEAD-only redirect helper
- *   re-runs every URL and address guard on each hop without forwarding
- *   credentials or a request body.
- *
- * Self-hosted deployments that intentionally run MCP servers on private
- * networks can allow specific ranges via R_CUSTOM_MCP_ALLOWED_PRIVATE_CIDRS
- * (threaded in by the caller as `allowedPrivateCidrs`). It is a CIDR list
- * rather than a boolean so opening one internal host does not re-expose every
- * adjacent service (database, cache, object store).
- */
-
 export class SafeFetchViolationError extends Error {
   constructor(message: string) {
     super(message);
@@ -222,12 +192,6 @@ function ipv6Cidr(text: string): ParsedCidr {
   return { family: 6, value: ipv6ToBigInt(address!)!, prefix: Number(prefix) };
 }
 
-/**
- * Special-use and private ranges that operator-supplied URLs must never reach
- * without an explicit CIDR allowance. Notably includes ranges the repo's
- * observability helper does not (169.254.0.0/16 cloud metadata, 100.64.0.0/10
- * CGNAT, 0.0.0.0/8) — that helper is a logging heuristic, not a control.
- */
 const BLOCKED_IPV4_RANGES: ParsedCidr[] = [
   ipv4Cidr('0.0.0.0/8'),
   ipv4Cidr('10.0.0.0/8'),
@@ -267,11 +231,6 @@ const IPV4_MAPPED_PREFIX = ipv6Cidr('::ffff:0:0/96');
 const NAT64_PREFIX = ipv6Cidr('64:ff9b::/96');
 const IPV6_GLOBAL_UNICAST = ipv6Cidr('2000::/3');
 
-/**
- * Returns null when the address is allowed, or a human-readable reason when
- * it must be refused. `allowedPrivateCidrs` are consulted before the
- * blocklist so self-hosters can open specific internal ranges.
- */
 export function checkAddressAllowed(
   ip: string,
   allowedPrivateCidrs: ParsedCidr[],
@@ -282,8 +241,6 @@ export function checkAddressAllowed(
     return `Address '${ip}' is not a valid IP address.`;
   }
 
-  // Check IPv4-mapped / NAT64 IPv6 addresses as their embedded IPv4 value so
-  // `::ffff:10.0.0.1` cannot bypass the v4 blocklist.
   if (
     parsed.family === 6 &&
     (cidrContains(IPV4_MAPPED_PREFIX, 6, parsed.value) ||
@@ -333,7 +290,6 @@ export function checkAddressAllowed(
   return null;
 }
 
-/** URL hygiene for operator-supplied endpoints: http(s) only, no userinfo. */
 export function validateEgressUrl(value: string | URL): URL {
   let url: URL;
 
@@ -363,11 +319,8 @@ export function validateEgressUrl(value: string | URL): URL {
 export type DnsLookupFn = typeof nodeDnsLookup;
 
 export interface SafeFetchOptions {
-  /** Parsed value of R_CUSTOM_MCP_ALLOWED_PRIVATE_CIDRS. */
   allowedPrivateCidrs?: string;
-  /** Override the DNS resolver (tests only). */
   lookup?: DnsLookupFn;
-  /** Abort signal / timeout forwarded to the fetch. */
   signal?: AbortSignal;
   headers?: Record<string, string>;
   method?: string;
@@ -387,11 +340,6 @@ interface GuardedAgentConfig {
   lookup?: DnsLookupFn;
 }
 
-/**
- * Hygiene + IP-literal vetting for an operator-supplied URL. IP literals
- * never reach a DNS lookup hook, so they must be checked here; hostnames are
- * vetted at connect time by {@link createGuardedConnectOptions}.
- */
 export function assertEgressUrlAllowed(
   target: string | URL,
   allowedPrivateCidrs?: string,
@@ -413,10 +361,6 @@ export function assertEgressUrlAllowed(
   return url;
 }
 
-/**
- * Resolve a destination and require every answer to be publicly routable.
- * Callers must still use a guarded Agent when they later connect.
- */
 export async function assertEgressUrlResolvesPublic(
   target: string | URL,
   options: { lookup?: DnsLookupFn } = {},
@@ -442,11 +386,6 @@ export async function assertEgressUrlResolvesPublic(
   return url;
 }
 
-/**
- * undici `connect` options that vet and pin every DNS answer. Exported so
- * callers with their own Agent needs (e.g. the API's long-lived-stream proxy
- * dispatcher) can compose the guard with other Agent options.
- */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function createGuardedConnectOptions(config: GuardedAgentConfig): any {
   const allowed = parseCidrList(config.allowedPrivateCidrs);
@@ -495,8 +434,6 @@ export function createGuardedConnectOptions(config: GuardedAgentConfig): any {
             return;
           }
 
-          // Pin the connection to the vetted answers: undici connects to
-          // these literal addresses, so no later re-resolution can rebind.
           if (options.all) {
             callback(
               null,
@@ -522,7 +459,6 @@ function createGuardedAgent(config: GuardedAgentConfig): Agent {
 const agentCache = new Map<string, Agent>();
 
 function guardedAgentFor(config: GuardedAgentConfig): Agent {
-  // Custom lookup functions are test-only; never cache those agents.
   if (config.lookup && config.lookup !== nodeDnsLookup) {
     return createGuardedAgent(config);
   }
@@ -538,10 +474,6 @@ function guardedAgentFor(config: GuardedAgentConfig): Agent {
   return agent;
 }
 
-/**
- * A `fetch`-shaped wrapper around {@link safeFetch} for callers that thread a
- * fetch implementation through protocol code (the MCP OAuth layer).
- */
 export function createGuardedFetch(allowedPrivateCidrs?: string) {
   return (
     url: string,
@@ -561,7 +493,6 @@ export function createGuardedFetch(allowedPrivateCidrs?: string) {
     });
 }
 
-/** One guarded request. Public helpers below decide redirect policy. */
 async function safeFetchOnce(
   target: string | URL,
   options: SafeFetchOptions,
@@ -585,9 +516,6 @@ async function safeFetchOnce(
       dispatcher,
     });
   } catch (error) {
-    // undici wraps connection-phase failures in `TypeError: fetch failed`;
-    // surface the guard's own refusal directly so callers can distinguish
-    // policy violations from network errors.
     if (
       error instanceof Error &&
       error.cause instanceof SafeFetchViolationError
@@ -646,7 +574,6 @@ export async function safeHeadFollowingRedirects(
   }
 }
 
-/** Fetch an operator-supplied URL with SSRF guards and refuse redirects. */
 export async function safeFetch(
   target: string | URL,
   options: SafeFetchOptions = {},
@@ -678,11 +605,8 @@ export interface PublicUrlFetchOptions extends Partial<
 }
 
 interface PublicUrlFetchInternalOptions extends PublicUrlFetchOptions {
-  /** Test-only DNS resolver override. */
   lookup?: DnsLookupFn;
-  /** Test-only private fixture allowance. Never pass this from product code. */
   allowedPrivateCidrs?: string;
-  /** Test-only non-default fixture port allowance. */
   allowNonDefaultPorts?: boolean;
   maxRedirects?: number;
   maxResponseBytes?: number;
@@ -958,11 +882,6 @@ function isHtmlContentType(mimeType: string): boolean {
   return mimeType === 'text/html' || mimeType === 'application/xhtml+xml';
 }
 
-/**
- * Public fetch for agent tools. It keeps OpenCode's useful format, image,
- * timeout, and compatibility behavior while adding Roomote's public-only
- * address policy, pinned DNS answers, and per-hop redirect validation.
- */
 export async function fetchPublicUrl(
   target: string | URL,
   options: PublicUrlFetchOptions = {},

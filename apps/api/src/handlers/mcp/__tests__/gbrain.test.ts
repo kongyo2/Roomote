@@ -88,8 +88,6 @@ describe('createGbrainMcpProxy', () => {
     mockFindTaskRun.mockReset();
     mockFindTaskRun.mockResolvedValue({ id: 42, status: RunStatus.Running });
     mockResolveConnection.mockReset();
-    // A Brain is only offered to agents when it can actually embed, so the
-    // default for these cases is "an embedder is available".
     mockIsBrainEmbeddingAvailable.mockReset();
     mockIsBrainEmbeddingAvailable.mockResolvedValue(true);
   });
@@ -162,15 +160,10 @@ describe('createGbrainMcpProxy', () => {
 
     const response = await postMcp(createApp(), toolCall('query'));
 
-    // Worse than absent: a Brain that cannot embed still answers keyword
-    // queries, so retrieval would look real while missing everything semantic.
     expect(response.status).toBe(404);
   });
 
   it('serves agents on an embedder-only deployment with no provider key', async () => {
-    // The trial / Anthropic-only case: a self-run embedder is configured and
-    // no OpenAI/OpenRouter key exists. The drain ingests such a Brain, so the
-    // read path must let agents query it too.
     mockResolveConnection.mockResolvedValue({
       baseUrl: await startUpstream(),
       token: 'agent-token',
@@ -305,9 +298,6 @@ describe('Brain agent allowlist', () => {
   });
 
   it('exposes no write or admin surface', () => {
-    // gbrain publishes 100+ tools including writes, job control and schema
-    // mutation. Reads flow through here; writes only ever go through the
-    // server-side ingestion path with its own credential.
     for (const forbidden of [
       'remember',
       'forget',

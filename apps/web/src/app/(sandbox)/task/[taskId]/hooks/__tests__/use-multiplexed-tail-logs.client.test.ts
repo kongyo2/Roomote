@@ -2,7 +2,6 @@ import { renderHook, act } from '@testing-library/react';
 
 import { useMultiplexedTailLogs } from '../use-multiplexed-tail-logs';
 
-// Capture the subscription callbacks so we can drive them from tests.
 let subscriptionCallbacks: {
   onStarted?: () => void;
   onData?: (chunk: unknown) => void;
@@ -40,12 +39,10 @@ describe('useMultiplexedTailLogs', () => {
       useMultiplexedTailLogs(['/tmp/a.log', '/tmp/b.log']),
     );
 
-    // Simulate subscription started.
     act(() => subscriptionCallbacks.onStarted?.());
 
     expect(result.current.active).toBe(true);
 
-    // Send a tagged chunk for file A with a complete line.
     act(() =>
       subscriptionCallbacks.onData?.({
         filePath: '/tmp/a.log',
@@ -55,7 +52,6 @@ describe('useMultiplexedTailLogs', () => {
       }),
     );
 
-    // Send a tagged chunk for file B.
     act(() =>
       subscriptionCallbacks.onData?.({
         filePath: '/tmp/b.log',
@@ -77,7 +73,6 @@ describe('useMultiplexedTailLogs', () => {
 
     act(() => subscriptionCallbacks.onStarted?.());
 
-    // First chunk: partial line (no newline).
     act(() =>
       subscriptionCallbacks.onData?.({
         filePath: '/tmp/a.log',
@@ -87,10 +82,8 @@ describe('useMultiplexedTailLogs', () => {
       }),
     );
 
-    // No complete lines yet.
     expect(result.current.getLines('/tmp/a.log')).toEqual([]);
 
-    // Second chunk: completes the line and starts another partial.
     act(() =>
       subscriptionCallbacks.onData?.({
         filePath: '/tmp/a.log',
@@ -100,10 +93,8 @@ describe('useMultiplexedTailLogs', () => {
       }),
     );
 
-    // First line is now complete.
     expect(result.current.getLines('/tmp/a.log')).toEqual(['partial-end']);
 
-    // Third chunk: completes the second line.
     act(() =>
       subscriptionCallbacks.onData?.({
         filePath: '/tmp/a.log',
@@ -124,7 +115,6 @@ describe('useMultiplexedTailLogs', () => {
 
     act(() => subscriptionCallbacks.onStarted?.());
 
-    // Send partial data without trailing newline.
     act(() =>
       subscriptionCallbacks.onData?.({
         filePath: '/tmp/a.log',
@@ -136,7 +126,6 @@ describe('useMultiplexedTailLogs', () => {
 
     expect(result.current.getLines('/tmp/a.log')).toEqual([]);
 
-    // Exit flushes the buffer.
     act(() =>
       subscriptionCallbacks.onData?.({
         filePath: '/tmp/a.log',
@@ -198,7 +187,6 @@ describe('useMultiplexedTailLogs', () => {
       }),
     );
 
-    // Clear file B only.
     act(() => result.current.clear('/tmp/b.log'));
 
     expect(result.current.getLines('/tmp/a.log')).toEqual(['keep-me']);

@@ -55,13 +55,6 @@ function formatGitHubReplyQuote(params: {
   return `> **${userName}:** ${truncated.replaceAll('\n', '\n> ')}`;
 }
 
-/**
- * POST /api/mcp/tasks/:taskId/source_control
- *
- * Read or mutate source-control state for the currently authenticated task
- * run. This keeps provider API tokens server-side while allowing sandboxes to
- * operate on provider-neutral issues and pull requests.
- */
 export async function manageSourceControl(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -108,9 +101,6 @@ export async function manageSourceControl(
       );
     }
     const bodyInput = 'body' in input ? input : null;
-    // create_pull_request_review_comment is deliberately excluded: inline
-    // review findings are agent-authored, not replies to a pending user
-    // message, so quoting the latest user message above one would be wrong.
     const shouldQuote =
       targetProvider === 'github' &&
       (input.action === 'reply_to_pull_request_comment' ||

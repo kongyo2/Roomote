@@ -159,7 +159,6 @@ describe('agentmail conversation store (real database)', () => {
       }),
     ).toBe(true);
 
-    // An out-of-order older delivery must not regress the anchor.
     expect(
       await advanceAgentMailInboundAnchor({
         conversationId: conversation.id,
@@ -170,7 +169,6 @@ describe('agentmail conversation store (real database)', () => {
       }),
     ).toBe(false);
 
-    // Same timestamp: the message id breaks the tie deterministically.
     expect(
       await advanceAgentMailInboundAnchor({
         conversationId: conversation.id,
@@ -181,7 +179,6 @@ describe('agentmail conversation store (real database)', () => {
       }),
     ).toBe(true);
 
-    // Outbound completion touches only the outbound anchor.
     await recordAgentMailOutboundMessage({
       conversationId: conversation.id,
       messageId: 'out-1',

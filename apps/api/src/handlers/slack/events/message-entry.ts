@@ -146,7 +146,6 @@ type UnmentionedSlackThreadReplyRoutingDecision =
   | {
       shouldRoute: true;
       peerConversationsEnabled?: true;
-      /** The judgment model found the reply addressed to Roomote. */
       addressedToRoomote?: true;
       threadMessages?: SlackThreadMessage[];
       taskId?: string;
@@ -210,9 +209,6 @@ export async function shouldRouteUnmentionedSlackThreadReplyToAgent(params: {
     return { shouldRoute: false };
   }
 
-  // Unmentioned routing needs a linked sender, as on Discord and Teams. The
-  // entry handler drops unlinked channel-thread replies anyway, so deciding it
-  // here keeps their text out of the history fetch and the judgment model.
   const { activeMapping: senderMapping } = await lookupSlackUserMapping({
     slackUserId: event.user,
     teamId,
@@ -221,9 +217,6 @@ export async function shouldRouteUnmentionedSlackThreadReplyToAgent(params: {
     return { shouldRoute: false };
   }
 
-  // A user-owned Fast conversation admits peer discussion, but the shared
-  // addressee gate still needs recent history before starting Fast. Task
-  // threads keep the explicit-mention cutoff for peer-directed messages.
   const fastSessionOwner = await getBoundSlackFastAgentSessionOwner({
     teamId,
     channelId: event.channel,
@@ -290,10 +283,6 @@ export async function shouldRouteUnmentionedSlackThreadReplyToAgent(params: {
       return null;
     });
 
-  // `fetchThreadMessages` returns an empty array when the Slack API call
-  // fails, and a real thread always contains at least its root message, so an
-  // empty result means the history is unreliable. Require an explicit mention
-  // instead of routing blind.
   if (!threadMessages || threadMessages.length === 0) {
     return { shouldRoute: false, shouldRecordConversationMessage: true };
   }
@@ -330,8 +319,6 @@ export async function shouldRouteUnmentionedSlackThreadReplyToAgent(params: {
     },
   );
 
-  // Shared Slack/Discord/Teams core: eligibility (owner/root/prior mention)
-  // and the interjection window since the bot's last reply.
   const decision = await resolveUnmentionedThreadReplyRouting({
     eventMessageId: event.ts,
     eventText: event.text,
@@ -467,8 +454,6 @@ export async function recordSuppressedUnmentionedSlackThreadReply(params: {
     teamId: params.teamId,
   });
 
-  // Preserve the linked-user conversation log without turning a suppressed
-  // drive-by reply into an account-linking or task-entry flow.
   if (!userMapping) {
     return;
   }
@@ -488,10 +473,6 @@ async function postSlackChannelAutoStartFailureBestEffort(input: {
   threadId: string;
   isBotAuthored: boolean;
 }): Promise<void> {
-  // Bot-authored messages are typically automated feeds; a "please try
-  // again" reply is addressed to nobody, and a sustained classifier or
-  // startup outage would otherwise reply to every feed message. Failures on
-  // bot messages stay log-only, like before launch-failure replies existed.
   if (input.isBotAuthored) {
     return;
   }
@@ -603,12 +584,6 @@ export async function processSlackChannelAutoStartTask(params: {
         });
 
         if (!gateResult.shouldLaunch) {
-          // Release the routing lock like other no-launch outcomes so a
-          // manual @roomote mention in this thread is not blocked for the
-          // remainder of the lock TTL.
-          // `rate_limited` stays silent on purpose: a capped channel is
-          // already at its launch budget, and per-message replies there would
-          // only add noise on top of an intentional throttle.
           if (gateResult.skipReason === 'classifier_error') {
             await postSlackChannelAutoStartFailureBestEffort({
               slack,
@@ -622,10 +597,6 @@ export async function processSlackChannelAutoStartTask(params: {
         }
       }
 
-      // Every post in a configured channel enters Fast: a linked person under
-      // their own identity, a bot or webhook feed under the automation launch
-      // identity. The channel's instructions ride along as model context. The
-      // launch gate above already decided the message warrants a response.
       const instructionContext = agentPromptPrefix?.trim();
       const fastEvent = {
         ...event,
@@ -951,7 +922,6 @@ async function processAutomatedAppMentionTask(params: {
       const { ackEmoji, completionEmoji } = await resolveSlackReactionNames();
 
       try {
-        // Automation-driven resume: no acting human on the new run.
         const handled = await processSnapshotResume(
           threadEvent,
           slack,
@@ -999,10 +969,6 @@ async function processAutomatedAppMentionTask(params: {
       return { handled: false };
     },
     onFresh: async () => {
-      // Same first hop as a human mention: give Fast the turn under the
-      // automation launch identity and let it delegate coding work itself.
-      // The direct task launch below stays as the fallback so an automated
-      // ticket is never dropped when the Fast turn cannot start.
       const { activeMapping: launchUserMapping } =
         launchIdentity.slackUserId === slackInstallation.botUserId
           ? { activeMapping: null }
@@ -1043,10 +1009,6 @@ async function processAutomatedAppMentionTask(params: {
         return true;
       }
 
-      // Fast no longer refuses a turn: a busy Session queues or steers the
-      // message. Non-acceptance here is an exception before admission, and
-      // automated mentions are bot-authored, so like the configured-channel
-      // path above it stays log-only rather than replying to a feed.
       apiLogger.warn(
         `[SlackWebhook] Automated app_mention Fast entry not accepted (${fastStart.reason}) for thread ${threadId}`,
       );
@@ -1103,7 +1065,6 @@ async function startAutomatedAppMentionTaskWithLock(params: {
 export function startFastAgentResponse(params: {
   event: SlackEvent;
   slackInstallation: SlackInstallation;
-  /** Absent only for automation-identity turns (no linked human author). */
   userMapping?: SlackUserMapping;
   slack: SlackNotifier;
   userId: string;
@@ -1113,11 +1074,7 @@ export function startFastAgentResponse(params: {
   directedAtRoomote?: boolean;
   addressedToRoomote?: boolean;
   peerConversationsEnabled?: boolean;
-  /** Attribution for tasks Fast delegates from this turn; automation-identity
-   * turns pass their automation initiator so delegated work keeps automation
-   * provenance instead of appearing installer-initiated. */
   delegatedTaskInitiator?: TaskInitiator;
-  /** Prompt visibility from the launch origin, not inferred from initiator. */
   visibleInTranscript?: boolean;
   originSessionId?: string;
   errorLogPrefix: string;
@@ -1156,7 +1113,6 @@ export function startFastAgentResponse(params: {
       }),
     onError: (error) => {
       if (error instanceof FastAgentDurableRetryScheduledError) {
-        // Not a failure: the queue re-runs this turn at the scheduled time.
         console.info(
           `[SlackWebhook] Fast turn parked for a durable retry: ${error.message}`,
         );
@@ -1178,11 +1134,6 @@ async function handleSlackEntryEvent(params: {
   skipThreadFollowupHandling?: boolean;
   threadTaskId?: string;
   peerConversationsEnabled?: boolean;
-  /**
-   * True when the judgment model already found this unmentioned reply to be
-   * for Roomote. The turn shows the working status and answers, and may
-   * still end silently for a sign-off or an explicit ask not to reply.
-   */
   addressedToRoomote?: boolean;
 }): Promise<void> {
   const {
@@ -1340,8 +1291,6 @@ async function handleSlackEntryEvent(params: {
     return;
   }
 
-  // The only message shape that does not enter Fast is the retired `!eval`
-  // command, which gets a notice instead of a task.
   await postRemovedEvalCommandMessage({
     event,
     slack,

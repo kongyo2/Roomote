@@ -33,11 +33,6 @@ function integrationDisplayName(integrationId: string): string {
   return integrationNames.get(integrationId) ?? formatIdentifier(integrationId);
 }
 
-/**
- * The calls of a batch card: several calls to one tool that ran together.
- * The server records them as a list, which a single call's arguments (always
- * an object) never are.
- */
 function parallelCalls(argsSummary: unknown): unknown[] | null {
   return Array.isArray(argsSummary) && argsSummary.length > 1
     ? argsSummary
@@ -80,7 +75,6 @@ function approvalPrompt(item: IntegrationToolApprovalMetadata): string {
   return `Let ${name} use this tool?`;
 }
 
-/** Explain why Auto handed a call to the Session owner. */
 function describeAutoEvaluation(
   evaluation: IntegrationToolAutoEvaluation,
 ): string {
@@ -114,15 +108,6 @@ function summarizeArgs(argsSummary: unknown): string | null {
   return JSON.stringify(argsSummary, null, 2) ?? null;
 }
 
-/**
- * The card asking the Session
- * requester to allow one gated integration tool call or reject it. Allowing
- * resumes that exact paused call once through OpenCode's native permission
- * reply. "Allow for this session" also records a requester-owned
- * override so later calls to that tool in this Session run without a card;
- * it never changes the deployment policy or any other Session. The card
- * disappears once the call is decided or the approval expires unanswered.
- */
 export function PendingIntegrationToolApprovals({
   sessionId,
   pending,

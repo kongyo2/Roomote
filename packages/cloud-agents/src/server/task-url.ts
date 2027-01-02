@@ -28,7 +28,6 @@ export function getTaskUrl({
   return buildAppUrl(`/task/${taskId}`, { source, medium, campaign });
 }
 
-/** Resolve the persisted origin, including direct and hidden automation work. */
 export async function getTaskSessionUrl({
   taskId,
   fastConversationId,
@@ -43,7 +42,5 @@ export async function getTaskSessionUrl({
     (await db.transaction((tx) =>
       ensureSessionForTask(tx, { taskId, fastConversationId }),
     ));
-  // Visibility controls discovery, not direct-link access. Session privacy
-  // remains enforced by the detail route, including automation-owned sessions.
   return buildAppUrl(`/sessions/${session.id}`, utm);
 }

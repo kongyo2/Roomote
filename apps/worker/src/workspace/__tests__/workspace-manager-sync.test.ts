@@ -1,5 +1,3 @@
-// pnpm exec dotenvx run -f .env.test -- pnpm --filter @roomote/worker exec vitest run src/workspace/__tests__/workspace-manager-sync.test.ts
-
 import { ExecutionError } from '../../command-executor';
 import { WorkspaceManager } from '../workspace-manager';
 import { COMMAND_DEFAULT_TIMEOUT } from '@roomote/types';
@@ -71,11 +69,6 @@ function buildPointUnbornHeadCommand(branch: string) {
   };
 }
 
-/**
- * Mock sequence for an empty remote reached through the stored-default-branch
- * path: fetch succeeds, every origin/HEAD resolution fails, the stored branch
- * does not exist remotely, and the empty check confirms zero remote heads.
- */
 function mockEmptyRemoteResolution(executeMock: ReturnType<typeof vi.fn>) {
   executeMock
     .mockResolvedValueOnce({ success: true, stdout: '', stderr: '' })
@@ -680,8 +673,6 @@ describe('WorkspaceManager git synchronization', () => {
       .mockResolvedValueOnce({ success: false, stdout: '', stderr: '' })
       .mockResolvedValueOnce({ success: false, stdout: '', stderr: '' })
       .mockResolvedValueOnce({ success: false, stdout: '', stderr: '' })
-      // The remote has branches, so this is a real error and not an
-      // empty-repository bootstrap case.
       .mockResolvedValueOnce({
         command: GIT_CHECK_REMOTE_BRANCHES_COMMAND,
         success: true,
@@ -710,7 +701,6 @@ describe('WorkspaceManager git synchronization', () => {
   it('bootstraps an unborn branch instead of failing when the remote has no commits', async () => {
     mockEmptyRemoteResolution(executor.execute);
     executor.execute
-      // No local commits either: the workspace is a fresh clone.
       .mockResolvedValueOnce({
         command: GIT_CHECK_LOCAL_COMMITS_COMMAND,
         success: false,
@@ -777,8 +767,6 @@ describe('WorkspaceManager git synchronization', () => {
   it('preserves local commits when the remote is empty in a reused workspace', async () => {
     mockEmptyRemoteResolution(executor.execute);
     executor.execute
-      // Local commits exist: an earlier bootstrap attempt committed work
-      // that has not been pushed yet.
       .mockResolvedValueOnce({
         command: GIT_CHECK_LOCAL_COMMITS_COMMAND,
         success: true,

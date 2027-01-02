@@ -207,11 +207,6 @@ export async function GET(request: NextRequest) {
   const redirectToResult = (result: McpOAuthResult) =>
     redirectWithMcpResult(webUrl, redirectPath, result, state);
 
-  // Kill-switch checks happen after the connection lookup: catalog
-  // connections are gated by the curated flag, custom-server connections by
-  // their own flag.
-
-  // Handle OAuth errors
   if (error) {
     const reason: McpOAuthErrorReason =
       error === 'access_denied' ? 'access_denied' : 'provider_error';
@@ -279,7 +274,6 @@ export async function GET(request: NextRequest) {
     return redirectToResult({ status: 'error', reason });
   }
 
-  // Validate required parameters
   if (!code || !state) {
     logger.warn(
       {
@@ -384,9 +378,6 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Catalog connections are deployment-scoped (admin) or the member's own.
-    // A custom server follows its own rule: its owner for a personal one, an
-    // administrator or its creator for a deployment one.
     const requiresOrgAdmin = customTarget
       ? false
       : isDeploymentScopedMcpIntegration(
@@ -435,8 +426,6 @@ export async function GET(request: NextRequest) {
     const redirectUri = new URL(CALLBACK_PATH, webUrl).toString();
 
     failureStage = 'token_exchange';
-    // Catalog exchanges keep their historical call shape; custom targets add
-    // the guarded fetch + resource indicator options.
     const integrationResource = getMcpIntegrationOauthResource(
       integration ?? undefined,
     );
@@ -492,8 +481,6 @@ export async function GET(request: NextRequest) {
       await storeTokens(resolvedConnectionId, tokens);
     }
 
-    // Custom servers carry their own enablement on the server row; only
-    // catalog integrations write deploymentMcpEnablements.
     let integrationBecameEnabled = false;
     if (requiresOrgAdmin && integration) {
       failureStage = 'deployment_enablement';

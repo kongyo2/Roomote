@@ -38,9 +38,6 @@ function sanitizeRequestHeaders(headers: Headers): Headers {
 export function sanitizeProxiedResponseHeaders(headers: Headers): Headers {
   const nextHeaders = removeHopByHopHeaders(headers);
 
-  // fetch() transparently decompresses upstream responses while retaining the
-  // original content-encoding header. Forwarding that stale header makes the
-  // client try to decompress an already-decoded response body.
   nextHeaders.delete('content-encoding');
 
   return nextHeaders;

@@ -1,12 +1,7 @@
 import { getBetterAuthBaseUrlConfig } from './better-auth-base-url';
 
 export interface BrowserOriginAssessment {
-  /** The origin this deployment treats as canonical (from R_APP_URL). */
   canonicalOrigin: string;
-  /**
-   * Whether the auth layer would accept requests from the given browser
-   * origin. When false, sign-in/sign-up/OAuth fail with 403 Invalid origin.
-   */
   trusted: boolean;
 }
 
@@ -25,13 +20,6 @@ function matchesHostPattern(host: string, pattern: string): boolean {
   return host === pattern;
 }
 
-/**
- * Mirror of the better-auth origin acceptance derived from
- * {@link getBetterAuthBaseUrlConfig}: a strict single-origin comparison in
- * production, host-pattern matching (canonical host, loopback with port
- * wildcards, preview domains) otherwise. Kept in lockstep so the setup and
- * login pages can warn about a mismatch before auth requests 403.
- */
 export function assessBrowserOrigin({
   browserOrigin,
   previewDomainsRaw,

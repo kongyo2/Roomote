@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/api test src/handlers/github/__tests__/notifyPrReviewActivity.lifecycle.test.ts
-
 const {
   mockCompleteGithubPrReviewCheckFromSummary,
   mockEnqueuePrReviewNotification,

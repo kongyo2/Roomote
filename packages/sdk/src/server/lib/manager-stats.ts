@@ -26,10 +26,6 @@ import type { RepositoryRow } from './pull-requests/source-control-pull-request-
 
 const LOG_PREFIX = '[managerStats]';
 
-/**
- * Cap on PRs fetched per non-GitHub repository per list state in one digest
- * computation. Matches the provider-neutral list primitive's maximum.
- */
 const SOURCE_CONTROL_ANALYTICS_LIST_LIMIT = 200;
 
 type TaskInitiatorRow = {
@@ -42,16 +38,8 @@ type TaskInitiatorRow = {
   userEmail: string | null;
 };
 
-/**
- * Human-readable label for a task's initiator. Automation tasks are labeled
- * by their automation key; user tasks by the linked user's name/email or the
- * frozen external actor display.
- */
 function getInitiatorLabel(row: TaskInitiatorRow): string {
   if (row.initiatorKind === 'automation') {
-    // Match the web dashboard/analytics label formatting so an automation is
-    // named consistently across surfaces. Custom automations prefer the
-    // user-entered name stamped as actorDisplayName.
     return row.initiatorAutomation
       ? formatAutomationLabel(row.initiatorAutomation, {
           actorDisplayName: row.actorDisplayName,
@@ -67,12 +55,6 @@ function getInitiatorLabel(row: TaskInitiatorRow): string {
   );
 }
 
-/**
- * How a Roomote-linked PR relates to Roomote:
- * - `authored`: a Roomote task produced this PR (any workflow other than
- *   `pr_review`), or it was opened directly by the Roomote bot account.
- * - `reviewed`: Roomote reviewed someone else's PR (a `pr_review` task row).
- */
 export type PullRequestClassification = 'authored' | 'reviewed';
 
 export type PullRequestMetadata = {
@@ -101,20 +83,8 @@ export type ManagerStatsDigest = {
   mergedRoomotePullRequestPercentage: number;
   additions: number;
   deletions: number;
-  /**
-   * Which Roomote PRs `additions`/`deletions` cover. Line counts come from
-   * the GitHub PR-details API and no equivalent bulk surface exists on the
-   * other providers (each would need its own diff-stat endpoint), so when
-   * non-GitHub Roomote PRs are in the digest the LOC numbers are partial and
-   * the digest omits its LOC line instead of silently undercounting.
-   */
   locScope: 'all' | 'github_only';
   mostActiveRepo: {
-    /**
-     * Bare repository full name. PR counts behind it are provider-qualified,
-     * so equally named repositories on different providers never combine
-     * into one count.
-     */
     fullName: string;
     pullRequestCount: number;
   } | null;
@@ -129,11 +99,6 @@ export type ManagerStatsDigest = {
   }>;
 };
 
-/**
- * PR identity is provider-qualified: `(repository full name, number)` pairs
- * can collide across providers (e.g. a mirrored `owner/repo#1` on GitHub and
- * GitLab), and taskPullRequests stamps the provider on every association.
- */
 function getPullRequestKey(
   provider: SourceControlProvider,
   repoFullName: string,
@@ -142,10 +107,6 @@ function getPullRequestKey(
   return `${provider}:${repoFullName.toLowerCase()}#${prNumber}`;
 }
 
-/**
- * A `pr_review` task reviewed someone else's PR; any other workflow means the
- * task produced (authored) the PR.
- */
 function classifyWorkflow(workflow: string | null): PullRequestClassification {
   return workflow === 'pr_review' ? 'reviewed' : 'authored';
 }
@@ -160,14 +121,6 @@ function isRoomoteGitHubPullRequestAuthor(login: string | null) {
   return GitHub.Schemas.isRoomoteGitHubLogin(normalizedLogin);
 }
 
-/**
- * Fold task/PR rows into per-PR metadata, keyed by provider:repo#number.
- *
- * A single PR key can appear with rows from both an authoring task and a
- * review task. `authored` always wins: Roomote making the PR is not demoted by
- * a later review of that same PR. Among rows of the same classification the
- * first seen wins.
- */
 export function buildRoomotePullRequestMetadata(
   rows: PullRequestMetadataRow[],
 ): Map<string, PullRequestMetadata> {
@@ -187,8 +140,6 @@ export function buildRoomotePullRequestMetadata(
     const existing = metadataByKey.get(key);
 
     if (existing) {
-      // Keep an existing `authored` classification (authored wins), and keep
-      // the first-seen row when both share a classification.
       if (
         existing.classification === 'authored' ||
         classification === 'reviewed'
@@ -272,10 +223,6 @@ async function getActiveUserCount(since: Date) {
   return new Set(humanCreatorKeys).size;
 }
 
-/**
- * The provider-neutral analytics shape the digest is computed from: one row
- * per PR created or merged inside the stats window, from any provider.
- */
 export type AnalyticsPullRequest = {
   sourceControlProvider: SourceControlProvider;
   repoFullName: string;
@@ -343,7 +290,6 @@ function formatLocalDateKey(date: Date, timeZone: string) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-/** Start of the seven-day reporting window in the deployment timezone. */
 export function getManagerStatsWindowStart(
   until: Date,
   timeZone: string,
@@ -362,8 +308,6 @@ export function getManagerStatsWindowStart(
   const targetTimestamp = targetDate.getTime();
   let candidate = new Date(targetTimestamp);
 
-  // Converge from UTC midnight to midnight in the requested zone. Repeating
-  // handles offset changes near daylight-saving boundaries.
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const localCandidate = getLocalDateTimeParts(candidate, timeZone);
     const representedTimestamp = Date.UTC(
@@ -437,16 +381,6 @@ type ClassifiedPullRequest = {
   classification: PullRequestClassification;
 };
 
-/**
- * Map provider-neutral list summaries (open + merged) to the analytics shape,
- * keeping PRs created or merged inside the stats window. Rows without a
- * created timestamp are dropped because their identity cannot be represented
- * consistently in both activity series. Summaries are deduped
- * by PR number, preferring the merged summary on a collision: the open and
- * merged lists are fetched concurrently, so a PR that merges between the two
- * requests can appear in both, and keeping the stale open row would
- * underreport merged counts.
- */
 export function toAnalyticsPullRequests({
   provider,
   repoFullName,
@@ -484,8 +418,6 @@ export function toAnalyticsPullRequests({
       sourceControlProvider: provider,
       repoFullName,
       number: summary.number,
-      // Match the GitHub analytics state vocabulary, where an open draft PR
-      // is reported as 'draft'.
       state:
         summary.state === 'open' && summary.draft ? 'draft' : summary.state,
       authorLogin: summary.author?.login ?? null,
@@ -497,16 +429,6 @@ export function toAnalyticsPullRequests({
   return [...byNumber.values()];
 }
 
-/**
- * PRs created or merged in the window for one non-GitHub repository, via the
- * provider-neutral open/merged list primitives.
- *
- * Known degradation: the list primitive supports the open and merged states
- * only, so PRs that were closed without merging inside the window are not
- * counted for non-GitHub repositories (the GitHub path counts them). That
- * slightly undercounts `totalPullRequests` on those providers; it never
- * fabricates activity.
- */
 async function listSourceControlAnalyticsPullRequests({
   repository,
   since,
@@ -518,9 +440,6 @@ async function listSourceControlAnalyticsPullRequests({
 }): Promise<AnalyticsPullRequest[]> {
   const provider = repository.sourceControlProvider;
 
-  // A PR merged in the window was necessarily updated in the window, so
-  // updatedAfter bounds the merged list to a superset of the created-after
-  // filter applied below.
   const [openResult, mergedResult] = await Promise.all([
     listOpenSourceControlPullRequestsForRepository({
       repository,
@@ -535,9 +454,6 @@ async function listSourceControlAnalyticsPullRequests({
     }),
   ]);
 
-  // The list primitives report degradation (most importantly truncation at
-  // the list cap, which undercounts a busy repository's window totals) via
-  // warnings; log every one per repository instead of silently dropping them.
   for (const warning of [...openResult.warnings, ...mergedResult.warnings]) {
     console.warn(
       `${LOG_PREFIX} ${provider} pull request list warning for ${repository.fullName}: ${warning}`,
@@ -553,7 +469,6 @@ async function listSourceControlAnalyticsPullRequests({
   });
 }
 
-/** Exported for tests. */
 export async function getSourceControlAnalyticsPullRequests({
   repositoryRows,
   since,
@@ -575,8 +490,6 @@ export async function getSourceControlAnalyticsPullRequests({
         })),
       );
     } catch (error) {
-      // One unreachable repository must not sink the whole digest; its PRs
-      // are simply missing from this week's counts.
       console.warn(
         `${LOG_PREFIX} Failed to list ${repository.sourceControlProvider} pull requests for ${repository.fullName}: ${
           error instanceof Error ? error.message : String(error)
@@ -604,17 +517,12 @@ async function getGitHubAnalyticsPullRequests({
   }
 
   if (!actorUserId) {
-    // GitHub repositories only exist under an installation, and eligible
-    // deployments resolve an actor from that installation, so this is a
-    // defensive guard rather than an expected path.
     console.warn(
       `${LOG_PREFIX} Skipping ${repositoryIds.length} GitHub repositories: no GitHub actor is available.`,
     );
     return [];
   }
 
-  // isRoomoteGitHubPullRequestAuthor classifies logins synchronously from the
-  // cached configured app slug.
   await GitHub.resolveConfiguredGitHubAppSlug();
 
   const items = await GitHub.getUpdatedPullRequestsForAnalytics({
@@ -641,21 +549,6 @@ async function getGitHubAnalyticsPullRequests({
   );
 }
 
-/**
- * Filter the analytics PRs down to Roomote-linked ones and classify each as
- * authored or reviewed.
- *
- * A PR reaches here if it has task metadata OR (on GitHub) was opened by the
- * Roomote bot account. `authored` wins whenever any authored signal is
- * present: an authoring task row (`metadata.classification === 'authored'`)
- * or a bot-authored PR, even if a `pr_review` task also touched it. A PR is
- * only `reviewed` when its metadata is a review row and Roomote is not the PR
- * author.
- *
- * Bot-login matching is GitHub-only: the other providers act through a plain
- * access token whose user is deployment-specific, and every PR Roomote opens
- * there comes from a task, so the task linkage already covers them.
- */
 export function summarizeRoomotePullRequests({
   pullRequests,
   metadataByKey,
@@ -702,13 +595,6 @@ export function summarizeRoomotePullRequests({
   return { roomotePullRequests, authored, reviewed, mergedAuthored };
 }
 
-/**
- * The repository with the most counted Roomote PRs. Counting is
- * provider-qualified so equally named repositories on different providers
- * (e.g. a mirrored `org/repo` on GitHub and GitLab) are never combined into
- * one wrong count; the reported label is the bare full name of the single
- * winning repository.
- */
 export function computeMostActiveRepo(
   pullRequests: AnalyticsPullRequest[],
 ): ManagerStatsDigest['mostActiveRepo'] {
@@ -740,8 +626,6 @@ export function computeMostActiveRepo(
         return right.pullRequestCount - left.pullRequestCount;
       }
 
-      // Same-name repos on different providers tie on fullName too; the
-      // provider-qualified key keeps the selection deterministic.
       return leftKey.localeCompare(rightKey);
     })[0]?.[1] ?? null
   );
@@ -788,11 +672,6 @@ export function computeTopUsers(
 }
 
 export async function buildManagerStatsDigest(params: {
-  /**
-   * User the GitHub API calls run as. Only needed for the GitHub data path;
-   * null on deployments without a GitHub installation (their GitHub repo set
-   * is empty).
-   */
   actorUserId: string | null;
   since: Date;
   until: Date;
@@ -864,8 +743,6 @@ export async function buildManagerStatsDigest(params: {
   const roomotePullRequests = classifiedPullRequests.map(
     (entry) => entry.pullRequest,
   );
-  // A merged PR that Roomote merely reviewed is not Roomote's merge outcome, so
-  // merged stats are scoped to authored PRs only.
   const mergedRoomotePullRequests = mergedAuthored.map(
     (entry) => entry.pullRequest,
   );
@@ -873,9 +750,6 @@ export async function buildManagerStatsDigest(params: {
   let additions = 0;
   let deletions = 0;
 
-  // Line counts come from the GitHub PR-details API; the other providers
-  // expose no comparable field on their PR payloads, so LOC covers GitHub
-  // PRs only and `locScope` flags the gap for the digest line.
   const githubRoomotePullRequests = roomotePullRequests.filter(
     (pullRequest) => pullRequest.sourceControlProvider === 'github',
   );
@@ -930,7 +804,6 @@ export async function buildManagerStatsDigest(params: {
         ? 0
         : (roomotePullRequests.length / pullRequests.length) * 100,
     mergedRoomotePullRequests: mergedRoomotePullRequests.length,
-    // Denominator is authored PRs since merged stats are authored-only.
     mergedRoomotePullRequestPercentage:
       authored.length === 0
         ? 0

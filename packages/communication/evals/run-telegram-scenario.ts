@@ -1,21 +1,4 @@
 #!/usr/bin/env tsx
-/**
- * Telegram behavior eval runner: drives the mock Telegram harness through a
- * scenario, captures everything Roomote posted back, and writes a
- * criterion-eval bundle for judging (see RooCodeInc/opencode-bench,
- * scripts/judge-criteria.ts).
- *
- * Prerequisites: local dev stack running (pnpm dev) with
- * TELEGRAM_API_BASE_URL pointing at the mock port used here, and the mock
- * Telegram user mapping seeded (see
- * .agents/skills/mock-telegram-testing/SKILL.md).
- *
- * Usage:
- *   pnpm --filter @roomote/communication eval:telegram-scenario -- \
- *     --scenario evals/scenarios/telegram-fast-answer.json \
- *     --webhook http://localhost:13101/api/webhooks/telegram \
- *     --target roomote@local-dev --episode 1 --out /tmp/telegram-eval-bundles
- */
 
 import { parseArgs } from 'node:util';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -65,11 +48,6 @@ const scenario = scenarioSchema.parse(
 );
 const episode = Number.parseInt(values.episode!, 10) || 1;
 
-// Substitute run-unique tokens so episodes never collide on the Redis
-// update_id dedup: every "$U<n>" becomes a unique update id and every
-// "$M<n>" a unique message id — the same token maps to the same value.
-// Tokens resolve to numbers when they are the entire value ("$U1"), so
-// update_id/message_id fields keep their integer type.
 const runBase = Math.floor(Date.now() / 10) % 100_000_000;
 const tokens = new Map<string, number>();
 let tokenSeq = 0;
@@ -136,8 +114,6 @@ try {
     );
   }
 
-  // Settle: wait until the message log has been stable for settleMs (with
-  // at least one bot message), or give up at timeoutMs and judge as-is.
   let lastCount = -1;
   let stableSince = Date.now();
   let timedOut = false;

@@ -31,8 +31,6 @@ function logQueueFailure(context: string, error: unknown): void {
 export async function queueBaseBranchMergeabilityCheck(
   payload: PushPayload,
 ): Promise<void> {
-  // Best effort: mergeability queueing must never fail the webhook delivery,
-  // which would also drop the co-located pre-existing handlers.
   try {
     const installationId = payload.installation?.id;
     const refPrefix = 'refs/heads/';
@@ -64,7 +62,6 @@ export async function queueTrackedPullRequestMergeabilityCheck(
   payload: PullRequestPayload,
   options: { updateBaseRef?: boolean } = {},
 ): Promise<void> {
-  // Best effort: see queueBaseBranchMergeabilityCheck.
   try {
     const installationId = payload.installation?.id;
     if (!installationId) return;
@@ -73,8 +70,6 @@ export async function queueTrackedPullRequestMergeabilityCheck(
     if (isRepoSkipped(repository)) return;
     const prNumber = payload.pull_request.number;
 
-    // Only base-change edits need the eager write; the job re-syncs
-    // baseRefName from GitHub for every checked PR anyway.
     if (options.updateBaseRef) {
       await updateTrackedPullRequestBaseRef({
         repository,
@@ -83,17 +78,12 @@ export async function queueTrackedPullRequestMergeabilityCheck(
       });
     }
 
-    // Enqueued unconditionally: the job resolves the tracked rows at run
-    // time, so an opened webhook that races the task's own PR persistence
-    // still gets its baseline check 45 seconds later.
     await enqueuePullRequestMergeabilityCheck({
       installationId,
       repository,
       prNumber,
       deduplicationKey: `pr:${repository}:${prNumber}`,
       retryAttempt: 0,
-      // A synchronize event is how a previously conflicting PR reports a
-      // conflict-resolution push, so it must be allowed to re-arm the state.
       allowNotifiedConflictCheck: true,
     });
   } catch (error) {

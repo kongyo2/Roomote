@@ -13,15 +13,6 @@ interface AuthClientEnvOverrides {
 
 let authClientEnvOverrides: AuthClientEnvOverrides | null = null;
 
-/**
- * Override auth runtime inputs for long-lived runtimes that either scrub
- * secrets from `process.env` after boot or resolve env values outside the
- * shared `@roomote/env` singleton.
- *
- * The worker uses this to keep in-process token validation working after it
- * removes launcher-provided public keys from `process.env` so child processes
- * do not inherit them accidentally.
- */
 export function configureAuthClientEnv(
   overrides: AuthClientEnvOverrides | null,
 ): void {

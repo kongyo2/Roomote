@@ -82,8 +82,6 @@ describe('resolveTeamsBotRuntimeCredentials', () => {
   });
 
   it('never mixes a Teams bot id with a Microsoft sign-in secret', async () => {
-    // Bot app id without its password: the pair is incomplete, so the
-    // Microsoft trio is used as a unit instead.
     vi.stubEnv('R_TEAMS_BOT_APP_ID', 'bot-id');
     vi.stubEnv('R_MICROSOFT_CLIENT_ID', 'signin-id');
     vi.stubEnv('R_MICROSOFT_CLIENT_SECRET', 'signin-secret');

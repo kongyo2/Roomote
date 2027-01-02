@@ -59,7 +59,6 @@ describe('decideUnaskedTaskToolCall', () => {
         toolName: 'save_issue',
         args: { title: 'Hi' },
         actingUserId: 'user-1',
-        // The same call asked again finds the card that is already open.
         nativeRequestId: `proxy:${JSON.stringify({
           integrationId: 'linear',
           toolName: 'save_issue',
@@ -78,7 +77,6 @@ describe('decideUnaskedTaskToolCall', () => {
         toolApprovalPolicyScope: 'deployment',
       },
     });
-    // The approval decided for this call is consumed.
     expect(mocks.claim).toHaveBeenCalledWith({
       taskId: 'task-1',
       integrationId: 'linear',
@@ -86,8 +84,6 @@ describe('decideUnaskedTaskToolCall', () => {
       args: { title: 'Hi' },
     });
 
-    // One approval runs one call: when another call consumed it, or it could
-    // not be claimed, this one does not run.
     mocks.claim.mockResolvedValueOnce(false);
     await expect(decideUnaskedTaskToolCall(call)).resolves.toEqual(refused);
     mocks.claim.mockRejectedValueOnce(new Error('db down'));
@@ -158,7 +154,6 @@ describe('decideUnaskedTaskToolCall', () => {
     expect(mocks.status).toHaveBeenCalledWith({ runId: 7, approvalId: 'a-1' });
     expect(mocks.claim).toHaveBeenCalledTimes(1);
 
-    // An approval another call already used does not run a second one.
     mocks.status.mockResolvedValue('approved');
     mocks.claim.mockResolvedValue(false);
     await expect(decideUnaskedTaskToolCall(call)).resolves.toEqual(refused);
@@ -188,8 +183,6 @@ describe('decideUnaskedTaskToolCall', () => {
     ).resolves.toEqual(refused);
     expect(mocks.status).not.toHaveBeenCalled();
 
-    // A caller that leaves while the owner is deciding never has the
-    // approval claimed for it afterwards.
     const leaving = new AbortController();
     mocks.status.mockImplementation(async () => {
       leaving.abort();
@@ -200,8 +193,6 @@ describe('decideUnaskedTaskToolCall', () => {
     ).resolves.toEqual(refused);
     expect(mocks.claim).not.toHaveBeenCalled();
 
-    // The same holds when the caller leaves while the call is being
-    // assessed, whatever the assessment then says.
     for (const outcome of ['approved', 'not_required']) {
       const left = new AbortController();
       mocks.request.mockImplementationOnce(async () => {
@@ -214,7 +205,6 @@ describe('decideUnaskedTaskToolCall', () => {
     }
     expect(mocks.claim).not.toHaveBeenCalled();
 
-    // Or while the approval is being claimed: the call is still not run.
     const mid = new AbortController();
     mocks.request.mockResolvedValueOnce({ outcome: 'approved' });
     mocks.claim.mockImplementationOnce(async () => {

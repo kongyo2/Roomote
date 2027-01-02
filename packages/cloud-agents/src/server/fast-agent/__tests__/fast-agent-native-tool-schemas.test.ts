@@ -19,22 +19,6 @@ import { Ajv2020 } from 'ajv/dist/2020.js';
 import { getFastAgentNativeToolRuntime } from '../fast-agent-native-tool-bridge';
 import { writeOpenCodePluginSeedFixture } from '../../__tests__/helpers/opencode-plugin-seed-fixture';
 
-/**
- * Guards the JSON schema OpenAI receives for every Fast native tool.
- *
- * OpenCode loads each generated tool module with its own zod 4, treats
- * `args` as a record of field schemas (wrapping it in `z.object`), and
- * normalizes `z.toJSONSchema` before sending it to the provider. A tool
- * that declares `args` as a
- * bare schema instead of a record (a `z.union`, say) turns into a schema
- * carrying zod internals, which OpenAI rejects with
- * `invalid_function_parameters` on every request, taking down every Fast turn
- * on its models. This test mirrors OpenCode's loading so that shape, and any
- * other construct OpenAI's validator refuses, fails here first.
- */
-
-// The JSON Schema vocabulary OpenAI's function-parameter validator accepts
-// (non-strict mode). Anything else is a smell worth failing on.
 const ALLOWED_KEYWORDS = new Set([
   '$schema',
   'type',
@@ -181,11 +165,6 @@ type LoadedTool = {
   execute: unknown;
 };
 
-/**
- * OpenCode's registry logic for a plugin tool's `args`: every entry must be
- * a zod schema (detected by `_zod`), then the record is wrapped in
- * `z.object` and converted with `z.toJSONSchema`.
- */
 function toOpenCodeJsonSchema(zod: ZodV4, args: unknown) {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) {
     throw new Error('args must be a plain object');
@@ -210,8 +189,6 @@ function toOpenCodeJsonSchema(zod: ZodV4, args: unknown) {
       io: 'input',
     },
   );
-  // OpenCode v1.18.10 tool/registry.ts zodJsonSchema renames the dictionary
-  // without rewriting refs. Testing raw Zod output missed this boundary.
   const { $defs, ...rest } = schema;
   return JSON.parse(
     JSON.stringify($defs ? { ...rest, definitions: $defs } : rest),
@@ -231,10 +208,6 @@ describe('Fast native tool schemas as OpenAI receives them', () => {
     const runtime = await getFastAgentNativeToolRuntime('tool-schemas', []);
     const sourceToolsDir = join(runtime.env.OPENCODE_CONFIG_DIR!, 'tools');
 
-    // Evaluate the generated modules the way OpenCode does: with zod 4 and a
-    // bridge stub. The temp tree carries its own `zod` package so the bare
-    // `import { z } from "zod"` in each tool resolves to the same zod 4 this
-    // test converts with.
     workDir = await mkdtemp(join(tmpdir(), 'roomote-tool-schemas-'));
     const require = createRequire(import.meta.url);
     const zodV4Entry = require.resolve('zod/v4');
@@ -522,8 +495,6 @@ describe('Fast native tool schemas as OpenAI receives them', () => {
     }
   });
 
-  // Opt in where the pinned OpenCode binary is installed. No real provider
-  // credentials/config are inherited; both providers terminate at this mock.
   it.skipIf(process.env.ROOMOTE_TEST_OPENCODE_SCHEMAS !== '1')(
     'captures enabled Integration-key setup schemas emitted to OpenAI and Anthropic',
     async () => {
@@ -532,7 +503,6 @@ describe('Fast native tool schemas as OpenAI receives them', () => {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(Buffer.from(chunk));
         requests.push(JSON.parse(Buffer.concat(chunks).toString()));
-        // A non-retryable response stops the turn after capturing serialization.
         response.writeHead(400, { 'content-type': 'application/json' });
         response.end(
           JSON.stringify({
@@ -551,8 +521,6 @@ describe('Fast native tool schemas as OpenAI receives them', () => {
       const baseURL = `http://127.0.0.1:${address.port}/v1`;
       const home = join(workDir, 'isolated-home');
       await mkdir(home, { recursive: true });
-      // Tools import the real Zod installed above, not the plugin. Satisfy
-      // OpenCode's install check without contacting the package registry.
       writeOpenCodePluginSeedFixture(workDir, '1.18.10');
       writeOpenCodePluginSeedFixture(
         join(home, 'config', 'opencode'),
@@ -886,8 +854,6 @@ describe('Fast native tool schemas as OpenAI receives them', () => {
       (tool) => tool.name === FAST_AGENT_NATIVE_TOOL_NAMES.requestUserInput,
     )!;
     const parsed = zod.z.object(inputTool.args as Record<string, never>).parse({
-      // Models sometimes send unused optional values as placeholders. This
-      // mirrors the setup payload from the regression report.
       preset: null,
       setupIntegrationAnswers: [],
       questions: [
@@ -925,7 +891,6 @@ describe('Fast native tool schemas as OpenAI receives them', () => {
     expect(() =>
       toOpenCodeJsonSchema(zod, z.object({ questions: z.array(question) })),
     ).toThrow(/record of zod field schemas/u);
-    // The corrected record shape converts cleanly.
     expect(
       validateJsonSchema(
         toOpenCodeJsonSchema(zod, {

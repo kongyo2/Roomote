@@ -104,36 +104,22 @@ export function createServer({
   prepareActorScopedTurn,
   applyTaskModelSettingsUpdate,
 }: {
-  /** Port to listen on. */
   port: number;
-  /** Working directory for terminal sessions. */
   workingDirectory: string;
-  /** Harness logger for sandbox procedures. */
   harnessLogger?: HarnessLogger;
-  /** Explicit env for user-facing processes (terminal sessions). */
   userEnv: Record<string, string> | (() => Record<string, string>);
-  /** Mutable worker env manager used for live env reloads. */
   workerEnv?: WorkerEnv;
-  /** Whether user-facing terminal websocket sessions are allowed. */
   allowTerminal?: boolean;
-  /** Harness for runtime communication. */
   harness: Harness;
-  /** HarnessManager for task lifecycle control. */
   harnessManager: HarnessManager;
-  /** Task run ID for the current worker session. */
   runId?: number;
-  /** Stable task ID for the current task run (tasks.id). */
   taskRunTaskId?: string;
-  /** Path to the Slack reply satisfaction state file for Slack-originated jobs. */
   slackReplySatisfactionStateFile?: string;
-  /** Effective coding harness for the current worker session. */
   codingHarness?: CodingHarness;
-  /** Task runtime home/env for locating harness credential files. */
   taskRuntime?: {
     homeDir: string;
     runtimeEnv: Record<string, string | undefined>;
   };
-  /** Refresh actor-scoped integrations before delivering the next turn. */
   prepareActorScopedTurn?: (
     targetUserId?: string,
     options?: {
@@ -142,18 +128,9 @@ export function createServer({
       onMismatch?: ActorMismatchPolicy;
     },
   ) => Promise<PrepareActorScopedTurnResult>;
-  /**
-   * Re-read the run's persisted model settings and apply them to the live
-   * harness (restart now, or defer to the next turn boundary).
-   */
   applyTaskModelSettingsUpdate?: () => Promise<{
     application: 'restarted' | 'deferred' | 'unavailable';
   }>;
-  /**
-   * Token validator.
-   * For tRPC: reads `Authorization: Bearer <token>` header.
-   * For WebSocket: reads `connectionParams.token`.
-   */
   validateToken: (token: string) => Promise<AuthTokenContext | RunTokenContext>;
 }) {
   const baseContext = (auth: AuthTokenContext | RunTokenContext | null) => ({
@@ -174,14 +151,11 @@ export function createServer({
 
   const app = new Hono();
 
-  // Add Private Network Access to all responses before CORS handles preflight.
-  // This is needed when accessing localhost from a public origin (e.g., ngrok).
   app.use('/*', async (c, next) => {
     c.header('Access-Control-Allow-Private-Network', 'true');
     await next();
   });
 
-  // Enable CORS for all origins.
   app.use(
     '/*',
     cors({
@@ -223,19 +197,15 @@ export function createServer({
     console.log(`[SandboxServer] Working directory: ${workingDirectory}`);
   });
 
-  // Attach WebSocket servers for terminal sessions and tRPC.
   const terminalWss = new WebSocketServer({ noServer: true });
   const terminalManager = new TerminalManager(workingDirectory, userEnv);
 
-  // tRPC WebSocket server — used by the web client for multiplexed
-  // subscriptions without exhausting browser HTTP connection limits.
   const trpcWss = new WebSocketServer({ noServer: true });
 
   const trpcWssHandler = applyWSSHandler({
     wss: trpcWss,
     router: appRouter,
     createContext: async ({ info }) => {
-      // tRPC sends ws connection params in the first message after upgrade.
       const auth = await assertValidToken(
         typeof info.connectionParams?.token === 'string'
           ? info.connectionParams.token
@@ -254,7 +224,6 @@ export function createServer({
     const url = new URL(request.url!, `http://${request.headers.host}`);
 
     if (url.pathname === '/ws/trpc') {
-      // tRPC WS — auth handled inside createContext above.
       trpcWss.handleUpgrade(request, socket, head, (ws) => {
         trpcWss.emit('connection', ws, request);
       });

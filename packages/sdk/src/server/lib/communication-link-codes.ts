@@ -12,11 +12,6 @@ function redisKey(provider: CommunicationLinkProvider, code: string): string {
   return `${provider}:link-code:${code.trim()}`;
 }
 
-/**
- * Link codes are safe in Telegram deep-link payloads and Discord slash-command
- * string options: ASCII URL-safe characters, no whitespace, and well below
- * either platform's limit.
- */
 export function isCommunicationLinkCode(value: string): boolean {
   return LINK_CODE_PATTERN.test(value.trim());
 }
@@ -36,7 +31,6 @@ export async function createCommunicationLinkCode(
   return { code, expiresInSeconds: COMMUNICATION_LINK_CODE_TTL_SECONDS };
 }
 
-/** Restore a code after a transient linking failure following one-shot use. */
 export async function restoreCommunicationLinkCode(
   provider: CommunicationLinkProvider,
   code: string,
@@ -50,7 +44,6 @@ export async function restoreCommunicationLinkCode(
   );
 }
 
-/** One-shot: a code is deleted the moment it resolves. */
 export async function consumeCommunicationLinkCode(
   provider: CommunicationLinkProvider,
   code: string,

@@ -22,26 +22,10 @@ import { logHandlerError } from '../utils';
 
 const updateModelSelectionBodySchema = z.object({
   role: z.enum(['coding', ...TASK_MODEL_OVERRIDE_ROLES]),
-  /** Desired model id, or null/omitted for the deployment default. */
   model: z.string().trim().min(1).nullish(),
-  /** Desired reasoning level, or null/omitted for the deployment level. */
   reasoningEffort: z.enum(REASONING_EFFORT_VALUES).nullish(),
 });
 
-/**
- * POST /api/tasks/:taskId/model_selection
- *
- * Update one model role for a task (agent-facing surface of the in-task
- * model switcher). Persists the selection on the task's latest run and asks
- * the live sandbox to apply it; from a running turn the change applies at
- * the next turn boundary.
- *
- * A sandbox run token must be bound to the target task: unlike the read and
- * lifecycle actions on this router, this mutates persistent task state and
- * force-restarts the harness, so one sandbox must not be able to point it at
- * another task (mirrors `manageSourceControl`). User-token contexts use the
- * same restrictive task-access predicate as sandbox mutations on the web.
- */
 export async function updateTaskModelSelection(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -146,8 +130,6 @@ export async function updateTaskModelSelection(
 
         application = result.application;
       } catch (error) {
-        // The selection is persisted; a failed live apply only means it
-        // takes effect at the next resume instead of the next turn.
         logHandlerError('updateTaskModelSelection.liveApply', error);
       }
     }

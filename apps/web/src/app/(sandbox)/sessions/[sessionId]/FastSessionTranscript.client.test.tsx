@@ -219,7 +219,6 @@ vi.mock('@/hooks/useNarrationMode', () => ({
 }));
 
 vi.mock('@/trpc/client', () => {
-  // The app shares one client, so its identity survives re-renders.
   const trpcClient = {
     fastSessions: {
       tasks: {
@@ -285,8 +284,6 @@ vi.mock('@/trpc/client', () => {
   };
 });
 
-// The session composer's suggestion query needs no QueryClientProvider here;
-// these tests exercise the transcript, not suggestions.
 vi.mock('@tanstack/react-query', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@tanstack/react-query')>()),
   useQuery: (options: { queryKey?: readonly unknown[] }) => ({
@@ -298,8 +295,6 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
   useQueryClient: () => ({ invalidateQueries }),
 }));
 
-// Wakeup polling has dedicated provider-backed tests. Keep this suite's query
-// mocks scoped to composer suggestions rather than mounting the live poller.
 vi.mock('./SessionWakeups', () => ({
   SessionWakeups: () => null,
 }));
@@ -569,10 +564,6 @@ describe('FastSessionTranscript', () => {
     cleanup();
   });
 
-  /**
-   * A completed `prepare_integration_key` call at `ts` that created
-   * `pendingRef`, persisted as the tool returns it or under a result wrapper.
-   */
   const keyRequestMessage = (
     ts: number,
     pendingRef: string,
@@ -638,14 +629,12 @@ describe('FastSessionTranscript', () => {
     );
     const chip = screen.getByRole('button', { name: /^Tool approvals/ });
     expect(chip).toHaveTextContent('Run');
-    // Approvals are keyed on the unified session, not the Fast conversation.
     expect(autoToolApprovals.sessionIds).toContain('canonical-session');
     fireEvent.click(chip);
     fireEvent.click(screen.getByRole('option', { name: /^Auto/ }));
     expect(autoToolApprovals.setEnabled).toHaveBeenCalledWith(true);
     unmount();
 
-    // Someone else's session: nothing to choose.
     render(
       <FastSessionTranscript
         sessionId="fast-conversation"
@@ -673,8 +662,6 @@ describe('FastSessionTranscript', () => {
         createdAt: new Date().toISOString(),
       },
     ];
-    // The dialog fetches the same route; a fresh Response per call, since a
-    // body can only be read once.
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(() =>
@@ -710,7 +697,6 @@ describe('FastSessionTranscript', () => {
     expect(screen.queryByLabelText('API key')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Enter key' }));
     expect(window.location.hash).toBe('#integrations');
-    // jsdom does not dispatch hashchange for a programmatic fragment change.
     fireEvent(window, new HashChangeEvent('hashchange'));
     await screen.findByLabelText('API key');
     integrationApprovalsState.pending = [];
@@ -1004,8 +990,6 @@ describe('FastSessionTranscript', () => {
       JSON.stringify(renderWindow),
     ).byteLength;
     const startedAt = performance.now();
-    // In jsdom this timer can only run after synchronous React render returns;
-    // it is a main-thread proxy, not browser paint or animation evidence.
     const nextEventLoopTurn = new Promise<number>((resolve) => {
       setTimeout(() => resolve(performance.now() - startedAt), 0);
     });
@@ -3378,7 +3362,6 @@ describe('FastSessionTranscript', () => {
     fireEvent.change(input, { target: { value: 'Follow up question' } });
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', charCode: 13 });
 
-    // Attachment preparation is async before the mutation fires.
     await waitFor(() => expect(replyMutate).toHaveBeenCalled());
     expect(await screen.findByText('Follow up question')).toBeInTheDocument();
     expect(replyMutate).toHaveBeenCalledWith(
@@ -3388,7 +3371,6 @@ describe('FastSessionTranscript', () => {
         clientMessageId: expect.any(String),
       }),
     );
-    // The session's stored model applies, not the one this page loaded with.
     expect(replyMutate.mock.calls[0]![0]).not.toHaveProperty('model');
     expect(replyMutate.mock.calls[0]![0]).not.toHaveProperty('reasoningEffort');
   });
@@ -3423,7 +3405,6 @@ describe('FastSessionTranscript', () => {
     const queue = screen.getByRole('list', { name: 'Queued messages' });
     expect(within(queue).getByText('Queued follow-up')).toBeInTheDocument();
     expect(screen.getByRole('log')).not.toHaveTextContent('Queued follow-up');
-    // The queue belongs to the composer card, above the message input.
     expect(queue.parentElement).toContainElement(input);
 
     act(() => {
@@ -3571,8 +3552,6 @@ describe('FastSessionTranscript', () => {
     const queue = screen.getByRole('list', { name: 'Queued messages' });
     expect(within(queue).getByText('Steer this in')).toBeInTheDocument();
 
-    // Native steering delivers it mid-turn: the queue row settles and the
-    // persisted prompt carries the client id the composer sent.
     act(() => {
       FakeEventSource.instances[0]!.emit('queue', { queuedMessages: [] });
       FakeEventSource.instances[0]!.emit('messages', {
@@ -3641,7 +3620,6 @@ describe('FastSessionTranscript', () => {
       text: 'Never mind this',
       timestamp: 2,
     };
-    // The server's row replaces the optimistic entry under the same client id.
     act(() => {
       FakeEventSource.instances[0]!.emit('queue', {
         queuedMessages: [serverRow],
@@ -3665,7 +3643,6 @@ describe('FastSessionTranscript', () => {
       screen.queryByRole('list', { name: 'Queued messages' }),
     ).not.toBeInTheDocument();
 
-    // A snapshot polled before the withdrawal cannot bring it back.
     act(() => {
       FakeEventSource.instances[0]!.emit('queue', {
         queuedMessages: [serverRow],
@@ -4098,7 +4075,6 @@ describe('FastSessionTranscript', () => {
       screen.getByRole('button', { name: 'Use combined selection' }),
     );
 
-    // Both values update together, in one save.
     expect(screen.getByTestId('session-model')).toHaveTextContent(
       'openrouter/anthropic/claude-fable-5',
     );
@@ -4205,7 +4181,6 @@ describe('FastSessionTranscript', () => {
     const emit = (type: string, data: unknown) =>
       act(async () => FakeEventSource.instances[0]!.emit(type, data));
     const startTurn = async () => {
-      // The first frame only reports the state the page was opened in.
       await emit('session', { conversationResponding: false });
       await emit('session', { conversationResponding: true });
     };
@@ -4313,7 +4288,6 @@ describe('FastSessionTranscript', () => {
       const known = fallbackNotice('notice-0', 1, 'provider/z', 'provider/a');
       renderSession({ initialMessages: [known] });
       await startTurn();
-      // A replayed notice and another role's fallback do not move the session.
       await emit('messages', {
         messages: [
           known,
@@ -4609,7 +4583,6 @@ describe('FastSessionTranscript', () => {
         clientMessageId: failedMessageId,
         text: 'Try that setup step again.',
       });
-      // The mutation is mocked, so check the server would accept the input.
       expect(
         replyToFastSessionInputSchema.safeParse(replyMutate.mock.calls[0]![0])
           .error,
@@ -4762,7 +4735,6 @@ describe('FastSessionTranscript', () => {
               text: 'I changed the key.',
               ts: 3,
             }),
-            // Tool activity ends the pending state without a new reply.
             keyRequestMessage(4, '6a1f8f1e-0000-4000-8000-000000000020'),
           ]}
           canReply
@@ -5050,8 +5022,6 @@ describe('FastSessionTranscript', () => {
     expect(screen.getByText('Looking into it')).toBeInTheDocument();
     const streamedNode = screen.getByText('Looking into it');
 
-    // The persisted row lands under the same eventId and takes over in
-    // place: the same element is updated rather than remounted.
     act(() => {
       FakeEventSource.instances[0]!.emit('messages', {
         messages: [
@@ -5067,7 +5037,6 @@ describe('FastSessionTranscript', () => {
     expect(screen.getByText('Looking into it now.')).toBe(streamedNode);
     expect(screen.queryByText('Looking into it')).not.toBeInTheDocument();
 
-    // A later reply streams as its own message.
     act(() => {
       FakeEventSource.instances[0]!.emit(
         'chunk',
@@ -5185,8 +5154,6 @@ describe('FastSessionTranscript', () => {
         />,
       );
 
-      // The button lights up as soon as the handshake starts; there is no
-      // separate status strip, so it is the only voice control on screen.
       const toggle = await screen.findByRole('button', {
         name: /^end voice conversation$/i,
       });
@@ -5352,9 +5319,6 @@ describe('FastSessionTranscript', () => {
       );
       const turnId = replyMutate.mock.calls[0]?.[0].clientMessageId;
 
-      // A completed sentence is read while the reply is still streaming; the
-      // growing tail waits. The chunk names its Fast turn, so it is attributed
-      // to the delegation that asked for it.
       act(() => {
         FakeEventSource.instances[0]!.emit(
           'chunk',
@@ -5367,8 +5331,6 @@ describe('FastSessionTranscript', () => {
         'item_1',
       );
 
-      // The persisted row shares the stream's id, so only the unread tail is
-      // spoken; nothing is read twice. Its internal delivery row stays hidden.
       act(() => {
         FakeEventSource.instances[0]!.emit('messages', {
           messages: [
@@ -5392,8 +5354,6 @@ describe('FastSessionTranscript', () => {
       );
       expect(screen.queryByText(/result to voice/i)).not.toBeInTheDocument();
 
-      // A typed message's written reply stays on screen and is not spoken,
-      // streamed or persisted.
       act(() => {
         FakeEventSource.instances[0]!.emit(
           'chunk',
@@ -5446,8 +5406,6 @@ describe('FastSessionTranscript', () => {
         screen.getByText('Roo-Code has about 452,000 lines.'),
       ).toBeInTheDocument();
 
-      // The finished turn stays on screen while its row is written, then the
-      // persisted row replaces it without a flash.
       act(() => {
         liveVoiceState.onSpokenTurn?.('Roo-Code has about 452,000 lines.');
       });
@@ -5488,8 +5446,6 @@ describe('FastSessionTranscript', () => {
       voiceStatusQuery.mockResolvedValue({ enabled: true });
       liveVoiceState.active = true;
       liveVoiceState.status = 'listening';
-      // The person has finished speaking; the utterance is still being
-      // cleaned up when GPT-Live says its acknowledgement.
       liveVoiceState.deliveringUtterances = 1;
       const transcript = () => (
         <FastSessionTranscript
@@ -5506,7 +5462,6 @@ describe('FastSessionTranscript', () => {
       });
       expect(recordVoiceTurnMutate).not.toHaveBeenCalled();
 
-      // The cleaned request reaches the Session first...
       replyMutate.mockResolvedValue({ success: true });
       liveVoiceState.deliveringUtterances = 0;
       act(() => {
@@ -5518,7 +5473,6 @@ describe('FastSessionTranscript', () => {
       rerender(transcript());
       await waitFor(() => expect(replyMutate).toHaveBeenCalledTimes(1));
 
-      // ...and the acknowledgement is recorded after it.
       await waitFor(() =>
         expect(recordVoiceTurnMutate).toHaveBeenCalledWith({
           sessionId: 'session-1',
@@ -5610,7 +5564,6 @@ describe('FastSessionTranscript', () => {
         text: 'Good, thanks. What can I do for you?',
       });
 
-      // Persisted markers render as dividers.
       act(() => {
         FakeEventSource.instances[0]!.emit('messages', {
           messages: [
@@ -5736,7 +5689,6 @@ describe('FastSessionTranscript', () => {
       });
       await waitFor(() => expect(replyMutate).toHaveBeenCalledTimes(2));
 
-      // The first reply starts streaming only now, after the second request.
       act(() => {
         FakeEventSource.instances[0]!.emit(
           'chunk',
@@ -5822,7 +5774,6 @@ describe('FastSessionTranscript', () => {
     });
 
     it('sets the spoken cutoff from server timestamps, not the browser clock', async () => {
-      // Browser clock far ahead of the server-assigned message timestamps.
       vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
       voiceStatusQuery.mockResolvedValue({ enabled: true });
       const transcript = () => (
@@ -5846,8 +5797,6 @@ describe('FastSessionTranscript', () => {
       fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', charCode: 13 });
       await waitFor(() => expect(replyMutate).toHaveBeenCalled());
 
-      // Start voice while the browser-timestamped optimistic row is waiting
-      // for its persisted SSE echo.
       fireEvent.click(
         await screen.findByRole('button', { name: /^voice conversation$/i }),
       );
@@ -5962,7 +5911,6 @@ describe('FastSessionTranscript', () => {
       await waitFor(() =>
         expect(liveVoiceState.start).toHaveBeenCalledTimes(1),
       );
-      // The flag is one-shot: a reload must not restart the conversation.
       expect(window.location.search).toBe('');
 
       liveVoiceState.active = true;

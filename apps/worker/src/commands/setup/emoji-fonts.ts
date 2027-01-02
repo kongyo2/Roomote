@@ -78,11 +78,6 @@ async function hasRequiredBrowserFontPackages(): Promise<boolean> {
   }
 }
 
-/**
- * Ensures the browser font packages needed for emoji rendering exist.
- * Idempotent — skips when the required distro packages are already present.
- * Non-fatal — font install failures never block setup.
- */
 export async function installEmojiFont(logger: StartupLogger): Promise<void> {
   if (await hasRequiredBrowserFontPackages()) {
     return;

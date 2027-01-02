@@ -43,8 +43,6 @@ export function BottomSheetTabs({ onExpandedChange }: BottomSheetTabsProps) {
   }, []);
 
   const onCloseClick = (event: MouseEvent<HTMLButtonElement>) => {
-    // The button is disabled once the sheet is closed and would drop the
-    // keyboard focus. A click from the keyboard has no click count.
     if (event.detail === 0) {
       const openTabRef =
         activeTab === 'recent' ? recentTabRef : pullRequestsTabRef;

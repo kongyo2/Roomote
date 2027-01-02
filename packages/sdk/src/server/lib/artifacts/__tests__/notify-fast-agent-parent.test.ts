@@ -330,8 +330,6 @@ it('publishes standalone artifacts without creating parent events', async () => 
 });
 
 it('avoids a second creation after parent unavailability in the actual worker/API publication flow', async () => {
-  // Load the actual runtime callers without pulling another app into this
-  // package's TypeScript build root. Vitest still transforms their source.
   const workerClientPath = new URL(
     '../../../../../../../apps/worker/src/mcp/roomote-mcp-server/api-client.ts',
     import.meta.url,

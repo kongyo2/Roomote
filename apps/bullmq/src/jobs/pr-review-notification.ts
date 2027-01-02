@@ -141,13 +141,6 @@ async function getNotificationActivity(
   return { active: isLiveTaskTurn(run), source: 'task' };
 }
 
-/**
- * The task's link for the pull request this notification is about. The same
- * task, provider, repository, and number can name pull requests on different
- * source-control hosts, so the request's repository id or host picks the
- * instance; a legacy link that recorded neither is the only fallback, and an
- * ambiguous set yields no link rather than an arbitrary one.
- */
 async function findTaskPullRequestForNotification(
   data: PrReviewNotificationRequest,
 ) {
@@ -225,7 +218,6 @@ function logPrReviewNotificationTriage(input: {
 }
 
 type PrReviewNotificationAction = {
-  /** Summary text in the route provider's link syntax, without the question. */
   summaryText: string;
   followUpPrompt: string;
   repository: string;
@@ -255,10 +247,6 @@ function isButtonRoute(
 function getFastParentButtonRoute(
   run: Pick<typeof taskRuns.$inferSelect, 'payload' | 'payloadKind'>,
 ): ButtonPrReviewNotificationRoute | null {
-  // An automatic review carries a Fast parent for session visibility only;
-  // its PR notifications must not route buttons into the parent thread. A
-  // review the session requested is that session's carrier for the outcome,
-  // so it keeps the buttons.
   if (isPrReviewRun(run) && !isSessionRequestedReviewRun(run)) {
     return null;
   }
@@ -284,8 +272,6 @@ function getFastParentButtonRoute(
     };
   }
 
-  // Teams can receive the Fast parent event itself, but the PR action-button
-  // renderer does not yet have provider-native callbacks there.
   if (
     conversation.surface !== 'discord' &&
     conversation.surface !== 'telegram'
@@ -324,13 +310,6 @@ function getPersistedButtonRoute(
   };
 }
 
-/**
- * A lost publish fence means another actor moved the delivery out of
- * `prompt_posting`. Only flip the transcript card to dismissed when the
- * delivery really was superseded; an expired lease re-claimed by another
- * worker leaves the same delivery id live, and that worker's card must stay
- * actionable.
- */
 async function dismissWebOfferIfSuperseded(
   deliveryId: string,
   dismiss: () => Promise<void>,
@@ -352,13 +331,10 @@ async function postPrReviewNotification({
   taskId: string;
   route: PrReviewNotificationRoute;
   text: string;
-  /** When set (button-capable routes only), post the action buttons. */
   action?: PrReviewNotificationAction;
   canonicalDeliveryId?: string;
   canonicalLeaseToken?: string;
 }): Promise<string | null> {
-  // Stored before posting: an orphaned record just expires, while a posted
-  // message without a record would leave dead buttons.
   const nonce = action ? (canonicalDeliveryId ?? randomUUID()) : null;
   const pendingAction =
     action && nonce && isButtonRouteProvider(route.provider)
@@ -505,12 +481,6 @@ async function postPrReviewNotification({
   return posted?.messageId ?? null;
 }
 
-/**
- * Posts an informational message about new PR review feedback into the owning
- * task's originating conversation once that conversation is idle. Fast tasks
- * use their parent Session's responding lease; direct tasks use task activity.
- * This never starts an agent turn or changes any code on its own.
- */
 export const prReviewNotificationJob = async (
   job: PrReviewNotificationJob,
 ): Promise<void> => {
@@ -712,10 +682,6 @@ export const prReviewNotificationJob = async (
       return;
     }
 
-    // The task can be resumed by a review action while remote reads and model
-    // triage are in flight. Recheck before posting so a bulk-fix run gets the
-    // chance to resolve its included threads; the next delivery attempt then
-    // filters those handled comments against live provider state.
     const [latestBeforeDelivery, latestPrLinkBeforeDelivery] =
       await Promise.all([
         db.query.taskRuns.findFirst({
@@ -778,11 +744,6 @@ export const prReviewNotificationJob = async (
       return;
     }
 
-    // Preparing the notification may perform remote reads or model work. A
-    // Roomote summary can supersede an inline fallback during that interval,
-    // or the lease can expire. Atomically renew the still-current claim at the
-    // external side-effect boundary so a replacement worker cannot reclaim it
-    // while this worker posts.
     if (!(await renewPrReviewNotificationRequestLease(data))) {
       logPrReviewJobEvent('info', 'source_control_review_dispatch', {
         ...operationalFields,
@@ -883,11 +844,6 @@ export const prReviewNotificationJob = async (
     const autoHandleUserId =
       autoHandleRoute || canAutoHandleWeb ? autoHandlePreference?.userId : null;
 
-    // Auto-dispatch resumes or launches work on the pull request, so it is
-    // held to the provider's live state rather than the persisted link. The
-    // link is webhook-maintained and can miss a merge; a delivery that
-    // waited long enough for that to happen would otherwise reopen a merged
-    // pull request days later (a week-old CI failure did exactly that).
     if (followUp && autoHandlePreference && autoHandleUserId) {
       const provider = data.sourceControlProvider ?? 'github';
       const liveState = await readLivePullRequestStateForNotification({
@@ -900,9 +856,6 @@ export const prReviewNotificationJob = async (
         console.log(
           `[PrReviewNotification] PR ${data.repository}#${data.prNumber} is ${liveState} on the provider while the task link says ${deliveryPrLink?.status ?? 'unknown'}; suppressing stale review feedback instead of auto-dispatching`,
         );
-        // Correct only the link row this notification resolved. The same
-        // task/provider/repository/number can name pull requests on
-        // different hosts, and those links must keep their own status.
         if (deliveryPrLink) {
           await db
             .update(taskPullRequests)
@@ -919,9 +872,6 @@ export const prReviewNotificationJob = async (
       }
     }
 
-    // Fast-parent delivery can fail and release this notification for retry.
-    // Complete it before auto-dispatch so a retry cannot enqueue the same
-    // resolve prompt twice.
     let webReviewActionDeliveryId: string | null = null;
     if (
       followUp &&
@@ -1188,9 +1138,6 @@ ${delivery.text}`;
       return;
     }
 
-    // Once retries are exhausted, continue into the normal offer path even
-    // though the Fast parent already received the deduplicated summary.
-
     if (autoHandledText && delivery.route) {
       const messageTs = await postPrReviewNotification({
         taskId: data.taskId,
@@ -1209,8 +1156,6 @@ ${delivery.text}`;
       return;
     }
 
-    // Chat delivery is optional (web-only tasks have no route). Task history is
-    // always recorded so the web task view shows the self-review summary.
     let messageTs: string | null = null;
     let taskReviewActionDeliveryId: string | null = null;
     if (delivery.route) {
@@ -1427,8 +1372,6 @@ ${delivery.text}`;
         (job.attemptsMade ?? 0) + 1 < Math.max(job.opts?.attempts ?? 1, 1),
     });
 
-    // BullMQ retries carry the same token. Releasing it here makes that retry
-    // look superseded and forces preparation to wait for the scheduled drain.
     if (
       !preparationCompleted &&
       data.ownershipVersion === 'canonical' &&
@@ -1438,7 +1381,6 @@ ${delivery.text}`;
       throw error;
     }
 
-    // Exhausted retries and failures after preparation need a fresh durable claim.
     try {
       await requeuePendingPrReviewActivity({ target, events });
     } catch {

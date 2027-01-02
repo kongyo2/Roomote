@@ -34,14 +34,6 @@ const DELIVERY_INFRASTRUCTURE_STATUSES = new Set([
   401, 403, 404, 405, 408, 425, 429,
 ]);
 
-/**
- * These failures describe the delivery path rather than one bad event. Keep
- * every stream entry and restart the worker so a secret rotation, deploy,
- * rate limit, timeout, or API outage cannot drain valid events into the DLQ.
- * Every 5xx counts: an unhandled exception or dependency blip surfaces as a
- * bare 500, and quarantining on it would silently discard valid traffic for
- * the whole incident.
- */
 function isDeliveryInfrastructureError(error: unknown): boolean {
   if (!(error instanceof DiscordApiForwardingError)) return true;
   return (
@@ -157,17 +149,12 @@ export async function runSupervisedDeliveryLoop(
   while (!params.signal.aborted) {
     const startedAt = Date.now();
     try {
-      // This flag represents a running delivery worker, not simply the
-      // presence of an API secret. Any unexpected exit clears it first.
       await params.status.update({ forwardingReady: true });
       await runLoop(params);
       if (params.signal.aborted) break;
       throw new Error('Discord delivery loop exited unexpectedly');
     } catch (error) {
       if (params.signal.aborted) break;
-      // A long healthy run means this failure is a fresh incident, not part
-      // of the previous one — start the backoff over instead of ratcheting
-      // toward the lifetime maximum.
       if (Date.now() - startedAt > restartMaxBackoffMs * 2) {
         restartDelayMs = params.pollMs;
       }

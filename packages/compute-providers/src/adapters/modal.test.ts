@@ -44,8 +44,6 @@ vi.mock('modal', () => {
     public readonly images = {
       fromRegistry: imageFromRegistryMock,
       fromAwsEcr: imageFromAwsEcrMock,
-      // Snapshot resume loads images through the constructed client (auth
-      // travels with it), not the static Image.fromId.
       fromId: imageFromIdMock,
     };
 
@@ -556,9 +554,6 @@ describe('ModalClient', () => {
       },
     });
 
-    // Modal images are addressable only by id, so a crash between the
-    // snapshot and the caller's write would strand a good snapshot forever.
-    // The persist hook has to land first.
     expect(order).toEqual(['persist:im-abc123', 'terminate']);
     expect(result).toEqual({ snapshotId: 'im-abc123' });
     expect(terminateMock).toHaveBeenCalled();
@@ -1098,10 +1093,6 @@ describe('ModalClient', () => {
     expect(installBrowserAgentScript).toContain(
       'AGENT_BROWSER_FORWARD_ARGS=()',
     );
-    // The wrapper always runs headless. A per-invocation headed opt-in
-    // existed briefly for GPU-backed canvases but wedged the agent-browser
-    // daemon on long sessions, so it was removed; assert its absence so it
-    // cannot return without this contract being revisited.
     expect(installBrowserAgentScript).toContain(
       'export AGENT_BROWSER_HEADED=false',
     );
@@ -1171,8 +1162,6 @@ describe('ModalClient', () => {
       'utf8',
     );
 
-    // Keyed off the skill's own pinned package.json so the baked node_modules
-    // cannot drift from what the render project expects.
     expect(dockerfile).toContain(
       'COPY packages/cloud-agents/src/server/workflows/skills/standard/feature-demo/render/package.json /opt/feature-demo/render/package.json',
     );

@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/types test src/__tests__/command-schema.test.ts
-
 import YAML from 'yaml';
 
 import {
@@ -242,7 +240,6 @@ commands:
 
   describe('YAML block scalar commands in repository config', () => {
     it('should accept repository config with multi-line commands', () => {
-      // This is the exact format from the user's question.
       const yamlInput = `
 repository: myorg/backend
 commands:

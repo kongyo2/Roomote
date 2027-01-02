@@ -33,32 +33,18 @@ const RECENT_TOOL_RESULT_ARGUMENTS_LENGTH = 2_000;
 const READ_CONTENT_RESULT_LIMIT = 40;
 const READ_CONTENT_RESULT_OUTPUT_LENGTH = 20_000;
 const DELEGATION_PROMPT_LENGTH = 6_000;
-/** Roomote's own tools, as a task's agent names their server. */
 const ROOMOTE_SERVER_NAME = 'roomote';
 
-/**
- * What Auto is shown about a task's tool call, matching what it is shown
- * about a call made by the session's own agent.
- */
 export type TaskIntegrationToolAutoContext = {
-  /** The latest thing a person asked for in the session or the task. */
   userRequest?: string;
-  /** What people asked for in the session and the task, oldest first. */
   recentUserMessages: string[];
-  /** What the agent said before the latest request, such as a plan. */
   agentMessageRepliedTo?: string;
-  /** Results of integration tools the task's agent ran, oldest first. */
   recentToolResults: Array<{
     tool: string;
     arguments?: unknown;
     output: string;
   }>;
-  /** What the task's agent read since a person last sent it a prompt. */
   readContent?: string;
-  /**
-   * The one person who wrote every request in `recentUserMessages`, when
-   * that is known: "me" in those requests is then this person.
-   */
   requestsWrittenBy?: string;
 };
 
@@ -67,7 +53,6 @@ type Request = {
   text: string;
   from: 'session' | 'task' | 'launch';
   eventId?: string;
-  /** Who launched the task, for its launch prompt. */
   userId?: string;
 };
 
@@ -80,11 +65,6 @@ function textOf(
   ).trim();
 }
 
-/**
- * The same rows the session's own agent is judged against: prompts a person
- * sent to the session, stamped by the server. Platform events, reactions, and
- * hidden rows are not requests.
- */
 async function listSessionHumanPrompts(
   conversationId: string,
 ): Promise<Request[]> {
@@ -115,13 +95,6 @@ async function listSessionHumanPrompts(
   });
 }
 
-/**
- * Prompts a person sent to the task itself: shown in its transcript and
- * carrying the sender. The task's wrapped first prompt and the prompts the
- * platform or the harness sends (setup, recovery, reminders) are hidden or
- * have no sender, so they never count as a request. These rows are recorded
- * by the task's own worker, unlike the session's.
- */
 async function listTaskHumanPrompts(taskId: string): Promise<Request[]> {
   const rows = await db
     .select({
@@ -148,7 +121,6 @@ async function listTaskHumanPrompts(taskId: string): Promise<Request[]> {
   });
 }
 
-/** The session agent's visible replies in a window, oldest first. */
 async function findSessionReplies(input: {
   conversationId: string;
   afterTs: number;
@@ -168,7 +140,6 @@ async function findSessionReplies(input: {
         ),
         eq(fastAgentMessages.role, 'assistant'),
         sql`coalesce(${fastAgentMessages.metadata}->>'visibleInTranscript', 'true') <> 'false'`,
-        // Retry and model switch notices are not something the agent said.
         sql`coalesce(${fastAgentMessages.metadata}->>'inferenceRetryNotice', 'false') <> 'true'`,
         sql`not (${fastAgentMessages.payload} ? ${MODEL_FALLBACK_NOTICE_PAYLOAD_KEY})`,
       ),
@@ -183,7 +154,6 @@ async function findSessionReplies(input: {
   return text || undefined;
 }
 
-/** The task agent's visible replies in a window, oldest first. */
 async function findTaskReplies(input: {
   taskId: string;
   afterTs: number;
@@ -203,8 +173,6 @@ async function findTaskReplies(input: {
         lt(taskMessages.ts, input.beforeTs),
         eq(taskMessages.eventType, ACP_ENVELOPE_EVENT_TYPES.AssistantMessage),
         sql`coalesce(${taskMessages.metadata}->>'visibleInTranscript', 'true') <> 'false'`,
-        // Retry, provider-error, failed subagent and model switch notices are
-        // not something the agent said.
         sql`not (${payload} ? ${PROVIDER_RETRY_NOTICE_PAYLOAD_KEY})`,
         sql`not (${payload} ? ${TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY})`,
         sql`not (${payload} ? ${SUBAGENT_MODELS_FAILED_PAYLOAD_KEY})`,
@@ -221,13 +189,6 @@ async function findTaskReplies(input: {
   return text || undefined;
 }
 
-/**
- * Results of the integration tools the task's agent ran most recently,
- * oldest first. Auto reads them to tell what an identifier in a paused call
- * refers to. Unfinished calls and Roomote's own tools are skipped, each
- * output is cut to its head in the query, and oversized arguments are left
- * out, so one call never loads more than a bounded amount of text.
- */
 async function findRecentTaskToolResults(
   taskId: string,
 ): Promise<TaskIntegrationToolAutoContext['recentToolResults']> {
@@ -273,14 +234,6 @@ async function findRecentTaskToolResults(
   });
 }
 
-/**
- * What the task's agent read since a person last sent the task a prompt: the
- * output of every tool it finished, of any kind, oldest first and bounded to
- * the most recent ones. Auto reads it to tell whether a call carries out an
- * instruction planted in that content. Prompts the platform or the harness
- * sends (recovery, reminders) do not start a new window: what the agent read
- * before one can still be what steers the call after it.
- */
 async function findTaskReadContent(
   taskId: string,
   sinceTs: number,
@@ -311,10 +264,6 @@ async function findTaskReadContent(
   return text || undefined;
 }
 
-/**
- * Whether the session's own agent launched this task. A task reads its
- * session's other tasks the way the session's agent does.
- */
 export async function isSessionDelegatedTask(
   sessionId: string,
   taskId: string,
@@ -333,20 +282,6 @@ export async function isSessionDelegatedTask(
   return association !== undefined;
 }
 
-/**
- * Build the context Auto judges a task's tool call against, from what the
- * server holds about the task and its session.
- *
- * Requests come from three places, merged by time: prompts people sent to
- * the session, prompts people sent to the task, and the prompt the task was
- * launched with when a person or an automation launched it. A task the
- * session's agent launched was given its instructions by that agent, so they
- * are not a request: they are shown as something the agent did, and the call
- * is judged against what people asked the session for.
- *
- * The session's rows are written by the server. The task's rows (prompts sent
- * to it, its replies, its tool results) are recorded by the task's worker.
- */
 export async function resolveTaskIntegrationToolAutoContext(input: {
   taskId: string;
   sessionId: string;
@@ -378,7 +313,6 @@ export async function resolveTaskIntegrationToolAutoContext(input: {
     listTaskHumanPrompts(input.taskId),
     findRecentTaskToolResults(input.taskId),
   ]);
-  // Newest first: everything the task read since a person last prompted it.
   const readContent = await findTaskReadContent(
     input.taskId,
     taskPrompts[0]?.ts ?? 0,
@@ -402,7 +336,6 @@ export async function resolveTaskIntegrationToolAutoContext(input: {
 
   let agentMessageRepliedTo: string | undefined;
   if (latest?.from === 'session' && conversationId) {
-    // Newest first: the one before the latest is the previous request.
     const previous = sessionPrompts.find(
       (prompt) => prompt.eventId !== latest.eventId && prompt.ts < latest.ts,
     );
@@ -420,9 +353,6 @@ export async function resolveTaskIntegrationToolAutoContext(input: {
     });
   }
 
-  // Senders are checked over every prompt of the session and of the task,
-  // not only the recent ones shown: somebody else's earlier prompt still
-  // makes "me" ambiguous after it has left the history.
   const [sessionSenders, taskSenders] = await Promise.all([
     conversationId && sessionPrompts.length > 0
       ? findSessionPromptSenders(conversationId)

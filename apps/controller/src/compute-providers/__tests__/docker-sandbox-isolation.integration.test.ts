@@ -179,14 +179,10 @@ describe.runIf(runIntegrationTests)('Docker task network isolation', () => {
     expect(routes).toContain('blackhole 192.168.0.0/16');
     const defaultGateway = routes.match(/default via ([\d.]+)/)?.[1];
     expect(defaultGateway).toBeTruthy();
-    // Gateway must not be a blackhole host route (that breaks public egress).
     expect(routes).not.toContain(`blackhole ${defaultGateway}`);
     await expect(
       docker(['exec', sourceContainer, 'ip', 'route', 'get', '1.1.1.1']),
     ).resolves.toContain('via');
-    // The worker container drops NET_ADMIN/NET_RAW and the test image has no
-    // iptables binary, so the rule check needs a helper container sharing the
-    // worker's network namespace, mirroring how the policy is applied.
     await expect(
       docker([
         'run',
@@ -212,8 +208,6 @@ describe.runIf(runIntegrationTests)('Docker task network isolation', () => {
         ].join(' && '),
       ]),
     ).resolves.toBe('');
-    // Real public egress, not just a route lookup: `ip route get` never sends
-    // a packet, and issue #558 was a hang with a healthy-looking route table.
     await expect(
       docker([
         'exec',
@@ -226,8 +220,6 @@ describe.runIf(runIntegrationTests)('Docker task network isolation', () => {
         '443',
       ]),
     ).resolves.toBe('');
-    // Public next-hop still works; destination traffic to the bridge gateway
-    // IP itself is blocked (short timeout so a hang fails the test).
     await expect(
       docker(
         [
@@ -244,10 +236,6 @@ describe.runIf(runIntegrationTests)('Docker task network isolation', () => {
       docker(['exec', sourceContainer, 'nc', '-z', '-w', '1', 'api', '7777']),
     ).resolves.toBe('');
 
-    // Controller upgrade path: a netns provisioned by an older controller
-    // still carries the gateway blackhole route. Re-applying the policy (as
-    // the standby-restore path does) must remove it so egress heals without
-    // recreating the container.
     await docker([
       'run',
       '--rm',
@@ -288,8 +276,6 @@ describe.runIf(runIntegrationTests)('Docker task network isolation', () => {
       ]),
     ).resolves.toBe('');
 
-    // Compose and Coolify replace control-plane containers during deploys.
-    // Reconciliation must attach the replacement to every live task network.
     await docker(['rm', '-f', trustedContainers[0]!]);
     await docker([
       'run',
@@ -362,9 +348,6 @@ describe.runIf(runIntegrationTests)('Docker task network isolation', () => {
       ).rejects.toThrow();
     }
 
-    // Simulate a controller crash during provisioning: the task networks and
-    // sleep-only containers survive, then the restarted controller's reaper
-    // observes that no worker process began within the provisioning window.
     await cleanupStaleDockerSandboxes({
       nowMs: Date.now() + 16 * 60 * 1_000,
     });

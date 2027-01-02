@@ -8,11 +8,6 @@ interface AcpTaskCancelledMessageProps {
   msg: AcpUiMessage;
 }
 
-/**
- * Centered divider marking the point where a user explicitly stopped the
- * task. Renders from the persisted `task_cancelled` envelope, so it appears
- * identically in the live view and reloaded history.
- */
 export function AcpTaskCancelledMessage({ msg }: AcpTaskCancelledMessageProps) {
   const payload = parseAcpTaskCancelledPayload(
     (msg.data as Record<string, unknown>) ?? null,

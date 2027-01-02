@@ -298,7 +298,6 @@ describe('durable PR review events', () => {
       for (const input of inputs) {
         await persistPrReviewEvent({
           ...eventInput(repository, 55, input.key),
-          // A future due time must not extend association eligibility.
           dueAt: new Date(now.getTime() + 15 * 60 * 1000),
           observedAt: input.observedAt,
         });

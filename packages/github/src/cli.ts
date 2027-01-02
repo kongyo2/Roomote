@@ -369,8 +369,6 @@ export async function fetchReviewComments({
     { env },
   );
 
-  // isValidReviewComment classifies the deployment's own bot login from the
-  // cached configured slug.
   await resolveConfiguredGitHubAppSlug();
 
   try {
@@ -425,8 +423,6 @@ export async function fetchIssueComments({
       { env },
     );
 
-    // isValidIssueComment classifies the deployment's own bot login from the
-    // cached configured slug.
     await resolveConfiguredGitHubAppSlug();
 
     return z
@@ -535,7 +531,6 @@ export async function fetchTriggeringComment({
       // This is expected if the comment is not a review comment.
     }
 
-    // If it's a review comment with a parent, fetch the parent.
     if (triggeringReviewComment?.in_reply_to_id) {
       try {
         triggeringReviewCommentParent = await fetchReviewComment({
@@ -548,7 +543,6 @@ export async function fetchTriggeringComment({
       }
     }
 
-    // If not a review comment, try issue comment.
     if (!triggeringReviewComment) {
       try {
         triggeringIssueComment = await fetchIssueComment(params);

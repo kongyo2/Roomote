@@ -13,10 +13,6 @@ type RetryFailedTaskStartResult =
   | { success: true; runId: number; taskId: string }
   | { success: false; error: string };
 
-/**
- * Re-enqueues a failed first-start run on the same task so the user can retry
- * after fixing provider capacity (for example Modal spend limits).
- */
 export async function retryFailedTaskStartCommand(
   auth: UserAuthSuccess,
   input: { taskId: string; runId?: number },

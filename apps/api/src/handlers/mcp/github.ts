@@ -70,13 +70,6 @@ const unsupportedGistToolNames = [
 
 const ownerName = repositoryArgs.shape.owner;
 
-/**
- * What a call is about, when its arguments say so: `owner`/`repo`, or an
- * unnegated, unquoted `repo:owner/name`, `org:name` or `user:name` search
- * qualifier. It only steers which installation's credential to use; GitHub
- * enforces what that credential can see, so a read is never refused for
- * lacking one.
- */
 function getTargetHint(
   args: unknown,
 ): { owner: string; repo?: string } | undefined {
@@ -88,9 +81,6 @@ function getTargetHint(
   });
   if (direct.success) return direct.data;
   if (typeof record.query === 'string') {
-    // Whole tokens only, so a quoted or parenthesized qualifier never
-    // matches, and a token negated with `-` or a preceding NOT is skipped:
-    // excluding a repository must not route the search to its installation.
     const tokens = record.query.split(/\s+/).filter(Boolean);
     const positive = tokens.filter(
       (token, index) =>
@@ -115,12 +105,7 @@ function getTargetHint(
   return owner.success ? { owner: owner.data } : undefined;
 }
 
-/** GitHub caps `repository_ids` on an installation token request. */
 const MAX_TOKEN_REPOSITORY_IDS = 500;
-/**
- * Fast turns make many GitHub calls in a row; one token per installation,
- * reused for a few minutes, keeps the MCP session on a single identity.
- */
 const INSTALLATION_TOKEN_MAX_AGE_MS = 10 * 60_000;
 
 type ConnectedInstallation = {
@@ -162,13 +147,6 @@ async function listConnectedInstallations(
   return [...byInstallation.values()];
 }
 
-/**
- * The same shape of credential a coding task gets: one installation token
- * covering every repository connected on that installation. The installation
- * is the one that owns the target when the call names a connected
- * repository, otherwise the first by a stable order. Picking is separate
- * from minting so a refused write never costs a token.
- */
 async function pickInstallation(target?: { owner: string; repo?: string }) {
   const appCredentials = await resolveRuntimeGitHubAppCredentials();
   const installations = await listConnectedInstallations(appCredentials);
@@ -183,8 +161,6 @@ async function pickInstallation(target?: { owner: string; repo?: string }) {
         ),
       )
     : undefined;
-  // An owner alone (an `org:` search) still names an installation: the one
-  // with a connected repository under that owner.
   const sameOwner =
     !owning && ownerPrefix
       ? installations.find((entry) =>
@@ -213,9 +189,6 @@ async function pickInstallation(target?: { owner: string; repo?: string }) {
 function mintInstallationToken(
   picked: Awaited<ReturnType<typeof pickInstallation>>,
 ): Promise<string> {
-  // Always scoped. An unscoped installation token would also read private
-  // repositories the App is installed on but the deployment never connected.
-  // Past GitHub's id limit the target goes first so its call still works.
   const targetId = picked.connectedTarget?.githubRepoId;
   const repositoryIds = [
     ...(typeof targetId === 'number' ? [targetId] : []),
@@ -262,9 +235,6 @@ export function createGithubMcp(options?: {
     upstream: Env.GITHUB_MCP_SERVER_URL ?? DEFAULT_GITHUB_MCP_URL,
     allowAuthTokens: options?.allowAuthTokens,
     allowedToolNames,
-    // GitHub answers each request on its own. With no session, repository
-    // calls can select the installation that owns their target without a
-    // prior request binding the upstream connection to another credential.
     statelessUpstream: true,
     transformRequest: normalizeNativeGitHubPrProvenance,
     resolveCredentials: async (auth, _params, request) => {
@@ -305,8 +275,6 @@ export function createGithubMcp(options?: {
           );
       }
       const isMember = auth.tokenType === 'auth';
-      // A coding task writes through its own checkout and `gh`. Refused
-      // before any token is minted.
       if (!isMember && name && writeToolNames.includes(name))
         throw new McpProxyError(
           403,
@@ -314,8 +282,6 @@ export function createGithubMcp(options?: {
         );
       const target = getTargetHint(toolArguments);
       const picked = await pickInstallation(target);
-      // A call that is not about a connected repository can reach anything
-      // public, an unscoped search included; bound what it may pull in.
       const responseBounds =
         isCall && !picked.connectedTarget
           ? { maxResponseBodyBytes: 2 * 1024 * 1024, timeoutMs: 15_000 }
@@ -323,10 +289,6 @@ export function createGithubMcp(options?: {
       const authHeader = await mintInstallationToken(picked);
 
       if (isMember) {
-        // A signed-in member gets what a coding task gets through `gh`: any
-        // GitHub tool, under a token that reaches only the repositories the
-        // deployment connected. GitHub and the App's permissions are the
-        // boundary. The Session transcript already records every call.
         return {
           authHeader,
           ...responseBounds,
@@ -336,8 +298,6 @@ export function createGithubMcp(options?: {
         };
       }
 
-      // A coding task writes through its own checkout and `gh`; this path is
-      // read-only.
       return {
         authHeader,
         ...responseBounds,
@@ -347,9 +307,6 @@ export function createGithubMcp(options?: {
     },
   });
 
-  // GitHub's own MCP server has no auto-merge tool, so this endpoint answers
-  // enable_pull_request_auto_merge in-process under the same member-only
-  // write boundary as the proxied write tools, and lists it for members only.
   const app = new Hono<{ Variables: Variables }>();
   app.use('*', async (c, next) => {
     if (c.req.method !== 'POST') {
@@ -388,8 +345,6 @@ async function handleEnablePullRequestAutoMerge(
       requestId,
     );
   }
-  // Writes on this endpoint require explicit human intent: a signed-in
-  // member's user-scoped auth token, never a coding task's run token.
   if (!isUserToken(rawAuth)) {
     return jsonRpcErrorResponse(
       403,
@@ -469,8 +424,6 @@ async function appendAutoMergeToolDefinition(
   response: Response,
   auth: Variables['authContext'],
 ): Promise<Response> {
-  // Run tokens never see write tools; the tool is also absent upstream, so
-  // there is nothing to hide for them here.
   if (!auth || !isUserToken(auth)) {
     return response;
   }

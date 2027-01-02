@@ -642,8 +642,6 @@ describe('slack thread lookup MCP endpoint', () => {
   });
 
   it('allows bot-context explicit channel lookup only in public channels', async () => {
-    // A run with no acting user is a deployment-principal run; its run token
-    // carries a null user.
     const deploymentToken: RunTokenContext = {
       runId: 42,
       userId: null,

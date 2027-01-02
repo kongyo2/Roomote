@@ -47,13 +47,6 @@ function assertAdmin(auth: UserAuthSuccess) {
 
 const NOT_FOUND_MESSAGE = 'Custom MCP server not found.';
 
-/**
- * Load a server the caller may manage, from either table. Mirrors integration
- * keys: a personal server belongs to its owner alone; a deployment server is
- * managed by administrators and by the member who added it. Everyone else
- * gets the same "not found" as a server that does not exist, so a personal
- * server's existence never leaks.
- */
 async function loadManageableServer(
   auth: UserAuthSuccess,
   id: string,
@@ -83,11 +76,6 @@ export function getCustomMcpAvailabilityCommand() {
   return { enabled: !isCustomMcpDisabled(Env.R_CUSTOM_MCP_DISABLED) };
 }
 
-/**
- * Browser-facing row shape. Secret material is omitted by construction:
- * header and stdio-env *names* round-trip so edit dialogs can render rows,
- * but values never leave the server.
- */
 export interface CustomMcpServerListEntry {
   id: string;
   name: string;
@@ -103,19 +91,12 @@ export interface CustomMcpServerListEntry {
   oauthResourceIndicatorDisabled: boolean;
   authStatus: 'pending' | 'authenticated' | 'error' | null;
   enabled: boolean;
-  /** `owner`: private to the viewer. `deployment`: shared with every member. */
   visibility: CustomMcpServerVisibility;
-  /** Whether the viewer may edit, connect, or remove it. */
   canManage: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
 
-/**
- * `deployment` lists the servers every member shares; any member may read
- * them (names and URLs are not secret), and `canManage` says who may change
- * each one. `personal` lists only the caller's own private servers.
- */
 export async function listCustomMcpServersCommand(
   auth: UserAuthSuccess,
   input: { scope?: CustomMcpServerVisibility } = {},
@@ -176,12 +157,6 @@ export async function listCustomMcpServersCommand(
   }));
 }
 
-/**
- * Encrypt each secret value individually so names stay readable for the list
- * endpoint while values are protected at rest. An empty-string value on an
- * update means "keep the stored value" (the browser never has the original to
- * echo back); on create it is rejected upstream by the caller.
- */
 function encryptSecretValues(
   next: Record<string, string> | undefined,
   existing: Record<string, string> | null | undefined,
@@ -264,12 +239,6 @@ function stdioColumns(
   };
 }
 
-/**
- * Any member may add a remote server, shared (`deployment`, the default) or
- * private (`owner`), the way they add integration keys. Local (stdio)
- * servers run a command inside every task sandbox, so those stay with
- * administrators and are never personal.
- */
 export async function createCustomMcpServerCommand(
   auth: UserAuthSuccess,
   input: CustomMcpServerInput & { visibility?: CustomMcpServerVisibility },
@@ -356,8 +325,6 @@ export async function updateCustomMcpServerCommand(
     throw new Error('Personal MCP servers must be remote.');
   }
 
-  // A member may edit the remote server they added; only an administrator
-  // may turn a server into, or edit, a local (stdio) one.
   if (input.server.transport === 'stdio' || manageable.isStdio) {
     assertAdmin(auth);
   }
@@ -376,10 +343,6 @@ export async function updateCustomMcpServerCommand(
           stdioEnv: manageable.stdio?.env ?? null,
         });
 
-  // Editing the URL or auth mode of a connected server re-targets the stored
-  // credentials: without this reset, the proxy would inject the old server's
-  // Bearer token into the new URL on the next task — a one-field
-  // credential-exfiltration primitive. Force a reconnect instead.
   const credentialTargetChanged =
     columns.url !== manageable.url || columns.authType !== manageable.authType;
 
@@ -511,13 +474,6 @@ async function callCustomMcpServer(input: {
   };
 }
 
-/**
- * Best-effort `notifications/initialized` between `initialize` and
- * `tools/list`: the MCP lifecycle requires it, and strict servers refuse
- * requests until the client confirms initialization, while lenient ones
- * simply ignore it. Failures are non-fatal; if the server truly required the
- * notification, the following `tools/list` fails loudly on its own.
- */
 async function sendCustomMcpInitializedNotification(input: {
   url: string;
   headers: Record<string, string>;
@@ -545,11 +501,6 @@ async function sendCustomMcpInitializedNotification(input: {
   }
 }
 
-/**
- * List the tools a custom remote server exposes, flagged with the stored
- * deny-list state. The fetch runs control-plane-side through the SSRF guard
- * with the server's real credentials (which never reach the browser).
- */
 export async function listCustomMcpServerToolsCommand(
   auth: UserAuthSuccess,
   input: { id: string },
@@ -588,8 +539,6 @@ export async function listCustomMcpServerToolsCommand(
     headers['authorization'] = `Bearer ${accessToken}`;
   }
 
-  // Streamable-http servers may require an initialized session before
-  // answering tools/list; try the session-less call first and fall back.
   let toolsPayload: unknown;
 
   try {
@@ -688,11 +637,6 @@ export async function listCustomMcpServerToolsCommand(
   };
 }
 
-/**
- * Mint (or reset) the pending OAuth connection that belongs to a custom
- * server (the owner's own row for a personal server) and return the initiate
- * URL, mirroring connectMcpCommand.
- */
 export async function connectCustomMcpServerCommand(
   auth: UserAuthSuccess,
   input: { id: string; redirectTo?: string },
@@ -715,13 +659,11 @@ export async function connectCustomMcpServerCommand(
     resetClient: true,
   });
 
-  // Relative path so the browser stays on its current domain.
   return input.redirectTo
     ? `/api/mcp-oauth/initiate/${connectionId}?redirectTo=${encodeURIComponent(input.redirectTo)}`
     : `/api/mcp-oauth/initiate/${connectionId}`;
 }
 
-/** Drop the stored OAuth connection (tokens) without deleting the server. */
 export async function disconnectCustomMcpServerCommand(
   auth: UserAuthSuccess,
   input: { id: string },
@@ -771,8 +713,6 @@ export async function setCustomMcpServerDisabledToolsCommand(
   assertCustomMcpEnabled();
   const server = await loadManageableServer(auth, input.id);
 
-  // Deliberately no enabled filter: adjusting the deny list on a disabled
-  // server is a natural part of preparing it for re-enablement.
   await updateCustomMcpServer(server, {
     disabledTools: input.disabledTools,
     updatedAt: new Date(),
@@ -781,14 +721,6 @@ export async function setCustomMcpServerDisabledToolsCommand(
   return { disabledTools: input.disabledTools };
 }
 
-/**
- * Share a personal server with everyone, or take a shared one private, the
- * way an integration key's visibility changes. The row moves between the two
- * tables and keeps its id, so its proxy URL and its connection survive; the
- * connection changes hands in the same transaction so tokens are never
- * reachable under the wrong scope, not even briefly. A shared server goes
- * private to the member who added it, and only a remote one can.
- */
 export async function setCustomMcpServerVisibilityCommand(
   auth: UserAuthSuccess,
   input: { id: string; visibility: CustomMcpServerVisibility },

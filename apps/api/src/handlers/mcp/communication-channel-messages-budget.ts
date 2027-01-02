@@ -3,14 +3,6 @@ import type {
   CommunicationLookupMessage,
 } from './communication-message-lookup-types';
 
-/**
- * Upper bound on the pretty-printed size of a channel messages payload.
- *
- * Agents receive tool output as indented JSON and truncate it around 50k
- * characters by keeping the head and tail, which silently drops the middle of
- * a busy channel. Bounding the payload here keeps the JSON intact and tells
- * the agent how to page for the rest.
- */
 export const CHANNEL_MESSAGES_RESULT_BUDGET_CHARS = 36_000;
 
 const MESSAGE_INDENT_CHARS = 4;
@@ -22,8 +14,6 @@ function serializedSize(value: unknown): number {
 function estimateMessageSize(message: CommunicationLookupMessage): number {
   const text = JSON.stringify(message, null, 2);
   const lineCount = text.split('\n').length;
-  // Each message line sits two levels deep inside `messages`, plus the
-  // separating comma and newline.
   return text.length + lineCount * MESSAGE_INDENT_CHARS + 2;
 }
 
@@ -35,12 +25,6 @@ export type BudgetedCommunicationChannelMessagesPayload =
     note?: string;
   };
 
-/**
- * Keep the newest messages that fit the budget. The messages arrive oldest
- * first, so the oldest are dropped first; the response names the newest
- * message that was dropped so the caller can page further back with
- * `latest` (inclusive on both providers) without repeating what it has.
- */
 export function applyChannelMessagesResultBudget(
   payload: CommunicationChannelMessagesPayload,
   budgetChars: number = CHANNEL_MESSAGES_RESULT_BUDGET_CHARS,
@@ -94,7 +78,6 @@ export function applyChannelMessagesResultBudget(
         : {}),
       note: [
         `Result truncated to the newest ${subset.length} of ${messages.length} messages. Call again with sizeContinuation and the same channel/provider. Retain historyContinuation independently; process all further continuations with their own bounds and deduplicate by ID.`,
-        // A provider read that already stopped early keeps its explanation.
         payload.note,
       ]
         .filter(Boolean)
@@ -102,8 +85,6 @@ export function applyChannelMessagesResultBudget(
     };
   };
 
-  // The estimate is conservative in the common case; confirm against the
-  // real serialization and shed messages until it fits, never below one.
   let result = build(kept);
   while (kept.length > 1 && serializedSize(result) > budgetChars) {
     kept = kept.slice(1);

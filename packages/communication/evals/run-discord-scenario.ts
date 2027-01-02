@@ -1,21 +1,4 @@
 #!/usr/bin/env tsx
-/**
- * Discord behavior eval runner: drives the mock Discord harness through a
- * scenario, captures everything Roomote posted back, and writes a
- * criterion-eval bundle for judging (see RooCodeInc/opencode-bench,
- * scripts/judge-criteria.ts).
- *
- * Prerequisites: local dev stack running (pnpm dev) with
- * DISCORD_API_BASE_URL pointing at the mock port used here, and the mock
- * Discord user mapping seeded (see
- * .agents/skills/mock-discord-testing/SKILL.md).
- *
- * Usage:
- *   pnpm --filter @roomote/communication eval:discord-scenario -- \
- *     --scenario evals/scenarios/discord-guild-mention-gating.json \
- *     --events http://localhost:13101/api/internal/discord/events \
- *     --target roomote@local-dev --episode 1 --out /tmp/discord-eval-bundles
- */
 
 import { parseArgs } from 'node:util';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -92,9 +75,6 @@ const scenario = scenarioSchema.parse(
 );
 const episode = Number.parseInt(values.episode!, 10) || 1;
 
-// Substitute run-unique tokens so episodes never collide on the Redis
-// event-id dedup: every "$M<n>" becomes a unique snowflake-like id string —
-// the same token maps to the same value within a run.
 const runBase = Math.floor(Date.now() / 10) % 100_000_000;
 const tokens = new Map<string, string>();
 let tokenSeq = 0;
@@ -180,8 +160,6 @@ try {
     console.log(`dispatched ${resolved.kind} -> HTTP ${result.status}`);
   }
 
-  // Settle: wait until the message log has been stable for settleMs (with
-  // at least one bot message), or give up at timeoutMs and judge as-is.
   let lastCount = -1;
   let stableSince = Date.now();
   let timedOut = false;

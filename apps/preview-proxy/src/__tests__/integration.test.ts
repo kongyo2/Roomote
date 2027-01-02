@@ -382,7 +382,6 @@ describe('preview-proxy integration', () => {
           '1gu10jmcguotx-editor-3skyktz75398v-preview.preview-john.ngrok.app',
         );
 
-      // Forwarding attempts to proxy to nested sandbox; unreachable target yields 502.
       expect(res.status).toBe(502);
     });
 
@@ -494,7 +493,6 @@ describe('preview-proxy integration', () => {
         .set('sec-fetch-mode', 'navigate');
 
       expect(res.status).toBe(302);
-      // Should redirect to auth endpoint, not the direct URL
       expect(res.headers.location).toContain('/api/auth/preview');
       expect(res.headers.location).not.toContain('direct-sandbox');
     });
@@ -597,7 +595,6 @@ describe('preview-proxy integration', () => {
         .set('sec-fetch-mode', 'navigate');
 
       expect(res.status).toBe(302);
-      // Should redirect to auth endpoint
       expect(res.headers.location).toContain('/api/auth/preview');
     });
 
@@ -654,7 +651,6 @@ describe('preview-proxy integration', () => {
         .set('Host', TEST_HOST)
         .set('sec-fetch-mode', 'navigate');
 
-      // Without taskId, the server returns 500 (task_run_id fallback removed)
       expect(res.status).toBe(500);
     });
 
@@ -710,7 +706,6 @@ describe('preview-proxy integration', () => {
         .set('Host', TEST_HOST)
         .set('sec-fetch-mode', 'navigate');
 
-      // Without taskId, the server returns 500 (task_run_id fallback removed)
       expect(res.status).toBe(500);
     });
 
@@ -741,7 +736,6 @@ describe('preview-proxy integration', () => {
         .set('Host', TEST_HOST)
         .set('sec-fetch-mode', 'navigate');
 
-      // Without taskId, the server returns 500 (task_run_id fallback removed)
       expect(res.status).toBe(500);
     });
   });
@@ -821,13 +815,10 @@ describe('preview-proxy integration', () => {
 
       expect(res.status).toBe(302);
 
-      // Token should be stripped from the redirect Location
       expect(res.headers.location).not.toContain('__preview_token=');
 
-      // Should include a redirect nonce for failure detection
       expect(res.headers.location).toContain('__preview_token_redirect=');
 
-      // Should set a preview_auth cookie with CHIPS attributes
       const setCookie = res.headers['set-cookie'];
       expect(setCookie).toBeDefined();
       const authCookie = Array.isArray(setCookie)
@@ -904,8 +895,6 @@ describe('preview-proxy integration', () => {
           requiresAuth: true,
         }),
       );
-      // First call: inline token validation (fails)
-      // Second call: cookie validation (also fails)
       vi.mocked(validateAuthCookieForTaskRun).mockResolvedValue(
         createMockAuthResult({ valid: false, reason: 'invalid' }),
       );
@@ -917,7 +906,6 @@ describe('preview-proxy integration', () => {
         .redirects(0);
 
       expect(res.status).toBe(302);
-      // Should redirect to auth, not set an auth cookie
       expect(res.headers.location).toContain('/api/auth/preview');
       expect(res.headers.location).not.toContain('__preview_token');
     });
@@ -953,7 +941,6 @@ describe('preview-proxy integration', () => {
 
       expect(res.status).toBe(302);
 
-      // Verify validateAuthCookieForTaskRun was called with the inline token
       expect(validateAuthCookieForTaskRun).toHaveBeenCalledWith(
         'valid-token',
         taskRun,

@@ -4,11 +4,6 @@ import { useEffect, useRef } from 'react';
 
 import { useTRPCClient } from '@/trpc/client';
 
-/**
- * Advances the viewer's read cursor for a session on mount and whenever the
- * window regains focus or visibility. The server resolves the latest external
- * event itself, so this costs one tiny mutation instead of a timeline fetch.
- */
 export function useMarkSessionRead(sessionId: string) {
   const trpc = useTRPCClient();
   const lastRunAtRef = useRef(0);
@@ -16,8 +11,6 @@ export function useMarkSessionRead(sessionId: string) {
   useEffect(() => {
     const markRead = () => {
       if (document.visibilityState !== 'visible') return;
-      // Returning to a tab fires focus AND visibilitychange back-to-back;
-      // one mutation is enough.
       const now = Date.now();
       if (now - lastRunAtRef.current < 1_000) return;
       lastRunAtRef.current = now;

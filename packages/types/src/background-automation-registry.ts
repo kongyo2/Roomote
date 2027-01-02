@@ -63,11 +63,6 @@ export type BackgroundAutomationManualTriggerRequirement =
   | 'repository'
   | 'sentry';
 
-/**
- * Descriptor for an automation that can be manually triggered ("Run now")
- * and scheduled from the Automations settings page. Keyed exclusively by the
- * canonical snake_case automation key.
- */
 export type TriggerableBackgroundAutomationDescriptor<
   TAutomationKey extends BackgroundAutomationKey = BackgroundAutomationKey,
   TScheduleMode extends string = string,
@@ -75,36 +70,14 @@ export type TriggerableBackgroundAutomationDescriptor<
   automationKey: TAutomationKey;
   label: string;
   resultPriority?: AutomationResultPriority;
-  /** Public black-on-white PNG used in automation result cards. */
   slackIcon: string;
   scheduleModes: readonly TScheduleMode[];
-  /** Whether this built-in exposes the generic public POST webhook trigger. */
   supportsWebhook?: boolean;
   manualTriggerRequirements: readonly BackgroundAutomationManualTriggerRequirement[];
-  /** Whether the automation posts to the shared manager channel by default. */
   usesManagerChannel: boolean;
-  /**
-   * Comms surfaces the automation's shipped runner can report to today.
-   * Empty for automations that report elsewhere (e.g. PR comments). Expanded
-   * per-automation as runners generalize; settings gating and the automations
-   * page read this as the source of truth.
-   */
   supportedCommunicationProviders: readonly CommunicationProvider[];
-  /**
-   * Source-control providers the automation's shipped runner works with
-   * today. Inherently-GitHub automations (Dependabot, GitHub Actions CI
-   * triage) stay ['github'] by design; others expand as their gates and
-   * scans go provider-neutral.
-   */
   supportedSourceControlProviders: readonly SourceControlProvider[];
   scheduledSuggestionSource?: TaskSuggestionSource;
-  /**
-   * Optional natural-language repository scope, per-repository output routing,
-   * and residual workflow guidance. Add this only when output goes to a
-   * communication provider and may matter to different people or teams.
-   * Inherently global, triage-oriented (except CI), and non-comms-output
-   * automations should not opt in.
-   */
   additionalRules?: {
     field:
       | 'suggesterAdditionalRules'
@@ -139,7 +112,6 @@ const DAILY_WEEKLY_SCHEDULE_MODES = [
   | CodeqlTriageFrequency
 )[];
 
-// Webhook-driven automations; 'daily' only means enabled.
 const CI_FAILURE_TRIAGE_SCHEDULE_MODES = [
   'off',
   'daily',
@@ -190,8 +162,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     usesManagerChannel: true,
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],
     supportedSourceControlProviders: sourceControlProviders,
-    // A global deterministic triage service: exclusions are explicit repository
-    // IDs, not natural-language Additional rules interpreted by a model.
   },
   {
     automationKey: 'conflict_resolver',
@@ -199,8 +169,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     slackIcon: 'git-merge-conflict',
     scheduleModes: CONFLICT_RESOLVER_SCHEDULE_MODES,
     supportsWebhook: true,
-    // Provider-neutral scan: any active repository qualifies, GitHub
-    // installation no longer required.
     manualTriggerRequirements: ['repository'],
     usesManagerChannel: false,
     supportedCommunicationProviders: [],
@@ -212,11 +180,8 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     slackIcon: 'lightbulb',
     scheduleModes: DAILY_WEEKLY_SCHEDULE_MODES,
     supportsWebhook: true,
-    // Provider-agnostic: suggestion scans work with any synced repository.
     manualTriggerRequirements: ['slack', 'repository'],
     usesManagerChannel: true,
-    // Full chat coverage: Slack/Discord pick an existing channel; Telegram
-    // auto-creates a sticky topic; Teams uses the primary conversation.
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],
     supportedSourceControlProviders: sourceControlProviders,
     scheduledSuggestionSource: 'suggest_ideas',
@@ -233,7 +198,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     slackIcon: 'git-merge',
     scheduleModes: DAILY_WEEKLY_SCHEDULE_MODES,
     supportsWebhook: true,
-    // Merged-PR summaries read the provider-neutral taskPullRequests table.
     manualTriggerRequirements: ['slack', 'repository'],
     usesManagerChannel: true,
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],
@@ -251,8 +215,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     slackIcon: 'chart-column-increasing',
     scheduleModes: MANAGER_STATS_SCHEDULE_MODES,
     supportsWebhook: true,
-    // The stats digest is computed from the provider-neutral PR list
-    // primitives plus taskPullRequests, so any active repository qualifies.
     manualTriggerRequirements: ['slack', 'repository'],
     usesManagerChannel: true,
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],
@@ -324,11 +286,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     label: 'Triage Issues',
     slackIcon: 'wrench',
     scheduleModes: ISSUE_FIXER_SCHEDULE_MODES,
-    // Webhook-driven on new issues only (no Run now / batch scan).
-    // Plans are posted on the issue itself, not as Slack suggestion cards.
-    // GitHub/GitLab/Gitea issue open events launch issue_fixer triage.
-    // ADO work-item @mentions start StandardTask (not issue_fixer); Bitbucket
-    // issues are not yet supported.
     manualTriggerRequirements: [],
     usesManagerChannel: false,
     supportedCommunicationProviders: [],
@@ -341,7 +298,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     slackIcon: 'triangle-alert',
     scheduleModes: HOURLY_AUDIT_SCHEDULE_MODES,
     supportsWebhook: true,
-    // Merged-PR audits read the provider-neutral pullRequestFacts table.
     manualTriggerRequirements: ['slack', 'repository'],
     usesManagerChannel: true,
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],
@@ -360,7 +316,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     slackIcon: 'square-pen',
     scheduleModes: HOURLY_AUDIT_SCHEDULE_MODES,
     supportsWebhook: true,
-    // Merged-PR audits read the provider-neutral pullRequestFacts table.
     manualTriggerRequirements: ['slack', 'repository'],
     usesManagerChannel: true,
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],
@@ -379,10 +334,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     resultPriority: 'high',
     slackIcon: 'wrench',
     scheduleModes: CI_FAILURE_TRIAGE_SCHEDULE_MODES,
-    // GitHub workflow_run, GitLab Pipeline, Azure DevOps build.complete,
-    // Bitbucket Pipelines commit-status, and Gitea Actions workflow_run hooks
-    // are wired; open-ended SCM requirement so non-GitHub-only deployments can
-    // still Run now.
     manualTriggerRequirements: ['slack', 'repository'],
     usesManagerChannel: true,
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],
@@ -406,7 +357,6 @@ export const TRIGGERABLE_BACKGROUND_AUTOMATION_DESCRIPTORS = [
     label: 'Merge announcer',
     slackIcon: 'git-merge',
     scheduleModes: MERGE_ANNOUNCER_SCHEDULE_MODES,
-    // Source-control push webhooks trigger this automation; 'daily' only means enabled.
     manualTriggerRequirements: [],
     usesManagerChannel: true,
     supportedCommunicationProviders: ['slack', 'teams', 'telegram', 'discord'],

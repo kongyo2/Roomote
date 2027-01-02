@@ -59,8 +59,6 @@ describe('getActiveVerificationTaskId', () => {
       },
     });
 
-    // A stale retry must not be able to supersede an in-flight onboarding
-    // verification.
     await expect(
       getActiveVerificationTaskIdForTest(db, environment.id),
     ).resolves.toBe(task.id);

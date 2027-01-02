@@ -58,9 +58,6 @@ export async function resume(runId: number): Promise<boolean> {
       logger,
       workerEnv,
     }) => {
-      // Override callbacks for SnapshotResume runs with integration metadata.
-      // Prefer the task channel bindings from the resume response; fall back
-      // to payload-derived extraction for payloads that predate them.
       const isLinearResume =
         jobContext.taskRun.payloadKind === TaskPayloadKind.SnapshotResume &&
         Boolean(
@@ -78,9 +75,6 @@ export async function resume(runId: number): Promise<boolean> {
           getSlackThreadTsFromTaskPayload(jobContext.taskRun.payload),
         );
 
-      // defaultCallbacks (from executeTaskRun) already merge the live
-      // task-card callbacks; the linear/slack overrides must re-add them so
-      // a resumed run with a card keeps updating it.
       const callbacks = isLinearResume
         ? mergeRunTaskCallbacks(
             linearAgentCallbacks,
@@ -93,9 +87,6 @@ export async function resume(runId: number): Promise<boolean> {
             )
           : defaultCallbacks;
 
-      // Seed callback context for resumed integrations before runTask starts.
-      // onStart still runs for resume task runs, but it should reuse the existing
-      // harness session rather than overwrite it.
       if ((isLinearResume || isSlackResume) && jobContext.harnessSessionId) {
         context.sessionId = jobContext.harnessSessionId;
         context.parentTaskId = jobContext.harnessSessionId;

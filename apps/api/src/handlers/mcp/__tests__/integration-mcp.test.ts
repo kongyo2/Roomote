@@ -192,8 +192,6 @@ describe('createIntegrationMcpProxy acting-user scoping', () => {
   );
 
   it('serves a deployment-scoped integration on a run with no human actor', async () => {
-    // Slack automation launches (channel auto-start) run as the deployment
-    // service principal; org-wide connections must still work for them.
     mockFindTaskRun.mockResolvedValue({ id: 42, actingUserId: null });
     mockFindConnection.mockResolvedValue({ id: 'conn-1', userId: null });
     stubUpstreamFetch();
@@ -273,8 +271,6 @@ describe('createIntegrationMcpProxy acting-user scoping', () => {
   });
 
   it('resolves a user-scoped connection for a Fast user auth token', async () => {
-    // Fast turns reach user-scoped proxies with the acting user's auth token;
-    // credential resolution must stay pinned to the token holder.
     mockFindConnection.mockResolvedValue({ id: 'conn-3', userId: 'user-3' });
     stubUpstreamFetch();
 
@@ -414,10 +410,6 @@ describe('createIntegrationMcpProxy acting-user scoping', () => {
   });
 
   it('normalizes an SSE-framed tool-call reply into a JSON response', async () => {
-    // X's hosted MCP server answers tool calls with an SSE stream carrying the
-    // single JSON-RPC response as one `data:` frame. The proxy must re-serialize
-    // it to application/json so clients that do not consume SSE-framed POST
-    // replies (e.g. OpenCode) receive the result instead of hanging.
     mockFindTaskRun.mockResolvedValue({ id: 42, actingUserId: null });
     mockFindConnection.mockResolvedValue({
       id: 'conn-x',
@@ -491,10 +483,6 @@ describe('createIntegrationMcpProxy acting-user scoping', () => {
   });
 
   it('returns the SSE tool-call result without waiting for the stream to close', async () => {
-    // A Streamable HTTP server may keep the SSE connection open after
-    // delivering the matching response (to emit further notifications). The
-    // proxy must return the moment the id-matched frame arrives rather than
-    // block on stream closure, which would reintroduce the client-side hang.
     mockFindTaskRun.mockResolvedValue({ id: 42, actingUserId: null });
     mockFindConnection.mockResolvedValue({
       id: 'conn-x',
@@ -512,8 +500,6 @@ describe('createIntegrationMcpProxy acting-user scoping', () => {
               'data: {"jsonrpc":"2.0","id":11,"result":{"ok":true}}\n\n',
           ),
         );
-        // Deliberately never call controller.close(): simulate a server that
-        // holds the SSE channel open after responding.
       },
       cancel() {
         cancelled = true;

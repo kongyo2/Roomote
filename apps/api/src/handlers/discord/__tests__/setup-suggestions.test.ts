@@ -142,7 +142,6 @@ describe('Discord setup suggestions', () => {
     });
 
     expect(delivered).toBe(true);
-    // The DM is only the fallback: the default channel is consulted first.
     expect(findDestinationMock).toHaveBeenCalled();
     expect(createDirectMessageMock).toHaveBeenCalledWith('discord-user-1');
     expect(postMessageMock).toHaveBeenCalledWith(
@@ -167,8 +166,6 @@ describe('Discord setup suggestions', () => {
   });
 
   it('posts one thread with launch buttons and tracks the thread channel', async () => {
-    // Even with a linked DM available, the default channel wins: onboarding
-    // suggestions go where the team can see them, matching Slack.
     findUserMappingMock.mockResolvedValue({ discordUserId: 'discord-user-1' });
 
     const delivered = await postSetupTaskSuggestionsToDiscord({
@@ -283,7 +280,6 @@ describe('Discord setup suggestions', () => {
       brief: 'Repair the flaky test.',
       investigationContext: null,
       targetRepositoryFullName: null,
-      // The environment FK was cleared after the card was posted.
       targetEnvironmentId: null,
       launchClaimedAt: new Date('2026-07-12T12:00:00.000Z'),
     });

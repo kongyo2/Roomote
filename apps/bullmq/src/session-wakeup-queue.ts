@@ -35,11 +35,6 @@ async function processJob(job: Job<SessionWakeupQueueJob>) {
   }
 }
 
-/**
- * Fires session wakeups. Every job is a hint for a `session_wakeups` row:
- * the row's `next_run_at` decides whether anything happens, and a recovery
- * sweep re-adds hints for due rows so lost jobs cannot strand a wakeup.
- */
 export async function startSessionWakeupQueue() {
   const connection = getRedis();
   const queue = new Queue<SessionWakeupQueueJob>(SESSION_WAKEUP_QUEUE_NAME, {
@@ -62,8 +57,6 @@ export async function startSessionWakeupQueue() {
   const worker = new Worker<SessionWakeupQueueJob>(
     SESSION_WAKEUP_QUEUE_NAME,
     processJob,
-    // Firing only admits an event into the conversation's durable inbox; the
-    // turn itself runs on the Fast parent event worker.
     { connection, concurrency: 10, autorun: true },
   );
 

@@ -55,8 +55,6 @@ describe('retired snapshot rebuild job', () => {
   const settled = new Date(
     now.getTime() - RETIRED_SNAPSHOT_REBUILD_QUIET_MS - 60_000,
   );
-  // The job takes the oldest retirements first, up to its per-run cap. Retiring
-  // these well before anything another test file creates keeps them inside it.
   const retiredAt = new Date(now.getTime() - 23 * 60 * 60 * 1000);
   const createdEnvironmentIds: string[] = [];
 
@@ -130,7 +128,6 @@ describe('retired snapshot rebuild job', () => {
     for (const [target, options] of mockLaunchMissingEnvironmentSnapshot.mock
       .calls) {
       expect(target).toMatchObject({ provider });
-      // A build that failed elsewhere since the query must not be repeated.
       expect(options).toMatchObject({ requireNoSnapshotRow: true });
     }
     expect(result.rebuilt).toBeGreaterThanOrEqual(2);
@@ -173,7 +170,6 @@ describe('retired snapshot rebuild job', () => {
       callback: () => void,
       delay?: number,
     ) => {
-      // Only the pacing sleep is this long; let every other timer run as is.
       if (delay !== undefined && delay > 1_000) {
         waits.push(delay);
         return realSetTimeout(callback, 0);

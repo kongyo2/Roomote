@@ -8,13 +8,6 @@ import {
 import { stableRecipeJsonSha256 } from '../environment-recipes';
 import type { EnvironmentRecipeControlAdapter } from '../environment-recipes';
 
-/**
- * Fast provisioning path for on-demand environment recipes. `preview` is
- * read-only; `create` is admin-only, idempotent by proposal fingerprint, and
- * the fingerprint binds the normalized request, agent-selected name, purpose,
- * setup-time bound, and persistence impact disclosed by the control adapter.
- */
-
 type EnvironmentRecipeCandidateStatus =
   | 'configuring'
   | 'verifying'
@@ -32,7 +25,6 @@ type EnsureEnvironmentPreviewResult =
       environmentId: string;
       name: string;
       state: EnvironmentRecipeCandidateStatus;
-      /** Bound proposal fingerprint for an identical transient retry. */
       proposalFingerprint: string;
       setupTimeBoundMinutes: number;
       persistenceImpact: string;
@@ -64,11 +56,6 @@ type VerificationLaunchResult =
     }
   | { success: false; error: string };
 
-/**
- * Serialize recipe verification attempts independently from candidate
- * creation. An active attempt is reused, while a failed/completed attempt may
- * launch a genuinely new run with its own launch idempotency key.
- */
 export async function launchEnvironmentRecipeVerification<TLockContext>(input: {
   environmentId: string;
   withLock: (
@@ -229,12 +216,6 @@ type CreateEnvironmentCandidateResult =
     }
   | { success: false; error: string };
 
-/**
- * Idempotently create or reuse the candidate for the proposal a human
- * confirmed. The fingerprint-keyed helper prevents concurrent duplicate
- * candidates and a failed enqueue leaves a resumable candidate, never a
- * second row.
- */
 export async function createEnvironmentRecipeCandidate(input: {
   adapter: EnvironmentRecipeControlAdapter;
   request: { packages: string[] };

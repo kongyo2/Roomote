@@ -19,28 +19,14 @@ import {
   usesSharedSandboxRuntimePackages,
 } from './shared-runtime-packages';
 
-/**
- * Ensures the node-pty native module is available.
- * The worker image bakes it into the shared sandbox runtime, while this
- * installer remains as a compatibility fallback for older images and local
- * environments.
- */
 export async function installNodePty(logger: StartupLogger): Promise<void> {
   try {
-    // node-pty is a native module that must be compiled at install time.
-    // Use createRequire (not dynamic import) so a missing module throws
-    // synchronously and we cut the resolve check short.
     createRequire(import.meta.url)('node-pty');
     return;
   } catch {
     // Not found, proceed with install.
   }
 
-  // The bundled worker.js lives inside the extracted worker release directory.
-  // In sandbox runtimes we install into the shared sandbox root so the module
-  // survives worker refreshes and resolves via /sandbox/node_modules.
-  // Local runs fall back to the worker directory because the dist path lives
-  // inside the repo and resolves modules from its ancestor directories.
   const runtimePaths = resolveWorkerRuntimePaths({ existsSync: fs.existsSync });
 
   const installRoot = resolveNodePtyInstallRoot({
@@ -111,9 +97,5 @@ export function resolveNodePtyInstallRoot({
 
   const moduleDir = path.dirname(fileURLToPath(moduleUrl));
 
-  // This module lives under src/commands/setup/ in local runs and
-  // dist/commands/setup/ in bundled worker runs. Walking three levels up lands
-  // at the worker package root in both cases so node module resolution from
-  // sandbox-server code can still find the installed native module.
   return path.resolve(moduleDir, '..', '..', '..');
 }

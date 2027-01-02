@@ -46,7 +46,6 @@ function readHeaderOrigin(value: unknown): string | undefined {
   return undefined;
 }
 
-/** Normalizes Blaxel SDK errors, including JSON embedded in Error messages. */
 export function getBlaxelErrorDetails(error: unknown): BlaxelErrorDetails {
   const extracted = extractErrorDetails(error);
   const extractedCause = isRecord(extracted.cause)
@@ -140,7 +139,6 @@ export function isBlaxelResourceNotFound(error: unknown): boolean {
   );
 }
 
-/** Whether the outer lifecycle retry may safely repeat this operation. */
 export function shouldRetryBlaxelLifecycleError(error: unknown): boolean {
   const details = getBlaxelErrorDetails(error);
 

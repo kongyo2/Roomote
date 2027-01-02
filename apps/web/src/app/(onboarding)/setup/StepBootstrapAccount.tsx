@@ -6,11 +6,6 @@ import { ArrowRight, BrandIcon, Button, KeyRound } from '@/components/system';
 
 import { StepTitle } from './StepTitle';
 
-/**
- * First-admin account creation during bootstrap. The setup token in the
- * invite cookie acts as the system invite, so email/password remains available
- * as a fallback before any sign-in provider is configured.
- */
 export function StepBootstrapAccount({
   onUseProviderSignIn,
   onUseEmailPassword,

@@ -198,8 +198,6 @@ export function CreateEnvironmentPage({
                 repositories={(repositories.data ?? []).map((repository) => ({
                   id: repository.id,
                   fullName: repository.fullName,
-                  // includeEmptyState is set on the query, but the router
-                  // output type does not narrow on that flag.
                   isEmpty: (repository as { isEmpty?: boolean }).isEmpty,
                 }))}
                 repositoriesLoading={repositories.isPending}

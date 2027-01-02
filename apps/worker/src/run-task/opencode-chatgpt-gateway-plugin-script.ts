@@ -1,15 +1,5 @@
 import { INFERENCE_GATEWAY_CHATGPT_ENV_VAR_NAME } from '@roomote/types';
 
-/**
- * OpenCode's built-in Codex plugin applies this model filter and metadata only
- * when the local auth record has type `oauth`. ChatGPT gateway mode deliberately
- * keeps that record off the sandbox, so this generated plugin restores the same
- * provider-model behavior without restoring the credential or the Codex fetch
- * hook that would bypass Roomote's gateway.
- *
- * Keep this in sync with the Codex plugin bundled by
- * DEFAULT_OPENCODE_CLI_VERSION (`packages/opencode/src/plugin/openai/codex.ts`).
- */
 export const OPENCODE_CHATGPT_GATEWAY_PLUGIN_SCRIPT = String.raw`
 const CHATGPT_GATEWAY_ENV_VAR = ${JSON.stringify(INFERENCE_GATEWAY_CHATGPT_ENV_VAR_NAME)};
 const ALLOWED_MODELS = new Set([

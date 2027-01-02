@@ -119,7 +119,6 @@ export async function revokeInvite(inviteId: string): Promise<boolean> {
   return revoked.length > 0;
 }
 
-/** Look up a usable invite by raw token; null when unknown or exhausted. */
 export async function findUsableInviteByToken(
   token: string | null | undefined,
 ): Promise<InviteRow | null> {
@@ -140,7 +139,6 @@ export async function findUsableInviteByToken(
   return invite;
 }
 
-/** Thrown to roll back user creation when its invite can no longer be redeemed. */
 export class InviteRedemptionFailedError extends Error {
   constructor() {
     super('Invite is no longer valid.');
@@ -148,11 +146,6 @@ export class InviteRedemptionFailedError extends Error {
   }
 }
 
-/**
- * Atomically consume one use of an invite. Returns false when the invite was
- * revoked or exhausted by a concurrent redemption, in which case the caller
- * must deny access.
- */
 export async function redeemInvite(
   inviteId: string,
   executor: DatabaseOrTransaction = db,
@@ -176,10 +169,6 @@ export async function redeemInvite(
   return redeemed.length > 0;
 }
 
-/**
- * Whether the presented setup token matches SETUP_TOKEN. This is the
- * deployment's standing "system invite" for its first admin.
- */
 export function isSystemInviteToken(token: string | null | undefined): boolean {
   const requiredToken = Env.SETUP_TOKEN;
 

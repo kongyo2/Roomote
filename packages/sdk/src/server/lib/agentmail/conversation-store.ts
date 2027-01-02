@@ -27,18 +27,11 @@ export function normalizeEmailAddress(value: string): string {
   return value.trim().toLowerCase();
 }
 
-/**
- * Resolve a sender address to a user id by its verified auth_users email.
- * Unverified account emails never match; there is no other way to claim an
- * address.
- */
 export async function resolveAgentMailSenderUserId(
   senderEmail: string,
 ): Promise<string | null> {
   const normalized = normalizeEmailAddress(senderEmail);
 
-  // Verified emails live on Better Auth's auth_users; the app users table
-  // shares its id. Only a verified address matches automatically.
   const verifiedAuthUser = await db.query.authUsers.findFirst({
     where: and(
       eq(authUsers.email, normalized),
@@ -56,11 +49,6 @@ export async function resolveAgentMailSenderUserId(
   return appUser?.id ?? null;
 }
 
-/**
- * The durable reply route for a conversation. Replies target the latest
- * inbound message and address the latest authorized sender only; the adapter
- * reads this at send time and never trusts caller-supplied values.
- */
 export async function resolveAgentMailReplyRoute(
   conversationId: string,
 ): Promise<AgentMailReplyRouteData | null> {
@@ -92,14 +80,6 @@ export async function resolveAgentMailReplyRoute(
   };
 }
 
-/**
- * Advance the inbound anchor. Inbound and outbound anchors are separate
- * columns so an in-flight send can never overwrite this, and the guard is the
- * total order (latest_inbound_at, latest_inbound_message_id) so out-of-order
- * webhook deliveries and same-timestamp messages resolve deterministically.
- * Returns true when the anchor advanced (false = an equal-or-newer message
- * already holds it, which is fine).
- */
 export async function advanceAgentMailInboundAnchor(input: {
   conversationId: string;
   messageId: string;
@@ -133,7 +113,6 @@ export async function advanceAgentMailInboundAnchor(input: {
   return updated.length > 0;
 }
 
-/** Record a completed outbound send. Never touches the inbound anchor. */
 export async function recordAgentMailOutboundMessage(input: {
   conversationId: string;
   messageId: string;
@@ -184,27 +163,11 @@ type AgentMailConversationResolution = {
   joinedAsCc: boolean;
 };
 
-/**
- * Deterministic sender → conversation resolution, never "first database row":
- *
- * 1. The sender is already a participant of a conversation on this provider
- *    thread → that conversation (unique by the participant-table invariant).
- * 2. No match, but exactly one existing conversation's participants intersect
- *    the inbound to/cc identities → join it as a cc participant.
- * 3. Zero or multiple candidates → create an isolated fork owned by the
- *    sender. Forwarding never grants access to an existing conversation.
- *
- * Creation runs conversation + owner participant in one transaction; the
- * unique (inbox_id, provider_thread_id, user_id) participant index turns a
- * simultaneous double-create into an insert conflict, and the loser retries
- * resolution from the top, finding the winner's conversation.
- */
 export async function resolveOrCreateAgentMailConversation(input: {
   inboxId: string;
   providerThreadId: string;
   senderUserId: string;
   subject: string | null;
-  /** Normalized to/cc addresses of the inbound message, sender excluded. */
   recipientAddresses: string[];
 }): Promise<AgentMailConversationResolution> {
   const inboxId = normalizeEmailAddress(input.inboxId);
@@ -288,8 +251,6 @@ export async function resolveOrCreateAgentMailConversation(input: {
       return { conversation, created: true, joinedAsCc: false };
     } catch (error) {
       if (isUniqueViolation(error)) {
-        // A concurrent first message from the same sender won the race;
-        // retry resolution and find their conversation.
         continue;
       }
       throw error;
@@ -301,11 +262,6 @@ export async function resolveOrCreateAgentMailConversation(input: {
   );
 }
 
-/**
- * Step 2 of resolution: the single conversation on this thread whose
- * participant set intersects the inbound to/cc identities, or null when zero
- * or multiple qualify (ambiguity always forks).
- */
 async function findSingleCcJoinCandidate(input: {
   inboxId: string;
   providerThreadId: string;

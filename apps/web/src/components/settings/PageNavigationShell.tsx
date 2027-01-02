@@ -48,8 +48,6 @@ export function PageNavigationShell<T extends string = string>({
   onItemSelect,
   children,
 }: PageNavigationShellProps<T>) {
-  // A page can be open without being listed (for example before it is set up).
-  // Then no item is marked and the mobile switcher shows its placeholder.
   const hasActiveItem = items.some((item) => item.id === activeItemId);
 
   return (

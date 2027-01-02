@@ -12,14 +12,6 @@ const DEFAULT_DEPLOYMENT_ID = 'default';
 const METADATA_KEY = 'integration_tool_auto_nightly';
 const LEGACY_METADATA_KEY = 'integration_tool_auto';
 
-/**
- * Deployment-wide Auto settings for tool approvals, kept with the other
- * deployment settings: the guidance every assessment reads. Auto itself is
- * turned on per session by its owner (`setIntegrationToolAutoForSession`), so
- * the stored mode decides nothing; it stays as saved for N-1 rollback
- * compatibility. The nightly key intentionally does not inherit the
- * customer-preview key's mode.
- */
 const DEFAULTS: IntegrationToolAutoSettings = { mode: 'off', policy: '' };
 
 export async function getIntegrationToolAutoSettings(

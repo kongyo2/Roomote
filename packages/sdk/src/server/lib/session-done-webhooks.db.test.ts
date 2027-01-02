@@ -57,7 +57,6 @@ describe('Session done webhook delivery', () => {
           }
           response.writeHead(status, { 'content-length': '100' });
           response.flushHeaders();
-          // A receiver can acknowledge the event and then lose its connection.
           setTimeout(() => response.destroy(), 10);
         });
       });
@@ -104,8 +103,6 @@ describe('Session done webhook delivery', () => {
         const fetch: typeof safeFetch = async (target, options) => {
           const response = await safeFetch(target, options);
           if (recovered) return response;
-          // Control ordering: let the real network disconnect reach the stream
-          // before the drain discards it. No status or stream is fabricated.
           const reader = response.body!.getReader();
           await expect(reader.closed).rejects.toThrow();
           reader.releaseLock();

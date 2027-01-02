@@ -46,7 +46,6 @@ export async function GET(
       where: eq(taskRuns.id, runId),
     });
     if (!run || !(await canReadTask(authResult, run.taskId))) return undefined;
-    // Preserve the legacy result.error fallback without streaming arbitrary JSON.
     const error = getTaskRunError(run) ?? null;
 
     return {

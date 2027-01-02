@@ -406,8 +406,6 @@ describe('mcpConnectionsRouter.getMcpServerConfigs', () => {
     expect(result['intercom']?.url).toBe(
       'https://api.preview.roomote.run/api/mcp/custom/11111111-1111-4111-8111-111111111111',
     );
-    // The name is shared, so the scope is what says whose approval policies
-    // govern the server that won.
     expect(result['intercom']?.toolApprovalPolicyScope).toBe('personal');
     expect(mockFindPersonalServers).toHaveBeenCalledTimes(1);
   });
@@ -542,9 +540,6 @@ describe('mcpConnectionsRouter.getMcpServerConfigs', () => {
   });
 
   it('never delivers the Brain on plumbing alone', async () => {
-    // Templates default R_GBRAIN_URL and auto-generate the gateway token, so
-    // neither can mean an operator turned the Brain on. Delivering here would
-    // point every agent's required preflight at a Brain nobody enabled.
     mockEnv.R_GBRAIN_URL = 'http://gbrain:8931';
     mockIsBrainEnabled.mockResolvedValue(false);
 
@@ -865,8 +860,6 @@ describe('mcpConnectionsRouter.getMcpServerConfigs', () => {
       'https://api.preview.roomote.run/trpc/mcpConnections.getMcpServerConfigs',
     ).getMcpServerConfigs();
 
-    // Credential-only: no MCP server, and the secret never leaves the
-    // control plane toward a task sandbox.
     expect(result).toEqual({ servers: httpBrokerServers() });
     expect(JSON.stringify(result)).not.toContain('enc:secret');
     expect(JSON.stringify(result)).not.toContain('v1');
@@ -1346,7 +1339,6 @@ describe('custom MCP server delivery', () => {
         }),
       ).toEqual({
         ...expected,
-        // Session-only metadata the worker delivery above never carries.
         'http-integrations': {
           ...expected['http-integrations'],
           cacheRevision: '0:',
@@ -1368,7 +1360,6 @@ describe('custom MCP server delivery', () => {
       url: 'https://app.example.com/api/mcp/custom/server-uuid-1',
       headers: { 'X-MCP-Client': 'Roomote' },
     });
-    // The upstream URL and static headers never appear in the response.
     expect(JSON.stringify(result)).not.toContain('mcp.internal.example');
   });
 

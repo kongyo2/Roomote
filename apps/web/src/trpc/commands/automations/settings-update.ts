@@ -211,11 +211,6 @@ function parseSentryProjectSlugs(value: string | null | undefined): string[] {
 
 type SlackChannelResolution = Awaited<ReturnType<typeof resolveChannelId>>;
 
-// When saving one automation, the form still submits the (display-name) Slack
-// channel values for every other automation. Re-resolving those names against
-// Slack would fail the whole save if any unrelated channel was archived, so for
-// automations that aren't the one being saved we keep the already-persisted
-// channel id instead of resolving the submitted name.
 function keepPersistedSlackChannel(
   channelId: string | null | undefined,
 ): Promise<SlackChannelResolution> {
@@ -226,12 +221,6 @@ function keepPersistedSlackChannel(
   });
 }
 
-/**
- * Channel targets for automations whose destination picker offers a Slack OR
- * a Discord channel. Combined with
- * `managedTargetKinds: ['slack_channel', 'discord_channel']`, passing only
- * the selected provider's channel clears the other provider's target.
- */
 function buildDestinationChannelTargets(
   slackChannelId: string | null | undefined,
   discordChannelId: string | null | undefined,
@@ -260,10 +249,6 @@ function buildDestinationChannelTargets(
   ];
 }
 
-// Text (0) and announcement (5) channels — the kinds whose top-level messages
-// can anchor a task thread. Matches the picker filter in discord-channels.ts;
-// enforced again here because findDiscordDestinationByChannelId alone does not
-// check the channel type.
 const CHANNEL_AUTO_START_DISCORD_CHANNEL_TYPES: readonly number[] = [0, 5];
 
 const COMMUNICATION_MANAGED_TARGET_KINDS = [
@@ -356,8 +341,6 @@ type DiscordChannelResolution = {
   };
 };
 
-// The Discord picker submits channel IDs straight from the cached channel
-// catalog, so validation is a DB lookup instead of a live-API resolution.
 async function resolveDiscordChannelId({
   field,
   input,
@@ -384,9 +367,6 @@ async function resolveDiscordChannelId({
   return { channelId: destination.channelId };
 }
 
-// Mirrors keepPersistedSlackChannel: automations that aren't being saved keep
-// their already-persisted Discord channel instead of re-validating the
-// submitted value.
 function keepPersistedDiscordChannel(
   channelId: string | null | undefined,
 ): Promise<DiscordChannelResolution> {
@@ -442,7 +422,6 @@ export async function updateBackgroundAgentSettingsCommand(
 > {
   assertAdmin(auth);
   const fieldErrors: BackgroundAgentFieldErrors = {};
-  // Capture row presence before the settings read can seed missing rows.
   const [
     existingProviderUsageLimitAutomation,
     existingChannelAutoStartAutomation,
@@ -566,10 +545,6 @@ export async function updateBackgroundAgentSettingsCommand(
         legacyInstructions: input.channelAutoStartInstructions,
       })
     : [];
-  // Null when the Discord rows are not authoritatively submitted: either an
-  // older client saving channelAutoStart without the field (its persisted
-  // targets must survive untouched) or a save of some other automation (the
-  // persisted rows are written back below so both target kinds stay managed).
   const submittedChannelAutoStartDiscordRows =
     shouldUpdateChannelAutoStart &&
     input.channelAutoStartDiscordChannels !== undefined
@@ -634,8 +609,6 @@ export async function updateBackgroundAgentSettingsCommand(
     fieldErrors.general =
       'Choose a Slack or Discord channel, a DM, or an Email address as the default destination.';
   }
-  // A submitted default is authoritative: the legacy manager channel columns
-  // mirror it instead of trusting separately submitted channel fields.
   const submittedDefaultChannel = (provider: 'slack' | 'discord') =>
     defaultDestinationProvider === provider &&
     defaultDestinationMode === 'channel'
@@ -713,10 +686,6 @@ export async function updateBackgroundAgentSettingsCommand(
       channelAutoStartRows.map((row) =>
         resolveChannelId({
           field: 'channelAutoStartSlackChannels',
-          // Prefer the persisted channel ID for untouched rows: resolving by ID
-          // short-circuits without a Slack lookup, so an archived/renamed/private
-          // channel elsewhere in the list can't block saving an edit to another
-          // row. Fall back to the submitted name for new or channel-edited rows.
           input:
             normalizeSlackChannelIdInput(row.channelId) ?? row.slackChannel,
           notifier,
@@ -860,8 +829,6 @@ export async function updateBackgroundAgentSettingsCommand(
   const suggesterDiscordResult = destinationResults.suggester.discord;
   const announcerDiscordResult = destinationResults.announcer.discord;
 
-  // Suggest Ideas may target Telegram (sticky topic) or Teams (primary
-  // conversation) as one-of destinations alongside Slack/Discord channels.
   const savingSuggester = input.savingAutomation === 'suggester';
   const wantSuggesterTelegram = savingSuggester
     ? input.suggesterUseTelegram === true
@@ -881,9 +848,6 @@ export async function updateBackgroundAgentSettingsCommand(
       fieldErrors.suggesterUseTelegram =
         'Connect Telegram and capture a primary chat before routing Suggest Ideas there.';
     } else {
-      // Sticky topic id is merged at upsert time from the latest DB row so a
-      // concurrent first delivery that persists threadId is not clobbered by a
-      // stale pre-transaction snapshot.
       suggesterTelegramTarget = {
         provider: 'telegram',
         targetKind: 'telegram_chat',
@@ -1077,10 +1041,6 @@ export async function updateBackgroundAgentSettingsCommand(
         launchMode: row.launchMode ?? DEFAULT_CHANNEL_AUTO_START_LAUNCH_MODE,
         launchCriteria: row.launchCriteria ?? null,
       }));
-  // Authoritatively submitted rows win; otherwise write back the persisted
-  // rows so the upsert can keep managing the discord_channel kind. Only an
-  // older client saving channelAutoStart without the field leaves the kind
-  // unmanaged (preserving its targets untouched).
   const finalResolvedChannelAutoStartDiscordRows: ResolvedChannelAutoStartDiscordRow[] =
     submittedChannelAutoStartDiscordRows !== null
       ? submittedChannelAutoStartDiscordRows.flatMap((row) =>
@@ -1233,8 +1193,6 @@ export async function updateBackgroundAgentSettingsCommand(
   }
   const mergeAnnouncerTarget = mergeAnnouncerTargetResult.target;
   const releaseAnnouncementsTarget = releaseAnnouncementsTargetResult.target;
-  // Channel defaults always mirror the resolved legacy manager channel
-  // columns, which the previous release still reads.
   const managerSlackChannelTarget = managerChannelResult.channelId
     ? buildChannelAutomationTarget('slack', managerChannelResult.channelId)
     : null;
@@ -1256,12 +1214,8 @@ export async function updateBackgroundAgentSettingsCommand(
     defaultAutomationTarget = managerDiscordChannelTarget;
   }
 
-  // Manager-channel automations resolve their destination as
-  // automation target -> deployment default. Enabling one requires a
-  // destination at one of those two levels.
   const sharedManagerChannelId =
     managerChannelResult.channelId ?? managerDiscordChannelResult.channelId;
-  // A DM or Email default only counts for automations that can deliver there.
   const defaultTargetSupportsAutomation = (
     key: TriggerableBackgroundAutomationKey,
   ): boolean => {
@@ -1298,8 +1252,6 @@ export async function updateBackgroundAgentSettingsCommand(
       | 'suggesterSlackChannel'
       | 'announcerSlackChannel';
   }> = [
-    // A per-automation Discord destination satisfies the channel requirement
-    // just like a per-automation Slack channel does.
     {
       automationId: 'suggester',
       key: 'suggester',
@@ -1459,10 +1411,6 @@ export async function updateBackgroundAgentSettingsCommand(
       !sharedManagerChannelId &&
       !defaultTargetSupportsAutomation(validation.key)
     ) {
-      // Without any Slack-level channel, the automation can still run when
-      // its runner supports another connected comms surface and a
-      // destination resolves there (an existing teams/telegram target, or
-      // the primary-conversation fallback on Slack-less deployments).
       const descriptor = getTriggerableBackgroundAutomationDescriptorByKey(
         validation.key,
       );
@@ -1738,8 +1686,6 @@ export async function updateBackgroundAgentSettingsCommand(
             },
           }),
         ),
-        // Written only when the discord_channel kind is managed below;
-        // including them while unmanaged would duplicate the preserved rows.
         ...(managingChannelAutoStartDiscordTargets
           ? finalResolvedChannelAutoStartDiscordRows.map(
               (row, index): AutomationTarget => ({
@@ -1747,9 +1693,6 @@ export async function updateBackgroundAgentSettingsCommand(
                 targetKind: 'discord_channel',
                 externalRef: row.channelId,
                 metadata: {
-                  // Discord rows order after the Slack rows: the two arrays
-                  // arrive separately, so cross-provider interleaving does not
-                  // survive a save; per-provider ordering does.
                   order: finalResolvedChannelAutoStartRows.length + index,
                   ...(row.instructions
                     ? { instructions: row.instructions }
@@ -2046,8 +1989,6 @@ export async function updateBackgroundAgentSettingsCommand(
     getRelayEligibleCreatorIds(updatedSettings.reviewCodeSettings),
   );
 
-  // The reviewer mapping derives its managed-login list synchronously from
-  // the cached configured app slug.
   await resolveConfiguredGitHubAppSlug();
 
   return {

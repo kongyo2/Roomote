@@ -12,7 +12,6 @@ import { resolveActorScopedUserContext } from '../lib/auth/resolve-actor-scoped-
 import { authenticatedProcedure, isRunToken, router } from '../trpc';
 import { resolveTaskRunMcpServerConfigs } from './mcp-connections';
 
-/** A task run's own approvals only: the run token names the task. */
 const taskRunProcedure = authenticatedProcedure.use(async ({ ctx, next }) => {
   if (!isRunToken(ctx.auth) || !(await findTaskRunByRunTokenClaims(ctx.auth))) {
     throw new TRPCError({
@@ -23,11 +22,6 @@ const taskRunProcedure = authenticatedProcedure.use(async ({ ctx, next }) => {
   return next({ ctx: { ...ctx, auth: ctx.auth, runId: ctx.auth.runId } });
 });
 
-/**
- * The origin and token this request came in with, for the proxy on that
- * origin. The API hands routers its own request wrapper, so the headers are
- * read from the underlying request when there is one.
- */
 export function resolveIntegrationProxyAccess(
   req: unknown,
 ): { origin: string; authorization: string } | undefined {
@@ -55,7 +49,6 @@ export function resolveIntegrationProxyAccess(
 }
 
 export const toolApprovalsRouter = router({
-  /** Record a native ask from the task's agent. */
   request: taskRunProcedure
     .input(
       z
@@ -81,7 +74,6 @@ export const toolApprovalsRouter = router({
       }),
     ),
 
-  /** Poll one of this task's approvals while the Session owner decides. */
   status: taskRunProcedure
     .input(z.object({ approvalId: z.guid() }).strict())
     .query(async ({ ctx, input }) => ({

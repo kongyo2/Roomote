@@ -79,7 +79,6 @@ describe('Session wakeup commands', () => {
           conversationId: `${automation!.id}:${new Date().toISOString()}`,
         })
         .where(eq(fastAgentConversations.id, conversationId));
-      // Even the run-as user cannot cancel another user's custom automation.
       for (const reader of [auth, { ...auth, userId: other.id }]) {
         for (const id of new Set([sessionId, conversationId])) {
           expect(await getSessionWakeupsCommand(reader, id)).toMatchObject({

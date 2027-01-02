@@ -20,10 +20,6 @@ function providerMessageIdToTaskMessageTs(
     return null;
   }
 
-  // Slack message timestamps are seconds with optional fractional part.
-  // Integer provider ids (Telegram) and non-numeric ids fall through to
-  // Date.now() via the caller when this returns null or looks like an id
-  // rather than a second-scale timestamp.
   if (parsed >= 1_000_000_000 && parsed < 10_000_000_000) {
     return Math.floor(parsed * 1000);
   }
@@ -35,19 +31,10 @@ function providerMessageIdToTaskMessageTs(
   return null;
 }
 
-/**
- * Persists the provider kickoff/started text as an out-of-band assistant
- * transcript row so task chat history keeps a durable copy without the
- * message entering the harness session as an agent turn.
- */
 export async function recordTaskKickoffMessage(input: {
   runId: number;
   taskId: string;
   text: string;
-  /**
-   * Provider message id/ts when available. Slack started-message timestamps
-   * are preferred so the transcript orders with the channel post.
-   */
   messageId?: string | null;
 }): Promise<void> {
   const text = input.text.trim();
@@ -98,10 +85,6 @@ export async function recordTaskKickoffMessage(input: {
     });
 }
 
-/**
- * Best-effort wrapper used by chat launch surfaces. Kickoff history must not
- * block task start when transcription persistence fails.
- */
 export async function recordTaskKickoffMessageBestEffort(input: {
   runId: number | null | undefined;
   taskId: string | null | undefined;

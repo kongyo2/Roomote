@@ -54,15 +54,11 @@ export function UserProfileSection({
   const trimmedEmail = email.trim();
   const hasNameChange = trimmedName !== profile.name;
   const hasEmailChange = trimmedEmail !== profile.email;
-  // Only show the Remove control for avatars uploaded through this app's
-  // /api/avatars/ endpoint. OAuth-provider avatar URLs are not removable here
-  // — the user would lose their provider-supplied picture with no way back.
   const hasUploadedAvatar = profile.imageUrl.startsWith('/api/avatars/');
 
   const handleAvatarSelected = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
 
-    // Reset so re-selecting the same file fires change again.
     event.target.value = '';
 
     if (!file) {

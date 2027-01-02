@@ -50,35 +50,10 @@ import {
 import type { FastAgentIntegration } from './fast-agent-integration-broker';
 import { buildFastAgentCodeModeServerNames } from './fast-agent-tool-policy';
 
-/**
- * Per-tool approvals for code-mode integration calls in sessions.
- *
- * Design notes:
- * - Policies compile into native OpenCode session permission rules (`ask` /
- *   `deny`). Durable "always allow" deliberately never maps to OpenCode's
- *   in-memory native `always`, which leaks across sessions on a shared
- *   server and dies on restart; the durable record lives in
- *   `integration_tool_policies` and is applied as ordinary allow by leaving
- *   no rule at all.
- * - Native asks carry the real MCP tool identity (`<server>_<tool>`) but no
- *   arguments, so the bridge correlates the ask's tool call against the
- *   OpenCode session messages to build the redacted-args approval card.
- * - Decisions are requester-owned rows in the database; this bridge is the
- *   only writer that relays them back to OpenCode (`once` / `reject`), so a
- *   double click, a restarted web process, or a second Roomote replica can
- *   never execute the same call twice. OpenCode consumes a native `once`
- *   per ask, which binds the approval to the exact paused call; a repeated
- *   call with changed arguments is a new ask by construction.
- */
 const INTEGRATION_TOOL_APPROVAL_POLL_MS = 1_500;
 
 type CardDecision = 'approved' | 'rejected' | 'expired' | 'invalid' | 'aborted';
 const SESSION_PRESENCE_LOOKUP_TIMEOUT_MS = 2_000;
-/**
- * An open session page renews its presence every 10 seconds, and a page that
- * just opened can briefly drop it. The owner counts as away only when a
- * second lookup, a full renewal later, still finds nobody.
- */
 const SESSION_PRESENCE_RECHECK_MS = 11_000;
 
 async function isFastAgentLaunchedTask(
@@ -115,11 +90,6 @@ export function isFastAgentApprovalChatSurface(
   );
 }
 
-/**
- * OpenCode flattens every MCP tool to `<server name>_<tool name>`. The server
- * name is the integration's code-mode mount name, which is the sanitized
- * integration id made unique across the mounted set.
- */
 export function codeModeToolKey(serverName: string, toolName: string) {
   return `${serverName}_${toolName}`;
 }
@@ -132,7 +102,6 @@ type MountedIntegrationTool = {
   description?: string;
 };
 
-/** Every mounted tool with the native key and server name it runs under. */
 function listMountedIntegrationTools(
   integrations: FastAgentIntegration[],
 ): MountedIntegrationTool[] {
@@ -151,22 +120,11 @@ function listMountedIntegrationTools(
   });
 }
 
-/**
- * Compile configured policies into native session permission rules for the
- * integrations mounted this turn. Only tools the actor is actually
- * authorized to mount can produce rules, so a configured policy can never
- * expose a tool the provider/admin ceilings withheld. Tools without a policy
- * row keep OpenCode's default allow, which is the pre-experiment behavior.
- */
 export function buildIntegrationToolApprovalRules(
   integrations: FastAgentIntegration[],
   policies: IntegrationToolPolicyMetadata[],
   sessionOverrides: IntegrationToolSessionOverrideMetadata[] = [],
   options: {
-    /**
-     * Auto mode on: every default tool asks natively too, so the bridge can
-     * assess each call. Their policy keys are collected in `autoToolKeys`.
-     */
     autoOn?: boolean;
     autoToolKeys?: Set<string>;
   } = {},
@@ -183,11 +141,6 @@ export function buildIntegrationToolApprovalRules(
       override.mode,
     ]),
   );
-  // Server names are unique, but both halves of a flattened key may contain
-  // underscores, so two distinct tools can still share one native key (`a` /
-  // `b_c` and `a_b` / `c`). A native rule cannot tell them apart, so the most
-  // restrictive mode among them wins: a collision can only ever add an ask or
-  // a block, never let a gated tool run ungated.
   const actionByKey = new Map<string, 'ask' | 'deny'>();
   for (const tool of listMountedIntegrationTools(integrations)) {
     const key = integrationToolPolicyKey(tool.integrationId, tool.toolName);
@@ -196,11 +149,6 @@ export function buildIntegrationToolApprovalRules(
       policyMode,
       sessionOverrideMode: overrideByTool.get(key),
     });
-    // A session `allow` over a deployment `ask` deliberately keeps the
-    // native ask rule: the bridge answers those asks itself, so "don't ask
-    // again this session" works mid-turn, never changes the compiled rules
-    // (no instance dispose), and never relies on OpenCode's leaky native
-    // `always`.
     const sessionOverrideMode = overrideByTool.get(key);
     const autoAssessed =
       options.autoOn === true &&
@@ -223,12 +171,6 @@ export function buildIntegrationToolApprovalRules(
   return rules;
 }
 
-/**
- * Compile the same rules into OpenCode's config-permission shape for the
- * generated per-conversation `opencode.json` (`agent.<name>.permission`),
- * which is how gated rules reach the parent build agent and the helper
- * subagents without touching session-creation state.
- */
 export function integrationToolApprovalRulesToConfig(
   rules: PermissionRuleset,
 ): Record<string, 'ask' | 'deny'> {
@@ -237,16 +179,6 @@ export function integrationToolApprovalRulesToConfig(
   ) as Record<string, 'ask' | 'deny'>;
 }
 
-/**
- * Whether the live per-directory OpenCode instance must be disposed so its
- * cached agent state is rebuilt from the freshly rewritten tool config.
- * OpenCode's own servers are disposable child processes: after a Roomote
- * restart there is no live instance, and the next turn boots from the current
- * config. A dispose is therefore only needed when this process previously
- * booted the instance with a different fingerprint (`recordedHash` set and
- * unequal). An unknown record after a restart is fresh state, not stale state,
- * and must not dispose — that would be a false-positive cache break.
- */
 export function shouldDisposeInstanceForToolConfig(input: {
   recordedHash: string | null | undefined;
   currentHash: string | null;
@@ -255,12 +187,6 @@ export function shouldDisposeInstanceForToolConfig(input: {
   return input.recordedHash !== input.currentHash;
 }
 
-/**
- * Fingerprint of the compiled rules for warm-session staleness detection.
- * OpenCode fixes a session's permission ruleset at creation, so a policy or
- * experiment change must rebuild the OpenCode session rather than silently
- * running under the previous turn's rules.
- */
 export function hashIntegrationToolApprovalRules(
   rules: PermissionRuleset,
 ): string {
@@ -279,7 +205,6 @@ type FastAgentToolApprovalAsk = {
 };
 
 type FastAgentToolApprovalHelpers = {
-  /** Look up the paused call's arguments inside the asking OpenCode session. */
   fetchCallArgs: (input: {
     sessionId: string;
     messageId?: string;
@@ -296,7 +221,6 @@ type FastAgentToolApprovalHelpers = {
       }
     | undefined
   >;
-  /** Relay the final decision to the native permission request. */
   reply: (
     requestId: string,
     response: 'once' | 'reject',
@@ -304,26 +228,10 @@ type FastAgentToolApprovalHelpers = {
   ) => Promise<void>;
 };
 
-/**
- * The arguments to show (redacted) on the approval card. Under code mode the
- * paused call is the outer `execute` script; its metadata names the child
- * tool calls with their structured inputs, so the card shows the gated
- * child call's own arguments. A plain MCP call shows its input directly.
- */
-/** A child call that has not finished, so an ask can be for it. */
 function isOpenChildCall(entry: { status?: unknown }): boolean {
   return entry.status !== 'completed' && entry.status !== 'error';
 }
 
-/**
- * The arguments of the call an ask paused, or every argument set it could be.
- * A code-mode script can call the same tool more than once, and every ask it
- * raises carries the same outer call id. Only calls still running can be the
- * paused one: one such call, or several with identical arguments, identifies
- * the arguments. Several with different arguments (calls started together,
- * such as with `Promise.all`) cannot be told apart, so the caller gets all of
- * them rather than a guess that would show and assess another call.
- */
 export function extractApprovalCallArgs(
   recovered:
     | {
@@ -344,7 +252,6 @@ export function extractApprovalCallArgs(
   );
   if (matches.length === 0) return { args: recovered.input };
   const open = matches.filter(isOpenChildCall);
-  // Nothing still running: the most recent call is the paused one.
   const candidates = open.length > 0 ? open : matches.slice(-1);
   const distinct = new Map<string, unknown>();
   for (const entry of candidates) {
@@ -358,27 +265,14 @@ export function extractApprovalCallArgs(
     : { candidates: [...distinct.values()] };
 }
 
-/**
- * Load and compile the approval rules for one turn. Returns undefined only
- * when the experiment is off, which keeps today's ungated behavior. When
- * distinct integration tools flatten to the same native key, those keys are
- * denied outright (fail closed) so an ambiguous call can never execute
- * under another tool's policy; unaffected tools keep their configured
- * modes. Policies are read fresh each turn; the caller compares the
- * returned hash against the hash the live instance booted with and
- * refreshes on drift.
- */
 export async function resolveFastAgentToolApprovalRules(input: {
   integrations: FastAgentIntegration[];
-  /** The Session whose requester-owned overrides layer on the policies. */
   sessionId?: string;
-  /** The Session owner, whose personal policies tighten the deployment ones. */
   ownerUserId?: string;
 }): Promise<
   | {
       rules: PermissionRuleset;
       hash: string;
-      /** Policy keys of the tools that ask only because Auto mode is on. */
       autoToolKeys: Set<string>;
     }
   | undefined
@@ -394,8 +288,6 @@ export async function resolveFastAgentToolApprovalRules(input: {
         : Promise.resolve([]),
       resolveIntegrationToolAutoState({ sessionId: input.sessionId }),
     ]);
-  // The Session owner's personal policies layer on the deployment ones; see
-  // `resolveGoverningIntegrationToolPolicies` for the rule.
   const governing = resolveGoverningIntegrationToolPolicies({
     deploymentPolicies: policies,
     userPolicies,
@@ -413,20 +305,6 @@ export async function resolveFastAgentToolApprovalRules(input: {
   return { rules, hash: hashIntegrationToolApprovalRules(rules), autoToolKeys };
 }
 
-/**
- * The Session approvals are recorded and decided under. Approval rows, their
- * ownership check, and the requester's decision route are all keyed on the
- * unified Session, not the Fast conversation that runs the turn. Without a
- * bound Session there is nowhere for the requester to decide, so the
- * conversation id is returned and the ownership check fails the ask closed.
- *
- * Only the Session owner can decide an approval, so approvals are recorded
- * for the owner even when a participant sent the turn, and the owner is
- * whose personal policies apply: otherwise a participant's turn in a shared
- * Session would pause a call nobody can approve. Without a bound owner the
- * acting user stands in as the decider, and the ownership check fails the
- * ask closed.
- */
 export async function resolveFastAgentToolApprovalSession(
   fastConversationId: string,
   actingUserId: string,
@@ -449,36 +327,13 @@ export function createFastAgentToolApprovalBridge(input: {
   userId: string;
   surface: FastAgentSurface;
   integrations: FastAgentIntegration[];
-  /**
-   * Tools that ask only because Auto mode is on. Their asks are assessed
-   * by the decision model; every other ask is a person's own choice.
-   */
   autoToolKeys?: Set<string>;
-  /** Resolve the latest human request for each Auto assessment; steers can arrive mid-turn. */
   resolveUserRequest?: () => string | undefined | Promise<string | undefined>;
-  /** Human-authored request history from this Session, never a parent task. */
   resolveSessionUserMessages?: () => string[] | Promise<string[]>;
-  /**
-   * What the agent said before the owner's latest message, so Auto can tell
-   * what a reply such as "yes, go ahead" agreed to. Human turns only.
-   */
   resolveAgentMessageRepliedTo?: () => Promise<string | undefined>;
-  /**
-   * Results of integration tools the agent ran recently in this session,
-   * oldest first, so Auto can tell what an identifier in a call refers to.
-   */
   resolveRecentToolResults?: () => Promise<IntegrationToolAutoToolResult[]>;
-  /**
-   * Who the session owner is, when they wrote every message in the session,
-   * so Auto can tell a call that names them from one that names somebody else.
-   */
   resolveSessionOwner?: () => Promise<IntegrationToolAutoOwner | undefined>;
-  /** Optional chat-surface notification for non-web conversations. */
   notify?: (approval: IntegrationToolApprovalMetadata) => Promise<void>;
-  /**
-   * Auto stopped for this session because a call could not be assessed:
-   * tell the owner in the thread and end the turn. Called once per turn.
-   */
   onAutoSuspended?: (tool: {
     integrationId: string;
     integrationName: string;
@@ -495,23 +350,12 @@ export function createFastAgentToolApprovalBridge(input: {
   }
   const handledRequestIds = new Set<string>();
   const notifiedApprovalIds = new Set<string>();
-  // Calls running together in one script raise one ask each, and an ask may
-  // not say which of them it is. Sharing one assessment per call (script,
-  // tool, arguments) keeps their decisions the same; otherwise one ask could
-  // refuse and fail the whole script.
   const sharedAssessments = new Map<
     string,
     ReturnType<typeof resolveIntegrationToolAutoDecision>
   >();
-  // Parallel calls that need a person share one card listing all of them:
-  // allowing it runs the whole batch, rejecting it stops the whole batch.
   const batchCards = new Map<string, Promise<CardDecision>>();
 
-  /**
-   * Record one approval card, notify chat surfaces, and wait for the
-   * owner's decision. An approved card is consumed here, once, before any
-   * call runs.
-   */
   const awaitCardDecision = async (card: {
     tool: MountedIntegrationTool;
     nativeRequestId: string;
@@ -543,9 +387,6 @@ export function createFastAgentToolApprovalBridge(input: {
       }
       if (row.status === 'expired') return 'expired';
       if (row.status === 'approved') {
-        // Consume before relaying: only the first relay of an approved,
-        // unclaimed decision reaches OpenCode; a cancelled or
-        // double-claimed row fails closed instead of executing twice.
         const consumed = await markIntegrationToolApprovalConsumed({
           approvalId: approval.approvalId,
           requesterUserId: input.userId,
@@ -561,8 +402,6 @@ export function createFastAgentToolApprovalBridge(input: {
       );
     }
   };
-  // Once Auto stops in this turn the turn is ending: no other call runs or
-  // leaves a card waiting.
   let autoSuspendedThisTurn = false;
 
   const ownerIsPresent = async (): Promise<boolean> => {
@@ -602,9 +441,6 @@ export function createFastAgentToolApprovalBridge(input: {
     }
   };
 
-  // A code-mode child call's dotted name (`server.tool`) is unambiguous even
-  // when its flattened permission key (`server_tool`) is not, so it is the
-  // identity source for colliding keys. Flattening replaces the first dot.
   const flattenDottedChildName = (dotted: string) => {
     const boundary = dotted.indexOf('.');
     return boundary === -1
@@ -612,12 +448,6 @@ export function createFastAgentToolApprovalBridge(input: {
       : `${dotted.slice(0, boundary)}_${dotted.slice(boundary + 1)}`;
   };
 
-  /**
-   * Resolve which mounted tool an ask is really for. A unique flattened key
-   * resolves directly. A colliding key resolves only through the paused
-   * call's own child-tool record; without it the identity is unknowable and
-   * the ask must fail closed rather than display or audit the wrong tool.
-   */
   const resolveToolForAsk = (
     permission: string,
     recovered:
@@ -634,9 +464,7 @@ export function createFastAgentToolApprovalBridge(input: {
     | {
         tool: ToolIdentity;
         args: unknown;
-        /** Different calls running together; the ask could be any of them. */
         parallel?: unknown[];
-        /** Identical calls running together, which share one decision. */
         concurrent?: boolean;
       }
     | { unresolved: 'identity' } => {
@@ -647,7 +475,6 @@ export function createFastAgentToolApprovalBridge(input: {
       return 'candidates' in call
         ? {
             tool,
-            // A list, which tool arguments (always an object) never are.
             args: call.candidates,
             parallel: call.candidates,
           }
@@ -671,13 +498,6 @@ export function createFastAgentToolApprovalBridge(input: {
     return { unresolved: 'identity' };
   };
 
-  /**
-   * Handle one native `permission.asked` event: record the requester-facing
-   * approval, notify chat surfaces, wait for the decision, and relay it to
-   * OpenCode. Fire-and-forget from the event monitor; failures reject the
-   * native ask so a bridge error never silently executes a gated call and
-   * never wedges the turn on an unanswered permission.
-   */
   const handleAsk = (
     ask: FastAgentToolApprovalAsk,
     helpers: FastAgentToolApprovalHelpers,
@@ -694,8 +514,6 @@ export function createFastAgentToolApprovalBridge(input: {
         .catch(() => undefined);
       const resolution = resolveToolForAsk(ask.permission, recovered);
       if ('unresolved' in resolution) {
-        // Never show the requester a card for a different tool than the one
-        // that would execute, and never let an ambiguous call through.
         console.warn(
           `[Fast Agent] Tool approval ask ${ask.requestId} for ${ask.permission} has an ambiguous tool identity; failing closed.`,
         );
@@ -725,10 +543,6 @@ export function createFastAgentToolApprovalBridge(input: {
         toolName: tool.toolName,
         args: args ?? null,
       });
-      // "Don't ask again this session": read fresh on every ask so the
-      // requester's choice applies to the very next call, even mid-turn. The
-      // audit row is written before the relay; if it cannot be written the
-      // outer handler rejects the ask instead of running it unrecorded.
       const sessionOverrides = await listIntegrationToolSessionOverrides(
         input.sessionId,
       );
@@ -738,22 +552,14 @@ export function createFastAgentToolApprovalBridge(input: {
           override.toolName === tool.toolName,
       )?.mode;
       const allowedForSession = overrideForSession === 'allow';
-      // Auto mode: a call to a default tool is risk-assessed, and a routine
-      // one runs without a card. A tool someone made a choice about (a
-      // stored mode or a session override) is theirs to decide, so it never
-      // reaches the model. A risky or unavailable assessment asks the Session
-      // owner when present and is denied when they are away.
       const autoCandidate =
         !overrideForSession &&
         input.autoToolKeys?.has(
           integrationToolPolicyKey(tool.integrationId, tool.toolName),
         ) === true;
-      // After Auto stopped for this session, its default tools ask a person.
       const autoSuspended =
         autoCandidate &&
         (await isIntegrationToolAutoSuspendedForSession(input.sessionId));
-      // Auto turned off for the session since then: the tool runs as it
-      // always has, like any default tool asked under a stale rule.
       if (
         autoSuspended &&
         (await resolveIntegrationToolAutoState({ sessionId: input.sessionId }))
@@ -773,27 +579,18 @@ export function createFastAgentToolApprovalBridge(input: {
       ] = autoAssessed
         ? await Promise.all([
             input.resolveSessionUserMessages?.() ?? [],
-            // This query is keyed to this Session and owner, and excludes
-            // task approvals and model decisions. A lookup failure removes
-            // historical context; it cannot authorize a call by itself.
             listRecentIntegrationToolApprovalOutcomes({
               sessionId: input.sessionId,
               userId: input.userId,
             }).catch(() => []),
-            // Context only: a lookup failure means "go ahead" covers nothing.
             input.resolveAgentMessageRepliedTo?.().catch(() => undefined),
-            // A lookup failure counts as a rejection, so Auto asks.
             hasRejectedIntegrationToolInSession({
               sessionId: input.sessionId,
               userId: input.userId,
               integrationId: tool.integrationId,
               toolName: tool.toolName,
             }).catch(() => true),
-            // Evidence only. A failed lookup supplies none, so a call that
-            // names an identifier nothing else shows asks. Undefined when
-            // this bridge was not given a way to read results at all.
             input.resolveRecentToolResults?.().catch(() => []),
-            // Context only: a failed lookup leaves the owner unnamed.
             input.resolveSessionOwner?.().catch(() => undefined),
           ])
         : [[], [], undefined, false, undefined, undefined];
@@ -841,19 +638,13 @@ export function createFastAgentToolApprovalBridge(input: {
         if (!assessment) {
           assessment = assess(callArgs);
           sharedAssessments.set(key, assessment);
-          // Only calls waiting at the same time share it; a later call in
-          // the same script is assessed again, with whatever changed since.
           void assessment.finally(() => sharedAssessments.delete(key));
         }
         return assessment;
       };
       let auto: Awaited<ReturnType<typeof assess>> | undefined;
       if (autoAssessed && parallel) {
-        // This ask is one of these calls; it runs only if every one of them
-        // would run on its own.
         const results = await Promise.all(parallel.map(assessShared));
-        // Any call Auto could not check pauses Auto; any call it would not
-        // run makes the batch ask the owner.
         auto =
           results.find((result) => result.mode === 'off') ??
           results.find(
@@ -864,19 +655,12 @@ export function createFastAgentToolApprovalBridge(input: {
       } else if (autoAssessed) {
         auto = await assessShared(args);
       }
-      // A default tool asked under a rule compiled while Auto was on, after
-      // Auto went off: it runs as it always has, and there is nothing to
-      // record.
       if (auto?.mode === 'off') {
         await helpers.reply(ask.requestId, 'once');
         return;
       }
       if (auto?.evaluation.unavailable) {
-        // Calls in one turn run concurrently; only the first to get here
-        // posts the notice. No await between the check and the set.
         const firstToPause = !autoSuspendedThisTurn;
-        // The call could not be assessed: stop Auto for this session rather
-        // than ask about (or deny) every call while assessment is down.
         autoSuspendedThisTurn = true;
         await suspendIntegrationToolAutoForSession(input.sessionId);
         await insertAutoRejectedIntegrationToolApproval(
@@ -914,9 +698,6 @@ export function createFastAgentToolApprovalBridge(input: {
           });
         return;
       }
-      // The owner may have rejected a call to this tool while this one was
-      // being assessed (two calls in flight together). Check again right
-      // before running so that rejection still makes this call ask.
       if (
         auto?.mode === 'on' &&
         auto.action === 'approve' &&
@@ -939,9 +720,6 @@ export function createFastAgentToolApprovalBridge(input: {
         };
       }
       if (auto?.action === 'ask' && !(await ownerIsPresent())) {
-        // The audit row is born terminal `auto_rejected` with the assessment;
-        // if it cannot be written the outer handler rejects the ask instead
-        // of denying it unrecorded. No card is shown while the owner is away.
         await insertAutoRejectedIntegrationToolApproval(
           { sessionId: input.sessionId, userId: input.userId },
           {
@@ -965,14 +743,6 @@ export function createFastAgentToolApprovalBridge(input: {
         return;
       }
       if (allowedForSession || auto?.action === 'approve') {
-        // The audit row starts as an unrelayed `approved` decision; claiming
-        // it is the atomic reservation. The claim reads the experiment under
-        // a share lock in its own transaction, so it serializes against the
-        // toggle: a disable that committed first fails the claim (whether or
-        // not its sweep has run yet, and even for a row written after the
-        // sweep), and a disable that arrives later waits for the claim. The
-        // ask therefore never relays after the final experiment state, and
-        // no auto_approved record exists for a call that did not run.
         const reservation = await insertAutoApprovedIntegrationToolApproval(
           { sessionId: input.sessionId, userId: input.userId },
           {
@@ -986,8 +756,6 @@ export function createFastAgentToolApprovalBridge(input: {
               : {}),
           },
         );
-        // An Auto approval loses to a rejection of this tool that commits
-        // before the claim, even one made after the check above.
         const guardRejection =
           !allowedForSession &&
           auto?.action === 'approve' &&
@@ -1039,7 +807,6 @@ export function createFastAgentToolApprovalBridge(input: {
         if (!shared) {
           shared = awaitCardDecision(card);
           batchCards.set(batchKey, shared);
-          // A decided card never covers calls that start later.
           void shared.finally(() => batchCards.delete(batchKey));
         }
         decision = await shared;
@@ -1048,9 +815,6 @@ export function createFastAgentToolApprovalBridge(input: {
       }
       if (decision === 'aborted') return;
       if (decision === 'approved') {
-        // An undeliverable `once` is not swallowed: it reaches the failure
-        // handler below, which rejects the ask so the session is never left
-        // paused on a call that cannot be resumed.
         await helpers.reply(ask.requestId, 'once', undefined);
         return;
       }
@@ -1071,8 +835,6 @@ export function createFastAgentToolApprovalBridge(input: {
           error instanceof Error ? error.message : String(error)
         }`,
       );
-      // Never leave the native ask open after a bridge failure: a stranded
-      // permission would stall the turn until the process dies.
       void helpers
         .reply(
           ask.requestId,

@@ -260,8 +260,6 @@ describe('slackMentionCallbacks', () => {
       timestamp: '1710000000.100',
       name: 'eyes',
     });
-    // The started-message refresh is gone with the Follow button; onStart
-    // no longer reads started-message metadata or edits the message.
     expect(sdk.taskRuns.getSlackStartedMessageData).not.toHaveBeenCalled();
     expect(mockUpdateMessage).not.toHaveBeenCalled();
   });
@@ -657,8 +655,6 @@ describe('slackMentionCallbacks', () => {
       context,
     );
 
-    // Placeholder OpenCode shells are skipped, so the rich question posts once
-    // instead of posting a shell and then updating it.
     expect(mockPostMessage).toHaveBeenCalledTimes(1);
     expect(mockUpdateMessage).not.toHaveBeenCalled();
     expect(mockBuildSlackRequestUserInputBlocks).toHaveBeenCalledTimes(1);

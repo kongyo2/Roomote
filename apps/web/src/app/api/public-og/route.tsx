@@ -150,7 +150,6 @@ export async function GET(request: Request) {
           boxSizing: 'border-box',
         }}
       >
-        {/* next/image does not apply inside ImageResponse markup. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={logoDataUri}

@@ -59,7 +59,6 @@ async function read(skillId: string) {
 }
 
 afterEach(async () => {
-  // Track names before requests so even an unexpectedly successful request is cleaned up.
   if (skillNames.length)
     await db
       .delete(instanceSkills)

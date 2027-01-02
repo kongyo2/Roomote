@@ -227,7 +227,6 @@ describe('normalizeSetupModeChoice', () => {
 
 describe('resolveSetupProgressMode', () => {
   it.each([
-    // choice, live session, expected
     [null, false, 'choice'],
     [null, true, 'guided'],
     ['guided', false, 'choice'],

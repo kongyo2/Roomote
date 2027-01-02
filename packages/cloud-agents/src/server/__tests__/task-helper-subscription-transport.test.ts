@@ -18,8 +18,6 @@ import { leaseOpenCodeSdkServer } from '../opencode-runtime';
 import { OPENCODE_PLUGIN_SEED_DIR_ENV } from '../opencode-plugin-seed';
 import { writeOpenCodePluginSeedFixture } from './helpers/opencode-plugin-seed-fixture';
 
-// Real pinned OpenCode and its built-in OAuth plugins, with synthetic auth and
-// a local gateway denial. No live provider credentials or paid inference.
 describe.skipIf(process.env.ROOMOTE_TEST_OPENCODE_SUBSCRIPTIONS !== '1')(
   'task helper subscription transport',
   () => {

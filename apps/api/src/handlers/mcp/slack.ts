@@ -101,8 +101,6 @@ const SLACK_MAX_MESSAGE_BLOCKS = 50;
 const SLACK_THREAD_REPLY_QUOTE_MAX_LENGTH = 100;
 const LATE_BIND_THREAD_MAX_ATTEMPTS = 3;
 const LATE_BIND_THREAD_RETRY_MS = 150;
-// ~5s at the shared 100ms retry cadence; must comfortably exceed the Slack
-// post + bind retries performed while the late-bind lock is held.
 const LATE_BIND_LOCK_MAX_ACQUIRE_ATTEMPTS = 50;
 
 function getSlackThreadReplyWebPath(payload: unknown): string | null {
@@ -146,8 +144,6 @@ async function buildLateBoundSlackRootFooterText(params: {
   taskUrl: string;
   taskId: string;
 }): Promise<string> {
-  // The explicit-mention marker is per-thread, so a brand-new root message
-  // can never carry it. Resolve the shared Session navigation and task context.
   const context = await resolveThreadReplyFooterContext({
     taskId: params.taskId,
     prRepo: null,
@@ -385,9 +381,6 @@ async function refreshTrackedAutomationThreadRootFooter(params: {
   runId: number;
   taskUrl: string;
 }): Promise<void> {
-  // Run rows are gone; the automation-thread linkage lives on the tracked
-  // Slack thread registry plus the task's own channel bindings + initiator
-  // stamp (tasks.initiator_automation).
   const [trackedThread, boundTask] = await Promise.all([
     findBackgroundAutomationSlackThread({
       surface: 'slack',
@@ -428,11 +421,6 @@ async function refreshTrackedAutomationThreadRootFooter(params: {
   let customAutomationId: string | null = null;
   let scheduleMode: string | null = null;
 
-  // Custom automation runs have no registry descriptor, so the key would
-  // render as "custom automation"; label the footer with the automation's
-  // own name instead. Resume runs do not copy the marker into their
-  // payloads, so scan the sibling runs (oldest first: the originating
-  // launch run carries it) rather than reading one arbitrary row.
   if (!automationLabel) {
     const runs = await db
       .select({ payload: taskRuns.payload })
@@ -555,11 +543,6 @@ function parseRequestBody(body: unknown): {
   return { text, blocks, images, clientSendId };
 }
 
-/**
- * Parses the channel target as-provided. Slack channel-name normalization
- * happens in the provider-specific target resolver so opaque Teams
- * conversation ids and Telegram chat ids remain untouched.
- */
 function parseChannelPostRequestBody(body: unknown): {
   channel: string;
   threadTs?: string;
@@ -899,8 +882,6 @@ slackMcp.post('/clear_reply_quote', async (c) => {
       ),
     ]);
   } else {
-    // Bare runId requests come from previous-release workers whose clear
-    // contract has always been run-scoped.
     await clearLatestUserMessage(parsedBody.runId);
   }
 
@@ -967,13 +948,6 @@ slackMcp.post('/thread_reply', async (c) => {
   if (!taskRun) {
     return c.json({ error: 'Task run not found for this MCP token' }, 404);
   }
-
-  // No principal equality check: the run-scoped token IS the authorization
-  // (only this run's sandbox holds it), and replies go out via the deployment
-  // Slack bot token, so there is no impersonation vector. The token's userId
-  // is mint-time attribution while task_runs.actingUserId is current-steering
-  // attribution — they legitimately diverge once a web steer or follow-up
-  // switches the acting user mid-run.
 
   let parsedBody: {
     text?: string;
@@ -1043,10 +1017,6 @@ slackMcp.post('/thread_reply', async (c) => {
     );
   }
 
-  // Creating a brand-new top-level channel message is reserved for late-bound
-  // automation tasks: execution tasks marked by automationWorkItemId, custom
-  // automation runs marked by customAutomationId in the payload, and any task
-  // an automation launched.
   const backgroundAutomationKey = await getTaskAutomationInitiatorKey(
     taskRun.taskId,
   );
@@ -1246,9 +1216,6 @@ slackMcp.post('/thread_reply', async (c) => {
       throw new SlackPostDeliveryError(rootPostResult);
     }
 
-    // The root message is already visible in Slack; failing the reply here
-    // would make the agent re-post a duplicate root, so retry the bind a few
-    // times and otherwise log and continue.
     let bindError: unknown = null;
     for (
       let attempt = 1;
@@ -1293,7 +1260,6 @@ slackMcp.post('/thread_reply', async (c) => {
             rootMessageTs,
           );
           await assertLock();
-          // A reply may already have relocated the footer while the root was bound.
           if (current && current !== rootMessageTs) {
             await removeSlackThreadReplyFooter({
               slack: resolvedSlack,
@@ -1642,15 +1608,9 @@ slackMcp.post('/thread_reply', async (c) => {
 
   try {
     if (!existingThreadTs) {
-      // Serialize root creation per task and re-check the job inside the
-      // lock so concurrent or retried replies reuse an already-bound thread
-      // instead of posting a second top-level root message.
       const lateBound = await withSlackThreadReplyFooterLock({
         channel: slackReplyTarget.channel,
         threadTs: `late-bind:${taskRun.taskId}`,
-        // Root creation holds the lock through a Slack post plus bind
-        // retries, so give concurrent first replies a longer acquire window
-        // than ordinary footer updates before they give up.
         maxAcquireAttempts: LATE_BIND_LOCK_MAX_ACQUIRE_ATTEMPTS,
         fn: async () => {
           const reloadedBindings = await getTaskChannelBindings(taskRun.taskId);
@@ -1720,8 +1680,6 @@ slackMcp.post('/thread_reply', async (c) => {
     throw error;
   }
 
-  // Conversation-subject bookkeeping is keyed to a human user; skip it for
-  // deployment-service-principal runs, which have no acting user.
   const subject = hasRealTaskRunUser(taskRun.actingUserId)
     ? await findSlackConversationSubjectByUserId({
         userId: taskRun.actingUserId,
@@ -1780,13 +1738,6 @@ slackMcp.post('/thread_lookup', async (c) => {
   if (!run) {
     return c.json({ error: 'Task run not found for this MCP token' }, 404);
   }
-
-  // No principal equality check: the run-scoped token IS the authorization
-  // (only this run's sandbox holds it), and this endpoint operates via the
-  // deployment Slack bot token, so there is no impersonation vector. The
-  // token's userId is mint-time attribution while task_runs.actingUserId is
-  // current-steering attribution — they legitimately diverge once a web steer
-  // or follow-up switches the acting user mid-run.
 
   const bindings = await getTaskChannelBindings(run.taskId);
   const taskRun = {
@@ -1852,13 +1803,6 @@ slackMcp.post('/reaction_add', async (c) => {
   if (!taskRun) {
     return c.json({ error: 'Task run not found for this MCP token' }, 404);
   }
-
-  // No principal equality check: the run-scoped token IS the authorization
-  // (only this run's sandbox holds it), and this endpoint operates via the
-  // deployment Slack bot token, so there is no impersonation vector. The
-  // token's userId is mint-time attribution while task_runs.actingUserId is
-  // current-steering attribution — they legitimately diverge once a web steer
-  // or follow-up switches the acting user mid-run.
 
   let parsedBody: {
     channel: string;
@@ -1964,13 +1908,6 @@ slackMcp.post('/channel_messages', async (c) => {
     return c.json({ error: 'Task run not found for this MCP token' }, 404);
   }
 
-  // No principal equality check: the run-scoped token IS the authorization
-  // (only this run's sandbox holds it), and this endpoint operates via the
-  // deployment Slack bot token, so there is no impersonation vector. The
-  // token's userId is mint-time attribution while task_runs.actingUserId is
-  // current-steering attribution — they legitimately diverge once a web steer
-  // or follow-up switches the acting user mid-run.
-
   const bindings = await getTaskChannelBindings(run.taskId);
   const taskRun = {
     slackChannelId: bindings?.slackChannelId ?? null,
@@ -2049,14 +1986,6 @@ slackMcp.post('/channel_post', async (c) => {
   if (!taskRun) {
     return c.json({ error: 'Task run not found for this MCP token' }, 404);
   }
-
-  // No principal equality check: the run-scoped token IS the authorization
-  // (only this run's sandbox holds it), and this endpoint operates via the
-  // deployment communication credentials, so there is no impersonation
-  // vector. The token's userId is mint-time attribution while
-  // task_runs.actingUserId is
-  // current-steering attribution — they legitimately diverge once a web steer
-  // or follow-up switches the acting user mid-run.
 
   let parsedBody: {
     channel: string;

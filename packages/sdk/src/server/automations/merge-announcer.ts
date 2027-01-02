@@ -322,8 +322,6 @@ async function resolveSelectedPullRequestImage(params: {
   getMediaType: (url: string) => Promise<string | null>;
 }): Promise<{ url: string; altText: string } | null> {
   if (!params.selectedUrl || !params.body?.trim()) return null;
-  // Reject oversized bodies rather than missing a colliding original outside
-  // the scan limit. Raw text needs extra room for secrets removed by redaction.
   if (params.body.length > MAX_PULL_REQUEST_RAW_IMAGE_BODY_CHARS) return null;
   const rawBody = params.body.slice(0, MAX_PULL_REQUEST_RAW_IMAGE_BODY_CHARS);
   const image = findPullRequestBodyImage(
@@ -332,8 +330,6 @@ async function resolveSelectedPullRequestImage(params: {
   );
   if (!image) return null;
 
-  // The model sees redacted signatures; restore only an unambiguous original
-  // image reference after checking that its redacted form was in the prompt.
   const originalUrls = new Set<string>();
   for (const pattern of [MARKDOWN_IMAGE_PATTERN, HTML_IMAGE_PATTERN]) {
     for (const match of rawBody.matchAll(pattern)) {

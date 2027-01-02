@@ -6,15 +6,6 @@ import {
   LOG_PREFIX,
 } from './constants';
 
-/**
- * Acquire a per-repo concurrency lock so that only one conflict-resolution
- * run executes at a time per repository.
- *
- * Uses Redis SET NX EX for atomic acquire + TTL safety net.
- *
- * @returns A release function if the lock was acquired, or `null` if another
- *          run already holds the lock.
- */
 export async function acquireRepoLock(
   redis: RedisClient,
   owner: string,
@@ -38,8 +29,6 @@ export async function acquireRepoLock(
     return null;
   }
 
-  // Return a release function that only deletes if the value still matches
-  // (prevents releasing someone else's lock if ours expired).
   return async () => {
     const script = `
       if redis.call("get", KEYS[1]) == ARGV[1] then

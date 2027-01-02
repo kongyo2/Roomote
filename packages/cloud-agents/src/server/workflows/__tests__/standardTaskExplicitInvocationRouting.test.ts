@@ -245,11 +245,6 @@ describe('Standard Task explicit invocation routing', () => {
     expect(prompt.startsWith('$update-dependencies\n<request>')).toBe(true);
   });
 
-  // Independent catalog of packaged automation skills that should route as
-  // authoritative entry points for every repo. Hardcoded here on purpose so a
-  // future edit that drops a skill from the production list also has to
-  // delete its line below; otherwise the equality assertion below catches
-  // the drift instead of letting both lists shrink in lockstep.
   const EXPECTED_AUTOMATION_SKILLS = [
     'code-quality-auditor',
     'fix-sentry-error',

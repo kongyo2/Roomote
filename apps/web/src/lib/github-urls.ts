@@ -6,12 +6,6 @@ type GitHubRepoReference = {
 const OWNER_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/;
 const REPO_PATTERN = /^[a-zA-Z0-9._-]{1,100}$/;
 
-/**
- * Parse a user-supplied reference to a GitHub repository. Accepts full URLs
- * (`https://github.com/owner/repo`, with or without protocol, trailing
- * `.git`, extra path segments, or a query string) and bare `owner/repo`
- * shorthand. Returns null for anything that does not identify a repository.
- */
 export function parseGitHubRepoReference(
   value: string,
 ): GitHubRepoReference | null {
@@ -30,7 +24,6 @@ export function parseGitHubRepoReference(
   if (urlMatch?.[1]) {
     path = urlMatch[1];
   } else if (/^(?:https?:\/\/|www\.)/i.test(trimmed)) {
-    // A URL that is not github.com never identifies a GitHub repository.
     return null;
   }
 

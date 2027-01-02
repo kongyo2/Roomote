@@ -62,10 +62,6 @@ describe('Capture visual proof skill', () => {
   });
 
   it('snapshots the diff before capture so the judge can detect undisclosed drift', () => {
-    // The snapshot must cover committed work too: fix-pr commits and pushes
-    // before this step, so `git diff HEAD` alone would be empty there.
-    // Shared-root workspaces append one repository after another, so the
-    // file is initialized once and every diff uses `>>`.
     expect(skillContent).toContain(
       'mkdir -p /tmp/capture-visual-proof && : > /tmp/capture-visual-proof/diff-at-start.patch',
     );
@@ -77,8 +73,6 @@ describe('Capture visual proof skill', () => {
       "a second repository must never truncate the first repository's snapshot",
     );
     expect(skillContent).toContain('Do not snapshot only `git diff HEAD`');
-    // Untracked files must be captured by content, not as a path list, or a
-    // new source file would surface as drift once it is staged for delivery.
     expect(skillContent).toContain(
       'git ls-files --others --exclude-standard -z | xargs -0 -I{} git diff --no-index -- /dev/null {} >> /tmp/capture-visual-proof/diff-at-start.patch',
     );
@@ -295,7 +289,6 @@ describe('Capture visual proof skill', () => {
   });
 
   it('stays small enough to read as a capture recipe', () => {
-    // Down from ~38 KB when the skill orchestrated a delegated runner.
     expect(skillContent.length).toBeLessThan(17_000);
     expect(skillContent.match(/<rule>/g)?.length ?? 0).toBeLessThanOrEqual(16);
   });

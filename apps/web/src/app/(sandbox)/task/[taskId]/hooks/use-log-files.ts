@@ -10,26 +10,14 @@ import { SandboxStoreContext, useSandboxClient } from './SandboxProvider';
 
 const EMPTY_LOGFILES: LogfileInfo[] = [];
 
-/**
- * The harness log is always present inside the live sandbox at
- * `/tmp/harness.log`, so it is surfaced as a persistent option in the Logs
- * sidebar regardless of environment config.
- */
 const HARNESS_LOG: LogfileInfo = {
   label: 'harness.log',
   filePath: '/tmp/harness.log',
 };
 
-/** Poll while setup is still running so finished command logs appear promptly. */
 const SETUP_STATUS_POLL_MS_RUNNING = 2_000;
-/** Keep a slower poll after setup settles so late writes still surface. */
 const SETUP_STATUS_POLL_MS_SETTLED = 15_000;
 
-/**
- * When called with an `environmentId` and/or `additionalLogfiles`, derives and
- * syncs logfiles into the sandbox store. When called without either, reads from
- * the store.
- */
 export function useLogFiles(
   ...args: [environmentId?: string, additionalLogfiles?: LogfileInfo[]]
 ): LogfileInfo[] {
@@ -65,8 +53,6 @@ export function useLogFiles(
       }
     }
 
-    // The worker streams each Docker project's Compose startup output and a
-    // live `docker compose logs --follow` feed into a well-known file.
     for (const project of config.docker_projects ?? []) {
       result.push({
         label: `${project.name} (Docker)`,
@@ -115,7 +101,6 @@ export function useLogFiles(
           return;
         }
 
-        // Sandbox may briefly be unavailable during reconnect; retry gently.
         timeoutId = setTimeout(() => {
           void poll();
         }, SETUP_STATUS_POLL_MS_SETTLED);

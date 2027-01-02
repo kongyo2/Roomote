@@ -16,8 +16,6 @@ const LOG_PREFIX = '[standbyRetention]';
 const MS_PER_HOUR = 60 * 60 * 1_000;
 const STANDBY_PROVIDERS = ['docker', 'blaxel', 'box', 'azure'] as const;
 
-// Providers whose retained handles are live instances that can (and must) be
-// re-suspended when found Running with no managing run.
 const RE_SUSPEND_PROVIDERS: readonly StandbyProvider[] = ['box', 'azure'];
 
 type StandbyProvider = (typeof STANDBY_PROVIDERS)[number];
@@ -48,7 +46,6 @@ const DEFAULT_POLICY = {
   docker: { maxCount: 10, maxAgeHours: 24 },
   blaxel: { maxCount: 25, maxAgeHours: 168 },
   box: { maxCount: 25, maxAgeHours: 168 },
-  // Suspended ACA sandboxes cost almost nothing, so azure retention is generous.
   azure: { maxCount: 50, maxAgeHours: 720 },
 } as const;
 
@@ -82,8 +79,6 @@ export function resolveStandbyRetentionPolicy(
     env[`${prefix}_STANDBY_MAX_AGE_HOURS`],
     defaults.maxAgeHours,
     1,
-    // Providers with a higher default keep their ceiling (azure: 720h);
-    // others stay capped at 168h as before.
     Math.max(168, defaults.maxAgeHours),
   );
 
@@ -115,11 +110,6 @@ async function createClient(provider: StandbyProvider) {
   });
 }
 
-/**
- * Handles referenced by any active run — as its machine (a live wake session
- * owns the sandbox) or as its retained standby handle. Re-suspending one of
- * these would kill a live session, so the orphan sweep must skip them.
- */
 async function getInUseHandles(
   provider: StandbyProvider,
   handles: string[],
@@ -255,21 +245,6 @@ async function enforceProviderRetention(
   return removed;
 }
 
-/**
- * Re-suspend retained standby instances found Running. A retained instance
- * has no living run: its worker token was finalized at suspend time, so any
- * out-of-band wake (traffic on legacy OnDemand ports, portal actions, a wake
- * that resumed the sandbox before bootstrap failed) leaves it idling and
- * billing with no Roomote run to manage it. Sleep-check deliberately
- * excludes retained runs (its candidacy requires snapshotId IS NULL), so
- * this sweep is the only re-suspend path.
- *
- * Wake-race note: a deliberate wake stamps the resume run's sourceSnapshotId
- * with the handle at enqueue time, which getProtectedHandles covers, so the
- * window for stopping a sandbox mid-wake is limited to the wake's own
- * resume+launch seconds. A lost race fails that wake attempt cleanly and the
- * user retries; the next sweep re-heals the orphan either way.
- */
 async function reSuspendOrphanedStandbys(
   provider: StandbyProvider,
 ): Promise<number> {
@@ -302,8 +277,6 @@ async function reSuspendOrphanedStandbys(
       });
       status = result.status;
     } catch {
-      // Not a live instance (a genuine snapshot id, or already deleted) —
-      // the retention eviction policy owns its lifecycle.
       continue;
     }
 

@@ -37,37 +37,17 @@ function getHistoricalTaskStatus(
 }
 
 interface HistoricalSandboxProviderProps {
-  /**
-   * The task ID to fetch messages for.
-   * If null, the job failed before a task was created.
-   */
   taskId: string | null;
   history: TaskMessageEnvelopesQueryState;
 
-  /**
-   * The harness used to generate the messages.
-   */
   harness: CodingHarness;
 
-  /**
-   * Persisted runtime state used to infer whether a trailing assistant
-   * transcript segment represents a completed turn.
-   */
   taskStatus?: RunStatus | null;
   taskPhase?: TaskPhase | null;
 
-  /**
-   * The main content to render once messages are loaded.
-   */
   children: ReactNode;
 }
 
-/**
- * Provider for viewing historical/archived sandbox sessions.
- *
- * Unlike SandboxProvider, this does not establish a live connection.
- * Instead, it fetches messages and hydrates the store  for read-only display.
- */
 export function HistoricalSandboxProvider({
   taskId,
   history,

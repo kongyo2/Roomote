@@ -1,7 +1,5 @@
 import { type WorkItemStatus } from '@roomote/types';
 
-// A suggestion that is still open or was already launched into a task is
-// "already handled" for de-dup guidance and should not be re-suggested.
 const ACTIVE_SUGGESTION_STATUS_LABELS: WorkItemStatus[] = ['open', 'launched'];
 
 export interface PreviousSuggestion {

@@ -12,21 +12,11 @@ import { completeSetupCommand } from './index';
 import { assertAdmin } from './shared';
 
 type CompleteSetupWithStarterTasksResult = {
-  /** Setup session to land in, or null when nothing was selected. */
   sessionId: string | null;
   setupCompleted: boolean;
   completionError: string | null;
 };
 
-/**
- * Completes setup, then drops the administrator into one "Set up Roomote"
- * session whose kickoff turn launches the selected starter tasks and
- * opens the conversation around them.
- *
- * Setup completion is deterministic and happens before the session's first
- * turn runs, so a failed or slow model turn can never leave setup incomplete.
- * An empty selection simply completes setup with no session.
- */
 export async function completeSetupWithStarterTasksCommand(
   auth: UserAuthSuccess,
   input: {
@@ -94,7 +84,6 @@ export async function completeSetupWithStarterTasksCommand(
     },
   });
 
-  // Anonymous analytics: fixed catalog ids and counts only, never prompt text.
   void captureEvent('setup_starter_tasks_submitted', {
     userId: auth.userId,
     properties: {

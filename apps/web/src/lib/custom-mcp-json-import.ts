@@ -1,29 +1,11 @@
 import { CUSTOM_MCP_SERVER_NAME_PATTERN } from '@roomote/types';
 
-/**
- * Parser for the "paste JSON" import in the custom MCP server dialog.
- *
- * MCP servers are distributed as JSON snippets (`{"mcpServers": {...}}` in
- * most docs, `{"servers": {...}}` in VS Code's), so the add dialog accepts a
- * pasted snippet and prefills the form from it. This module is the pure
- * parsing half: it never touches the form, and import is a create-time
- * prefill only; edits keep the field-by-field dialog because blank secret
- * values there mean "keep the stored value".
- *
- * Snippets that launch `mcp-remote` are converted to remote servers on the
- * upstream URL: routing the HTTP server through the Roomote proxy keeps
- * credentials out of the sandbox and enables per-tool deny lists, both of
- * which a sandbox-local mcp-remote process would lose.
- */
-
 export interface CustomMcpJsonImport {
-  /** Sanitized server name, or null when the snippet had no usable name. */
   name: string | null;
   transport: 'remote' | 'stdio';
   url?: string;
   headers?: Record<string, string>;
   stdio?: { command: string; args?: string[]; env?: Record<string, string> };
-  /** Human-readable conversion notes to surface next to the prefilled form. */
   notes: string[];
 }
 
@@ -43,11 +25,6 @@ function looksLikeServerConfig(record: Record<string, unknown>): boolean {
   );
 }
 
-/**
- * Best-effort conversion of a snippet's server key into a valid server name.
- * Returns null when nothing usable remains; the form then keeps whatever the
- * user already typed.
- */
 export function sanitizeCustomMcpServerName(raw: string): string | null {
   const sanitized = raw
     .toLowerCase()
@@ -77,12 +54,6 @@ function isHttpUrl(value: string): boolean {
   return /^https?:\/\//i.test(value);
 }
 
-/**
- * Recognize `npx -y mcp-remote <url> [flags]` (and direct `mcp-remote <url>`)
- * launcher configs and extract the remote server they wrap. `--header` pairs
- * carry over; any other flags are reported as dropped rather than silently
- * discarded.
- */
 function convertMcpRemoteLauncher(
   command: string,
   args: string[],

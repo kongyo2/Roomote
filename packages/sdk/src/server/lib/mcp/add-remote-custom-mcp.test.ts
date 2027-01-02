@@ -85,11 +85,6 @@ function refusedRegistration() {
   );
 }
 
-/**
- * An OAuth-protected MCP server: the resource answers 401, the authorization
- * server publishes metadata, no protected-resource metadata, and the
- * registration endpoint answers as the test decides.
- */
 function oauthServerFetch(register: () => Response) {
   return vi.fn(async (url: string) => {
     if (url === oauthMetadata.registration_endpoint) return register();
@@ -278,7 +273,6 @@ describe('addRemoteCustomMcpForFast', () => {
       expect(result).toMatchObject({ status: 'pending_owner', reused: true });
       expect(result).not.toHaveProperty('authorizeUrl');
       expect(result).not.toHaveProperty('settingsUrl');
-      // Nothing about the owner's pending authorization was disturbed.
       expect(await db.query.mcpOauthReplays.findMany()).toHaveLength(1);
     });
   });
@@ -633,8 +627,6 @@ describe('addRemoteCustomMcpForFast', () => {
     });
     const connection = await db.query.mcpConnections.findFirst();
     expect(connection).toMatchObject({ userId: null, authStatus: 'pending' });
-    // The registered client is stored against the public callback, so the
-    // initiate route reuses it instead of registering again.
     expect(connection?.authConfig).toMatchObject({
       type: 'oauth_client',
       client_id: 'fresh-client',

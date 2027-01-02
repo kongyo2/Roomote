@@ -1,4 +1,3 @@
-/** Deterministic Session lifecycle statuses mirrored by cached_status. */
 export const SESSION_STATUSES = [
   'active',
   'needs_input',
@@ -8,7 +7,6 @@ export const SESSION_STATUSES = [
 
 export type SessionStatus = (typeof SESSION_STATUSES)[number];
 
-/** User-selectable statuses, kept separate from the deterministic lifecycle. */
 export const SESSION_MANUAL_STATUSES = [
   'active',
   'needs_input',
@@ -19,7 +17,6 @@ export const SESSION_MANUAL_STATUSES = [
 
 export type SessionManualStatus = (typeof SESSION_MANUAL_STATUSES)[number];
 
-/** Semantic status judgment kept separate from the deterministic lifecycle. */
 export const SESSION_STATUS_JUDGMENT_OUTCOMES = [
   'open',
   'done',
@@ -31,7 +28,6 @@ export const SESSION_STATUS_JUDGMENT_OUTCOMES = [
 export type SessionStatusJudgmentOutcome =
   (typeof SESSION_STATUS_JUDGMENT_OUTCOMES)[number];
 
-/** Board lanes include semantic completion without extending cached_status. */
 export const SESSION_BOARD_COLUMNS = [
   'active',
   'needs_input',
@@ -49,8 +45,6 @@ export function getSessionBoardColumn(input: {
 }): SessionBoardColumn {
   if (input.manualStatus) return input.manualStatus;
 
-  // Runtime status remains authoritative when work or a structured request is
-  // still live. Model judgment only refines a settled, otherwise-ready row.
   if (input.cachedStatus === 'needs_input') return 'needs_input';
   if (input.cachedStatus === 'active') return 'active';
   if (input.cachedStatus === 'blocked') return 'blocked';

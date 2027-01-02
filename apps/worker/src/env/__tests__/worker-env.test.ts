@@ -89,21 +89,16 @@ describe('WorkerEnv', () => {
 
       const env = workerEnv.buildUserFacingEnv();
 
-      // System base
       expect(env.HOME).toBe('/home/testuser');
       expect(env.PATH).toBe('/usr/bin:/usr/local/bin');
 
-      // The deployment's app env is worker-internal and must never leak into
-      // user-facing processes (it would clobber sandbox dev-server overrides).
       expect(env).not.toHaveProperty('APP_ENV');
       expect(env).not.toHaveProperty('R_APP_ENV');
       expect(env).not.toHaveProperty('ROOMOTE_APP_ENV');
 
-      // Service env
       expect(env.POSTGRES_URL).toBe('postgres://localhost:5432/db');
       expect(env.REDIS_URL).toBe('redis://localhost:6379');
 
-      // User env
       expect(env.MY_APP_KEY).toBe('user-value');
       expect(env.BASH_ENV).toBe('/tmp/gh-token.env');
     });
@@ -316,7 +311,6 @@ describe('WorkerEnv', () => {
       expect(env.credentialEgressServices[0]!.baseUrl).toBe(
         'https://api.example.com/api/credential-egress',
       );
-      // Delivery keys are stripped from every child env except the client set.
       expect(env.buildUserFacingEnv()).not.toHaveProperty(
         'ROOMOTE_SERVICE_TOKEN_STRIPE',
       );
@@ -363,23 +357,19 @@ describe('WorkerEnv', () => {
         R_APP_ENV: 'production',
       } as NodeJS.ProcessEnv);
 
-      // Worker secrets are accessible via accessors
       expect(env.authToken).toBe('my-auth-token');
       expect(env.jobAuthPublicKey).toBe('job-pk-data');
       expect(env.previewProxyBaseUrl).toBe('https://preview.example.com');
       expect(env.roomoteAppUrl).toBe('https://api.example.com');
 
-      // But NOT present in any child process env
       const userEnv = env.buildUserFacingEnv();
       expect(userEnv).not.toHaveProperty('AUTH_TOKEN');
       expect(userEnv).not.toHaveProperty('TRPC_URL');
       expect(userEnv).not.toHaveProperty('PREVIEW_AUTH_PUBLIC_KEY');
       expect(userEnv).not.toHaveProperty('R_APP_URL');
 
-      // System base vars are present
       expect(userEnv.HOME).toBe('/home/worker');
       expect(userEnv.LC_ALL).toBe('C.UTF-8');
-      // The deployment app env stays worker-internal only
       expect(userEnv).not.toHaveProperty('APP_ENV');
       expect(userEnv).not.toHaveProperty('R_APP_ENV');
       expect(userEnv).not.toHaveProperty('ROOMOTE_APP_ENV');
@@ -584,7 +574,6 @@ describe('WorkerEnv', () => {
 
       const env = WorkerEnv.fromProcessEnv(fakeProcessEnv as NodeJS.ProcessEnv);
 
-      // Values are captured in WorkerEnv
       expect(env.authToken).toBe('secret-token');
       expect(env.previewAuthPublicKey).toBe('outer-public-key');
       expect(env.previewAuthCookieName).toBe('preview_auth');
@@ -592,7 +581,6 @@ describe('WorkerEnv', () => {
       expect(env.previewProxySubdomainSuffix).toBe('.outer.example.com');
       expect(env.appEnv).toBe('production');
 
-      // Preview/auth keys deleted from processEnv (won't leak to child processes)
       expect(fakeProcessEnv.PREVIEW_AUTH_PUBLIC_KEY).toBeUndefined();
       expect(fakeProcessEnv.PREVIEW_AUTH_COOKIE_NAME).toBeUndefined();
       expect(fakeProcessEnv.JOB_AUTH_PRIVATE_KEY).toBeUndefined();
@@ -602,11 +590,8 @@ describe('WorkerEnv', () => {
       expect(fakeProcessEnv.R_APP_ENV).toBeUndefined();
       expect(fakeProcessEnv.ROOMOTE_APP_ENV).toBeUndefined();
 
-      // AUTH_TOKEN is intentionally kept — the SDK tRPC client reads it
-      // from process.env on every request.
       expect(fakeProcessEnv.AUTH_TOKEN).toBe('secret-token');
 
-      // Other keys are also kept
       expect(fakeProcessEnv.HOME).toBe('/home/worker');
       expect(fakeProcessEnv.PATH).toBeDefined();
       expect(fakeProcessEnv.TRPC_URL).toBe('https://trpc.example.com');
@@ -624,13 +609,11 @@ describe('WorkerEnv', () => {
         R_APP_URL: 'https://internal-api.example.com',
       } as NodeJS.ProcessEnv);
 
-      // User project can set its own TRPC_URL without conflict
       env.addUserEnv({ TRPC_URL: 'https://my-project-trpc.example.com' });
 
       const userEnv = env.buildUserFacingEnv();
       expect(userEnv.TRPC_URL).toBe('https://my-project-trpc.example.com');
 
-      // Worker's internal URL is only available via accessor
       expect(env.roomoteAppUrl).toBe('https://internal-api.example.com');
     });
   });

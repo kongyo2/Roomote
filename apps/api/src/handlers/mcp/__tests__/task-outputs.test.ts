@@ -228,8 +228,6 @@ it('rejects previously issued download access immediately after its Redis grant 
     (await createApiApp().request(path, { headers: { authorization } })).status,
   ).toBe(200);
   await revokeMcpOAuthGrants(owner.id);
-  // Keep the injected verified auth context: live Redis revocation, rather than
-  // removing a token from the test's authentication map, must reject the GET.
   expect(state.credentials.has(authorization)).toBe(true);
   state.object.mockClear();
   expect(

@@ -43,7 +43,6 @@ describe('web server Env wrapper', () => {
     mockDotenvxConfig.mockReturnValue({ parsed: {} });
     mockExistsSync.mockReturnValue(true);
 
-    // By default, pass through to process.env (simulates dotenvx after config)
     mockDotenvxGet.mockImplementation((key: string) => process.env[key]);
   });
 
@@ -101,10 +100,8 @@ describe('web server Env wrapper', () => {
   it('passes the ignore options to suppress dotenvx missing-value warnings', async () => {
     const { Env } = await import('../env');
 
-    // Access a required key to trigger at least one dotenvx.get call
     void Env.DATABASE_URL;
 
-    // Every call should include the ignore option
     for (const call of mockDotenvxGet.mock.calls) {
       expect(call[1]).toEqual({
         ignore: ['MISSING_ENV_FILE', 'MISSING_KEY'],

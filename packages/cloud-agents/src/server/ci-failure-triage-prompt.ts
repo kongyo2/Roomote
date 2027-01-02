@@ -13,9 +13,7 @@ export type CiFailureTriageTriggeringRun = {
   runUrl: string;
   headBranch: string;
   headSha: string;
-  /** Source-control provider when known; omit for GitHub-default prompts. */
   provider?: string;
-  /** Provider-fetched failed-job metadata/log tails. Always untrusted input. */
   failureEvidence?: string | null;
 };
 
@@ -48,10 +46,6 @@ function destinationPromptContext(provider: CommunicationProvider): {
   };
 }
 
-/**
- * Builds the one-task CI failure prompt: inspect the latest relevant red run
- * and fix it in this same task when it is real and fixable.
- */
 export function buildCiFailureTriagePrompt({
   channelId,
   repositoryFullNames,
@@ -68,14 +62,8 @@ export function buildCiFailureTriagePrompt({
   repositoryCoverage: RepositoryCoverage[];
   trigger: CiFailureTriageTrigger;
   triggeringRun?: CiFailureTriageTriggeringRun | null;
-  /**
-   * True when the webhook handler already posted an "investigating" root
-   * message; this same task must resolve that thread.
-   */
   hasAnnouncementThread?: boolean;
-  /** Manager destination surface; defaults to Slack for webhook path. */
   destinationProvider?: CommunicationProvider;
-  /** Repository SCM provider for manual runs without a triggering_run. */
   sourceControlProvider?: string;
   additionalInstructions?: string;
 }): string {

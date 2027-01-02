@@ -25,14 +25,6 @@ import { useStartGuidedSetup } from './useStartGuidedSetup';
 import { withoutInferenceSetupParams } from './types';
 import { LoadingSetupFlow, stepTransitionVariants } from './SetupBootstrapFlow';
 
-/**
- * Signed-in first-run setup, up to the setup session.
- *
- * Once inference is usable, this page asks how to continue and starts nothing
- * by itself. In guided setup, repository access, starter work, sandbox
- * configuration, and recommended automations belong to the setup conversation.
- * In manual setup, this page is the checklist.
- */
 export function SetupSignedInFlow() {
   const router = useRouter();
   const trpc = useTRPC();
@@ -52,7 +44,6 @@ export function SetupSignedInFlow() {
       staleTime: 30_000,
     }),
   );
-  // Always checked on arrival: a cached status may name a deleted session.
   const sessionStatus = useQuery(
     trpc.setup.sessionStatus.queryOptions(undefined, {
       enabled:
@@ -61,8 +52,6 @@ export function SetupSignedInFlow() {
       refetchOnMount: 'always',
     }),
   );
-  // A failed refresh keeps the open step, and what is typed in it. A cached
-  // session still has to be checked before it is opened.
   const sessionStatusFailed =
     sessionStatus.isError &&
     sessionStatus.data?.mode !== 'choice' &&
@@ -84,24 +73,17 @@ export function SetupSignedInFlow() {
     isError: flowStatusIsError,
   } = useSetupFlow({
     enabled: isSignedIn && isAdmin,
-    // setup.status drives the redirect Home below and is cached separately
-    // from the flow status, so its completion signal gates URL sync too.
-    // Wait for it to settle so a stale flow status cannot rewrite /setup
-    // while that redirect is starting. The same goes for the setup session.
     syncUrl:
       !setupStatus.isLoading &&
       setupStatus.data?.setupCompletedAt == null &&
       mode === 'choice',
   });
-  // A failed refresh keeps what is shown; the status is polled.
   const isError = flowStatusIsError && !status;
 
   const selectedModelProvider =
     pendingModelProvider ?? status?.setupNewState.modelProvider;
 
   useEffect(() => {
-    // Leave the URL alone once setup is complete so this sync cannot
-    // supersede the redirect Home below.
     if (!syncUrl) return;
     const params = readSetupSearchParams();
     if (selectedModelProvider) {
@@ -121,10 +103,6 @@ export function SetupSignedInFlow() {
     setupStatus.data != null
       ? getSetupRedirectPath(setupStatus.data)
       : null;
-  // Setup is complete once the setup Session records it. This page only
-  // bootstraps inference for a fresh deployment, so a completed deployment
-  // (for example an admin reopening the Cloud "open your deployment" link)
-  // has nothing left to show here.
   const setupAlreadyCompleted =
     shouldEvaluateSetupRedirect &&
     !setupStatus.isError &&
@@ -144,8 +122,6 @@ export function SetupSignedInFlow() {
         router.replace(setupRedirectPath);
         return;
       }
-      // Leave the hand-off to the setup Session alone when it is in flight;
-      // otherwise a completed deployment goes Home.
       if (setupRedirectPath === null && !openingSession) {
         router.replace('/');
       }
@@ -168,7 +144,6 @@ export function SetupSignedInFlow() {
     if (status?.setupNewState.modelProvider) setPendingModelProvider(null);
   }, [status?.setupNewState.modelProvider]);
 
-  // setup.status is cached for longer, so it may not know yet.
   const completedElsewhere = !setupAlreadyCompleted && mode === 'completed';
   useEffect(() => {
     if (!completedElsewhere) return;
@@ -186,13 +161,10 @@ export function SetupSignedInFlow() {
     if (guidedSessionId) router.replace(`/sessions/${guidedSessionId}`);
   }, [guidedSessionId, router]);
 
-  // The checklist does not depend on inference, so it stays available when the
-  // provider is removed later.
   const inferenceStepsOver =
     !setupAlreadyCompleted &&
     (mode === 'manual' ||
       (mode === 'choice' && status?.modelSetup.setupSatisfied === true));
-  // The inference steps are over, so their docs and results no longer apply.
   const searchParams = useSearchParams();
   const cleanedSearchParams = useMemo(
     () =>
@@ -219,8 +191,6 @@ export function SetupSignedInFlow() {
     );
   }
   if (isLoading || !status) return <LoadingSetupFlow />;
-  // Hold the spinner instead of flashing the inference prompts while the
-  // completion check is in flight or the redirect Home is pending.
   if (
     shouldEvaluateSetupRedirect &&
     (setupStatus.isLoading || setupAlreadyCompleted)
@@ -245,7 +215,6 @@ export function SetupSignedInFlow() {
       </div>
     );
   }
-  // Loading, or on the way Home or to the setup session.
   if (mode !== 'choice' && mode !== 'manual') return <LoadingSetupFlow />;
 
   if (inferenceStepsOver) {

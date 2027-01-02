@@ -6,9 +6,7 @@ export const BLAXEL_WORKER_IMAGE_NAME_PREFIX = 'roomote-worker';
 export interface BuildBlaxelWorkerImageOptions {
   apiKey: string;
   workspace: string;
-  /** Registry-qualified Roomote worker image used as the build source. */
   imageRef: string;
-  /** Overrides the deterministic Blaxel sandbox resource name. */
   imageName?: string;
   memoryMiB?: number;
   timeoutMs?: number;
@@ -16,7 +14,6 @@ export interface BuildBlaxelWorkerImageOptions {
 }
 
 export interface BuiltBlaxelWorkerImage {
-  /** Immutable image reference suitable for `BLAXEL_IMAGE`. */
   imageRef: string;
   imageName: string;
 }
@@ -60,11 +57,6 @@ export function deriveBlaxelWorkerImageName(imageRef: string): string {
   return `${BLAXEL_WORKER_IMAGE_NAME_PREFIX}-${image.hash}-${WORKER_RUNTIME_SCHEMA_TAG}`;
 }
 
-/**
- * Imports the published Roomote worker image into Blaxel and injects Blaxel's
- * sandbox API. The temporary sandbox resource can be deleted after the build;
- * the returned immutable `sandbox/name:version` artifact remains available.
- */
 export async function buildBlaxelWorkerImage(
   options: BuildBlaxelWorkerImageOptions,
 ): Promise<BuiltBlaxelWorkerImage> {

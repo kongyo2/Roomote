@@ -204,10 +204,6 @@ vi.mock('@roomote/db/server', () => ({
   },
   db: {
     insert: insertMock,
-    // The Teams job lookups moved from db.query.taskRuns.findFirst to
-    // db.select(...).from(taskRuns).innerJoin(tasks). Adapt the select chain
-    // onto the same sequential findFirstMock queue so existing per-test row
-    // sequences keep working; legacy `userId` keys map to run actingUserId.
     select: () => {
       const chain = {
         from: () => chain,
@@ -444,7 +440,6 @@ describe('Teams webhook handler', () => {
       id: 88,
       taskId: 'task-new',
     });
-    // The pinned-launch primitive runs the surface launcher inside a Session.
     launchPinnedMock.mockImplementation(
       async (input: {
         launchId: string;
@@ -651,8 +646,6 @@ describe('Teams webhook handler', () => {
       },
     });
     getSessionForTaskMock.mockResolvedValue({ id: 'session-origin' });
-    // The kickoff gate must run inside the enqueue, before the child becomes
-    // runnable; model both sides so the wiring is exercised, not assumed.
     const postKickoff = vi.fn().mockResolvedValue(undefined);
     launchPinnedMock.mockImplementationOnce(
       async (input: {
@@ -694,7 +687,6 @@ describe('Teams webhook handler', () => {
         return { id: 88, taskId: 'task-new' };
       },
     );
-    // Drive the real launcher the way launchClaimedTeamsSuggestion would.
     launchClaimedTeamsSuggestionMock.mockImplementationOnce(
       async (params: {
         launchTask: (
@@ -762,8 +754,6 @@ describe('Teams webhook handler', () => {
       }),
       expect.objectContaining({ beforeEnqueue: expect.any(Function) }),
     );
-    // The Session transcript kickoff ran inside the launch gate, and the
-    // Teams acknowledgement was posted after the enqueue.
     expect(postKickoff).toHaveBeenCalledOnce();
     expect(postKickoff.mock.invocationCallOrder[0]).toBeLessThan(
       postMessageMock.mock.invocationCallOrder[0]!,
@@ -844,8 +834,6 @@ describe('Teams webhook handler', () => {
       started: true,
       runId: null,
     });
-    // Same identity as the default personal-chat Fast path, so the user's
-    // next DM continues this session instead of orphaning it.
     expect(getFastSessionMock).toHaveBeenCalledWith({
       userId: 'mapped-user-1',
       userInitiated: { surface: 'teams', trigger: 'message' },

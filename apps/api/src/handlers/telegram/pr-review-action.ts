@@ -20,12 +20,6 @@ function escapeTelegramMarkdown(value: string): string {
   return value.replace(/[\\`*_[\]<>]/g, '\\$&');
 }
 
-/**
- * Handles clicks on a PR review-feedback notification's Yes / auto-handle /
- * Dismiss buttons in Telegram: claims the nonce-keyed pending offer and, on
- * acceptance, dispatches the prepared follow-up prompt into the owning task —
- * queued into the live run or waking the task from its snapshot.
- */
 export async function handleTelegramPrReviewActionCallback(params: {
   query: TelegramCallbackQuery;
   choice: PrReviewActionChoice;
@@ -54,7 +48,6 @@ export async function handleTelegramPrReviewActionCallback(params: {
     : undefined;
 
   if (choice !== 'dismiss' && !senderUserId) {
-    // Not claimed: a teammate with a linked account can still accept.
     await answerTelegramCallbackQueryBestEffort({
       callbackQueryId: query.id,
       text: 'Link your Roomote account to start work from this notification.',
@@ -191,11 +184,6 @@ export async function handleTelegramPrReviewActionCallback(params: {
   }
 }
 
-/**
- * Retires any pending PR review offers bound to a Telegram conversation
- * because a typed reply superseded them. Claims atomically and strips the
- * buttons from each posted offer. Fire-and-forget.
- */
 export function retireTelegramPrReviewOffersBestEffort({
   chatId,
   threadId,

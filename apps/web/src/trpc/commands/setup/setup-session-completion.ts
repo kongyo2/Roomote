@@ -76,8 +76,6 @@ function isSetupProgressReady(input: {
   if (input.setupCompleted || !input.modelReady || !input.setupSession) {
     return false;
   }
-  // Missing discovery state belongs to sessions created before discovery and
-  // remains complete for backward compatibility.
   if (input.setupSession.integrationDiscoveryCompletedAt === null) return false;
 
   if (!input.hasSynchronizedRepository) {

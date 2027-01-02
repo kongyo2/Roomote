@@ -298,7 +298,6 @@ describe('shouldRouteUnmentionedTeamsThreadReplyToAgent', () => {
       humanGraphMessage({
         id: THREAD_ROOT_ID,
         userId: 'aad-user-1',
-        // Graph text as teamsGraphHtmlToText renders it.
         text: '@Roomote please fix the bug',
         mentions: [botMention()],
       }),

@@ -1,12 +1,6 @@
 import { forwardRef } from 'react';
 import type { LucideProps } from 'lucide-react';
 
-/**
- * Lucide Astroid path inlined because the repo pins lucide-react@^0.575.0,
- * which predates the official Astroid export. Swap to the lucide-react export
- * once that dependency is bumped past the version that ships Astroid.
- * Source: https://lucide.dev/icons/astroid
- */
 export const Astroid = forwardRef<SVGSVGElement, LucideProps>(
   (
     {

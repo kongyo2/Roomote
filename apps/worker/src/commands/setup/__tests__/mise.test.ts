@@ -31,21 +31,12 @@ const logger = {
   debug: { log: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 } as unknown as StartupLogger;
 
-/**
- * The exact bash -lc body used to enable Corepack yarn + reshim. Asserted
- * verbatim rather than by pattern: `enable` must name yarn and nothing else
- * (unscoped, or with pnpm appended, it plants pnpm/pnpx shims that shadow the
- * mise-managed pnpm), `reshim` must take no tool argument, and the steps must
- * be chained with `&&` so a corepack failure reaches the catch below instead of
- * being masked by a successful reshim.
- */
 const COREPACK_YARN_ENABLE_SCRIPT =
   'corepack enable yarn && corepack prepare yarn@stable --activate && mise reshim';
 
 const COREPACK_ENABLE_TIMEOUT_MS = 120_000;
 const YARN_PROBE_TIMEOUT_MS = 30_000;
 
-/** The `bash -lc` script bodies passed to execa, in call order. */
 function bashScripts(): string[] {
   return mockExeca.mock.calls.flatMap(([file, args]) =>
     file === 'bash' && Array.isArray(args) && typeof args[1] === 'string'
@@ -54,16 +45,12 @@ function bashScripts(): string[] {
   );
 }
 
-/** The `bash -lc` script body from the Corepack call, or undefined if absent. */
 function corepackScript(): string | undefined {
   return bashScripts().find((script) => script.includes('corepack'));
 }
 
 describe('installMise', () => {
   beforeEach(() => {
-    // resetAllMocks, not clearAllMocks: clearAllMocks leaves queued
-    // mockResolvedValueOnce values in place, so an unconsumed value leaks into
-    // the next test and fails it instead of the test that queued it.
     vi.resetAllMocks();
     mockReadFile.mockResolvedValue(
       'nodejs = "22"\npnpm = "10"\nuv = "latest"' as never,
@@ -71,23 +58,21 @@ describe('installMise', () => {
   });
 
   it('ensures ripgrep once mise is already available', async () => {
-    // mise available → skip install; yarn --version ok → skip corepack;
-    // python module available → skip install; then ripgrep checks.
-    mockIsCommandAvailable.mockResolvedValueOnce(true); // mise
+    mockIsCommandAvailable.mockResolvedValueOnce(true);
     mockExeca
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // python module check
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg --version
+      } as never);
 
     await installMise(logger);
 
@@ -122,27 +107,27 @@ describe('installMise', () => {
   });
 
   it('enables corepack yarn when yarn is missing from PATH', async () => {
-    mockIsCommandAvailable.mockResolvedValueOnce(true); // mise available
+    mockIsCommandAvailable.mockResolvedValueOnce(true);
     mockExeca
       .mockResolvedValueOnce({
         exitCode: 1,
         stdout: '',
         stderr: 'yarn: not found',
-      } as never) // yarn --version before enable
-      .mockResolvedValueOnce({} as never) // corepack prepare + reshim
+      } as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version after enable
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // python module check
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg --version
+      } as never);
 
     await installMise(logger);
 
@@ -152,8 +137,6 @@ describe('installMise', () => {
       expect.objectContaining({
         cwd: homedir(),
         stdin: 'ignore',
-        // Corepack downloads yarn from the registry inside the serial setup
-        // block that gates task start, so it must not hang the sandbox boot.
         timeout: COREPACK_ENABLE_TIMEOUT_MS,
       }),
     );
@@ -161,49 +144,44 @@ describe('installMise', () => {
   });
 
   it('scopes corepack enable to yarn so the mise-managed pnpm keeps winning', async () => {
-    mockIsCommandAvailable.mockResolvedValueOnce(true); // mise available
+    mockIsCommandAvailable.mockResolvedValueOnce(true);
     mockExeca
       .mockResolvedValueOnce({
         exitCode: 1,
         stdout: '',
         stderr: 'yarn: not found',
-      } as never) // yarn --version before enable
-      .mockResolvedValueOnce({} as never) // corepack enable + prepare + reshim
+      } as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version after enable
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never) // python
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never); // rg
+      } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never);
 
     await installMise(logger);
 
-    // Anything other than `corepack enable yarn` — bare, or with pnpm appended
-    // — writes pnpm/pnpx shims next to the corepack binary, which the reshim
-    // then publishes ahead of the mise-managed pnpm.
     expect(corepackScript()).toBe(COREPACK_YARN_ENABLE_SCRIPT);
   });
 
   it('enables corepack yarn when yarn is missing entirely rather than failing', async () => {
-    mockIsCommandAvailable.mockResolvedValueOnce(true); // mise available
+    mockIsCommandAvailable.mockResolvedValueOnce(true);
     mockExeca
-      // execa with reject:false reports a missing binary as exitCode undefined
-      // (ENOENT), not exitCode 1 — this is the real sandbox shape.
       .mockResolvedValueOnce({
         exitCode: undefined,
         stdout: '',
         stderr: '',
         failed: true,
-      } as never) // yarn --version before enable
-      .mockResolvedValueOnce({} as never) // corepack enable + prepare + reshim
+      } as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version after enable
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never) // python
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never); // rg
+      } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never);
 
     await installMise(logger);
 
@@ -216,17 +194,17 @@ describe('installMise', () => {
   });
 
   it('enables corepack yarn when the yarn probe itself throws', async () => {
-    mockIsCommandAvailable.mockResolvedValueOnce(true); // mise available
+    mockIsCommandAvailable.mockResolvedValueOnce(true);
     mockExeca
-      .mockRejectedValueOnce(new Error('spawn yarn ENOENT') as never) // yarn --version
-      .mockResolvedValueOnce({} as never) // corepack enable + prepare + reshim
+      .mockRejectedValueOnce(new Error('spawn yarn ENOENT') as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version after enable
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never) // python
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never); // rg
+      } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never);
 
     await installMise(logger);
 
@@ -238,22 +216,22 @@ describe('installMise', () => {
   });
 
   it('warns when corepack enable fails', async () => {
-    mockIsCommandAvailable.mockResolvedValueOnce(true); // mise
+    mockIsCommandAvailable.mockResolvedValueOnce(true);
     mockExeca
       .mockResolvedValueOnce({
         exitCode: 1,
         stdout: '',
         stderr: '',
-      } as never) // yarn --version missing
+      } as never)
       .mockRejectedValueOnce(new Error('corepack: command not found') as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // python
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg
+      } as never);
 
     await installMise(logger);
 
@@ -263,27 +241,27 @@ describe('installMise', () => {
   });
 
   it('warns when yarn remains non-executable after corepack enable', async () => {
-    mockIsCommandAvailable.mockResolvedValueOnce(true); // mise
+    mockIsCommandAvailable.mockResolvedValueOnce(true);
     mockExeca
       .mockResolvedValueOnce({
         exitCode: 1,
         stdout: '',
         stderr: '',
-      } as never) // yarn before
-      .mockResolvedValueOnce({} as never) // corepack enable succeeds
+      } as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 1,
         stdout: '',
         stderr: 'still broken',
-      } as never) // yarn after still fails
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // python
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg
+      } as never);
 
     await installMise(logger);
 
@@ -294,32 +272,31 @@ describe('installMise', () => {
 
   it('enables corepack yarn only after node is installed', async () => {
     mockIsCommandAvailable
-      .mockResolvedValueOnce(false) // mise missing
-      .mockResolvedValueOnce(true) // mise after install
-      .mockResolvedValueOnce(true); // uv for python package install
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
     mockReadFile.mockRejectedValueOnce(new Error('missing config') as never);
     mockExeca
-      .mockResolvedValueOnce({} as never) // curl install mise
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never) // mise use nodejs
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never) // mise use pnpm
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never) // mise use uv
+      .mockResolvedValueOnce({} as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never)
       .mockResolvedValueOnce({
         exitCode: 1,
         stdout: '',
         stderr: 'yarn: not found',
-      } as never) // yarn --version before enable
-      .mockResolvedValueOnce({} as never) // corepack enable + prepare + reshim
+      } as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version after enable
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never) // python
-      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never); // rg
+      } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never)
+      .mockResolvedValueOnce({ exitCode: 0, stderr: '' } as never);
 
     await installMise(logger);
 
-    // Corepack ships with node, so the node install has to land first.
     const scripts = bashScripts();
     const nodeInstallIndex = scripts.indexOf('mise use -g nodejs@22');
     const corepackIndex = scripts.findIndex((script) =>
@@ -332,47 +309,47 @@ describe('installMise', () => {
 
   it('installs mise before ensuring ripgrep when mise is missing', async () => {
     mockIsCommandAvailable
-      .mockResolvedValueOnce(false) // mise missing
-      .mockResolvedValueOnce(true) // mise after install
-      .mockResolvedValueOnce(true) // uv for python package install
-      .mockResolvedValueOnce(true); // mise for ripgrep install
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
     mockReadFile.mockRejectedValueOnce(new Error('missing config') as never);
     mockExeca
-      .mockResolvedValueOnce({} as never) // curl install mise
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // mise use nodejs
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // mise use pnpm
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // mise use uv
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version present (skip corepack)
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 1,
         stderr: '',
-      } as never) // python -c import openai fails
-      .mockResolvedValueOnce({} as never) // install openai package
+      } as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 1,
         stderr: '',
-      } as never) // rg missing
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // mise use ripgrep
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg available after install
+      } as never);
 
     await installMise(logger);
 
@@ -435,20 +412,20 @@ describe('installMise', () => {
     mockIsCommandAvailable.mockResolvedValue(true);
     mockReadFile.mockResolvedValueOnce('nodejs = "22"\npnpm = "10"' as never);
     mockExeca
-      .mockResolvedValueOnce({} as never) // mise use uv
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // python
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg
+      } as never);
 
     await installMise(logger);
 
@@ -470,20 +447,20 @@ describe('installMise', () => {
     mockIsCommandAvailable.mockResolvedValue(true);
     mockReadFile.mockResolvedValueOnce('pnpm = "10"\nuv = "latest"' as never);
     mockExeca
-      .mockResolvedValueOnce({} as never) // mise use nodejs
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never) // python
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg
+      } as never);
 
     await installMise(logger);
 
@@ -508,16 +485,16 @@ describe('installMise', () => {
         exitCode: 0,
         stdout: '1.22.22',
         stderr: '',
-      } as never) // yarn --version
+      } as never)
       .mockResolvedValueOnce({
         exitCode: 1,
         stderr: '',
-      } as never) // python module missing
-      .mockResolvedValueOnce({} as never) // install openai
+      } as never)
+      .mockResolvedValueOnce({} as never)
       .mockResolvedValueOnce({
         exitCode: 0,
         stderr: '',
-      } as never); // rg
+      } as never);
 
     await installMise(logger);
 

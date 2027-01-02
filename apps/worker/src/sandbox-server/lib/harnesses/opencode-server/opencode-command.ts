@@ -1,12 +1,3 @@
-/**
- * Shared launch resolution for the OpenCode CLI.
- *
- * `OPENCODE_COMMAND`, when set, is a shell-fragment that prefixes the CLI
- * (for example a wrapped binary path). Serve and diagnostic probes must use
- * the same resolution so the seeded plugin version matches the binary that
- * actually runs.
- */
-
 export function shellEscape(value: string): string {
   const escapedSingleQuote = `'"'"'`;
   return `'${value.replace(/'/g, escapedSingleQuote)}'`;

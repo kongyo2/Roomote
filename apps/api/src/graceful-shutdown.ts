@@ -6,7 +6,6 @@ import {
   type FastAgentShutdownDrainDeps,
 } from '@roomote/cloud-agents/server';
 
-/** `R_API_SHUTDOWN_DRAIN_MS` overrides the shared default; 0 aborts at once. */
 export function resolveApiShutdownDrainMs(
   env: NodeJS.ProcessEnv = process.env,
 ): number {
@@ -36,9 +35,6 @@ export async function gracefullyShutdownApi(
   }: ApiShutdownOptions = {},
 ): Promise<void> {
   const reason = new FastAgentProcessShutdownError(signal);
-  // Refuse new turn admissions and stop accepting connections first, then
-  // give in-flight turns a bounded window to finish on their own. Only the
-  // stragglers still active at the deadline are aborted.
   let closePromise: Promise<Error | null> = Promise.resolve(null);
   await drainAndAbortFastAgentTurns(
     {

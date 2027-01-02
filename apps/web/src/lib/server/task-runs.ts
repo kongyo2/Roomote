@@ -140,11 +140,6 @@ export const getLatestTaskPullRequestsByTaskId = async (
   return Object.fromEntries(latestByTask);
 };
 
-/**
- * Fetches the latest run for each task ID (by highest run ID). Runs supply
- * live runtime status/phase/preview fields only; PR badges come from
- * task_pull_requests.
- */
 export const getLatestTaskRunsByTaskId = async (
   taskIds: string[],
 ): Promise<Record<string, SimpleTaskRun>> => {
@@ -169,8 +164,6 @@ export const getLatestTaskRunsByTaskId = async (
     getLatestTaskPullRequestsByTaskId(taskIds),
   ]);
 
-  // Deduplicate to latest run per task (first seen per taskId wins due to
-  // DESC id ordering).
   const latestByTask = new Map<string, SimpleTaskRun>();
 
   for (const row of results) {
@@ -199,18 +192,11 @@ export type TaskRunDetail = TaskRun & {
   actingUser?: User | null;
 };
 
-/**
- * Finds an active (non-exited) successor run on the same task as the given
- * source run. Resume chains all share the task, so this is a plain
- * "active run WHERE taskId = X" lookup.
- */
 export const findActiveSuccessorTaskRun = async (
   sourceRunId: number,
   _auth: { userId: string },
   taskId?: string | null,
 ): Promise<TaskRunDetail | null> => {
-  // If we have a taskId, search for any active run sharing that task (handles
-  // multi-hop chains). Otherwise fall back to direct source_run_id lookup.
   const jobFilter = taskId
     ? and(eq(taskRuns.taskId, taskId), not(eq(taskRuns.id, sourceRunId)))
     : eq(taskRuns.sourceRunId, sourceRunId);

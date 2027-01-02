@@ -15,7 +15,6 @@ const LATEST_INBOUND_MESSAGE_ID_TTL_SECONDS = 60 * 60 * 24;
 const LATEST_USER_MESSAGE_FOR_REPLY_QUOTE_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export interface LatestUserMessageForReplyQuote {
-  /** Unique id so clear-after-delivery never confuses two same-text follows. */
   id: string;
   text: string;
   userName: string;
@@ -34,11 +33,6 @@ type TrackLatestUserMessageForReplyQuoteParams = {
   onError?: (error: unknown) => void;
 };
 
-/**
- * Atomically delete the pending reply quote only when it still has the id that
- * was delivered. Same user/text is not enough — a newer identical message
- * generates a new id and must stay queued for the next agent reply.
- */
 const CLEAR_LATEST_USER_MESSAGE_FOR_REPLY_QUOTE_IF_ID_SCRIPT = `
 local raw = redis.call('GET', KEYS[1])
 if not raw then
@@ -231,11 +225,6 @@ export async function queueCommunicationMessage(
   await redis.expire(key, COMMUNICATION_MESSAGE_TTL_SECONDS);
 }
 
-/**
- * Queue a provider event at most once for its stable upstream message id.
- * This closes the retry window where delivery succeeded but the API's final
- * event-completion marker could not be written.
- */
 export async function queueCommunicationMessageOnce(
   provider: CommunicationProvider,
   runId: number,
@@ -361,14 +350,6 @@ export async function getCommunicationMessages(
   });
 }
 
-/**
- * Web/API follow-ups admitted while a run's sandbox cannot yet accept a
- * command. Unlike the provider queues above, the worker peeks and removes
- * each entry only after the runtime accepts it, so the API keeps queueing
- * behind anything undelivered and order is preserved against live delivery.
- * The API performs the trusted actor sync before queueing, exactly as it does
- * for provider messages.
- */
 export type QueuedTaskFollowUp = {
   clientMessageId: string;
   deliveryMode: 'send' | 'steer';
@@ -412,7 +393,6 @@ function parseQueuedTaskFollowUp(raw: string): QueuedTaskFollowUp | null {
   }
 }
 
-/** Returns false when this client message id was already queued. */
 export async function queueTaskFollowUp(
   runId: number,
   message: QueuedTaskFollowUp,
@@ -429,10 +409,6 @@ export async function queueTaskFollowUp(
   return typeof result === 'number' && result > 0;
 }
 
-/**
- * Whether this client message id was admitted. Lets a caller resolve an
- * ambiguous queue write (the script ran but its reply was lost).
- */
 export async function wasTaskFollowUpQueued(
   runId: number,
   clientMessageId: string,
@@ -448,7 +424,6 @@ export async function hasQueuedTaskFollowUps(runId: number): Promise<boolean> {
   return (await getRedis().llen(getTaskFollowUpsKey(runId))) > 0;
 }
 
-/** Oldest first. `message` is null for an entry that failed to parse. */
 export async function peekTaskFollowUps(
   runId: number,
   limit = 20,
@@ -472,13 +447,6 @@ export async function removeTaskFollowUp(
   await getRedis().lrem(getTaskFollowUpsKey(runId), 1, raw);
 }
 
-/**
- * Track the most recent inbound user message id for a task run so outbound
- * replies can quote/reply-to the latest user message instead of the original
- * launch message. Telegram task payloads carry the launch message id once at
- * task start; without this tracker every bot reply would keep quoting that
- * launch message even after the user sends follow-ups.
- */
 export async function setLatestInboundMessageId(
   provider: CommunicationProvider,
   runId: number,
@@ -513,10 +481,6 @@ export async function getLatestInboundMessageId(
   return trimmed || null;
 }
 
-/**
- * Persist the latest web/user follow-up so the next outbound agent reply can
- * quote it back into the originating chat thread (Discord parity with Slack).
- */
 export async function setLatestUserMessageForReplyQuote(
   provider: ReplyQuoteProvider,
   runId: number,
@@ -679,10 +643,6 @@ export async function clearLatestUserMessageForReplyQuote(
   }
 }
 
-/**
- * Clear the pending reply quote only when Redis still holds the exact id that
- * was quoted on this delivery. Prevents clearing a newer same-text follow-up.
- */
 export async function clearLatestUserMessageForReplyQuoteIfId(
   provider: ReplyQuoteProvider,
   runId: number,

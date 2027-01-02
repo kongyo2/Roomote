@@ -590,7 +590,6 @@ describe('sendSandboxPromptCommand', () => {
       initiatorUserId: user.id,
     });
 
-    // Automation-started runs begin with no acting user.
     const run = await runFactory.create({
       taskId: task.id,
       status: RunStatus.Running,
@@ -618,8 +617,6 @@ describe('sendSandboxPromptCommand', () => {
     expect(mockSendPromptMutate).toHaveBeenCalledWith(
       expect.objectContaining({
         prompt: 'keep going',
-        // Actor handoffs steer so the previous actor's turn does not keep
-        // running after the credential identity changes.
         autoSteerWhenQueued: true,
       }),
     );

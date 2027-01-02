@@ -55,12 +55,6 @@ export function HistoricalContent({ session, footer }: HistoricalContentProps) {
       return null;
     }
 
-    // The server decides: `enqueueTaskRelaunch` refuses a run that already
-    // produced agent output, because relaunching would redo work it did —
-    // a review it posted would post twice. Reading its verdict rather than
-    // re-deriving the rules here is what keeps the button from appearing
-    // where it would only error, or hiding where a retry would have
-    // worked.
     const canRetry = taskRun.canRetryFailedStart === true;
 
     return (

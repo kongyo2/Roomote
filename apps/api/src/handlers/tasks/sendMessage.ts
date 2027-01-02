@@ -79,11 +79,6 @@ function parseOptionalControlString(
   return trimmed;
 }
 
-/**
- * POST /api/tasks/:taskId/send_message
- *
- * Send a follow-up message to a running Roomote task.
- */
 export async function sendMessage(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

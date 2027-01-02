@@ -54,7 +54,6 @@ import { finalizeAutomationLaunch } from './post-launch-finalization';
 
 const LOG_PREFIX = '[ci-failure-triage-launch]';
 
-/** A broken default branch usually fails several workflows within minutes. */
 export const CI_FAILURE_TRIAGE_DEBOUNCE_SECONDS = 15 * 60;
 
 export type CiFailureTriageLaunchResult = {
@@ -92,8 +91,6 @@ async function resolveActiveSlackNotifier(
         ...(teamId ? [eq(slackInstallations.teamId, teamId)] : []),
       ),
     )
-    // Legacy unscoped destinations keep using the oldest active bot, with an
-    // ID tie-break so PostgreSQL row/index order cannot change the selection.
     .orderBy(asc(slackInstallations.createdAt), asc(slackInstallations.id))
     .limit(1);
 
@@ -178,16 +175,6 @@ async function postNonSlackInvestigationAnnouncement(params: {
   }
 }
 
-/**
- * Stamp the announcement identity onto the task payload so send_chat_reply /
- * finish-run can target the existing investigating opener.
- *
- * - Slack uses `thread_ts` / channel fields (handled separately).
- * - Teams reuse the activity id as both reply root and thread scope.
- * - Discord and Telegram keep the channel/chat id as the destination and only
- *   stamp `communicationMessageId` as the reply target — Discord's adapter
- *   treats `threadId` as a destination channel id, not a message id.
- */
 function buildAnnouncementTaskPayloadFields(params: {
   destination: ResolvedAutomationDestination;
   announcementMessageId: string | null;
@@ -246,9 +233,6 @@ async function postAnnouncementThreadReply(params: {
       ? { serviceUrl: params.destination.serviceUrl }
       : {};
 
-    // Keep channelId as the original destination. For Discord/Telegram, pass
-    // the opener message only via replyToMessageId — never as threadId.
-    // Teams also needs replyToMessageId (and may use threadId as activity root).
     await adapter.postMessage({
       channelId: params.destination.channelId,
       ...serviceUrlFields,
@@ -268,11 +252,6 @@ async function postAnnouncementThreadReply(params: {
   }
 }
 
-/**
- * Shared CI failure triage launch path used by every SCM webhook adapter.
- * Expects a provider-neutral FailedCiRun whose Roomote repository row is
- * already resolved.
- */
 export async function launchCiFailureTriageForFailedRun(
   run: FailedCiRun,
 ): Promise<CiFailureTriageLaunchResult> {
@@ -305,9 +284,6 @@ export async function launchCiFailureTriageForFailedRun(
     return { status: 'ok', message: 'Manager channel is not configured' };
   }
 
-  // GitHub keeps a path-only fullName fallback for older envs without mapping
-  // rows. Non-GitHub providers require the repository-id mapping so same-path
-  // hosts cannot select each other's workspaces.
   const mappedEnvironmentId = await findEnvironmentIdForRepositoryId(
     run.repositoryId,
   );
@@ -505,8 +481,6 @@ export async function launchCiFailureTriageForFailedRun(
       },
     );
 
-    // The Slack root is posted before the task exists. Link it now so an
-    // unmentioned reply can be routed back to this automation task.
     await finalizeAutomationLaunch({
       conversation: {
         provider:

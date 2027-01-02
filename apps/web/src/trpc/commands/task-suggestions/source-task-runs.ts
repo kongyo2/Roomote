@@ -66,11 +66,6 @@ export function getSuggestionHistoryAutomationLabel(
   );
 }
 
-/**
- * Returns the fresh (initial) run for each task. Suggestion history reads the
- * launch payload of the run that originally created the task; resumes attach
- * later runs to the same task, so the fresh run is the lowest-id 'fresh' row.
- */
 export async function getResolvedSuggestionSourceTaskRunsByTaskId(
   taskIds: string[],
 ): Promise<Record<string, SuggestionSourceTaskRun>> {

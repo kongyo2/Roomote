@@ -119,7 +119,6 @@ export async function spawnE2bWorker(
     localTarballPath?: string;
     deploymentSlug?: string;
     e2bTags?: Record<string, string>;
-    /** Session-egress admission; omitted in unit paths that do not exercise it. */
     credentialEgress?: CredentialEgressLifecycle;
   },
 ): Promise<{
@@ -174,14 +173,8 @@ export async function spawnE2bWorker(
       sourceSnapshotId: snapshotId,
     };
   } else if (taskRun.payloadKind === TaskPayloadKind.SnapshotEnvironment) {
-    // Environment snapshot refreshes must rebuild from the configured base
-    // template instead of inheriting the previous environment snapshot.
     launchOptions = { launchMode: 'fresh' };
   } else {
-    // For all other task run kinds, any
-    // available snapshot—whether persisted on the task run or resolved from the
-    // environment—is treated as a cached base image. The latest shipped
-    // worker/runtime is reinstalled on top before work begins.
     const snapshotId =
       taskRun.sourceSnapshotId ?? environmentSnapshotId ?? undefined;
 
@@ -238,8 +231,6 @@ export async function spawnE2bWorker(
     },
   });
 
-  // Stamp provisionStartedAt + launchMode before the E2B API call. Only-if-
-  // null semantics preserve the earliest provision timestamp.
   await stampTaskRunMilestone({
     runId: taskRun.id,
     field: 'provisionStartedAt',
@@ -293,7 +284,6 @@ export async function spawnE2bWorker(
       authBypassHeaderName,
     });
 
-    // Infrastructure is usable; worker.js hand-off follows.
     await stampTaskRunMilestone({
       runId: taskRun.id,
       field: 'provisionReadyAt',

@@ -6,21 +6,6 @@ import {
 
 export const runtime = 'nodejs';
 
-/**
- * Same-origin trampoline for iframe-based preview authentication.
- *
- * The iframe's initial `src` points here (same origin as the parent page),
- * so app session cookies are sent. This endpoint:
- * 1. Authenticates the user via the app auth context
- * 2. Validates access to the task run
- * 3. Generates a preview auth token
- * 4. Redirects to the preview URL with an inline `__preview_token`
- *
- * The preview-proxy validates the inline token, translates it into a
- * `preview_auth` cookie on the preview origin, and then strips the token from
- * the browser-visible URL. This keeps the initial auth bootstrap same-origin
- * while avoiding cross-site cookie issues for preview iframes.
- */
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;

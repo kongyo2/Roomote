@@ -1,4 +1,3 @@
-/** Helpers for Roomote's single monorepo product version. */
 export function normalizeProductVersion(
   version: string | null | undefined,
 ): string | null {

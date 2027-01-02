@@ -12,9 +12,7 @@ import { createFastAgentTypingActivity } from './fast-agent-typing-activity';
 
 export const FAST_AGENT_TELEGRAM_DRAFT_REFRESH_MS = 25_000;
 export const FAST_AGENT_TELEGRAM_TYPING_REFRESH_MS = 4_000;
-// Match Slack's turn-level debounce so short Fast turns do not flicker.
 export const FAST_AGENT_TELEGRAM_PROCESSING_DELAY_MS = 300;
-// Pace draft updates independently of model token cadence.
 export const FAST_AGENT_TELEGRAM_STREAM_INTERVAL_MS = 800;
 const FAST_AGENT_TELEGRAM_THINKING_TEXT = 'Roomote is working...';
 
@@ -34,10 +32,6 @@ function isTelegramPrivateChatId(channelId: string): boolean {
   return Number.isSafeInteger(parsed) && parsed > 0;
 }
 
-/**
- * Uses a non-empty Thinking draft in private chats, then replaces it with
- * streamed response text. Groups retain Telegram's ordinary typing action.
- */
 export function createFastAgentTelegramActivity({
   provider,
   replyTarget,
@@ -172,8 +166,6 @@ export function createFastAgentTelegramActivity({
           try {
             return (await deliver(reply)) ?? undefined;
           } finally {
-            // The durable rich message clears the draft. Resume Thinking only
-            // if this turn continues into more tool or model work.
             schedulePostMessageReassertion();
           }
         },

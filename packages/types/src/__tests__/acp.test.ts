@@ -640,7 +640,6 @@ describe('extractAcpMcpInvocation', () => {
   });
 
   it('presents an on-demand integration call as the integration tool it invoked', () => {
-    // Fast native tool event: arguments nested under rawInput.arguments.
     expect(
       extractAcpMcpInvocation({
         kind: 'mcp',
@@ -655,8 +654,6 @@ describe('extractAcpMcpInvocation', () => {
         },
       }),
     ).toEqual({ mcpServerName: 'github', mcpToolName: 'search_code' });
-    // Sandbox ACP event: the member server's flattened tool name with the
-    // tool input carried directly.
     expect(
       extractAcpMcpInvocation({
         kind: 'roomote_call_integration_tool',
@@ -664,7 +661,6 @@ describe('extractAcpMcpInvocation', () => {
         rawInput: { integrationId: 'linear', toolName: 'search_issues' },
       }),
     ).toEqual({ mcpServerName: 'linear', mcpToolName: 'search_issues' });
-    // Without a resolvable target, fall back to the ordinary resolution.
     expect(
       extractAcpMcpInvocation({
         kind: 'roomote_call_integration_tool',
@@ -943,8 +939,6 @@ describe('request_user_input reply parsing', () => {
       },
     ];
 
-    // Explicit "1: ..." numbering is answer-shaped, so a deliberate custom
-    // answer inside it must not reclassify the batch as an interjection.
     const numbered = parseAcpRequestUserInputReply(
       { questions },
       '1: fixed window\n2: use postgres instead',
@@ -952,8 +946,6 @@ describe('request_user_input reply parsing', () => {
     expect(numbered?.answers.store?.answers[0]).toBe('use postgres instead');
     expect(numbered?.usedFreeTextOptionFallback).toBe(false);
 
-    // Unnumbered N-line text that only matches via the isOther fallback keeps
-    // the interjection flag.
     const plainLines = parseAcpRequestUserInputReply(
       { questions },
       'hmm not sure yet\nwhat would you recommend?',

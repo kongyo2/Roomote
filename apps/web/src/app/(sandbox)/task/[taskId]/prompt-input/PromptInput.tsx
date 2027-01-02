@@ -154,8 +154,6 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
             : count,
         0,
       ) ?? 0;
-    // Use the latest persisted assistant timestamp rather than a count so the
-    // revision remains monotonic when the bounded transcript window advances.
     const historyRevision =
       taskHistory?.reduce(
         (latestTs, message) =>
@@ -179,10 +177,6 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
       [taskHistory],
     );
 
-    // Suggestions exist only while the agent is waiting for the human: an
-    // assistant message landing mid-turn advances the revision, and without
-    // this gate each one would generate and surface a premature suggestion
-    // while the agent is still working.
     const isAwaitingHuman = taskPhase === 'waiting_for_prompt';
 
     const composerSuggestionQuery = useQuery(
@@ -468,9 +462,6 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
       try {
         if (client) {
           try {
-            // A dead transport does not always reject quickly (it can hang
-            // for minutes on an unresponsive upstream), so bound the live
-            // cancellation before falling back to the web API.
             await Promise.race([
               client.commands.cancelTask.mutate({
                 cancelledBy: {
@@ -516,9 +507,6 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
       async (message: PromptInputMessage) => {
         const text = message.text.trim();
         const hasAttachments = (message.files?.length ?? 0) > 0;
-        // Keyed off the live pending request rather than the task phase:
-        // the phase can report running while the turn is still blocked on
-        // the question, and a message here must answer it, not steer.
         const shouldAnswerPendingFreeText =
           Boolean(pendingUserInputState?.activeFreeTextRequest) &&
           !hasAttachments;
@@ -563,8 +551,6 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
             attachments: message.files,
           });
 
-          // Active-turn sends may be steered immediately or remain queued.
-          // Keep them in the queue until the runtime confirms delivery.
           optimisticLocation = shouldOptimisticallyQueuePrompt
             ? 'queue'
             : 'transcript';
@@ -633,7 +619,6 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
 
         handlePromptChange(value);
 
-        // Detect a newly typed "/" at the very start of the message.
         if (cursor === 1 && value[0] === '/') {
           onCommandSearchOpen(cursor);
         }
@@ -704,8 +689,6 @@ export const PromptInput = forwardRef<PromptInputHandle, PromptInputProps>(
         );
     }, [applyPromptChange, focusTextarea]);
 
-    // Auto-focus the textarea when recording stops so the user can immediately
-    // press Enter / Cmd+Enter to send the dictated text.
     const wasRecordingRef = useRef(false);
     useEffect(() => {
       if (wasRecordingRef.current && !voiceDictation.isRecording) {

@@ -25,13 +25,7 @@ function withTypedArtifactType<T extends { artifactType: string }>(
   };
 }
 
-/**
- * Auth context for artifact access checks.
- * This is the common subset of RunAuthTokenSuccess, UserAuthTokenSuccess, and UserAuthSuccess.
- * All these types include userId and isAdmin.
- */
 type ArtifactAuth = {
-  /** Null for deployment-principal run tokens (no human user). */
   userId: string | null;
   isAdmin: boolean;
 };
@@ -46,9 +40,6 @@ async function canReadSessionArtifacts(auth: ArtifactAuth, sessionId: string) {
   );
 }
 
-/**
- * Get an artifact by its ID.
- */
 export async function getArtifactById({
   taskId,
   artifactId,
@@ -77,10 +68,6 @@ export async function getArtifactById({
   };
 }
 
-/**
- * Get an artifact by task ID and path.
- * If version is not specified, returns the latest uploaded version.
- */
 export async function getArtifactByPath({
   taskId,
   path,
@@ -143,10 +130,6 @@ export async function getArtifactVersionsBySessionPath({
     .orderBy(desc(taskArtifacts.version));
 }
 
-/**
- * Get all versions of an artifact by task ID and path.
- * Returns an array of version info sorted by version descending (latest first).
- */
 export async function getArtifactVersionsByPath({
   taskId,
   path,
@@ -178,9 +161,6 @@ export async function getArtifactVersionsByPath({
   return result;
 }
 
-/**
- * Get all artifacts for a task.
- */
 export async function getArtifactsForTask({
   taskId,
   auth,
@@ -215,10 +195,6 @@ export async function getArtifactsForTask({
   return result.map((artifact) => withTypedArtifactType(artifact));
 }
 
-/**
- * Get an artifact by ID without auth checks (for public raw endpoint).
- * Only returns artifacts that have been uploaded.
- */
 export async function getUploadedArtifactById(artifactId: string): Promise<
   | (typeof taskArtifacts.$inferSelect & {
       privacy?: 'shared' | 'private';
@@ -251,7 +227,7 @@ export async function getUploadedArtifactById(artifactId: string): Promise<
   };
 }
 
-const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100MB
+const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
 export function validateArtifactPath(path: string): {
   valid: boolean;

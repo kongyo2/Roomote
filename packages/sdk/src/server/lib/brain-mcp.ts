@@ -1,33 +1,11 @@
-/**
- * The one gbrain MCP transport.
- *
- * Every Roomote surface that talks to the Brain speaks the same protocol: a
- * JSON-RPC `tools/call` POST to `/mcp` with a bearer token, answered either
- * as a bare JSON document or as Streamable-HTTP SSE `data:` frames. This
- * module owns that shape so a protocol change (a new required header, a
- * session id, different framing) lands once instead of in every caller.
- *
- * Deliberately no error classification beyond the protocol itself: what a
- * 429 or an embedding failure *means* belongs to the call site (the outbox
- * drainer treats them as backpressure; a settings read treats them as an
- * unreachable corpus).
- */
-
 export type BrainToolConnection = { baseUrl: string; token: string };
 
 export type BrainToolResponse = {
   status: number;
   ok: boolean;
-  /** The raw response text, for callers that classify by content. */
   body: string;
 };
 
-/**
- * Transport only: POST one tool call and hand back the raw response. Throws
- * only what fetch throws (network errors, and `TimeoutError` when
- * `timeoutMs` is set); HTTP failures are returned, not thrown, so callers
- * can classify them.
- */
 export async function postBrainToolCall(
   connection: BrainToolConnection,
   tool: string,
@@ -51,22 +29,11 @@ export async function postBrainToolCall(
       ? { signal: AbortSignal.timeout(options.timeoutMs) }
       : {}),
   });
-  // A body-read rejection is a transport failure (the connection dropped
-  // while gbrain streamed its response), not an empty response. Swallowing
-  // it here made mid-stream disconnects surface downstream as JSON-RPC
-  // parse errors — misclassified as payload problems. Callers already
-  // handle pre-header transport throws, so body-read throws propagate the
-  // same way.
   const body = await response.text();
 
   return { status: response.status, ok: response.ok, body };
 }
 
-/**
- * Unwrap a Streamable-HTTP MCP body: SSE `data:` frames when gbrain streams
- * (the request's accept header invites it), else a bare JSON document. The
- * last frame carries the JSON-RPC response.
- */
 export function parseBrainJsonRpcBody(body: string): unknown {
   const trimmed = body.trim();
   const dataLines = trimmed
@@ -84,12 +51,6 @@ export function parseBrainJsonRpcBody(body: string): unknown {
   return events.at(-1);
 }
 
-/**
- * Parse a successful tool call's payloads: the structured content first,
- * then each text content item (JSON-decoded where possible, raw text where
- * not). Throws on a JSON-RPC error or a tool-level `isError`, with the
- * tool's own detail in the message so callers can match on it.
- */
 export function parseBrainToolPayloads(
   body: string,
   tool = 'tool call',
@@ -132,11 +93,6 @@ export function parseBrainToolPayloads(
   ].filter((payload) => payload !== undefined);
 }
 
-/**
- * Call one read-shaped tool and return its parsed payloads. Throws on HTTP
- * failure, JSON-RPC error, or tool error; write paths that classify raw
- * bodies build on `postBrainToolCall` instead.
- */
 export async function callBrainTool(
   connection: BrainToolConnection,
   tool: string,

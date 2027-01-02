@@ -38,10 +38,6 @@ export type IntegrationItem = {
   configured?: boolean;
   needsConfiguration?: boolean;
   isMcpBased: boolean;
-  /**
-   * Rendered next to the title. Used to mark deployment-defined custom MCP
-   * servers apart from the built-in catalog.
-   */
   badge?: ReactNode;
   onAction?: () => void;
   isPending: boolean;

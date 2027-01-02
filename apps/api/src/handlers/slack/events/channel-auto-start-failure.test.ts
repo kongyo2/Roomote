@@ -139,8 +139,6 @@ describe('Slack channel auto-start failures', () => {
       launchUserId: 'installer-1',
       slackUserId: 'UBOT',
     });
-    // Bot-authored coverage below exercises the direct-task fallback unless a
-    // test opts into an accepted Fast turn explicitly.
     mocks.processFastAgentMessage.mockImplementation(
       async ({ onRejected }: { onRejected?: () => void }) => {
         onRejected?.();

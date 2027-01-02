@@ -34,11 +34,6 @@ async function submitPendingRui(
   );
 }
 
-/**
- * Try to treat an inbound Teams message as an answer to a pending
- * request_user_input prompt. Teams has text-only option intake for now
- * (no adaptive-card button handler yet).
- */
 export async function tryHandleTeamsRequestUserInputMessage(params: {
   activeRunId: number;
   userId: string;

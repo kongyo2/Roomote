@@ -82,9 +82,6 @@ export type { FastAgentNativeToolName } from './fast-agent-tool-policy';
 
 const FAST_AGENT_TOOL_BRIDGE_BODY_LIMIT_BYTES = 1_000_000;
 const FAST_AGENT_TOOL_BRIDGE_ERROR = 'Fast tool execution failed.';
-// Fast's restricted OpenCode config intentionally does not forward
-// `tool_output`, so OpenCode 1.18.30 receives these built-in defaults. Keep
-// takeover and descriptor validation on this single invariant.
 export const FAST_AGENT_OPENCODE_TOOL_OUTPUT_LIMITS = {
   maxBytes: 50 * 1024,
   maxLines: 2_000,
@@ -110,11 +107,6 @@ type FastAgentNativeToolRuntime = {
   directory: string;
   env: Record<string, string>;
   mcpCapability: string;
-  /**
-   * True when the code-mode integrations experiment actually activated for
-   * this runtime (flag on and no server-name collision fallback). The service
-   * uses it to mount integrations connected mid-turn onto the leased server.
-   */
   codeModeIntegrationsActive: boolean;
 };
 
@@ -142,13 +134,6 @@ type FastAgentNativeToolBridge = {
   url: string;
 };
 
-/**
- * Transcript-safe record of a `list_skills` or `load_skill` call. The bridge
- * answers those tools itself, ahead of the turn executor, so nothing else
- * sees them; this is what lets a Session show that a skill was (or was not)
- * actually loaded, instead of taking the model's word for it. Skill content
- * stays out of the record: the summary names what was loaded, not its body.
- */
 type FastAgentSkillToolCallRecord = {
   name:
     | typeof FAST_AGENT_NATIVE_TOOL_NAMES.listSkills
@@ -178,7 +163,6 @@ type FastAgentNativeToolBindingOptions = {
   allowSpillRecovery: boolean;
   skillStore?: FastAgentSkillStore;
   spillBudget?: FastAgentSpillTurnBudget;
-  /** Receives every skill catalog or load call the bridge answers for this session. */
   recordSkillToolCall?: FastAgentSkillToolCallRecorder;
 };
 
@@ -201,8 +185,6 @@ export function summarizeSkillListForRecord(
     ...(catalog.nextSourceOffset !== undefined
       ? { nextSourceOffset: catalog.nextSourceOffset }
       : {}),
-    // Warning text interpolates caught error messages from settings and
-    // repository lookups; the transcript gets only that some were raised.
     ...(catalog.warnings.length > 0
       ? { warningCount: catalog.warnings.length }
       : {}),
@@ -281,9 +263,6 @@ const spillGrepArgsSchema = z.object({
   query: z.string().min(1),
 });
 
-// OpenAI gpt-5.x models populate every optional tool argument, sending null
-// (or filler) for the ones they do not need. Treat null as absent everywhere
-// and let the trusted field win instead of rejecting the whole call.
 const optionalSkillString = z.string().min(1).nullable().optional();
 const listSkillsArgsSchema = z
   .object({
@@ -295,12 +274,9 @@ const listSkillsArgsSchema = z
   .transform((args) => {
     const name = args.name ?? undefined;
     const environmentId = args.environmentId ?? undefined;
-    // The skill store already scopes by environment before repository, so an
-    // environment ID takes precedence when both are supplied.
     const repositoryId = environmentId
       ? undefined
       : (args.repositoryId ?? undefined);
-    // A continuation offset is only meaningful for an exact-name lookup.
     const sourceOffset =
       name && args.sourceOffset ? args.sourceOffset : undefined;
     return {
@@ -1250,12 +1226,6 @@ async function startBridge(): Promise<FastAgentNativeToolBridge> {
         writeJson(response, 401, { ok: false, error: 'unauthorized' });
         return;
       }
-      // The bridge is stateless and only answers POSTed JSON-RPC. A GET would
-      // open the transport's standalone SSE stream, which never closes: OpenCode
-      // opens one per mounted server per directory instance and keeps it, and
-      // after about 21 instances those streams exhaust OpenCode's outbound
-      // request pool, so every later tools/list times out. 405 tells MCP
-      // clients that this server offers no stream.
       if (request.method !== 'POST') {
         response.setHeader('Allow', 'POST');
         writeJson(response, 405, { ok: false, error: 'method_not_allowed' });
@@ -1351,8 +1321,6 @@ async function startBridge(): Promise<FastAgentNativeToolBridge> {
             result,
           });
         } catch (error) {
-          // The record is diagnostic; a failure to write it must not turn a
-          // successful skill call into a failed one for the model.
           console.warn(
             `[Fast Agent] Failed to record ${parsed.tool} call for session ${parsed.sessionID}: ${
               error instanceof Error ? error.message : String(error)
@@ -1548,13 +1516,6 @@ async function startBridge(): Promise<FastAgentNativeToolBridge> {
     env: {
       ROOMOTE_FAST_TOOL_BRIDGE_TOKEN: token,
       ROOMOTE_FAST_TOOL_BRIDGE_URL: `http://127.0.0.1:${address.port}/tool`,
-      // Every Fast conversation gets its own OpenCode project directory, and
-      // OpenCode boots a fresh instance per directory. Serving the native
-      // tools from one extra config directory keeps that per-conversation
-      // boot down to reading `opencode.json`: OpenCode runs a dependency
-      // install (`@opencode-ai/plugin`) for each `.opencode` directory it
-      // loads, which cost roughly a second on the first message of every
-      // conversation when the tools lived inside the conversation directory.
       OPENCODE_CONFIG_DIR: sharedToolsDirectory,
     },
   };
@@ -1567,13 +1528,6 @@ function ensureRuntimeRootDirectory(): string {
   return rootDirectory;
 }
 
-/**
- * Materializes the native Fast tools in a content-addressed directory shared
- * by every conversation on this host. The path hashes the generated sources,
- * so a deploy that changes or removes a tool lands in a new directory and the
- * old one is never loaded again, while an unchanged deploy reuses the
- * directory (and whatever OpenCode already installed into it).
- */
 function createSharedToolsDirectory(): string {
   const contentHash = createHash('sha256')
     .update(
@@ -1591,14 +1545,6 @@ function createSharedToolsDirectory(): string {
   const toolsDirectory = join(directory, 'tools');
   mkdirSync(toolsDirectory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
-  // `@opencode-ai/plugin` (and with it the zod major OpenCode validates tool
-  // arguments against) must be installed in this directory: the tools' `zod`
-  // import has to resolve to that copy, because pointing it at the app's own
-  // zod 3 made OpenCode's zod 4 validator reject array arguments. The SDK
-  // server spawn copies the image-baked install in (opencode-plugin-seed.ts)
-  // so OpenCode never fetches it at runtime; where no seed is baked (local
-  // dev), leaving package.json without a lockfile lets OpenCode's own install
-  // run on first boot as before.
   if (!existsSync(join(directory, 'package.json'))) {
     writeFileSync(
       join(directory, 'package.json'),
@@ -1624,10 +1570,6 @@ function createRuntimeDirectory(sessionId: string): string {
   );
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
-  // Earlier releases wrote the native tools into a per-conversation
-  // `.opencode` directory. A reused conversation directory must shed it: its
-  // presence makes OpenCode run a dependency install on every boot and would
-  // keep stale tool files loadable after a deploy that removed them.
   rmSync(join(directory, '.opencode'), { recursive: true, force: true });
   return directory;
 }
@@ -1657,14 +1599,6 @@ export async function getFastAgentNativeToolRuntime(
     addRemoteMcpEnabled?: boolean;
     automationLaunchCriteriaEnabled?: boolean;
     brainEnabled?: boolean;
-    /**
-     * Per-tool approval rules in OpenCode config-permission shape, applied to every agent in the
-     * generated per-conversation config, subagents included.
-     * Rules live in config rather than the session ruleset so a policy
-     * change never strands stale state in a persisted session: this file is
-     * rewritten every turn, and a policy change disposes the directory's
-     * cached instance instead of rebuilding the session.
-     */
     toolApprovalPermission?: Record<string, 'ask' | 'deny'>;
   } = {},
 ): Promise<FastAgentNativeToolRuntime> {
@@ -1678,9 +1612,6 @@ export async function getFastAgentNativeToolRuntime(
       directory: createRuntimeDirectory(sessionId),
       env: {
         ...bridge.env,
-        // Only Roomote-on-Roomote hosts inherit the outer coding harness's
-        // project-config restriction. Their Fast child runs from a private,
-        // Roomote-generated directory and must discover its generated tools.
         ...(enableGeneratedProjectConfig
           ? { OPENCODE_DISABLE_PROJECT_CONFIG: '0' }
           : {}),
@@ -1703,24 +1634,12 @@ export async function getFastAgentNativeToolRuntime(
     revoked: false,
   });
   pruneSessionRuntimes();
-  // Mount every actor-authorized server and let OpenCode's confined `execute`
-  // runner discover and call tools individually. Server names are made unique
-  // after OpenCode sanitization so every integration remains addressable.
   const mountedIntegrations = integrations;
   const serverNames = buildFastAgentCodeModeServerNames(
     mountedIntegrations.map((integration) => integration.id),
   );
   runtime.env.OPENCODE_EXPERIMENTAL_CODE_MODE = '1';
   runtime.codeModeIntegrationsActive = true;
-  // Approval rules apply to every agent: the top-level permission covers any
-  // subagent the model starts (including OpenCode's built-in ones), which
-  // would otherwise call integration tools under the default allow. Session
-  // calls are not gated at the proxy, so these native asks are the only
-  // gate. The build, advisor, and judge entries repeat the rules because an
-  // agent's own permission takes precedence over the top-level one. OpenCode
-  // merges this per-directory config over the shared server config, so a
-  // permission-only entry extends the existing advisor and judge definitions
-  // instead of replacing them.
   const toolApprovalAgentEntries = options.toolApprovalPermission
     ? {
         permission: options.toolApprovalPermission,
@@ -1730,10 +1649,6 @@ export async function getFastAgentNativeToolRuntime(
     join(runtime.directory, 'opencode.json'),
     JSON.stringify({
       ...toolApprovalAgentEntries,
-      // Keep the parent's fail-closed filter on its agent rather than on the
-      // session. OpenCode copies session deny rules into task-created child
-      // sessions, which would otherwise give advisor and judge the parent's
-      // wildcard deny and hide their actor-authorized MCP tools.
       agent: {
         build: {
           tools: buildFastAgentToolFilter(
@@ -1779,16 +1694,6 @@ export async function getFastAgentNativeToolRuntime(
   return runtime;
 }
 
-/**
- * Mount one integration on a running code-mode OpenCode server mid-turn.
- * Used when connect_integration or add_remote_mcp succeeds after the turn's
- * config was generated: without this the new server would be absent from
- * tools.$codemode.search and uncalleable through execute until the next turn.
- * The mounted endpoint is the same capability-scoped bridge URL the
- * turn-start config uses, so authorization and credential mediation are
- * unchanged. Returns false (caller keeps the successful connect result) when
- * the server rejects the add; the next turn mounts it from config instead.
- */
 export async function mountFastAgentIntegrationOnCodeModeServer(input: {
   serverUrl: string;
   directory: string;
@@ -1799,9 +1704,6 @@ export async function mountFastAgentIntegrationOnCodeModeServer(input: {
   bridgePromise ??= startBridge();
   const bridge = await bridgePromise;
   const serverName = input.serverName ?? input.integrationId;
-  // OpenCode instances are per-directory: without the workspace routing the
-  // server would land on the default instance and stay invisible to the
-  // session's code-mode catalog.
   const response = await fetch(
     `${input.serverUrl}/mcp?directory=${encodeURIComponent(input.directory)}`,
     {
@@ -1821,8 +1723,6 @@ export async function mountFastAgentIntegrationOnCodeModeServer(input: {
     },
   );
   if (!response.ok) return false;
-  // A 200 still carries a per-server status map; a failed connect there means
-  // the server never enters the code-mode catalog this turn.
   const status = (await response.json().catch(() => null)) as Record<
     string,
     { status?: string; error?: string }

@@ -410,7 +410,6 @@ describe('UsersSettings', () => {
         'Invites are removed from the list after fully used, to keep things clean.',
       ),
     ).toBeInTheDocument();
-    // The admin invite is badged; the member invite is not.
     expect(
       within(
         screen.getByText('Invite for Design team').closest('p')!,

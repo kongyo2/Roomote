@@ -40,7 +40,6 @@ type SettingsNavigationItem = {
   icon: LucideIcon;
   adminOnly?: boolean;
   hiddenWhenCloud?: boolean;
-  /** Shown only on deployments where Memory is wired or enabled. */
   requiresBrain?: boolean;
   newGroup?: boolean;
   matches: (pathname: string) => boolean;

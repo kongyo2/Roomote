@@ -19,7 +19,6 @@ import {
 
 const ISSUER = 'rcc';
 
-/** Cap for run-token TTLs that aligns with SANDBOX_TIMEOUT_MS (5 hours). */
 export const MAX_RUN_TOKEN_TIMEOUT_MS = 5 * 60 * 60 * 1_000;
 
 export const runTokenTimeoutMsSchema = z
@@ -27,9 +26,6 @@ export const runTokenTimeoutMsSchema = z
   .positive()
   .max(MAX_RUN_TOKEN_TIMEOUT_MS);
 
-// Private rolling-deploy parser for signed tokens minted by the previous
-// release. The exported payload contract and every newly minted token remain
-// strictly run-based; pre-deploy tokens naturally age out after their TTL.
 const compatibleRunTokenPayloadSchema = runTokenPayloadSchema.extend({
   r: runTokenPayloadSchema.shape.r.extend({
     t: z.union([z.literal('run'), z.literal('cj')]),
@@ -38,11 +34,7 @@ const compatibleRunTokenPayloadSchema = runTokenPayloadSchema.extend({
 
 export const createRunTokenOptionsSchema = z.object({
   runId: z.number(),
-  // Null mints a deployment-service-principal token for runs with no human
-  // driver (automation-initiated work).
   userId: z.string().nullable(),
-  // Align with SANDBOX_TIMEOUT_MS (5h) so a member cannot mint near-eternal
-  // sandbox tokens via the public router.
   timeoutMs: runTokenTimeoutMsSchema,
 });
 
@@ -58,8 +50,8 @@ export async function createRunToken({
   timeoutMs,
 }: CreateRunTokenOptions): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const gracePeriod = 5 * 60; // 5 minutes
-  const clockSkewGrace = 30; // 30 seconds
+  const gracePeriod = 5 * 60;
+  const clockSkewGrace = 30;
 
   const payload: RunTokenPayload = {
     iss: ISSUER,
@@ -115,8 +107,6 @@ export async function validateRunToken(
     runId: Number(payload.sub),
     userId: payload.r.u ?? null,
     principal: payload.r.u ? 'user' : 'deployment',
-    // Normalize pre-migration signed tokens at the validation boundary so
-    // downstream authorization remains exclusively run-based.
     tokenType: 'run',
     version: payload.v,
   };

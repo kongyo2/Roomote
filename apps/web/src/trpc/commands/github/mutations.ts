@@ -146,8 +146,6 @@ const GITHUB_APP_REQUIRED_CREDENTIAL_GROUPS = [
   ['R_GITHUB_WEBHOOK_SECRET'],
 ] as const;
 
-// GitHub logins are 1-39 characters of alphanumerics and hyphens, without
-// leading, trailing, or consecutive hyphens.
 const GITHUB_ORGANIZATION_NAME_PATTERN =
   /^[a-zA-Z0-9](?:[a-zA-Z0-9]|-(?=[a-zA-Z0-9])){0,38}$/;
 
@@ -177,8 +175,6 @@ function resolveGitHubAppManifestTarget(
 async function resolveGitHubAppSlug(): Promise<string | null> {
   const slug = await resolveDeploymentEnvVar('R_GITHUB_APP_SLUG');
 
-  // Do not fall back to the hosted product slug (`roomote`). Unconfigured
-  // deployments must create or enter their own app credentials first.
   return slug?.trim() || null;
 }
 
@@ -244,9 +240,6 @@ function buildGitHubAppManifest(): GitHubAppManifest {
     default_events: [...GITHUB_APP_DEFAULT_EVENTS],
     request_oauth_on_install: true,
     setup_on_update: true,
-    // Public so the app can be installed on any account via GitHub's install
-    // picker; a private app can only be installed on the account that owns
-    // it, which would force asking for the organization before creation.
     public: true,
   };
 }
@@ -442,8 +435,6 @@ async function upsertGitHubUserMapping({
     })
     .onConflictDoUpdate({
       target: githubUserMappings.githubUserId,
-      // Never re-assign ownership on conflict; only refresh credentials when
-      // the existing owner is this same Roomote user.
       set: {
         githubLogin: githubUser.login,
         accessToken: githubOAuthToken.access_token,
@@ -540,11 +531,6 @@ export async function startCreateGitHubInstallationCommand(
 
   const query = params.toString();
 
-  // Once the deployment has an installation, `installations/new` can jump
-  // straight to that installation's settings, leaving no way to install the
-  // App on another account. `select_target` always shows GitHub's account
-  // picker (and keeps `state`), so it covers adding another organization as
-  // well as changing repositories on an existing installation.
   const hasActiveInstallation = Boolean(
     await db.query.githubInstallations.findFirst({
       where: isNull(githubInstallations.suspendedAt),
@@ -690,7 +676,6 @@ export async function enableGitHubAppCommand(
       );
 
       if (results.some((result) => result.success)) {
-        // Repositories just came back online for Memory ingestion.
         void requestBrainBackfill('github-connected');
         return { success: true, mode: 'synced' };
       }
@@ -777,9 +762,6 @@ export async function finishCreateGitHubInstallationCommand(
     }
 
     try {
-      // A user can only be waiting on their latest request; drop older rows
-      // (retries, abandoned attempts) so they can't keep the pending state
-      // alive after this request is approved.
       await db
         .delete(githubPendingInstallations)
         .where(eq(githubPendingInstallations.requestedByUserId, auth.userId));
@@ -842,8 +824,6 @@ export async function resolvePendingGitHubInstallationsCommand(
     });
 
     if (result.completed > 0) {
-      // A pending installation just resolved into live repositories — start
-      // Memory ingestion now rather than waiting out the 15-minute schedules.
       void requestBrainBackfill('github-connected');
     }
 
@@ -890,10 +870,6 @@ export async function startAuthenticateGitHubAccountCommand(
     });
 
     if (baseUrl) {
-      // GitHub Apps require `redirect_uri` to match a registered callback URL
-      // exactly, with no extra query parameters; anything else is rejected
-      // with "The redirect_uri is not associated with this application".
-      // The callback background hint travels in the signed state instead.
       params.set(
         'redirect_uri',
         new URL('/github/callback', baseUrl).toString(),

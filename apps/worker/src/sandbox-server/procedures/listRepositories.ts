@@ -29,11 +29,6 @@ const listRepositoriesInputSchema = z
   })
   .optional();
 
-/**
- * List the repositories this run may check out, read live so a repository
- * connected after the sandbox started is visible. Shares `prepareRepository`'s
- * scope gate: the result never names a repository the run cannot clone.
- */
 export const listRepositories = publicProcedure
   .input(listRepositoriesInputSchema)
   .query(async ({ ctx, input }): Promise<SandboxListRepositoriesResult> => {
@@ -45,8 +40,6 @@ export const listRepositories = publicProcedure
     }
 
     const scope = await loadRepositoryScope(ctx.runId);
-    // Same bar as `prepareRepository`: a stamped repository deactivated since
-    // launch could not be cloned, so it is not offered.
     const repositories = await listOnDemandRepositories(scope, {
       checkoutableOnly: true,
     });

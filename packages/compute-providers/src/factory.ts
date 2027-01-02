@@ -31,11 +31,6 @@ import {
 
 const MODAL_DEFAULT_MEMORY_LIMIT_MIB = SANDBOX_DEFAULT_MEMORY_MIB * 2;
 
-/**
- * ACA sandbox size presets. Disk values are the tier caps the service
- * enforces (measured: `InvalidResourceTier` past cores × 20Gi — XS 5Gi,
- * S 10Gi, M 20Gi, L 40Gi, XL 80Gi; the doc table's 20Gi for XS/S is wrong).
- */
 export const AZURE_SIZE_PRESETS = {
   XS: { cpuMillicores: 250, memoryMiB: 512, diskSize: '5Gi' },
   S: { cpuMillicores: 500, memoryMiB: 1024, diskSize: '10Gi' },
@@ -71,10 +66,6 @@ function parseAzureEgressInspection(
 
 export { getComputeProviderCapabilities } from '@roomote/types';
 
-/**
- * Parse a comma-separated Modal regions env/config string into a clean list.
- * Empty tokens after trim are dropped. Returns undefined when nothing remains.
- */
 export function parseModalRegions(
   value: string | string[] | undefined | null,
 ): string[] | undefined {
@@ -96,23 +87,13 @@ export function createComputeProviderClient(
     options.envFallback?.[name] ?? process.env[name];
 
   switch (options.provider) {
-    // Roomote is the deployment-managed provider: credentials come from
-    // ROOMOTE_CLOUD_TOKEN_ID/SECRET, and ROOMOTE_CLOUD_BACKEND selects the
-    // engine that runs its sandboxes. Only the Modal backend exists today,
-    // so both providers share the Modal client construction below; a new
-    // backend adds its branch here after the backend resolution.
     case 'modal':
     case 'roomote': {
       if (options.provider === 'roomote') {
-        // Throws on an unsupported backend.
         const backend = resolveRoomoteCloudBackend({
           ROOMOTE_CLOUD_BACKEND: envValue('ROOMOTE_CLOUD_BACKEND'),
         });
 
-        // Broker backend: the deployment holds no Modal credentials. The
-        // token env vars carry the tenant id + derived broker credential,
-        // and registry/ECR pull secrets are broker-side by design — never
-        // read them here.
         if (backend === 'broker') {
           const brokerUrl = envValue('ROOMOTE_CLOUD_BROKER_URL');
           const tenantId = envValue('ROOMOTE_CLOUD_TOKEN_ID');
@@ -180,11 +161,6 @@ export function createComputeProviderClient(
       const tokenSecret =
         options.config?.tokenSecret ?? envValue(tokenSecretEnvVar);
 
-      // The published worker image doubles as the Modal base image, so a
-      // missing ref falls back to the deployment's effective worker image
-      // (explicit DOCKER_WORKER_IMAGE, or derived from the baked
-      // RELEASE_VERSION on published app images), then the development-only
-      // public latest image.
       const baseImageRef =
         options.config?.baseImageRef ??
         resolveEffectiveModalBaseImageRef({
@@ -205,9 +181,6 @@ export function createComputeProviderClient(
 
       const modalEndpoint = envValue('MODAL_ENDPOINT');
       const modalEnvironment = envValue('MODAL_ENVIRONMENT');
-      // The managed provider derives its app name from the engine-neutral
-      // deployment slug with its own dedicated override; plain Modal keeps
-      // reading only its own env var, and neither consults the other's.
       const modalAppName =
         options.provider === 'roomote'
           ? resolveRoomoteCloudModalAppName({
@@ -393,9 +366,6 @@ export function createComputeProviderClient(
       const region = options.config?.region ?? envValue('AZURE_SANDBOX_REGION');
       const diskImage =
         options.config?.diskImage ?? envValue('AZURE_SANDBOX_DISK_IMAGE');
-      // Each SP component follows the same config-then-env precedence as
-      // every other Azure field, so an explicit config never loses to
-      // ambient env.
       const spTenantId =
         options.config?.servicePrincipal?.tenantId ??
         envValue('AZURE_TENANT_ID');
@@ -406,10 +376,6 @@ export function createComputeProviderClient(
         options.config?.servicePrincipal?.clientSecret ??
         envValue('AZURE_CLIENT_SECRET');
 
-      // An explicit managedIdentityClientId is a deliberate choice of auth
-      // mode; ambient SP env vars must not silently override it. Service
-      // principal auth only kicks in when the full triple is present — a
-      // lone AZURE_CLIENT_ID still means user-assigned managed identity.
       const callerChoseManagedIdentity =
         options.config?.managedIdentityClientId !== undefined;
       const servicePrincipal =
@@ -432,7 +398,6 @@ export function createComputeProviderClient(
       assertDefined(region, 'Missing AZURE_SANDBOX_REGION');
       assertDefined(diskImage, 'Missing AZURE_SANDBOX_DISK_IMAGE');
 
-      // Size preset only fills values the caller didn't set explicitly.
       const sizePreset =
         options.config?.size ??
         parseAzureSizePreset(envValue('AZURE_SANDBOX_SIZE'));

@@ -20,10 +20,6 @@ import {
 const ISSUER = 'rcc';
 const PREVIEW_KEY_ID = 'preview-v1';
 
-/**
- * Options for creating a preview token.
- * Preview tokens are user-scoped and work across all previews for that user.
- */
 export const createPreviewTokenOptionsSchema = z.object({
   userId: z.string(),
   timeoutSeconds: z.number().optional(),
@@ -33,16 +29,13 @@ export type CreatePreviewTokenOptions = z.infer<
   typeof createPreviewTokenOptionsSchema
 >;
 
-/**
- * Create a preview auth token for a user.
- */
 export async function createPreviewToken({
   userId,
   timeoutSeconds = 3600,
 }: CreatePreviewTokenOptions): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
-  const gracePeriod = 5 * 60; // 5 minutes
-  const clockSkewGrace = 30; // 30 seconds
+  const gracePeriod = 5 * 60;
+  const clockSkewGrace = 30;
 
   const payload: PreviewTokenPayload = {
     iss: ISSUER,

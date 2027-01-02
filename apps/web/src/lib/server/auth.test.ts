@@ -371,9 +371,6 @@ describe('getAuth', () => {
         },
       },
     );
-    // The account id is the normalized uniqueName (UPN/email), not the vssps
-    // connectionData id — that id namespace never matches the org identity id
-    // Azure DevOps delivers as the comment author on PR webhooks.
     expect(profile).toEqual({
       email: 'ada@roomote.onmicrosoft.com',
       emailVerified: false,

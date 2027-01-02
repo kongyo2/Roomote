@@ -32,7 +32,6 @@ describe('Telegram update helpers', () => {
     expect(isTelegramStartCommand(parse(buildUpdate('/start@my_bot')))).toBe(
       true,
     );
-    // `/start <text>` keeps its task-invocation meaning.
     expect(
       isTelegramStartCommand(parse(buildUpdate('/start please check this'))),
     ).toBe(false);
@@ -492,8 +491,6 @@ describe('Telegram update helpers', () => {
       return parsed.data!;
     };
 
-    // A mid-sentence command in a private chat is message content: it is
-    // neither stripped from the queued text nor treated specially.
     expect(
       telegramUpdateToQueuedCommunicationMessage(
         buildUpdate('ping me when you are /status with the build', 'private', [
@@ -516,7 +513,6 @@ describe('Telegram update helpers', () => {
       text: 'run /deploy on staging',
     });
 
-    // A leading command is still an invocation and still stripped.
     expect(
       telegramUpdateToQueuedCommunicationMessage(
         buildUpdate('/deploy@roomote_bot run it', 'group', [
@@ -528,8 +524,6 @@ describe('Telegram update helpers', () => {
       text: 'run it',
     });
 
-    // A mid-sentence bot-suffixed command no longer counts as group task
-    // entry — commands must lead the message, matching /new's anchoring.
     expect(
       isTelegramTaskEntryUpdate(
         buildUpdate('run /deploy@roomote_bot now', 'group', [
@@ -539,7 +533,6 @@ describe('Telegram update helpers', () => {
       ),
     ).toBe(false);
 
-    // Mentions keep addressing the bot from anywhere in the text.
     const midTextMention = buildUpdate('hey @roomote_bot run it', 'group', [
       { type: 'mention', offset: 4, length: 12 },
     ]);
@@ -557,7 +550,6 @@ describe('Telegram update helpers', () => {
       text: 'hey run it',
     });
 
-    // A leading command preceded only by this bot's mention still counts.
     expect(
       isTelegramTaskEntryUpdate(
         buildUpdate('@roomote_bot /deploy now', 'group', [

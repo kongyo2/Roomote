@@ -4,17 +4,6 @@ import {
   getModelProviderLabel,
 } from './model-provider-config';
 
-/**
- * Structured provider codes that mean the account has no credits or quota
- * left, as opposed to a rate limit that clears on its own:
- * - OpenAI API and the ChatGPT (Codex) backend: `insufficient_quota` (as
- *   `error.type` and `error.code`) and the spend-cap codes the Codex CLI
- *   treats as fatal; the subscription's `usage_limit_reached` window and
- *   `usage_not_included` plan, both sent as HTTP 429.
- * - Anthropic: the 402 `billing_error` type and the monthly spend cap's
- *   `error.details.error_code`, sent as a 429 `rate_limit_error`.
- * - OpenRouter: the typed 402 `error_type`.
- */
 const CREDITS_EXHAUSTED_ERROR_CODES: ReadonlySet<string> = new Set([
   'insufficient_quota',
   'credit_balance_exhausted',
@@ -35,9 +24,6 @@ const CREDITS_EXHAUSTED_CODE_KEYS = [
   'error_code',
 ] as const;
 
-// OpenRouter names the exhausted limit on every 402. Its in-flight spending
-// budget is a hold on estimated cost that clears as requests settle, sent
-// with Retry-After; that one is temporary, not an empty account.
 const OPENROUTER_EXHAUSTED_LIMIT_SOURCES: ReadonlySet<string> = new Set([
   'openrouter_credits',
   'openrouter_key_limit',
@@ -45,36 +31,19 @@ const OPENROUTER_EXHAUSTED_LIMIT_SOURCES: ReadonlySet<string> = new Set([
 const OPENROUTER_IN_FLIGHT_LIMIT_SOURCE = 'openrouter_in_flight_budget';
 const OPENROUTER_IN_FLIGHT_REASON = 'in_flight_budget_exhausted';
 
-/**
- * Provider wording for the same failures, for paths that only carry text:
- * OpenCode's retry status reports just the message, and a JSON body OpenCode
- * could not parse is appended to its message as raw text. Each pattern is a
- * provider's own phrasing; generic words such as "quota" or "billing" are
- * deliberately absent because rate limits use them too.
- */
 const CREDITS_EXHAUSTED_TEXT_PATTERNS: readonly RegExp[] = [
   /\b(?:insufficient_quota|credit_balance_exhausted|organization_spend_limit_exceeded|project_spend_limit_exceeded|organization_usage_limit_exceeded|usage_limit_reached|usage_not_included|enforced_spend_limit_reached)\b/u,
-  // ChatGPT subscription.
   /\bthe usage limit has been reached\b/u,
-  // OpenAI API. Gemini reuses the first sentence for its per-minute rate
-  // limits, so only OpenAI's own documentation link makes it conclusive.
   /\byou exceeded your current quota\b[\s\S]*\bplatform\.openai\.com\b/u,
-  // OpenCode's rewrites of streamed `insufficient_quota` and
-  // `usage_not_included` errors.
   /\bquota exceeded\. check your plan and billing details\b/u,
   /\bto use codex with your chatgpt plan\b/u,
-  // Anthropic prepaid credits and spend limits.
   /\byour credit balance is too low\b/u,
   /\byou have reached your (?:specified )?(?:workspace )?api usage limits\b/u,
-  // OpenRouter.
   /\brequires more credits\b/u,
   /\binsufficient credits\b/u,
-  // Roomote inference gateway.
   /\broomote inference credits are exhausted\b/u,
 ];
 
-// Values that echo the request rather than describe the failure. A prompt
-// that mentions credits must never read as a provider verdict.
 const IGNORED_ERROR_KEYS: ReadonlySet<string> = new Set([
   'headers',
   'input',
@@ -89,8 +58,6 @@ const IGNORED_ERROR_KEYS: ReadonlySet<string> = new Set([
   'tools',
 ]);
 
-// Provider bodies sit several levels down: OpenCode error -> data ->
-// responseBody (JSON text) -> error -> metadata or details.
 const MAX_ERROR_DEPTH = 8;
 const MAX_ERROR_VALUES = 256;
 const MAX_ERROR_TEXT_CHARS = 16_384;
@@ -138,8 +105,6 @@ function collectErrorValues(error: unknown): {
 
     const record = value as Record<string, unknown>;
     records.push(record);
-    // Error instances keep their message and cause off the enumerable
-    // surface that Object.entries walks.
     if (value instanceof Error) {
       pending.push({ value: value.message, depth: depth + 1 });
       if (value.cause !== undefined) {
@@ -172,7 +137,6 @@ function parseHttpErrorStatus(value: unknown): number | undefined {
     : undefined;
 }
 
-/** The outermost HTTP error status, as `statusCode`, `status`, or `code`. */
 function findHttpErrorStatus(
   records: Record<string, unknown>[],
 ): number | undefined {
@@ -197,11 +161,6 @@ function isOpenRouterInFlightBudget(record: Record<string, unknown>): boolean {
   );
 }
 
-/**
- * OpenRouter's in-flight spending budget: a 402 that holds the estimated cost
- * of recent requests while they settle, sent with Retry-After. It clears on
- * its own, so it must never read as an empty account.
- */
 export function isOpenRouterInFlightBudgetError(error: unknown): boolean {
   return collectErrorValues(error).records.some(isOpenRouterInFlightBudget);
 }
@@ -218,15 +177,6 @@ function hasCreditsExhaustedCode(record: Record<string, unknown>): boolean {
   });
 }
 
-/**
- * Whether an inference error says the provider account ran out of credits or
- * quota: HTTP 402, a provider's structured credit/quota code, or a provider's
- * own wording for it. Retrying cannot recover these until someone tops up the
- * account or picks another provider, so callers stop retrying.
- *
- * A plain rate limit (429 without a credit/quota code or message) is never a
- * match, and neither is OpenRouter's temporary in-flight budget 402.
- */
 export function isInferenceCreditsExhaustedError(error: unknown): boolean {
   const { records, texts } = collectErrorValues(error);
 
@@ -242,11 +192,6 @@ export function isInferenceCreditsExhaustedError(error: unknown): boolean {
   });
 }
 
-/**
- * Display name of the provider that serves a model id, for user-facing
- * messages. `openai/` models run on the ChatGPT subscription whenever one is
- * connected, so callers pass that connection state.
- */
 export function resolveInferenceProviderDisplayName(
   modelId: string | null | undefined,
   options: {

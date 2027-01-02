@@ -14,12 +14,6 @@ import {
 
 import { upsertSourceControlPullRequestFactFromWebhook } from '../source-control-pull-request-facts';
 
-/**
- * Real-database regression coverage for repository-identity collisions: a
- * webhook fact upsert for group/repo on one self-managed host must not write
- * facts or sync cursors to an active same-name repository on another host.
- */
-
 const NOW = new Date('2026-07-14T12:00:00Z');
 
 const userIds: string[] = [];

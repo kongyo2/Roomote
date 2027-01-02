@@ -71,8 +71,6 @@ describe('getOpenCodeProviderErrorRecovery', () => {
   });
 
   it('gives status-less policy codes the generic bounded retry budget', () => {
-    // Only OpenCode's typed ContentFilterError selects the policy prompt;
-    // provider policy code vocabulary is not classified.
     expect(
       getOpenCodeProviderErrorRecovery({
         name: 'UnknownError',

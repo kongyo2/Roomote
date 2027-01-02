@@ -32,19 +32,9 @@ function describeEncryptionKey(): string {
     : current;
 }
 
-// scrypt is deliberately expensive and scryptSync blocks the event loop.
-// Stored ciphertexts keep a fixed per-row salt, so re-reading the same rows
-// re-derives the same keys: without this cache, every request that decrypts
-// N rows pays N derivations, serially, ahead of any real work. Keyed by
-// encryption key fingerprint as well as salt so a key rotation cannot serve
-// a stale derivation, and so current- and previous-key derivations for the
-// same salt never collide.
 const derivedKeyCache = new Map<string, Buffer>();
 const DERIVED_KEY_CACHE_MAX_ENTRIES = 500;
 
-/**
- * Derives a per-value key from an encryption key using scrypt.
- */
 function deriveKey(encryptionKey: string, salt: Buffer): Buffer {
   const cacheKey = `${keyFingerprint(encryptionKey, 16)}:${salt.toString('base64')}`;
 
@@ -56,9 +46,6 @@ function deriveKey(encryptionKey: string, salt: Buffer): Buffer {
 
   const derived = scryptSync(encryptionKey, salt, KEY_LENGTH);
 
-  // Bounded so a process that decrypts unboundedly many distinct rows keeps
-  // the working set rather than growing forever; insertion order makes the
-  // oldest entry the eviction candidate.
   if (derivedKeyCache.size >= DERIVED_KEY_CACHE_MAX_ENTRIES) {
     const oldest = derivedKeyCache.keys().next().value;
 
@@ -72,39 +59,29 @@ function deriveKey(encryptionKey: string, salt: Buffer): Buffer {
   return derived;
 }
 
-/** Encrypts with the current `ENCRYPTION_KEY`; never with the previous key. */
 export function encrypt(text: string): string {
-  // Generate random salt and IV.
   const salt = randomBytes(SALT_LENGTH);
   const iv = randomBytes(IV_LENGTH);
 
-  // Derive key from password and salt.
   const key = deriveKey(getEncryptionKey(), salt);
 
-  // Create cipher.
   const cipher = createCipheriv(ALGORITHM, key, iv);
 
-  // Encrypt the text.
   const encrypted = Buffer.concat([
     cipher.update(text, 'utf8'),
     cipher.final(),
   ]);
 
-  // Get the authentication tag.
   const tag = cipher.getAuthTag();
 
-  // Combine salt, iv, tag, and encrypted data.
   const combined = Buffer.concat([salt, iv, tag, encrypted]);
 
-  // Return base64 encoded string.
   return combined.toString('base64');
 }
 
 function decryptWithKey(encryptedText: string, encryptionKey: string): string {
-  // Decode from base64.
   const combined = Buffer.from(encryptedText, 'base64');
 
-  // Extract components.
   const salt = combined.subarray(0, SALT_LENGTH);
   const iv = combined.subarray(SALT_LENGTH, SALT_LENGTH + IV_LENGTH);
 
@@ -115,14 +92,11 @@ function decryptWithKey(encryptedText: string, encryptionKey: string): string {
 
   const encrypted = combined.subarray(SALT_LENGTH + IV_LENGTH + TAG_LENGTH);
 
-  // Derive key from password and salt.
   const key = deriveKey(encryptionKey, salt);
 
-  // Create decipher.
   const decipher = createDecipheriv(ALGORITHM, key, iv);
   decipher.setAuthTag(tag);
 
-  // Decrypt the data.
   const decrypted = Buffer.concat([
     decipher.update(encrypted),
     decipher.final(),
@@ -131,16 +105,8 @@ function decryptWithKey(encryptedText: string, encryptionKey: string): string {
   return decrypted.toString('utf8');
 }
 
-/** Which configured key authenticated a ciphertext. */
 export type EncryptionKeyGeneration = 'current' | 'previous';
 
-/**
- * Decrypts with the current `ENCRYPTION_KEY`, falling back to
- * `ENCRYPTION_KEY_PREVIOUS` (when configured) for values written before a key
- * rotation, and reports which key worked. When neither key authenticates the
- * value, the current key's error is thrown unchanged, so callers see the same
- * failure they would without a previous key.
- */
 export function decryptWithKeyGeneration(encryptedText: string): {
   plaintext: string;
   key: EncryptionKeyGeneration;
@@ -203,9 +169,6 @@ export async function decryptSecrets<T = Record<string, string>>(
       throw new Error(message);
     }
 
-    // decryptJSON failed but the value parsed as plaintext JSON: the secret is
-    // stored unencrypted (e.g. a pre-encryption migration leftover). Warn so it
-    // is visible; re-saving the secret encrypts it at rest.
     console.warn(
       `⚠️ Read an unencrypted secret via the plaintext-JSON fallback; ` +
         `re-save it to encrypt at rest. (${describeError(decryptError)}; ${describeEncryptionKey()})`,

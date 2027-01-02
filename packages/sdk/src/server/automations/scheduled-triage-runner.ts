@@ -40,12 +40,6 @@ type TriageDeploymentContext = {
 };
 
 export type TriageScanBuild =
-  /**
-   * One task run launches per payload. Builders whose repository scope can
-   * span source-control providers must return one payload per provider so
-   * every launched run stays single-provider (a run's source-control token
-   * is minted for exactly one provider).
-   */
   | { kind: 'scan'; payloads: SuggestedTasksTask['payload'][] }
   | { kind: 'skip'; reason: string };
 
@@ -56,10 +50,6 @@ type ScheduledTriageAutomationConfig = {
     | 'codeql_triage'
     | 'ci_failure_triage';
 
-  /**
-   * Builds the scan task payload for the deployment, or skips with a logged
-   * reason (missing credentials, no eligible repositories, ...).
-   */
   buildScanTask: (params: {
     deployment: TriageDeploymentContext;
     channelId: string;
@@ -90,8 +80,6 @@ async function findEligibleDeploymentContexts(
     }));
   }
 
-  // No Slack: the deployment is still eligible when another comms provider
-  // can carry the automation's reports.
   const connectedProviders = await listConnectedCommunicationProviders();
 
   return connectedProviders.length > 0
@@ -216,12 +204,6 @@ export function createScheduledTriageJob(
           continue;
         }
 
-        // Automation scans run as the deployment service principal; explicit
-        // runs remain automation launches with their trigger kind preserved on
-        // the task record. Non-Slack destinations ride along as
-        // communication payload fields so the surface-generic worker tools
-        // target the destination conversation. Multi-provider builders return
-        // one payload per provider partition; each launches its own run.
         let firstLaunchedTaskId: string | null = null;
 
         for (const payload of scanTask.payloads) {

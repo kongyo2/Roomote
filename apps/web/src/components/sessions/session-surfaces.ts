@@ -2,13 +2,6 @@ import type { TaskSurface } from '@roomote/types';
 
 import { getTaskSurfaceLabel } from '@/lib/task-surface-label';
 
-/**
- * One registry for every surface a Session can originate from (the
- * sessions_source_surface_check constraint's value set). Labels come from the
- * canonical getTaskSurfaceLabel map so the filter, cards, and analytics can
- * never disagree; this module adds the session-only entries and brand icons.
- */
-
 type SessionSurfaceBrandIcon =
   | 'linear'
   | 'github'

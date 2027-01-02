@@ -15,11 +15,6 @@ interface RepositoryEditedPayload {
   installation?: { id: number } | null;
 }
 
-/**
- * Keep stored repository metadata in sync when the default branch changes
- * on GitHub. Stale `default_branch` rows otherwise persist until a manual
- * installation resync and break implicit-branch checkouts downstream.
- */
 export async function handleRepositoryEdited(
   payload: RepositoryEditedPayload,
 ): Promise<WebhookResponse> {

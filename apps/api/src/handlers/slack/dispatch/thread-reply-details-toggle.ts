@@ -538,8 +538,6 @@ export async function handleThreadReplyDetailsToggle(
       },
     });
   } catch (error) {
-    // The thread is busy (a reply or footer refresh holds it). Tell the user
-    // instead of letting the click fail silently.
     if (
       !(error instanceof Error) ||
       error.message !== THREAD_REPLY_FOOTER_LOCK_TIMEOUT_MESSAGE

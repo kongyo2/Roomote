@@ -601,7 +601,6 @@ describe('buildDiscordContinuationPrompt', () => {
     expect(result.message.formattedPrompt).toContain(
       'Alice: Please screenshot the error',
     );
-    // Bot text belongs in <replying_to>, not duplicated in <thread_context>.
     expect(result.message.formattedPrompt).not.toContain(
       'Roomote: Here is what I found. [attached: error.png]',
     );

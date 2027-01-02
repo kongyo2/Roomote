@@ -11,9 +11,6 @@ const mocks = vi.hoisted(() => ({
   taskUrl: 'https://roomote.example/task/task-1',
 }));
 
-// Contract-faithful stand-in for the cloud-agents launcher (hook ordering is
-// covered by its own tests): kickoff, then afterKickoff inside the launch
-// gate.
 vi.mock('@roomote/cloud-agents/server', () => ({
   createFastAgentSlackTaskLauncher: (params: {
     liveTaskStream?: boolean;
@@ -424,7 +421,6 @@ describe('createFastAgentSlackLiveTaskLauncher', () => {
         ],
       }),
     });
-    // The card still carries the task link, so no separate link message.
     expect(mocks.postMessage).not.toHaveBeenCalled();
   });
 

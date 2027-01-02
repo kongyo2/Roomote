@@ -37,8 +37,6 @@ export async function getRecentPullRequestsCommand(
     isNotNull(taskPullRequests.repository),
     isNotNull(taskPullRequests.prNumber),
   );
-  // Legacy associations may predate host backfills, but their PR URL still
-  // identifies the source-control instance.
   const normalizedPullRequestHost = sql<string>`coalesce(
     nullif(
       case
@@ -80,7 +78,6 @@ export async function getRecentPullRequestsCommand(
     )
     .as('latest_pull_request_statuses');
 
-  // Query task_pull_requests joined with tasks for org/user filtering.
   const [rows, [openCountRow]] = await Promise.all([
     db
       .select({
@@ -104,7 +101,6 @@ export async function getRecentPullRequestsCommand(
       .where(inArray(latestPullRequestStatuses.status, ['draft', 'open'])),
   ]);
 
-  // Deduplicate by repo#prNumber and collect up to 15 unique PRs.
   const recentPullRequests: RecentPullRequest[] = [];
   const seen = new Set<string>();
 

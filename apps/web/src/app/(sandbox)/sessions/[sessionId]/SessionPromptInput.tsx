@@ -58,13 +58,10 @@ import { SessionWakeups } from './SessionWakeups';
 import type { SessionModelSelection } from './use-session-model-selection';
 
 type SessionVoiceControls = {
-  /** Whether the deployment has voice configured at all. */
   enabled: boolean;
-  /** Whether a voice conversation is currently running. */
   active: boolean;
   status: LiveVoiceStatus;
   onToggle: () => void;
-  /** In-call controls, present while the call is connected. */
   call?: {
     startedAt: number | null;
     inputLevel: number;
@@ -82,7 +79,6 @@ function formatCallTimer(elapsedMs: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-/** Elapsed call time, ticking once a second while the call is connected. */
 function CallTimer({ startedAt }: { startedAt: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -125,7 +121,6 @@ function VoiceLevel({ level, muted }: { level: number; muted: boolean }) {
 }
 
 function AudioLinesX() {
-  // The pinned Lucide version has no native AudioLinesX export.
   return (
     <span className="relative size-4">
       <AudioLines className="size-4" />
@@ -230,8 +225,6 @@ function SessionSubmit({
   );
 }
 
-/** Session reply composer mirroring the task composer's structure: action
- * menu and model switcher on the left, voice and submit on the right. */
 export function SessionPromptInput({
   sessionId,
   isBusy,
@@ -258,23 +251,12 @@ export function SessionPromptInput({
   sessionId: string;
   isBusy: boolean;
   onSend: (message: PromptInputMessage) => Promise<boolean>;
-  /** Persisted user/assistant messages with text; gates suggestions. */
   historyMessageCount?: number;
-  /** Persisted assistant messages with text; each completed agent turn
-   * advances the suggestion query key. */
   assistantMessageCount?: number;
-  /** Visible persisted messages sent by users, oldest first. */
   promptHistory?: readonly string[];
-  /** Fingerprint of the delegated tasks' state; a task finishing while the
-   * session is idle refreshes the suggestion through this key. */
   taskStateRevision?: string;
-  /** True while the agent is still responding; suggestions only exist while
-   * the agent is waiting for the human. */
   agentWorking?: boolean;
-  /** Follow-ups waiting for delivery, shown inside the composer card until
-   * the agent picks them up. */
   queuedMessages?: SessionQueuedMessage[];
-  /** The viewer, who may delete their own queued follow-ups. */
   currentUserId?: string | null;
   onDeleteQueuedMessage?: (
     message: SessionQueuedMessage,
@@ -285,15 +267,11 @@ export function SessionPromptInput({
   onStop?: () => void;
   isStopping?: boolean;
   modelSelection: SessionModelSelection;
-  /** True while a model choice is being saved; a reply runs on the stored
-   * model, so nothing is sent until the save settles. */
   isSavingModelSelection: boolean;
   onModelSelectionChange: (changes: Partial<SessionModelSelection>) => void;
   defaultModelId?: string | null;
   defaultReasoningEffort?: ReasoningEffort | null;
   voice?: SessionVoiceControls;
-  /** The unified session, when the viewer owns it and may pick its tool
-   * approvals mode. */
   toolApprovalsSessionId?: string;
 }) {
   const trpc = useTRPC();
@@ -325,9 +303,6 @@ export function SessionPromptInput({
         taskStateRevision: taskStateRevision || undefined,
       },
       {
-        // The mid-turn gate matters here too: assistant messages land while
-        // the agent is still working, and each would otherwise generate and
-        // surface a premature suggestion.
         enabled:
           !agentWorking &&
           historyMessageCount >= SUGGESTION_MIN_HISTORY_MESSAGES,
@@ -482,8 +457,6 @@ export function SessionPromptInput({
                 onReasoningEffortChange={(reasoningEffort) =>
                   onModelSelectionChange({ reasoningEffort })
                 }
-                // A model switch can normalize the effort, so both are saved
-                // together.
                 onModelSelectionChange={({ model, reasoningEffort }) =>
                   onModelSelectionChange({
                     model: model || null,

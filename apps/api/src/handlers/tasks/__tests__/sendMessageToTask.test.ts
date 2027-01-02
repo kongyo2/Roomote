@@ -469,7 +469,6 @@ describe('sendMessageToTask', () => {
       result: { queued: true, messageId: 'client-startup-follow-up' },
     });
     expect(mockSendPromptMutate).not.toHaveBeenCalled();
-    // Trusted actor sync happens at admission, as for chat-provider queues.
     expect(mockSyncActingUserForQueuedFollowUp).toHaveBeenCalledWith(
       expect.objectContaining({ runId: 42, senderUserId: 'user-1' }),
     );
@@ -998,8 +997,6 @@ describe('sendMessageToTask', () => {
         prNumber: 42,
         prUrl: 'https://github.com/acme/app/pull/42',
         headSha: 'old-head',
-        // Stamped by the synchronize handler before the debounced follow-up
-        // runs, so the linkage below still holds the pre-push head.
         latestObservedHeadSha: 'pushed-head',
       },
     });
@@ -1129,8 +1126,6 @@ describe('sendMessageToTask', () => {
     mockFindReusableGitHubPrFollowUpOwner.mockResolvedValue({
       taskId: 'task-1',
     });
-    // This row is resolved through the review task, whose linkage is refreshed
-    // on pull_request.synchronize; the implementation task may still hold old-head.
     mockTaskPullRequestFindFirst.mockResolvedValue({
       host: 'github.com',
       prTitle: 'Fix the thing',
@@ -1222,9 +1217,6 @@ describe('sendMessageToTask', () => {
   });
 
   it('writes the acting user BEFORE delivering the prompt to the sandbox', async () => {
-    // Ordering is the security property: the run's actingUserId selects
-    // whose credentials actor-scoped routes resolve, so the trusted switch
-    // must land before the new sender's prompt can run.
     mockFindLatestTaskRun.mockResolvedValue(
       createActiveRun({ actingUserId: 'user-1' }),
     );
@@ -1469,7 +1461,6 @@ describe('sendMessageToTask', () => {
             resumePromptClientMessageId: 'client-2',
           }),
         }),
-        // The follow-up sender becomes the resume run's acting user.
         actingUserId: 'user-1',
       }),
       expect.any(Object),

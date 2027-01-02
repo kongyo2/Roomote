@@ -11,14 +11,6 @@ import {
 } from '@/components/system';
 import { useTRPC } from '@/trpc/client';
 
-/**
- * Warns when the browser is on an origin the auth layer will reject — the
- * typical cause is a custom domain that was attached without updating
- * R_APP_URL. Rendered on the pre-auth surfaces (setup wizard and
- * sign-in) so operators see the fix before sign-in fails with 403
- * "Invalid origin". Renders nothing while loading, on error, or when the
- * origin is trusted.
- */
 export function OriginMismatchAlert() {
   const trpc = useTRPC();
   const [browserOrigin, setBrowserOrigin] = useState<string | null>(null);

@@ -560,7 +560,6 @@ describe('OpenCodeServerHarness', () => {
         ],
       });
 
-      // Incomplete child assistant messages are ignored.
       await client.emit({
         type: 'message.updated',
         properties: {
@@ -576,7 +575,6 @@ describe('OpenCodeServerHarness', () => {
         type: 'message.updated',
         properties: { info: childAssistantInfo },
       });
-      // Replayed completion events do not double-count the same message.
       await client.emit({
         type: 'message.updated',
         properties: { info: childAssistantInfo },
@@ -662,7 +660,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // Streamed reasoning chunk (live only).
       await client.emit({
         type: 'message.part.updated',
         properties: {
@@ -677,7 +674,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // Completed message carries the reasoning part plus the answer.
       client.message.mockResolvedValueOnce({
         info: {
           id: 'msg_1',
@@ -724,7 +720,6 @@ describe('OpenCodeServerHarness', () => {
         expect(turnCompletedEvents).toHaveLength(1);
       });
 
-      // Live streaming chunk was emitted.
       expect(
         runtimeOutputEvents.some(
           (event) =>
@@ -734,8 +729,6 @@ describe('OpenCodeServerHarness', () => {
         ),
       ).toBe(true);
 
-      // The consolidated thought is not re-emitted live after the reasoning
-      // already streamed; a live re-emit would duplicate the "Thought" block.
       expect(
         runtimeOutputEvents.some(
           (event) =>
@@ -743,14 +736,12 @@ describe('OpenCodeServerHarness', () => {
         ),
       ).toBe(false);
 
-      // Consolidated thought is persisted with the full reasoning text...
       const thought = persistedEnvelopes.find(
         (envelope) =>
           envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantThought,
       );
       expect(thought?.payload.text).toBe(normalizedReasoning);
 
-      // ...and it lands before the answer message in the transcript.
       const thoughtIndex = persistedEnvelopes.findIndex(
         (envelope) =>
           envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantThought,
@@ -798,8 +789,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // Completed message carries reasoning that was never streamed as
-      // `message.part.updated` events (e.g. it only arrived on completion).
       client.message.mockResolvedValueOnce({
         info: {
           id: 'msg_1',
@@ -846,8 +835,6 @@ describe('OpenCodeServerHarness', () => {
         expect(turnCompletedEvents).toHaveLength(1);
       });
 
-      // Without streamed reasoning chunks, the consolidated thought must be
-      // emitted live so the transcript still shows the reasoning block.
       expect(
         runtimeOutputEvents.some(
           (event) =>
@@ -1196,8 +1183,6 @@ describe('OpenCodeServerHarness', () => {
       expect(client.promptAsync.mock.calls[1]?.[0]).toMatchObject({
         request: { agent: 'architect' },
       });
-      // Architect-agent prompts omit the request-level model so the
-      // agent-level planning model from the generated config can apply.
       const architectPromptRequest = (
         client.promptAsync.mock.calls[1]?.[0] as {
           request: Record<string, unknown>;
@@ -1290,8 +1275,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // The exit flip happens mid-turn; repeated completed skill-load events
-      // must queue at most one continuation.
       for (const partId of ['skill_part_impl_1', 'skill_part_impl_2']) {
         await client.emit({
           type: 'message.part.updated',
@@ -1337,8 +1320,6 @@ describe('OpenCodeServerHarness', () => {
       expect(client.promptAsync.mock.calls[1]?.[0]).toMatchObject({
         request: {
           agent: 'build',
-          // The continuation runs on the writable agent, so the request-level
-          // model applies again.
           model: {
             providerID: TEST_OPENCODE_MODEL_SELECTION.providerID,
             modelID: TEST_OPENCODE_MODEL_SELECTION.modelID,
@@ -1352,9 +1333,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // The internal continuation must not surface as a user-visible queued
-      // message (web UI / Slack), but it still counts as deliverable so the
-      // task stays alive until the continuation turn drains.
       const queuedMessagesUpdates = runtimeOutputEvents.filter(
         (event) =>
           event.eventType === ACP_ENVELOPE_EVENT_TYPES.QueuedMessagesUpdate,
@@ -1635,16 +1613,12 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(2);
       });
 
-      // The paired session.idle for the same turn end must not inject a
-      // duplicate reminder into the fresh reminder turn.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_1' },
       });
       expect(client.promptAsync).toHaveBeenCalledTimes(2);
 
-      // Once the reminder turn actually starts (busy) and later ends without
-      // a closeout, enforcement still applies.
       await client.emit({
         type: 'session.status',
         properties: { sessionID: 'ses_1', status: { type: 'busy' } },
@@ -1717,8 +1691,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // A completed assistant message that still carries a running tool part:
-      // the shape of a stale idle racing an in-flight tool call.
       const message = createFinalAssistantMessage();
       message.parts.push({
         id: 'part_tool_1',
@@ -1736,8 +1708,6 @@ describe('OpenCodeServerHarness', () => {
         properties: { sessionID: 'ses_1' },
       });
 
-      // No reminder was injected and the turn was not completed; enforcement
-      // waits for the next genuine idle.
       expect(client.promptAsync).toHaveBeenCalledTimes(1);
       expect(
         taskEvents.some(
@@ -1745,7 +1715,6 @@ describe('OpenCodeServerHarness', () => {
         ),
       ).toBe(false);
 
-      // Once the tool work settles, the next idle injects the reminder.
       client.messages.mockResolvedValue([]);
       await client.emit({
         type: 'session.idle',
@@ -1795,8 +1764,6 @@ describe('OpenCodeServerHarness', () => {
         ],
       } as unknown as OpenCodeSessionMessage);
 
-      // A subagent's session, which the harness has not linked: the ask still
-      // has to be answered or that session stays paused forever.
       await client.emit({
         type: 'permission.asked',
         properties: {
@@ -2145,7 +2112,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // The first three blocked turn-ends inject closeout reminders.
       await client.emit({
         type: 'session.idle',
         properties: {
@@ -2194,8 +2160,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // The next blocked turn-end gives up and completes the turn instead of
-      // aborting the task or injecting more reminders.
       await client.emit({
         type: 'session.idle',
         properties: {
@@ -2564,8 +2528,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // The blocked turn-end injects a closeout reminder and then awaits a
-      // fresh turn to re-evaluate.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_1' },
@@ -2574,9 +2536,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(2);
       });
 
-      // The session then wedges: no further events ever arrive. The fail-safe
-      // fires and force-completes the turn so the task reaches a terminal
-      // state instead of hanging "running" forever.
       await vi.waitFor(() => {
         expect(
           taskEvents.some(
@@ -2589,7 +2548,6 @@ describe('OpenCodeServerHarness', () => {
           (event) => event.eventName === TaskEventName.TaskAborted,
         ),
       ).toBe(false);
-      // No extra reminder was injected — the fail-safe completed the turn.
       expect(client.promptAsync).toHaveBeenCalledTimes(2);
       expect(turnCompletedEvents).toEqual([
         expect.objectContaining({
@@ -2655,7 +2613,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // Blocked turn-end injects a reminder and arms the fail-safe.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_1' },
@@ -2664,9 +2621,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(2);
       });
 
-      // Teardown must disarm the pending fail-safe. Dispose, then wait well
-      // past the stall window and confirm it never force-completed a disposed
-      // harness.
       harness.dispose();
       await new Promise((resolve) => setTimeout(resolve, 120));
 
@@ -2719,8 +2673,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(2);
       });
 
-      // Native mid-turn steering: the prompt is injected into the running
-      // turn via prompt_async; the active work is NOT aborted.
       expect(client.abort).toHaveBeenCalledTimes(0);
       expect(client.promptAsync.mock.calls[1]?.[0]).toMatchObject({
         sessionId: 'ses_1',
@@ -2924,10 +2876,6 @@ describe('OpenCodeServerHarness', () => {
     const { harness } = createHarness();
 
     try {
-      // steerTask only routes an active turn through OpenCode's native prompt
-      // path when the harness reports native turn steering. Returning false
-      // makes it fall back to a terminal cancel, which surfaces the abort
-      // error and emits TaskAborted.
       expect(harness.supportsNativeTurnSteering).toBe(true);
     } finally {
       harness.dispose();
@@ -2960,8 +2908,6 @@ describe('OpenCodeServerHarness', () => {
         properties: { sessionID: 'ses_1', status: { type: 'busy' } },
       });
 
-      // Force the native injection to fail so the steer falls back to the
-      // queued abort-and-replay path.
       client.promptAsync.mockRejectedValueOnce(new Error('injection refused'));
 
       harness.sendCommand({
@@ -2977,9 +2923,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(3);
       });
 
-      // OpenCode reports the aborted turn as a MessageAbortedError. The
-      // interrupt armed suppression, so this must NOT become a terminal abort
-      // or a user-visible "OpenCode session error" transcript message.
       await client.emit({
         type: 'session.error',
         properties: {
@@ -3289,8 +3232,6 @@ describe('OpenCodeServerHarness', () => {
   });
 
   it('ends an OpenCode usage-limit retry loop as out of credits for the connected subscription', async () => {
-    // The gateway marker means `openai/` models run on the ChatGPT
-    // subscription, whose usage limit OpenCode retries like a rate limit.
     const { client, harness } = createHarness(undefined, {
       commandEnv: { R_INFERENCE_GATEWAY_CHATGPT: '1' },
     });
@@ -3485,8 +3426,6 @@ describe('OpenCodeServerHarness', () => {
           type: 'session.idle',
           properties: { sessionID: 'ses_1' },
         });
-        // Neither rate-limit nor generic provider recovery may schedule a
-        // continue prompt for an empty account.
         await vi.advanceTimersByTimeAsync(120_000);
 
         const creditsMessage = `You seem to have run out of credits for ${providerName}. Choose another provider/model or reset your subscription to continue.`;
@@ -3680,9 +3619,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // OpenCode reports the error before the failed runner reaches idle. The
-      // retry must remain queued until that boundary or it can be appended to
-      // the dying run without starting a fresh model loop.
       expect(client.promptAsync).toHaveBeenCalledTimes(1);
 
       await client.emit({
@@ -3691,8 +3627,6 @@ describe('OpenCodeServerHarness', () => {
       });
       expect(client.promptAsync).toHaveBeenCalledTimes(1);
 
-      // OpenCode emits this legacy idle event for the same transition after
-      // session.status(idle). It must not drain the retry before backoff ends.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_1' },
@@ -3800,9 +3734,6 @@ describe('OpenCodeServerHarness', () => {
       });
 
       await emitApplyPatchPart({ status: 'running' });
-      // The provider closed the stream mid-call. OpenCode's runtime treats
-      // that as end of stream: it marks the pending tool interrupted and the
-      // session goes idle with no session.error.
       await emitApplyPatchPart({
         status: 'error',
         error: 'Tool execution aborted',
@@ -3864,7 +3795,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // The retried turn completes normally.
       client.message.mockResolvedValueOnce(
         createFinalAssistantMessage({ messageId: 'msg_2', text: 'Done.' }),
       );
@@ -4066,7 +3996,6 @@ describe('OpenCodeServerHarness', () => {
         status: 'running',
       });
 
-      // Native injection fails, so the steer aborts the turn and replays.
       client.promptAsync.mockRejectedValueOnce(new Error('injection refused'));
       harness.sendCommand({
         commandName: TaskCommandName.SendMessage,
@@ -4081,9 +4010,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(3);
       });
 
-      // The superseded turn's tool is reported interrupted only after the
-      // replayed prompt is already running; it must not count against the
-      // new turn.
       await emitToolPart(oldAssistantMessageId, 'call_old', interrupted);
       await client.emit({
         type: 'session.error',
@@ -4093,7 +4019,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // The replayed turn then loses its own tool call to a provider cutoff.
       const replayedUserMessageId = userMessageIdOfPrompt(2);
       const newAssistantMessageId = `${replayedUserMessageId}1`;
       await emitToolPart(newAssistantMessageId, 'call_new', {
@@ -4371,8 +4296,6 @@ describe('OpenCodeServerHarness', () => {
               'rate_limit',
         ),
       ).toBe(true);
-      // Invisible continue prompt stays out of the user-visible queue, while
-      // preserving the existing follow-up for after the retry.
       expect(
         harness.getQueuedMessages().map((message) => message.text),
       ).toEqual(['Queued follow-up.']);
@@ -4394,8 +4317,6 @@ describe('OpenCodeServerHarness', () => {
         .filter((text): text is string => typeof text === 'string')
         .join('\n');
       expect(secondPromptText).toContain('temporary provider rate limit');
-      // The hidden continue prompt is persisted marked as the harness's own,
-      // so transcript readers never mistake it for a request from a person.
       expect(
         persistedEnvelopes.find(
           (envelope) =>
@@ -4646,7 +4567,6 @@ describe('OpenCodeServerHarness', () => {
         .join('\n');
       expect(secondPromptText).toContain('Resume after cancel.');
 
-      // Expired backoff after cancel must not submit a stale continue.
       await vi.advanceTimersByTimeAsync(10_000);
       expect(client.promptAsync).toHaveBeenCalledTimes(2);
     } finally {
@@ -5061,8 +4981,6 @@ describe('OpenCodeServerHarness', () => {
             id: 'color',
             header: 'Color',
             question: 'Which color should I use?',
-            // OpenCode's question schema allows custom answers by default,
-            // so option-only questions must still accept free-form replies.
             isOther: true,
           },
         ],
@@ -5381,10 +5299,6 @@ describe('OpenCodeServerHarness', () => {
 
       expect(harness.getPendingUserInputRequests()).toHaveLength(1);
 
-      // A steer sent while the question blocks the turn cannot inject
-      // natively, so it enqueues and triggers abort-and-replay. That
-      // abandons the question — the pending map must be cleared so
-      // downstream phase/UI state does not stay blocked on it.
       expect(
         harness.sendCommand({
           commandName: TaskCommandName.SendMessage,
@@ -5396,16 +5310,11 @@ describe('OpenCodeServerHarness', () => {
         }),
       ).toBe(true);
 
-      // Wait for the steer to fully abort and replay (its drained prompt is
-      // the second promptAsync call) so the baseline below excludes it.
       await vi.waitFor(() => {
         expect(harness.getPendingUserInputRequests()).toEqual([]);
         expect(client.promptAsync).toHaveBeenCalledTimes(2);
       });
 
-      // A cancelled response is emitted for the abandoned question so
-      // consumers that clear pending state only on a response (Slack,
-      // Linear, the web store) cannot later accept a stale answer.
       const cancelledResponse = persistedEnvelopes.find(
         (envelope) =>
           envelope.eventType ===
@@ -5417,9 +5326,6 @@ describe('OpenCodeServerHarness', () => {
         resolution: 'cancelled',
       });
 
-      // A late answer to the abandoned question (e.g. a web POST opened
-      // before the steer) must be rejected, not fabricated into the
-      // replayed turn: no submitted response, no extra prompt submission.
       const promptCallsBeforeStaleAnswer = client.promptAsync.mock.calls.length;
 
       expect(
@@ -6639,13 +6545,11 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // Queue a follow-up while the first turn is in flight.
       harness.sendCommand({
         commandName: TaskCommandName.SendMessage,
         data: { text: 'Second.', visibleInTranscript: true },
       });
 
-      // Complete the first turn so the queue drains exactly once.
       client.message.mockResolvedValueOnce(createFinalAssistantMessage());
       await client.emit({
         type: 'message.updated',
@@ -6663,13 +6567,11 @@ describe('OpenCodeServerHarness', () => {
         properties: { sessionID: 'ses_1' },
       });
 
-      // The first drain is blocked; the prompt is held, not delivered.
       await vi.waitFor(() => {
         expect(beforeQueuedPrompt).toHaveBeenCalledTimes(1);
       });
       expect(client.promptAsync).toHaveBeenCalledTimes(1);
 
-      // The scheduled retry drains the queue with no new user message.
       await vi.waitFor(() => {
         expect(client.promptAsync).toHaveBeenCalledTimes(2);
       });
@@ -6686,9 +6588,6 @@ describe('OpenCodeServerHarness', () => {
   });
 
   it('drops a skipped queued prompt and keeps draining the rest of the queue', async () => {
-    // Actor-mismatch skip: the prompt's sender is not the run's acting user,
-    // so its content must never be delivered — not retried (that would stall
-    // the queue) and not restored. Later queued prompts still drain.
     const beforeQueuedPrompt = vi.fn<
       () => Promise<void | {
         shouldReconnect: boolean;
@@ -6720,8 +6619,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // Queue two follow-ups while the first turn is in flight: the first
-      // will be skipped (mismatched sender), the second must still deliver.
       harness.sendCommand({
         commandName: TaskCommandName.SendMessage,
         data: { text: 'Mismatched second.', visibleInTranscript: true },
@@ -6731,7 +6628,6 @@ describe('OpenCodeServerHarness', () => {
         data: { text: 'Matching third.', visibleInTranscript: true },
       });
 
-      // Complete the first turn so the queue drains.
       client.message.mockResolvedValueOnce(createFinalAssistantMessage());
       await client.emit({
         type: 'message.updated',
@@ -6749,8 +6645,6 @@ describe('OpenCodeServerHarness', () => {
         properties: { sessionID: 'ses_1' },
       });
 
-      // The skipped prompt is dropped; the scheduled retry drains the next
-      // queued prompt without a new user message.
       await vi.waitFor(() => {
         expect(client.promptAsync).toHaveBeenCalledTimes(2);
       });
@@ -6764,7 +6658,6 @@ describe('OpenCodeServerHarness', () => {
         },
       });
 
-      // The mismatched content never reached the model under any identity.
       for (const call of client.promptAsync.mock.calls) {
         const parts = (
           call[0] as {
@@ -6799,8 +6692,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // The prior session is validated server-side, then reused — no new
-      // session is created behind the user's back.
       expect(client.messages).toHaveBeenCalledWith(
         expect.objectContaining({ sessionId: 'ses_prior', limit: 20 }),
       );
@@ -7071,9 +6962,6 @@ describe('OpenCodeServerHarness', () => {
     const client = new FakeOpenCodeServerClient();
     const restoredMessageId = `msg_000000000100${'z'.repeat(14)}`;
     client.messages.mockResolvedValueOnce([
-      // The API returns newest-by-time first. This simulates a prompt already
-      // accepted after restore with an id that still sorts below the older
-      // assistant; the floor must be the greatest id in the tail.
       createFinalAssistantMessage({
         messageId: `msg_000000000010${'0'.repeat(14)}`,
       }),
@@ -7136,9 +7024,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // The stale id was validated, found gone, and dropped — the next prompt
-      // creates a fresh session rather than reusing an id the server no longer
-      // knows.
       expect(client.messages).toHaveBeenCalledTimes(1);
       expect(client.promptAsync.mock.calls[0]?.[0]).toMatchObject({
         sessionId: 'ses_1',
@@ -7267,7 +7152,6 @@ describe('OpenCodeServerHarness', () => {
         expect(client.createSession).toHaveBeenCalledTimes(1);
       });
 
-      // Cancel while createSession is still pending — no session id yet.
       harness.sendCommand({
         commandName: TaskCommandName.CancelTask,
         data: { cancelledBy: { name: 'Matt', source: 'web' } },
@@ -7463,8 +7347,6 @@ describe('OpenCodeServerHarness cancel marker', () => {
           envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.TaskCancelled,
       );
 
-      // The partial output the user saw is flushed first, then the marker —
-      // the marker is the last transcript entry of the cancelled turn.
       expect(assistantIndex).toBeGreaterThanOrEqual(0);
       expect(markerIndex).toBeGreaterThan(assistantIndex);
       expect(persistedEnvelopes[markerIndex]).toMatchObject({
@@ -7523,8 +7405,6 @@ describe('OpenCodeServerHarness cancel marker', () => {
       ).length;
       const messageFetchCountAtCancel = client.message.mock.calls.length;
 
-      // Trailing stream content and the post-abort finalize must not land
-      // after the marker.
       await client.emit({
         type: 'message.part.updated',
         properties: {
@@ -7564,7 +7444,6 @@ describe('OpenCodeServerHarness cancel marker', () => {
         ),
       ).toHaveLength(1);
 
-      // The next prompt lifts the suppression: a fresh turn streams normally.
       harness.sendCommand({
         commandName: TaskCommandName.SendMessage,
         data: { text: 'Continue.', visibleInTranscript: true },
@@ -7845,7 +7724,6 @@ describe('OpenCodeServerHarness model fallback', () => {
     async ({ tried, expected }) => {
       const taskEvents: TaskEvent[] = [];
       const envelopes: AcpPersistedEnvelope[] = [];
-      // The end of the turn clears the list, as the task's tracker does.
       const getTriedModels = vi.fn(() =>
         taskEvents.some(
           (event) => event.eventName === TaskEventName.TaskAborted,
@@ -8441,7 +8319,6 @@ describe('OpenCodeServerHarness model fallback', () => {
             }),
           }),
         ]);
-        // That key would notify the source thread and end the task.
         expect(
           envelopes.some(
             ({ payload }) => TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY in payload,

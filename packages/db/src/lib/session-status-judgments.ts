@@ -36,7 +36,6 @@ const latestVisibleUserMessageSql = (sessionReference: unknown) => sql`
   LIMIT 1
 `;
 
-/** Persist the next inactivity boundary from the canonical visible user clock. */
 export async function refreshSessionInactivityDueAt(
   database: DatabaseOrTransaction,
   sessionId: string,
@@ -52,7 +51,6 @@ export async function refreshSessionInactivityDueAt(
   `);
 }
 
-/** Release a manual status once a newer visible user message exists. */
 export async function clearManualStatusAfterNewerUserMessage(
   database: DatabaseOrTransaction,
   sessionId: string,
@@ -83,11 +81,6 @@ export async function clearManualStatusAfterNewerUserMessage(
   `);
 }
 
-/**
- * Queue one fresh judgment when the latest visible user message has crossed
- * the inactivity boundary. The source event is timestamped so repeated
- * reconcile ticks remain idempotent until a newer user message appears.
- */
 export async function enqueueInactiveSessionStatusJudgmentRequests(
   database: DatabaseOrTransaction,
   limit = 100,
@@ -119,7 +112,6 @@ export async function enqueueInactiveSessionStatusJudgmentRequests(
     const request = await createSessionStatusJudgmentRequest(database, {
       sessionId: candidate.session_id,
       sourceEventId: `inactivity-due:${candidate.due_ms}`,
-      // The inactivity clock is anchored to the Fast user transcript.
       sourceKind: 'fast_turn',
       state: 'pending',
     });

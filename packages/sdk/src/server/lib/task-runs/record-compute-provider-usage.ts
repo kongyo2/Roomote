@@ -251,8 +251,6 @@ const computeProviderUsagePolicies: Record<
   ComputeProviderUsagePolicy
 > = {
   modal: modalUsagePolicy,
-  // Roomote Cloud sandboxes run on Modal (workers record their cgroup samples
-  // under the modal label), so usage derivation is identical.
   roomote: modalUsagePolicy,
   docker: {
     async deriveUsage(context) {

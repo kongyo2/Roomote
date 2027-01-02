@@ -1,11 +1,3 @@
-// pnpm --filter @roomote/api test automation-work-items/__tests__/relaunchable-duplicates.db.test.ts
-//
-// Real-DB coverage for relaunching stranded automation work items. A
-// transient launch failure (for example a Discord outage while creating the
-// task thread) reopens the work item, and the reopened row blocks
-// re-insertion as an active fingerprint duplicate — so the next scan that
-// reports the same finding must pick the row back up for launch.
-
 import { db, inArray, workItems } from '@roomote/db/server';
 
 import { loadRelaunchableDuplicateWorkItems } from '../persistence';

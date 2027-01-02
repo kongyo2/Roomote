@@ -11,7 +11,6 @@ import {
 } from '@roomote/sdk/server/safe-fetch';
 import { integrationRequest, type HttpIntegrationsConfig } from './broker';
 
-// Local TLS is admitted only by these test-boundary stubs, never production config.
 vi.mock('@roomote/sdk/server/safe-fetch', () => ({
   assertEgressUrlAllowed: vi.fn(),
   createGuardedConnectOptions: vi.fn(),

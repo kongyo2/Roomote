@@ -334,8 +334,6 @@ describe('slack reaction add MCP endpoint', () => {
   });
 
   it('rejects bot-context explicit reaction adds for private channels', async () => {
-    // A run with no acting user is a deployment-principal run; its run token
-    // carries a null user.
     const deploymentToken: RunTokenContext = {
       runId: 42,
       userId: null,

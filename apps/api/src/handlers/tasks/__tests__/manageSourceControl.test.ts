@@ -137,8 +137,6 @@ describe('manageSourceControl', () => {
     });
 
     expect(response.status).toBe(200);
-    // Inline review findings are agent-authored, so the pending user message
-    // must never be quoted above them even on a GitHub target with a body.
     expect(mockClaimLatestUserMessageForReplyQuote).not.toHaveBeenCalled();
     expect(mockWriteSourceControlPullRequestForTaskRun).toHaveBeenCalledWith({
       taskRun: expect.objectContaining({ id: 123 }),

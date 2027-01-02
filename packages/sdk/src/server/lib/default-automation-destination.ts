@@ -57,12 +57,6 @@ type DefaultAutomationTargetParams = {
   client?: DatabaseOrTransaction;
 };
 
-/**
- * Selects a persisted default report target without replacing an existing
- * explicit target. Defaults follow the existing waterfall of a usable
- * deployment destination, a resolvable owner DM, supported Email, then no
- * destination.
- */
 export async function resolveDefaultAutomationTarget({
   ownerUserId,
   capabilities,
@@ -105,8 +99,6 @@ export async function resolveDefaultAutomationTarget({
     });
     if (resolvedDefault) return resolvedDefault;
   }
-  // The configured default was already tried above, so only a legacy manager
-  // channel it does not mirror is still a candidate.
   const legacyChannelCandidates: AutomationTarget[] = [
     ...(settings?.managerSlackChannelId?.trim()
       ? [
@@ -159,8 +151,6 @@ export async function resolveDefaultAutomationTarget({
     }
   }
 
-  // These persisted primary conversations are channel-level defaults, so they
-  // precede owner DMs just like an explicitly configured manager channel.
   if (includeSharedChannels && capabilities.chatProviders.includes('teams')) {
     try {
       const primary = await findTeamsPrimaryConversation();

@@ -52,7 +52,6 @@ async function handle(
       });
     }
 
-    // Only configured public authority is trusted, never caller-supplied proxy headers.
     const ownUrl = new URL(Env.R_PUBLIC_URL ?? Env.R_APP_URL);
     const origin = request.headers.get('origin');
     if (
@@ -114,7 +113,6 @@ async function handle(
     await revokeServiceCredential(context, args.data);
     return new NextResponse(null, { status: 204, headers });
   } catch {
-    // Never log request values, validation details, or upstream exception messages.
     return error(500);
   }
 }

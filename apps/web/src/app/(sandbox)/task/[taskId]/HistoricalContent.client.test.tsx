@@ -242,10 +242,6 @@ describe('HistoricalContent', () => {
   });
 
   it('offers no retry once the late transcript has landed', () => {
-    // The sandbox came up after the provisioning deadline: the run is
-    // failed but the agent's work is in the thread, so the server refuses
-    // the relaunch (it would redo work that already happened) and reports
-    // canRetryFailedStart: false.
     render(
       <HistoricalContent
         session={

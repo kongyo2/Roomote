@@ -17,12 +17,6 @@ export type FastAgentPrFeedbackDeliveryClaim = {
   leaseToken: string;
 };
 
-/**
- * `no_conversation` is deliberately distinct from `already_claimed`: a missing
- * conversation row means this identity cannot be deduplicated at all, so
- * callers must fall back to their own claim instead of treating the delivery
- * as already handled.
- */
 export type FastAgentPrFeedbackDeliveryClaimResult =
   | { status: 'claimed'; claim: FastAgentPrFeedbackDeliveryClaim }
   | { status: 'already_claimed' }

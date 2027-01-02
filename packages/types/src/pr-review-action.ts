@@ -1,10 +1,3 @@
-/**
- * Callback-data encoding for PR review-feedback notification buttons on
- * providers with opaque button payloads (Discord custom_id <= 100 chars,
- * Telegram callback_data <= 64 bytes): "prr:<choice-letter>:<nonce>".
- * Kept dependency-free so webhook dispatchers can parse without loading
- * server-side modules.
- */
 export type PrReviewActionChoice = 'yes' | 'auto' | 'dismiss';
 
 export const PR_REVIEW_ACTION_LABELS: Record<PrReviewActionChoice, string> = {

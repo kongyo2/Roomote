@@ -173,8 +173,6 @@ describe('OpenCodeRuntimeEventEmitter', () => {
         source: 'web',
       },
     });
-    // Live and persisted share one logical id so they reconcile as the same
-    // transcript item.
     expect(liveEvent?.logicalEventId).toBeDefined();
     expect(liveEvent?.logicalEventId).toBe(persistedEnvelope?.logicalEventId);
   });

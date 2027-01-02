@@ -20,8 +20,6 @@ const pullRequestDetails = {
   },
 };
 
-// Shape observed from real Azure DevOps deliveries: the comment object is
-// the resource itself, with pull request context only present in _links.
 const flatCommentPayload = {
   id: 'delivery-1',
   eventType: 'ms.vss-code.git-pullrequest-comment-event',

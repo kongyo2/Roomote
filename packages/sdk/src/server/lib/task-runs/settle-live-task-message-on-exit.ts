@@ -3,13 +3,6 @@ import { settleSlackLiveTaskCardForRun } from '@roomote/slack';
 
 import { settleTelegramLiveTaskStreamForRun } from '../telegram-live-task-stream';
 
-/**
- * Settle a run's provider-native live task message for terminations the worker never sees
- * (cancel before dequeue, reaper finalization, failed bootstrap). Only
- * Failed/Canceled are settled here: a run completes only through a live
- * worker, which renders the real output itself. Never throws: callers run
- * this detached from the settle path.
- */
 export async function settleLiveTaskMessageOnExit(
   run: { id: number; taskId: string; payload: unknown },
   status: RunStatus,

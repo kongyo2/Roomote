@@ -22,12 +22,6 @@ export {
   parsePRsFromText,
 } from '../../../pull-request-links';
 
-/**
- * Fetches the PR title, status, and base branch from the GitHub API using the
- * task run's installation token. Returns `null` on any failure so callers can
- * degrade gracefully. The base ref and sha are persisted alongside the PR
- * association as task-run PR metadata.
- */
 async function fetchPrDetails(
   taskRun: TaskRun,
   owner: string,
@@ -78,15 +72,6 @@ async function fetchPrDetails(
   }
 }
 
-/**
- * Persists a detected pull request to the database:
- *
- * 1. Fetches the PR title from the GitHub API.
- * 2. Inserts into `task_pull_requests` (upsert via onConflictDoNothing
- *    so the same PR URL for a given task is never duplicated).
- * 3. Persists the PR base ref/sha on the `task_pull_requests` row itself —
- *    task_pull_requests is the only PR home; runs carry no PR columns.
- */
 export async function persistDetectedPullRequest({
   taskId,
   runId,
@@ -96,7 +81,6 @@ export async function persistDetectedPullRequest({
   runId: number;
   pr: ParsedPR;
 }): Promise<void> {
-  // Load the full run to get installation context for GitHub API.
   const taskRun = await db.query.taskRuns.findFirst({
     where: eq(taskRuns.id, runId),
   });
@@ -120,10 +104,6 @@ export async function persistDetectedPullRequest({
     }
   }
 
-  // The transcript parser only emits canonical https://github.com/... PR URLs,
-  // so detected PRs are GitHub rows by construction. Resolve the linked
-  // repository row (nullable when the repo isn't linked) so the
-  // provider-scoped FK is set for new associations.
   const linkedRepository = await db.query.repositories.findFirst({
     where: and(
       eq(repositories.sourceControlProvider, 'github'),

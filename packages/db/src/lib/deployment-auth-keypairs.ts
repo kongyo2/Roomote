@@ -11,20 +11,6 @@ import { db } from '../db';
 import { decryptSecrets } from '../encryption';
 import { deploymentSecrets } from '../schema';
 
-/**
- * Boot-time auto-generation for the deployment auth keypairs.
- *
- * When `R_AUTO_GENERATE_KEYS=true` and the `JOB_AUTH_*` /
- * `PREVIEW_AUTH_*` env vars are not provided, Roomote generates the P-256
- * keypairs once, persists them encrypted in `deployment_secrets`, and loads
- * them back into the process env on every subsequent boot. Env-provided
- * values always win and are never overwritten.
- *
- * This exists for PaaS-style deployments (Railway, Render, and similar)
- * where the platform can generate random string secrets but cannot run the
- * `openssl` keypair provisioning that `deploy/install.sh` performs.
- */
-
 interface AuthKeypairSpec {
   privateKeyName: string;
   publicKeyName: string;
@@ -46,20 +32,12 @@ const AUTH_KEYPAIRS: readonly AuthKeypairSpec[] = [
 
 const AUTH_KEYPAIRS_ADVISORY_LOCK_KEY = 'roomote-generated-auth-keypairs';
 
-// Spread so services that boot in parallel with the api's db-migrate
-// pre-deploy step (fresh compose or PaaS-template projects) wait out the
-// pending-migration window instead of crash-looping. ~90s total.
 const DEFAULT_MIGRATION_RETRY_DELAYS_MS = [
   1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000,
 ];
 
 const MISSING_RELATION_PG_CODE = '42P01';
 
-/**
- * Whether the error (or anything in its cause chain — drizzle wraps the
- * driver error in a DrizzleQueryError) is Postgres 42P01 "relation does not
- * exist", i.e. the `deployment_secrets` table has not been migrated yet.
- */
 function isMissingRelationError(error: unknown): boolean {
   for (
     let current = error, depth = 0;
@@ -75,12 +53,6 @@ function isMissingRelationError(error: unknown): boolean {
   return false;
 }
 
-/**
- * Generate a P-256 keypair in the env format the auth runtime expects:
- * base64-encoded PKCS#8 PEM for the private key and base64-encoded SPKI PEM
- * for the public key (the same shape `deploy/install.sh` produces with
- * openssl).
- */
 function generateP256KeypairEnvValues(): {
   privateKey: string;
   publicKey: string;
@@ -105,16 +77,6 @@ function readEnvValue(
   return value || undefined;
 }
 
-/**
- * Resolve the auth keypairs that are missing from `processEnv` by loading
- * them from `deployment_secrets`, generating and persisting any that do not
- * exist yet. Returns the resolved env values for the missing pairs without
- * mutating `processEnv`.
- *
- * Generation is serialized with a Postgres advisory lock so concurrently
- * booting services (web, api, controller, bullmq, preview-proxy) agree on a
- * single persisted keypair.
- */
 export async function ensureGeneratedAuthKeypairs(
   options: {
     processEnv?: NodeJS.ProcessEnv;
@@ -210,21 +172,6 @@ export async function ensureGeneratedAuthKeypairs(
   return resolved;
 }
 
-/**
- * Boot hook for long-lived services: when `R_AUTO_GENERATE_KEYS=true`,
- * resolve any missing auth keypairs (loading persisted ones or generating
- * new ones), write them into `processEnv`, and rebuild the shared `Env`
- * singleton so lazy consumers observe the resolved keys.
- *
- * On fresh deployments where services boot in parallel with the migration
- * step, the `deployment_secrets` table may not exist yet; that specific
- * failure (Postgres 42P01) is retried with bounded backoff before rethrowing
- * so first boots wait for migrations instead of crash-looping. All other
- * errors fail fast.
- *
- * Returns `true` when any keypair was loaded or generated, `false` when the
- * flag is off or all keys were already provided via env vars.
- */
 export async function bootstrapGeneratedAuthKeypairs(
   options: {
     processEnv?: NodeJS.ProcessEnv;

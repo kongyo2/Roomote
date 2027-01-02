@@ -58,7 +58,6 @@ function statusText(status: SettledStatus): string {
   }
 }
 
-/** Notifies an absent web-task initiator through the shared personal waterfall. */
 export async function notifyWebTaskInitiatorOnSettle(
   run: Pick<TaskRun, 'id' | 'taskId'>,
   status: SettledStatus,

@@ -2,9 +2,6 @@ import { z } from 'zod';
 import { isDeploymentExperimentEnabled } from '@roomote/db/server';
 import { evaluateTypeSafeJudgmentsWithUsage } from '@roomote/cloud-agents/server/typesafe-judgment';
 
-// Jevgrep 0.5.0 asks boolean relevance questions using TypeSafe's native wire
-// format. The server selects the configured Jev backend and model; callers
-// cannot select an upstream, supply credentials, or enable the Roomote model.
 const requestSchema = z.object({
   state: z.unknown(),
   questions: z
@@ -47,8 +44,6 @@ export async function evaluateJevgrepRequest(body: unknown): Promise<Response> {
     if (!result) {
       return Response.json({ error: 'Jev is not configured' }, { status: 503 });
     }
-    // Jevgrep reconciles its conservative token reservations with these counts.
-    // Dropping usage keeps its local rate limiter artificially throttled.
     return Response.json({
       answers: result.answers,
       usage: {
@@ -58,7 +53,6 @@ export async function evaluateJevgrepRequest(body: unknown): Promise<Response> {
       },
     });
   } catch {
-    // Upstream errors may contain submitted source or credentials.
     return Response.json(
       { error: 'Jevgrep evaluation failed' },
       { status: 502 },

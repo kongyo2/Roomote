@@ -34,8 +34,6 @@ export function classifyFastAgentStorageExhaustion(input: {
   totalInodes: bigint;
 }): FastAgentStorageExhaustionKind {
   const bytesExhausted = input.availableBytes === 0n;
-  // Some overlay and sandbox filesystems report 0/0 when inode accounting is
-  // unavailable. Only a real nonzero inode pool can be exhausted.
   const inodesExhausted =
     input.totalInodes > 0n && input.availableInodes === 0n;
   if (bytesExhausted && inodesExhausted) return 'bytes_and_inodes_exhausted';

@@ -111,11 +111,6 @@ async function postMentionResponseComment({
   }
 }
 
-/**
- * Acknowledges the mention the way chat surfaces do, with an eyes reaction
- * on the comment. Submitted reviews have no reaction API; the reply itself
- * is the acknowledgement there.
- */
 async function acknowledgeMentionBestEffort({
   installationId,
   eventPayload,
@@ -581,11 +576,6 @@ async function getPullRequestRoutingDetails({
   }
 }
 
-/**
- * What the Session reads with a pull request mention: the pull request, the
- * comment that mentioned Roomote (with the review thread it replies to), the
- * discussion so far, and any linked issues or pull requests.
- */
 function buildPullRequestMentionContext({
   details,
   triggeringComment,
@@ -623,10 +613,6 @@ function buildPullRequestMentionContext({
   ].join('\n');
 }
 
-/**
- * Tasks the Session may steer on this turn: a task that already owns this
- * pull request, and an in-flight review of the current head.
- */
 async function resolvePullRequestActiveTasks({
   repositoryFullName,
   prNumber,
@@ -638,7 +624,6 @@ async function resolvePullRequestActiveTasks({
   prNumber: number;
   branchName: string;
   headSha: string;
-  /** The discussion's resolved host, which scopes the lookup to this instance. */
   host: string;
 }): Promise<FastAgentActiveTask[]> {
   const [owner, review] = await Promise.all([
@@ -668,13 +653,6 @@ async function resolvePullRequestActiveTasks({
   return [...tasks.values()];
 }
 
-/**
- * Every @mention on a pull request enters the pull request's session.
- * The session reads the discussion, replies as a comment, and delegates work
- * to a task on the pull request's branch when the request needs one. Only an
- * explicit @mention counts: a reply inside a review thread without one is
- * left alone, so people can discuss a finding without summoning Roomote.
- */
 export async function handlePrComment(
   eventPayload: PullRequestMentionEvent,
 ): Promise<WebhookResponse> {
@@ -700,10 +678,6 @@ export async function handlePrComment(
 
   const pr = 'issue' in rest ? rest.issue : rest.pull_request;
 
-  // The commenter must be a linked Roomote user: the Session runs as them.
-  // The non-review workflow resolves the repository and the linked account
-  // without the Review Code automation gates, which do not apply to a
-  // conversation.
   const reviewerGate = await getGitHubAutomationTargets({
     workflow: 'pr_conflict_resolve',
     installation,

@@ -93,7 +93,6 @@ export function SandboxConfiguration({
     .join('|');
   const nonSecretInitialValues = useMemo(
     () => getNonSecretFieldInitialValues(selectedProviderFields),
-    // selectedProviderFields is intentionally omitted; content key drives updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content-keyed
     [nonSecretInitialValuesKey],
   );
@@ -144,9 +143,6 @@ export function SandboxConfiguration({
 
   const credentialFields =
     selectedProvider?.fields.filter(isComputeCredentialField) ?? [];
-  // Operator-editable infrastructure only (Modal base image, domain/region).
-  // Auto-provisioned E2B template, Daytona snapshot, and Blaxel image refs are
-  // not form inputs.
   const advancedInfraFields =
     selectedProvider?.fields.filter(
       (field) =>
@@ -154,19 +150,12 @@ export function SandboxConfiguration({
         isComputeOperatorEditableField(field) &&
         !field.runtimeSatisfied,
     ) ?? [];
-  // Hosted providers derive/provision their worker base image from a
-  // registry-qualified worker image. Missing or editable worker image values
-  // live in the advanced section instead of the primary credentials step.
   const isHostedProvider =
     selectedProvider !== undefined && selectedProvider.provider !== 'docker';
-  // Box receives the packaged worker release when a task starts; unlike the
-  // image-backed hosted providers, setup does not build or require an artifact.
   const requiresHostedWorkerImage =
     isHostedProvider && selectedProvider?.provider !== 'box';
   const workerImage = computeSetup.workerImage;
   const workerImageValue = values[SHARED_WORKER_IMAGE_ENV_VAR]?.trim() ?? '';
-  // Local tags (e.g. roomote-worker:local) satisfy Docker but not hosted
-  // provisioning — only registry-qualified refs are hosted-ready.
   const submittedHostedWorkerImageReady =
     deriveModalBaseImageRefDefault(workerImageValue) !== null;
   const hostedWorkerImageReady =
@@ -185,8 +174,6 @@ export function SandboxConfiguration({
     ? getComputeCredentialsHint(selectedProvider.provider)
     : null;
 
-  // Image-backed hosted providers need a pullable worker image. A bare local
-  // tag must not enable Save; Box is release-bootstrapped and skips this gate.
   const hostedRequirementMet =
     !requiresHostedWorkerImage || hostedWorkerImageReady;
 

@@ -13,19 +13,10 @@ const LOG_PREFIX = '[pullRequestAnalyticsSync]';
 
 let followUpQueue: Queue | null = null;
 
-/** Test seam: drop the memoized queue so a fresh connection is created. */
 export function resetPullRequestAnalyticsFollowUpQueueForTests(): void {
   followUpQueue = null;
 }
 
-/**
- * The PR-fact → Brain sync lives in BrainCollectors, which reads the local
- * `pull_request_facts` table this job populates. A one-off collectors run
- * kicked alongside this job (the memory-enable backfill) can race it and see
- * an empty table, deferring initial PR ingestion to the next 15-minute tick —
- * so a kicked run chains a follow-up collectors run once the table is
- * populated. Fire-and-forget: the schedule is the safety net.
- */
 async function enqueueBrainCollectorsFollowUp(): Promise<void> {
   try {
     if (!followUpQueue) {
@@ -60,8 +51,6 @@ export async function pullRequestAnalyticsSyncJob(
     `${LOG_PREFIX} Starting sync${opts.manualTrigger ? ' (manual)' : ''}`,
   );
 
-  // GitHub facts come from the analytics sync; the provider-neutral sync
-  // covers merged PRs on GitLab/Gitea/Azure DevOps/Bitbucket repositories.
   const results = [
     ...(await syncGitHubPullRequestFactsForAllOrgs()),
     await syncSourceControlPullRequestFacts(),
@@ -88,14 +77,10 @@ export async function pullRequestAnalyticsSyncJob(
     `${LOG_PREFIX} Completed: ${totals.processedRepositories}/${totals.eligibleRepositories} processed, ${totals.failedRepositories} failed, ${totals.cooledDownRepositories} cooled down`,
   );
 
-  // Before the enrichment pass: the facts rows already exist, and enrichment
-  // only adds detail the collector's watermark re-reads later.
   if (opts.chainBrainCollectors) {
     await enqueueBrainCollectorsFollowUp();
   }
 
-  // Files touched and reviews need per-PR requests the list sync above
-  // does not make; a bounded batch per pass keeps that traffic predictable.
   try {
     await enrichPullRequestFacts();
   } catch (error) {

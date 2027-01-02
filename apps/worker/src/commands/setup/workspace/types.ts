@@ -53,12 +53,6 @@ export interface PrepareWorkspaceResult {
   repoPaths?: Record<string, string>;
   repoLocalSkills?: RepoLocalSkill[];
   usesSharedWorkspaceRoot?: boolean;
-  /**
-   * Repositories the task may check out on demand through the
-   * `clone_repository` tool. `repoPaths` lists the initial and already-present
-   * checkouts; environment and scoped workspace selection still controls only
-   * initial preparation and tooling.
-   */
   onDemandRepositories?: OnDemandRepository[];
   repositoryPreparationOutcome?: WorkspaceRepositoryPreparationContinued;
   environmentSetupWarnings?: EnvironmentSetupWarning[];
@@ -67,7 +61,6 @@ export interface PrepareWorkspaceResult {
 export interface PrepareWorkspaceOptions {
   workspace: WorkspaceConfig;
   envVars: Record<string, string | undefined>;
-  /** User-specified environment variables stored (encrypted) in the database. */
   userEnvVars?: Record<string, string>;
   harness?: CodingHarness | null;
   taskRunType: TaskPayloadKind;

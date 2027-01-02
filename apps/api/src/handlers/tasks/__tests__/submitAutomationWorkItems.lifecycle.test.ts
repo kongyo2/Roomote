@@ -246,8 +246,6 @@ describe('submitAutomationWorkItems lifecycle', () => {
       duplicateCount: 0,
     });
     expect(mockLaunchActWorkItems).toHaveBeenCalledWith({
-      // The launch is stamped with the originating automation's key instead
-      // of a config-owner userId.
       automationKey: 'sentry_triage',
       workItems: [actWorkItem],
       executionTaskBootstrap: '$implement-changes',
@@ -271,8 +269,6 @@ describe('submitAutomationWorkItems lifecycle', () => {
       duplicateWorkItemRefs: [],
       workItems: [actWorkItem],
     });
-    // The automation's own destination target is a Discord channel: Slack is
-    // skipped even though its manager channel would resolve.
     mockGetAutomationRuntime.mockResolvedValue({
       slackChannelId: 'C123',
       destination: {
@@ -370,7 +366,6 @@ describe('submitAutomationWorkItems lifecycle', () => {
       failedCount: 0,
       duplicateCount: 0,
     });
-    // Only the still-launchable item relaunches; the started one is skipped.
     expect(mockLaunchActWorkItems).toHaveBeenCalledWith(
       expect.objectContaining({
         workItems: [actWorkItem],

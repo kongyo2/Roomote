@@ -1,10 +1,5 @@
 import type { HarnessLogger } from '../../../logging';
 
-/**
- * Pick<Console>-shaped view that pre-prepends a fixed string tag to every log
- * call. Writes go to the same underlying `HarnessLogger`, so all output still
- * lands in the harness log file.
- */
 interface PrefixedLogger {
   log: (...args: unknown[]) => void;
   info: (...args: unknown[]) => void;

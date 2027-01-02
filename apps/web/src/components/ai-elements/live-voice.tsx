@@ -7,14 +7,11 @@ import { AudioLines, BasicTooltip } from '@/components/system';
 import { PromptInputButton } from './prompt-input';
 
 interface LiveVoiceButtonProps {
-  /** Whether a voice conversation is running. */
   active: boolean;
-  /** Toggle the conversation on/off. */
   onClick: () => void;
   disabled?: boolean;
 }
 
-/** Composer toggle for the live voice conversation. */
 export const LiveVoiceButton = ({
   active,
   onClick,

@@ -11,10 +11,6 @@ import {
   Attachments,
 } from './attachments';
 
-// ---------------------------------------------------------------------------
-// Mock data
-// ---------------------------------------------------------------------------
-
 const mockImage: AttachmentData = {
   id: 'img-1',
   type: 'file',
@@ -64,10 +60,6 @@ const mockUnknown: AttachmentData = {
   filename: 'data.bin',
 };
 
-// ---------------------------------------------------------------------------
-// Meta
-// ---------------------------------------------------------------------------
-
 const meta: Meta = {
   title: 'Patterns/AI Elements/Conversation/Attachments',
   parameters: {
@@ -85,10 +77,6 @@ const meta: Meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
-
-// ---------------------------------------------------------------------------
-// Grid Variant
-// ---------------------------------------------------------------------------
 
 export const GridVariant: Story = {
   name: 'Grid – Images',
@@ -126,10 +114,6 @@ export const GridMixedMedia: Story = {
     </Attachments>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Inline Variant
-// ---------------------------------------------------------------------------
 
 export const InlineVariant: Story = {
   name: 'Inline – Documents',
@@ -174,10 +158,6 @@ export const InlineWithRemove: Story = {
   ),
 };
 
-// ---------------------------------------------------------------------------
-// List Variant
-// ---------------------------------------------------------------------------
-
 export const ListVariant: Story = {
   name: 'List – All Types',
   render: () => (
@@ -209,10 +189,6 @@ export const ListVariant: Story = {
     </Attachments>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Individual Types
-// ---------------------------------------------------------------------------
 
 export const ImageAttachment: Story = {
   name: 'Single – Image',

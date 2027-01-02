@@ -443,7 +443,6 @@ export async function clearResultsCommand(_auth: UserAuthSuccess) {
   };
 }
 
-/** Compatibility for clients deployed before the inbox redesign. */
 export async function actOnResultCommand(
   auth: UserAuthSuccess,
   input: {

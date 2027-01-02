@@ -21,7 +21,6 @@ import { runInTransactionIfAvailable } from './transaction-utils';
 
 export type SessionStatusInput = {
   conversationResponding: boolean;
-  /** True when the linked Fast conversation awaits structured user input. */
   conversationPendingInput?: boolean;
   goalStatus?: SessionGoalStatus | null;
   tasks: Array<{
@@ -60,12 +59,6 @@ export function deriveSessionStatus(input: SessionStatusInput): SessionStatus {
   return 'ready';
 }
 
-/**
- * True when the linked Fast conversation's most recent structured input
- * request (`request_user_input`) has no matching response event yet. A newer
- * request supersedes an older resolved one, so only the latest request is
- * checked.
- */
 export async function hasFastConversationPendingUserInput(
   dbOrTx: DatabaseOrTransaction,
   fastConversationId: string,
@@ -118,11 +111,6 @@ export async function touchSessionActivity(
   sessionId: string,
   at: number,
   options: {
-    /**
-     * Set (a future timestamp) or clear (null) the conversation-responding
-     * lease. When omitted, the stored lease decides whether the conversation
-     * counts as responding during status recomputation.
-     */
     respondingUntil?: Date | null;
     recomputeStatus?: boolean;
   } = {},
@@ -304,10 +292,6 @@ export async function ensureSessionForFastConversation(
   return session;
 }
 
-/**
- * Ensures every task has one canonical Session inside the caller's
- * transaction. The tables are additive and ignored by N-1 application code.
- */
 export async function ensureSessionForTask(
   tx: DatabaseOrTransaction,
   input: EnsureSessionForTaskInput,
@@ -346,9 +330,6 @@ export async function ensureSessionForTask(
     return promoteSessionForVisibleTask(tx, existing, task.visibility);
   }
 
-  // Callers may pass a raw payload conversation id that was never persisted
-  // (or was renamed away). Verify it exists before referencing it so the
-  // sessions insert cannot hit the FK and abort the caller's transaction.
   let fastConversationId = input.fastConversationId ?? null;
   if (fastConversationId) {
     const [conversation] = await tx
@@ -494,13 +475,6 @@ async function promoteSessionForVisibleTask(
   return updated;
 }
 
-/**
- * Binds a Fast conversation to a Session that has none yet, so a launch can
- * land in the Session that produced the request instead of opening a new
- * one. An explicit conversation bind makes the Session visible. Returns null
- * when the Session is missing or already has a
- * conversation; the caller then keeps the conversation's own Session.
- */
 export async function attachFastConversationToSession(
   tx: DatabaseOrTransaction,
   input: { sessionId: string; fastConversationId: string },
@@ -558,13 +532,6 @@ export async function getSessionForTask(
   return session?.session ?? null;
 }
 
-/**
- * Returns the trusted human principals durably attached to a task.
- *
- * The immutable task initiator is authoritative for direct human launches.
- * Automation-delegated tasks instead retain their run-as human through the
- * canonical Session owner, without misclassifying the automation as a user.
- */
 export async function getTaskHumanOwnerUserIds(
   tx: DatabaseOrTransaction,
   taskId: string,

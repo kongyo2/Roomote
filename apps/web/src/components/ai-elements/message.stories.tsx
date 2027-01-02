@@ -247,10 +247,6 @@ function ToolCallInventory({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Full Conversations
-// ---------------------------------------------------------------------------
-
 const SETUP_SOURCE_CONTROL = buildSetupSourceControlStatus({});
 const SETUP_COMPUTE = buildSetupComputeStatus({});
 const SETUP_STARTER_REQUEST = {
@@ -459,7 +455,6 @@ export const FullConversationKitchenSink: Story = {
 
     return (
       <div className="flex flex-col gap-4">
-        {/* User message */}
         <Message from="user">
           <MessageContent>
             Refactor the auth module to use JWT tokens instead of session
@@ -470,7 +465,6 @@ export const FullConversationKitchenSink: Story = {
           </MessageActions>
         </Message>
 
-        {/* Assistant reasons, updates the plan, and responds. */}
         <Message from="assistant">
           <Reasoning defaultOpen={false} duration={4200}>
             <ReasoningTrigger />
@@ -522,7 +516,6 @@ I'm now working on refresh token rotation. Would you like me to continue?`}
           })}
         />
 
-        {/* User picks a suggestion */}
         <Message from="user">
           <MessageContent>Run the tests first</MessageContent>
           <MessageActions>
@@ -530,7 +523,6 @@ I'm now working on refresh token rotation. Would you like me to continue?`}
           </MessageActions>
         </Message>
 
-        {/* Assistant reasons about the validation result. */}
         <Message from="assistant">
           <Reasoning isStreaming={false} defaultOpen={false} duration={2100}>
             <ReasoningTrigger />
@@ -706,10 +698,6 @@ export const FullConversationNarrationMode: Story = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Basic Messages
-// ---------------------------------------------------------------------------
-
 export const UserMessage: Story = {
   render: () => (
     <Message from="user">
@@ -823,10 +811,6 @@ export const AssistantMessage: Story = {
     </Message>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// MessageResponse (Markdown)
-// ---------------------------------------------------------------------------
 
 export const AssistantWithMarkdown: Story = {
   name: 'Assistant – Rich Markdown (Kitchen Sink)',
@@ -1212,10 +1196,6 @@ All changes are backward-compatible. No existing tests should break.`}
   ),
 };
 
-// ---------------------------------------------------------------------------
-// Message Actions
-// ---------------------------------------------------------------------------
-
 export const WithActions: Story = {
   name: 'Message with Actions',
   render: () => (
@@ -1310,10 +1290,6 @@ export const FullActionBar: Story = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Message Toolbar
-// ---------------------------------------------------------------------------
-
 export const WithToolbar: Story = {
   name: 'Message with Toolbar',
   render: () => (
@@ -1344,10 +1320,6 @@ export const WithToolbar: Story = {
     </Message>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Message Branching
-// ---------------------------------------------------------------------------
 
 export const Branching: Story = {
   name: 'Message Branching (3 branches)',
@@ -1385,10 +1357,6 @@ export const Branching: Story = {
     </Message>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Conversation Flow
-// ---------------------------------------------------------------------------
 
 export const ConversationExchange: Story = {
   name: 'User/Assistant Exchange',
@@ -1438,10 +1406,6 @@ The flexbox approach is the most widely used and supported.`}
   },
 };
 
-// ---------------------------------------------------------------------------
-// Timestamp Demo
-// ---------------------------------------------------------------------------
-
 export const WithTimestamp: Story = {
   name: 'With Hover Timestamp',
   render: () => {
@@ -1484,10 +1448,6 @@ export const WithTimestampNoPrevious: Story = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Reasoning
-// ---------------------------------------------------------------------------
-
 export const WithReasoning: Story = {
   name: 'Assistant – With Reasoning',
   render: () => (
@@ -1518,10 +1478,6 @@ Let me start with the token generation service.`}
   ),
 };
 
-// ---------------------------------------------------------------------------
-// Product Tool Calls
-// ---------------------------------------------------------------------------
-
 export const FastSessionToolCalls: Story = {
   name: 'Session – All Tool Calls',
   render: () => (
@@ -1538,10 +1494,6 @@ export const TaskToolCalls: Story = {
     />
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Streaming Reasoning (Thinking)
-// ---------------------------------------------------------------------------
 
 export const WithStreamingReasoning: Story = {
   name: 'Assistant – Streaming Reasoning (Thinking)',
@@ -1567,10 +1519,6 @@ I should start by querying the database to get the user record, then use the Git
     </Message>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Command Output (AcpCommandOutputMessage)
-// ---------------------------------------------------------------------------
 
 function cmdMsg(
   overrides: { command?: string; text?: string; exitCode?: number } = {},
@@ -1632,7 +1580,6 @@ export const WithCommandOutput: Story = {
         </MessageContent>
       </Message>
 
-      {/* Failed test run */}
       <AcpCommandOutputMessage
         msg={cmdMsg({
           command: 'pnpm test src/lib/auth',
@@ -1650,7 +1597,6 @@ Time:   0.42s`,
         status="failed"
       />
 
-      {/* Running command (spinner) */}
       <AcpCommandOutputMessage
         msg={cmdMsg({
           command: 'docker build -t myapp:latest .',
@@ -1660,7 +1606,6 @@ Time:   0.42s`,
         status="in_progress"
       />
 
-      {/* Successful command */}
       <AcpCommandOutputMessage
         msg={cmdMsg({
           command: 'pnpm install',
@@ -1686,10 +1631,6 @@ found 0 vulnerabilities`,
     </div>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Todo List
-// ---------------------------------------------------------------------------
 
 export const WithTodoList: Story = {
   name: 'Assistant – With Todo List',
@@ -1754,10 +1695,6 @@ export const WithTodoList: Story = {
     </Message>
   ),
 };
-
-// ---------------------------------------------------------------------------
-// Suggestions
-// ---------------------------------------------------------------------------
 
 export const WithSuggestions: Story = {
   name: 'Assistant – With Suggestions',

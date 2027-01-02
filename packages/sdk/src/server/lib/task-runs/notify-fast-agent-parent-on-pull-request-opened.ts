@@ -13,7 +13,6 @@ import {
 import type { FastAgentPullRequestContext } from '../fast-agent-parent-event';
 import { enqueueFastAgentParentEventForRun } from '../fast-agent-parent-event-queue';
 
-/** Pass a newly opened task PR to its Fast parent through the shared event path. */
 export async function notifyFastAgentParentOnPullRequestOpened(params: {
   run: TaskRun;
   untrustedTaskGeneratedContext?: string;

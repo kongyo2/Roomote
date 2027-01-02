@@ -46,7 +46,6 @@ describe('ensureGeneratedAuthKeypairs', () => {
     const publicKey = createPublicKey(jobPublicPem);
     expect(privateKey.asymmetricKeyType).toBe('ec');
     expect(publicKey.asymmetricKeyType).toBe('ec');
-    // The persisted public key must belong to the persisted private key.
     expect(
       createPublicKey(privateKey).export({ format: 'pem', type: 'spki' }),
     ).toEqual(publicKey.export({ format: 'pem', type: 'spki' }));
@@ -58,8 +57,6 @@ describe('ensureGeneratedAuthKeypairs', () => {
     expect(rows).toHaveLength(4);
 
     for (const row of rows) {
-      // Stored values are encrypted at rest and decrypt back to the
-      // resolved env value.
       expect(row.value).not.toBe(resolved[row.name]);
       await expect(decryptSecrets<string>(row.value)).resolves.toBe(
         resolved[row.name],
@@ -174,7 +171,6 @@ describe('bootstrapGeneratedAuthKeypairs', () => {
       expect(processEnv[name]).toBeTruthy();
     }
 
-    // A second boot loads the same persisted values.
     const secondBootEnv: NodeJS.ProcessEnv = {
       R_AUTO_GENERATE_KEYS: 'true',
     };
@@ -204,8 +200,6 @@ describe('bootstrapGeneratedAuthKeypairs', () => {
 });
 
 describe('bootstrapGeneratedAuthKeypairs pending-migration retries', () => {
-  // The shape drizzle produces when the table has not been migrated yet: a
-  // DrizzleQueryError wrapping the postgres.js error that carries the code.
   function missingRelationError(): Error {
     return Object.assign(
       new Error('Failed query: select ... from deployment_secrets'),

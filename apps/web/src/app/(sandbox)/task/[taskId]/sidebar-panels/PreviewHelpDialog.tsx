@@ -22,11 +22,6 @@ import {
   Spinner,
 } from '@/components/system';
 
-/**
- * Help flow for a preview that exists but does not load or work correctly
- * (host checks, CORS, frame-blocking headers, and similar). Admins can launch
- * a repair agent for the task's environment; members are pointed to an admin.
- */
 export function PreviewHelpDialog({
   taskId,
   open,

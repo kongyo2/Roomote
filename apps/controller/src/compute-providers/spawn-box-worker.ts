@@ -97,7 +97,6 @@ export async function spawnBoxWorker(
     boxTimeoutMs: number;
     localTarballPath?: string;
     deploymentSlug?: string;
-    /** Session-egress admission; omitted in unit paths that do not exercise it. */
     credentialEgress?: CredentialEgressLifecycle;
   },
 ): Promise<{ machineId: string; sandboxCmdId?: string }> {
@@ -117,14 +116,10 @@ export async function spawnBoxWorker(
         `SnapshotResume task run #${taskRun.id} missing sourceSnapshotId`,
       );
     }
-    // A resume id is usually the archived box itself (standby); a
-    // roomote-snap- name is a template to fork instead.
     launchOptions = snapshotId.startsWith(BOX_SNAPSHOT_NAME_PREFIX)
       ? { launchMode: 'task_snapshot', sourceSnapshotId: snapshotId }
       : { launchMode: 'task_standby', resumeHandle: snapshotId };
   } else if (taskRun.payloadKind === TaskPayloadKind.SnapshotEnvironment) {
-    // Environment snapshot runs prepare the sandbox fresh, then the worker
-    // requests the named snapshot.
     launchOptions = { launchMode: 'fresh' };
   } else {
     const snapshotId =

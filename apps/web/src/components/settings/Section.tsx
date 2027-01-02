@@ -26,7 +26,6 @@ type SectionProps = {
   icon?: LucideIcon | React.ReactNode;
   title: React.ReactNode;
   action?: React.ReactNode;
-  /** Put a wide action on its own row under the title on narrow screens. */
   stackActionOnMobile?: boolean;
   footer?: React.ReactNode;
   children: React.ReactNode;

@@ -348,8 +348,6 @@ describe('declarative environments', () => {
 
     await applyDeclarativeEnvironments({ dir: definitionsDir });
 
-    // The file is still present but temporarily invalid; its environment must
-    // keep its declarative marker instead of being orphaned.
     await writeFile(filePath, 'name: [unclosed');
 
     const summary = await applyDeclarativeEnvironments({

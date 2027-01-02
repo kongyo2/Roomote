@@ -176,8 +176,6 @@ export const CHAT_MESSAGE_SEND_TOOL = {
 
 export const CHAT_MESSAGE_SEND_TOOL_NAME = CHAT_MESSAGE_SEND_TOOL.name;
 
-// Persisted deployment policy may still contain these names. They are not
-// registered in the model-visible catalog.
 export const LEGACY_CHAT_CHANNELS_TOOL_NAME = 'list_chat_channels';
 export const LEGACY_CHAT_CHANNEL_POST_TOOL_NAME = 'post_to_channel';
 export const LEGACY_CHAT_SELF_DIRECT_MESSAGE_TOOL_NAME =
@@ -245,23 +243,14 @@ export function getCommunicationProviderDisplayName(
 }
 
 export const queuedCommunicationMessageSchema = z.object({
-  /**
-   * Provider that produced the message. Optional for backwards-compatible
-   * Slack queues where the Redis key already carries the provider.
-   */
   provider: communicationProviderSchema.optional(),
   text: z.string(),
   user: z.string(),
   userId: z.string().optional(),
-  /**
-   * Provider message timestamp or activity id. The field name stays `ts`
-   * because Slack queues already use it and worker polling consumes it.
-   */
   ts: z.string(),
   channel: z.string().optional(),
   threadTs: z.string().optional(),
   images: z.array(z.string()).optional(),
-  /** Trusted provider context associated with the current message. */
   agentContext: z.string().optional(),
   formattedPrompt: z.string().optional(),
   turnPolicy: z

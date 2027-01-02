@@ -34,7 +34,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic command menu
 export const Default: Story = {
   render: () => (
     <div className="w-96 rounded-lg border">
@@ -80,7 +79,6 @@ export const Default: Story = {
   ),
 };
 
-// Command menu with keyboard shortcuts
 export const WithShortcuts: Story = {
   render: () => (
     <div className="w-96 rounded-lg border">
@@ -116,7 +114,6 @@ export const WithShortcuts: Story = {
   ),
 };
 
-// Command menu with multiple groups
 export const MultipleGroups: Story = {
   render: () => (
     <div className="w-96 rounded-lg border">
@@ -170,7 +167,6 @@ export const MultipleGroups: Story = {
   ),
 };
 
-// Command dialog (modal)
 export const DialogExample: Story = {
   render: () => {
     const CommandDialogDemo = () => {
@@ -227,7 +223,6 @@ export const DialogExample: Story = {
   },
 };
 
-// Empty state
 export const EmptyState: Story = {
   render: () => (
     <div className="w-96 rounded-lg border">
@@ -244,7 +239,6 @@ export const EmptyState: Story = {
   ),
 };
 
-// Disabled items
 export const DisabledItems: Story = {
   render: () => (
     <div className="w-96 rounded-lg border">
@@ -271,7 +265,6 @@ export const DisabledItems: Story = {
   ),
 };
 
-// Loading state (using disabled items as placeholder)
 export const LoadingState: Story = {
   render: () => (
     <div className="w-96 rounded-lg border">
@@ -304,7 +297,6 @@ export const LoadingState: Story = {
   ),
 };
 
-// Interactive example with state
 export const Interactive: Story = {
   render: () => {
     const InteractiveCommand = () => {

@@ -65,7 +65,6 @@ describe('retireSlackPrReviewOffersBestEffort', () => {
     const firstUpdate = updateMessageMock.mock.calls[0]?.[0];
     expect(firstUpdate.ts).toBe('111.111');
     const blocks = firstUpdate.message.blocks as Array<Record<string, unknown>>;
-    // Question and buttons are gone; a resolution note stands in their place.
     expect(
       blocks.some(
         (block) =>

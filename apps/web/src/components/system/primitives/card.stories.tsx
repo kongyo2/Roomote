@@ -36,7 +36,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default card with all components
 export const Default: Story = {
   render: () => (
     <Card className="w-[350px]">
@@ -56,7 +55,6 @@ export const Default: Story = {
   ),
 };
 
-// Complete card with all elements
 export const Complete: Story = {
   render: () => (
     <Card className="w-[400px]">
@@ -97,7 +95,6 @@ export const Complete: Story = {
   ),
 };
 
-// Card with header only
 export const HeaderOnly: Story = {
   render: () => (
     <Card className="w-[350px]">
@@ -111,7 +108,6 @@ export const HeaderOnly: Story = {
   ),
 };
 
-// Card with content only
 export const ContentOnly: Story = {
   render: () => (
     <Card className="w-[350px]">
@@ -124,7 +120,6 @@ export const ContentOnly: Story = {
   ),
 };
 
-// Card variants
 export const Variants: Story = {
   render: () => (
     <div className="flex flex-col gap-4">
@@ -150,7 +145,6 @@ export const Variants: Story = {
   ),
 };
 
-// Card with action button in header
 export const WithHeaderAction: Story = {
   render: () => (
     <Card className="w-[400px]">
@@ -191,7 +185,6 @@ export const WithHeaderAction: Story = {
   ),
 };
 
-// Form card example
 export const FormExample: Story = {
   render: () => (
     <Card className="w-[400px]">
@@ -234,7 +227,6 @@ export const FormExample: Story = {
   ),
 };
 
-// Pricing card example
 export const PricingCard: Story = {
   render: () => (
     <Card className="w-[300px]">
@@ -303,7 +295,6 @@ export const PricingCard: Story = {
   ),
 };
 
-// Interactive playground
 export const Playground: Story = {
   args: {
     variant: 'default',

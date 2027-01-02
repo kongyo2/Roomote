@@ -59,15 +59,12 @@ export type FastAgentIntegration = {
   name: string;
   description: string;
   dataPolicy?: 'shared' | 'private';
-  /** Which approval policies govern a custom server; unset for built-ins. */
   toolApprovalPolicyScope?: 'deployment' | 'personal';
   instructions?: string;
   tools: McpToolDefinition[];
   endpoint?: {
     url: string;
     headers: Record<string, string>;
-    // Deployment-proxy endpoints authenticate with a short-lived broker token
-    // that must be re-minted at call time rather than reused from list time.
     deploymentProxy?: boolean;
   };
 };
@@ -153,11 +150,6 @@ function asObject(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/**
- * Fast has a native launch gate that owns Session attachment, kickoff ordering,
- * attachments, and settlement. Keep the direct task API available to other MCP
- * consumers without exposing its incompatible launch action to Fast models.
- */
 function shapeFastIntegrationTool(
   integrationId: string,
   tool: McpToolDefinition,
@@ -171,7 +163,6 @@ function shapeFastIntegrationTool(
   const action = asObject(properties?.action);
   const actions = Array.isArray(action?.enum) ? action.enum : null;
   if (!inputSchema || !properties || !action || !actions) {
-    // A schema we cannot narrow must not retain the unsafe launch path.
     return null;
   }
 
@@ -233,13 +224,9 @@ async function listCachedIntegrationTools(options: {
   const { cacheKey, ...clientOptions } = options;
   const cached = integrationToolCache.get(cacheKey);
   if (cached) {
-    // Re-insert so eviction below is least-recently-used rather than oldest.
     integrationToolCache.delete(cacheKey);
     integrationToolCache.set(cacheKey, cached);
     if (cached.expiresAt <= Date.now()) {
-      // Keep serving the last known-good catalog while refreshing. Fast turns
-      // must never wait behind a deployment MCP server that stopped answering
-      // after it was previously discovered successfully.
       cached.expiresAt =
         Date.now() + FAST_AGENT_INTEGRATION_TOOL_CACHE_RETRY_MS;
       const refresh = withFastIntegrationTimeout(
@@ -288,11 +275,6 @@ async function listCachedIntegrationTools(options: {
   }
 }
 
-// The cache is keyed per user, so on deployments with many Fast users
-// abandoned entries would otherwise accumulate for the process lifetime.
-// Eviction is by count rather than age: a stale catalog is still served
-// instantly while it refreshes in the background, so keeping it around means
-// the first message after an idle stretch never blocks on tool discovery.
 function pruneIntegrationToolCacheEntries(): void {
   while (
     integrationToolCache.size >= FAST_AGENT_INTEGRATION_TOOL_CACHE_MAX_ENTRIES
@@ -485,11 +467,6 @@ async function isNativeProviderMergeAvailable(
   );
 }
 
-/**
- * Actor-resolved remote MCP servers only. Local transports and filesystem
- * tools remain sandbox-only. Tools disabled by the deployment remain
- * unavailable.
- */
 export async function listFastAgentIntegrations(
   context: BrokerContext,
   resolveMcpServerConfigs?: () => Promise<
@@ -725,11 +702,6 @@ export async function callFastAgentIntegration(
     );
   }
 
-  // The token minted at list time is short-lived, so deployment-proxy calls
-  // re-mint it here: a call late in a long turn must not send an expired
-  // bearer. Direct upstream endpoints keep their own resolved headers.
-  // Deployment-proxy calls also name their conversation, so the proxy can
-  // shadow-assess them against this user's latest prompt there.
   let endpoint = integration.endpoint;
   if (!endpoint || endpoint.deploymentProxy) {
     const { apiBaseUrl, authToken } = await resolveBrokerAuth(context);

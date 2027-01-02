@@ -52,12 +52,6 @@ type RoleSelection = {
   reasoningEffort: ReasoningEffort | null;
 };
 
-/**
- * Per-task model switcher rendered in the task composer footer. Shows the
- * coding model up front; the other model roles live behind the "All roles"
- * expander. Every change persists to the run and applies from the next
- * message.
- */
 export function TaskModelSwitcher({
   taskRun,
   disabled = false,
@@ -69,8 +63,6 @@ export function TaskModelSwitcher({
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [showAllRoles, setShowAllRoles] = useState(false);
-  // Selections applied locally while the mutation + session refetch settle,
-  // so the pickers do not snap back between change and refresh.
   const [localSelections, setLocalSelections] = useState<
     Partial<Record<SwitcherRole, RoleSelection>>
   >({});
@@ -89,9 +81,6 @@ export function TaskModelSwitcher({
       ),
     [launchModels?.models],
   );
-  // Alias-provider ids (bedrock-mantle/..., subscription aliases) are not in
-  // the launch catalog under their runtime id; the generic formatter is the
-  // fallback for those.
   const displayModelName = (modelId: string) =>
     modelDisplayNames.get(modelId) ?? getTaskModelDisplayName(modelId);
 
@@ -102,10 +91,6 @@ export function TaskModelSwitcher({
   const payloadCodingEffort = taskRun.payload?.reasoningEffort ?? null;
   const payloadRoleOverrides = taskRun.payload?.modelRoleOverrides;
 
-  // Server state is the source of truth: whenever the session payload
-  // reflects new model settings (our own write landing, or an external
-  // change such as the agent's update_models tool), drop the local optimistic
-  // selections so the pickers track it.
   const payloadStateKey = JSON.stringify([
     payloadCodingModel ?? null,
     payloadCodingEffort,
@@ -123,7 +108,6 @@ export function TaskModelSwitcher({
       }),
     });
 
-  // Success is silent: the picker shows the new value. Only failures interrupt.
   const updateModelSelection = useMutation(
     trpc.sandboxSession.updateTaskModelSelection.mutationOptions({
       onSuccess: () => {
@@ -141,8 +125,6 @@ export function TaskModelSwitcher({
     }),
   );
 
-  // Handler-free twin of `updateModelSelection` for the reset loop, whose
-  // catch block owns error reporting for the whole batch.
   const resetModelSelection = useMutation(
     trpc.sandboxSession.updateTaskModelSelection.mutationOptions(),
   );
@@ -177,11 +159,6 @@ export function TaskModelSwitcher({
     model: payloadCodingModel ?? null,
     reasoningEffort: payloadCodingEffort,
   };
-  // Role defaults only load once the popover opens, but the chip renders
-  // before that. Fall back to the launch options (already loaded for display
-  // names), which carry the deployment's coding model and reasoning level,
-  // so the closed chip does not show the built-in constant instead of the
-  // configured level.
   const effectiveCodingModel =
     codingSelection.model ??
     roleDefaults?.defaultModelId ??
@@ -210,10 +187,6 @@ export function TaskModelSwitcher({
 
   const [resetting, setResetting] = useState(false);
 
-  // Reset clears roles sequentially: firing the per-role mutations
-  // concurrently would race their payload read-modify-writes (the server
-  // also row-locks, but sequencing keeps the sandbox restarts collapsed),
-  // and each role only needs a call when it actually holds an override.
   const handleReset = async () => {
     const rolesToClear: SwitcherRole[] = [
       'coding',

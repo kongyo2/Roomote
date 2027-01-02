@@ -32,16 +32,6 @@ interface ProcessCandidatesContext {
   repository: WebhookRepository;
 }
 
-/**
- * Process a list of conflict candidates for a single repository.
- *
- * Acquires a per-repo lock, checks mergeability for each candidate,
- * and for conflicting PRs enqueues a task to resolve conflicts.
- * Falls back to posting a failure comment if conflict-resolution work cannot
- * be enqueued.
- *
- * @returns The number of PRs that were found to be conflicting.
- */
 export async function processConflictCandidates(
   octokit: OctokitClient,
   redis: RedisClient,
@@ -55,11 +45,9 @@ export async function processConflictCandidates(
   const { owner, repo } = candidates[0]!;
   const repoFullName = `${owner}/${repo}`;
 
-  // Acquire per-repo concurrency lock
   const releaseLock = await acquireRepoLock(redis, owner, repo);
 
   if (!releaseLock) {
-    // Another run is in progress for this repo — skip
     return 0;
   }
 
@@ -76,7 +64,6 @@ export async function processConflictCandidates(
         owner,
         repo,
         candidate.prNumber,
-        // Use a limited number of retries within a single processing run
         3,
       );
 
@@ -87,7 +74,6 @@ export async function processConflictCandidates(
           `${LOG_PREFIX} PR ${repoFullName}#${candidate.prNumber} has conflicts — attempting resolution`,
         );
 
-        // Check for existing active resolution job (dedup guard)
         const alreadyActive = await hasActiveResolutionRun(
           repoFullName,
           candidate.prNumber,
@@ -131,7 +117,6 @@ export async function processConflictCandidates(
           continue;
         }
 
-        // Try to enqueue a task for conflict resolution
         const enqueued = await tryEnqueueResolution(
           octokit,
           candidate,
@@ -168,11 +153,6 @@ export async function processConflictCandidates(
   return conflictingCount;
 }
 
-/**
- * Attempt to resolve conflicts by enqueueing a conflict-resolution workflow.
- *
- * @returns `true` if at least one task was enqueued, `false` otherwise.
- */
 async function tryEnqueueResolution(
   octokit: OctokitClient,
   candidate: ConflictCandidate,
@@ -180,9 +160,6 @@ async function tryEnqueueResolution(
   context: ProcessCandidatesContext,
 ): Promise<boolean> {
   try {
-    // Use the PR author as the "sender" so that automation target resolution maps
-    // the correct userId via githubUserMappings — matching the pattern
-    // used by PR review and conflict-resolution tasks.
     const sender = {
       login: candidate.authorLogin,
       id: candidate.authorId,

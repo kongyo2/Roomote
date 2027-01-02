@@ -11,12 +11,6 @@ import {
   runSuggestedTasksOnboardingFollowupJob,
 } from './suggested-tasks-onboarding-followup';
 
-/**
- * Telegram counterpart of the Slack suggested-tasks onboarding follow-up.
- * Uses a URL button to Automations instead of Slack's interactive
- * enable-suggester prompt, so no pending-prompt state is required; the
- * enqueue-side claim plus BullMQ jobId dedup keep it to one send.
- */
 export const telegramSuggestedTasksOnboardingFollowupJob = async (
   job: Job,
 ): Promise<void> => {

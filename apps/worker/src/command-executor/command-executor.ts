@@ -25,8 +25,6 @@ interface CommandExecutorOptions {
   detachedProcessManager?: DetachedProcessManager;
 }
 
-// Prefer the worker image's pinned PM2 symlink, but fall back to a PATH-based
-// PM2 binary for non-image runtimes that install PM2 normally.
 export const ROOMOTE_BUNDLED_PM2_BINARY_PATH = '/usr/local/bin/pm2';
 export const ROOMOTE_PATH_PM2_BINARY = 'pm2';
 
@@ -50,9 +48,6 @@ export class ExecutionError extends Error {
     this.name = 'ExecutionError';
   }
 
-  /**
-   * Format the execution result into a human-readable diagnostic string.
-   */
   formatDetails(): string {
     const { result } = this;
 
@@ -122,10 +117,6 @@ export class CommandExecutor {
       for (const [_index, cmdLine] of commandLines.entries()) {
         const tag = `[${basename(this.cwd)}]`;
 
-        // Merge environment variables with priority: command.env > this.env.
-        // No longer inherits from process.env - the caller is responsible for
-        // providing the appropriate base env via the constructor.
-        // Resolve $VAR / ${VAR} references in command-level env against the base env.
         const env = command.env
           ? {
               ...this.env,
@@ -141,7 +132,6 @@ export class CommandExecutor {
             }
           : { ...this.env };
 
-        // Handle detached commands - run in background without awaiting.
         const result = await this.executeCommandLineWithRetries({
           cmdLine,
           command,
@@ -152,7 +142,6 @@ export class CommandExecutor {
           retries,
         });
 
-        // Accumulate output from all commands.
         if (result.stdout) {
           if (verbose) {
             console.log(result.stdout);
@@ -361,9 +350,6 @@ export class CommandExecutor {
     let subprocess: ResultPromise | undefined;
     let cleanup: Promise<void> | undefined;
 
-    // Armed before execa starts, so that it fires just before execa's own timer
-    // and records the process tree while the shell still links it together.
-    // Like execa, treat a timeout of 0 as no timeout.
     const timer =
       timeoutMs > 0
         ? setTimeout(() => {
@@ -395,7 +381,6 @@ export class CommandExecutor {
       throw error;
     } finally {
       clearTimeout(timer);
-      // Wait, so that a retry never runs next to survivors of this attempt.
       await cleanup;
     }
   }
@@ -436,7 +421,6 @@ interface ProcessInfo {
   pid: number;
   parentPid: number;
   state: string;
-  /** Distinguishes this process from a later one that reuses its pid. */
   startTime: string;
 }
 
@@ -446,20 +430,10 @@ const TIMEOUT_KILL_WAIT_MS = 1_000;
 const TIMEOUT_SIGNAL_POLL_MS = 10;
 const TIMEOUT_EXIT_POLL_MS = 50;
 
-/**
- * Finish the timeout of a shell command. execa signals only the shell, and it
- * settles only once the output pipes close. A child such as git's HTTP helper
- * outlives the shell and keeps those pipes open, so without this cleanup the
- * command would hang for as long as the child does.
- *
- * Must be called while the shell is alive: afterwards its children can no longer
- * be found through it. Never rejects.
- */
 async function terminateTimedOutProcessTree(
   subprocess: ResultPromise,
   getOutcome: () => CommandOutcome,
 ): Promise<void> {
-  // The pid of a shell that was already reaped may belong to another process.
   const shell =
     subprocess.pid !== undefined &&
     subprocess.exitCode === null &&
@@ -468,8 +442,6 @@ async function terminateTimedOutProcessTree(
       : undefined;
   const descendants = shell ? listDescendants([shell.pid]) : [];
 
-  // Signal the children only after execa has signalled the shell. Otherwise the
-  // shell continues with the next part of the line, and can exit successfully.
   await waitUntil(
     () => subprocess.killed || getOutcome() !== 'running',
     TIMEOUT_SIGNAL_WAIT_MS,
@@ -482,8 +454,6 @@ async function terminateTimedOutProcessTree(
 
   const tree = shell ? [shell, ...descendants] : [];
 
-  // Also picks up processes started since the last look, such as the next
-  // command of a shell that ignores SIGTERM.
   const hasExited = () => {
     const alive = tree.filter(isProcessAlive);
 
@@ -497,7 +467,6 @@ async function terminateTimedOutProcessTree(
   };
 
   if (!hasExited()) {
-    // execa has signalled the shell itself.
     signalProcesses(
       tree.filter((entry) => entry !== shell),
       'SIGTERM',
@@ -509,7 +478,6 @@ async function terminateTimedOutProcessTree(
     );
   }
 
-  // Parents come first, so they cannot react to the death of a child.
   await waitUntil(
     () => {
       const exited = hasExited();
@@ -520,8 +488,6 @@ async function terminateTimedOutProcessTree(
     TIMEOUT_EXIT_POLL_MS,
   );
 
-  // Give execa a moment to read the remaining output, then close the pipes. A
-  // process that left the tree before the timeout may still hold them open.
   await waitUntil(
     () => getOutcome() !== 'running',
     TIMEOUT_EXIT_POLL_MS,
@@ -543,11 +509,9 @@ async function waitUntil(
   }
 }
 
-/** Read a process from /proc. Returns undefined when it is gone or unreadable. */
 function readProcess(pid: number): ProcessInfo | undefined {
   try {
     const stat = readFileSync(`/proc/${pid}/stat`, 'utf-8');
-    // The command name comes before these fields and may itself contain `)`.
     const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
     const [state, parentPid] = fields;
     const startTime = fields[19];
@@ -560,7 +524,6 @@ function readProcess(pid: number): ProcessInfo | undefined {
   }
 }
 
-/** List all descendants, parents before children. Empty without /proc. */
 function listDescendants(rootPids: number[]): ProcessInfo[] {
   if (rootPids.length === 0) {
     return [];
@@ -620,10 +583,6 @@ function signalProcesses(
   }
 }
 
-/**
- * Join lines ending with `\` into single commands, then split on remaining
- * newlines to produce individual command strings.
- */
 function joinContinuationLines(script: string): string[] {
   const rawLines = script.split('\n');
   const joined: string[] = [];
@@ -633,7 +592,6 @@ function joinContinuationLines(script: string): string[] {
     const trimmed = raw.trim();
 
     if (trimmed.endsWith('\\')) {
-      // Strip trailing backslash and append (preserve the space between parts).
       current += (current ? ' ' : '') + trimmed.slice(0, -1).trimEnd();
     } else {
       current += (current ? ' ' : '') + trimmed;
@@ -642,7 +600,6 @@ function joinContinuationLines(script: string): string[] {
     }
   }
 
-  // Flush any remaining content (e.g. script ending with a trailing backslash).
   if (current) {
     joined.push(current);
   }
@@ -651,17 +608,11 @@ function joinContinuationLines(script: string): string[] {
 }
 
 interface BackgroundProcessOptions {
-  /** Shell command to run. */
   cmdLine: string;
-  /** Working directory. */
   cwd: string;
-  /** Environment variables. */
   env: Record<string, string | undefined>;
-  /** Path to write stdout/stderr output. */
   logfile: string;
-  /** How to supervise the process after it starts. */
   manager?: DetachedProcessManager;
-  /** PM2 process name when manager is "pm2". */
   processName?: string;
 }
 
@@ -693,11 +644,6 @@ function buildMissingPm2ErrorMessage(): string {
   ].join(' ');
 }
 
-/**
- * Start a command in the background and verify it survives the initial startup
- * window. Environment repository commands opt into PM2 supervision; internal
- * service bootstrapping can keep using the legacy shell launcher.
- */
 export async function startBackgroundProcess(
   options: BackgroundProcessOptions,
 ): Promise<void> {
@@ -714,22 +660,13 @@ async function startShellBackgroundProcess(
 ): Promise<void> {
   const { cmdLine, cwd, env, logfile } = options;
 
-  // Write a header to the logfile before spawning.
   appendFileSync(
     logfile,
     `--- ${new Date().toISOString()} ---\n$ ${cmdLine}\ncwd: ${cwd}\n\n`,
   );
 
-  // Shell-safe quoting for the logfile path.
   const quotedLogfile = `'${logfile.replace(/'/g, "'\\''")}'`;
 
-  // The legacy shell launcher intentionally avoids Node's `detached: true`
-  // option because its internal `setsid()` call breaks mise shim resolution.
-  // Build a shell wrapper that:
-  // 1. Ignores HUP (survives parent exit) and PIPE (no broken-pipe deaths)
-  // 2. Redirects all output to the logfile via exec (replaces shell's own
-  //    FDs so there is zero pipe connection back to the parent process)
-  // 3. Runs the actual command
   const wrappedCmd = [
     "trap '' HUP PIPE",
     `exec >> ${quotedLogfile} 2>&1`,
@@ -747,15 +684,10 @@ async function startShellBackgroundProcess(
     cleanup: false,
   });
 
-  // Allow the parent's event loop to exit without waiting for this child.
   subprocess.unref();
 
-  // Prevent unhandled rejection if the process crashes after the startup
-  // check window — nothing to do, output is already in the logfile.
   subprocess.catch(() => {});
 
-  // Startup check: if the process exits within 2 s it almost certainly
-  // hit an immediate error (command not found, permission denied, etc.).
   const earlyExit = await Promise.race([
     subprocess.then(
       () => undefined,
@@ -767,7 +699,6 @@ async function startShellBackgroundProcess(
   ]);
 
   if (earlyExit) {
-    // Try to include the logfile contents in the error for diagnostics.
     let logContent = '';
 
     try {

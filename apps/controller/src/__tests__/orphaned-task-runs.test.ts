@@ -79,8 +79,6 @@ describe('getOrphanedTaskRun', () => {
 
     await expect(getOrphanedTaskRun()).resolves.toBe(taskRun);
     expect(mockReleaseTaskRun).toHaveBeenCalledWith(taskRun);
-    // The recovered run starts from the database, so its queue entry and
-    // scope pointer must not linger for later first-wins enqueues.
     expect(mockRemoveTaskRunQueueEntry).toHaveBeenCalledWith(taskRun);
 
     const claimQuery = execute.mock.calls[0]?.[0];

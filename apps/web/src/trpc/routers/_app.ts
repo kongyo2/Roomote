@@ -671,7 +671,6 @@ const automationsRouter = createRouter({
     getBackgroundAgentSettingsCommand(auth),
   ),
 
-  // Slack-free subset of getSettings for the dashboard onboarding nudge.
   onboardingStatus: protectedProcedure.query(({ ctx: { auth } }) =>
     getAutomationOnboardingStatusCommand(auth),
   ),
@@ -776,8 +775,6 @@ const automationsRouter = createRouter({
             }),
           )
           .default([]),
-        // Genuinely optional (no default): an older client that never sends
-        // this field must leave persisted Discord auto-respond rows untouched.
         channelAutoStartDiscordChannels: z
           .array(
             z.object({
@@ -893,15 +890,7 @@ const automationsRouter = createRouter({
           .max(160)
           .nullable()
           .optional(),
-        /**
-         * When true, Suggest Ideas posts to Telegram via a sticky recurring
-         * forum topic in the primary chat (no thread picker).
-         */
         suggesterUseTelegram: z.boolean().optional(),
-        /**
-         * When true, Suggest Ideas posts to the primary Microsoft Teams
-         * conversation captured for this deployment.
-         */
         suggesterUseTeams: z.boolean().optional(),
         suggesterInstructions: z.string().max(10_000).nullable(),
         suggesterAdditionalRules: z.string().max(8000).nullable().optional(),
@@ -1305,10 +1294,6 @@ export const appRouter = createRouter({
       .input(
         z.object({
           taskId: z.string(),
-          // Client-side cache key: bumps when the live transcript meaningfully
-          // changes so stale suggestions are never shown for newer history.
-          // The server derives its own regeneration bucket from persisted
-          // messages, so this field only shapes client caching.
           historyRevision: z.number().int().nonnegative().optional(),
         }),
       )
@@ -2730,8 +2715,6 @@ export const appRouter = createRouter({
         }),
       ),
 
-    // The judgment model (TypeSafe's Jev) is configured apart from chat
-    // providers and task model roles; see commands/task-models/judgment-model.
     judgment: createRouter({
       get: protectedProcedure.query(({ ctx: { auth } }) =>
         getJudgmentModelSettingsCommand(auth),
@@ -2753,7 +2736,6 @@ export const appRouter = createRouter({
           setJudgmentModelSelectionCommand(auth, input),
         ),
 
-      // Settings > Models > Test decisions (admin only).
       decisionCatalog: protectedProcedure.query(({ ctx: { auth } }) =>
         getJudgmentDecisionCatalogCommand(auth),
       ),
@@ -2915,7 +2897,6 @@ export const appRouter = createRouter({
           roles: z.partialRecord(
             z.enum(TASK_MODEL_ROLES as [TaskModelRole, ...TaskModelRole[]]),
             z.union([
-              // Pages loaded before an upgrade still send one entry per role.
               modelFallbackEntrySchema,
               z
                 .array(modelFallbackEntrySchema)
@@ -3316,9 +3297,6 @@ export const appRouter = createRouter({
   }),
 
   deployment: createRouter({
-    // Public: pre-auth pages call this to detect a canonical-origin
-    // mismatch before auth requests fail. Reveals nothing beyond what a
-    // probing request to the auth endpoints would observe.
     assessBrowserOrigin: publicProcedure
       .input(
         z.object({
@@ -3549,10 +3527,6 @@ export const appRouter = createRouter({
       .input(
         z.object({
           sessionId: z.guid(),
-          // Client-side cache keys: bump when the live transcript or the
-          // delegated tasks' state meaningfully change so stale suggestions
-          // are never shown. The server derives its own cache keys from
-          // persisted data, so these fields only shape client caching.
           historyRevision: z.number().int().nonnegative().optional(),
           taskStateRevision: z.string().max(64).optional(),
         }),
@@ -3567,8 +3541,6 @@ export const appRouter = createRouter({
   voice: createRouter({
     status: protectedProcedure.query(() => getVoiceStatusCommand()),
     createLiveSession: protectedProcedure
-      // Never trim the SDP: it must keep its trailing CRLF or GPT-Live
-      // rejects the offer with "failed to unmarshal SDP: EOF".
       .input(z.object({ sdp: z.string().min(1).max(65_536) }))
       .mutation(({ ctx: { auth }, input }) =>
         createVoiceLiveSessionCommand(auth, input),

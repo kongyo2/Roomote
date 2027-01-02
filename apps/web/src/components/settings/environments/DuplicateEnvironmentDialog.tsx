@@ -33,7 +33,6 @@ export function DuplicateEnvironmentDialog({
   const [newName, setNewName] = useState('');
   const [error, setError] = useState('');
 
-  // Reset when environment changes.
   useEffect(() => {
     if (environment) {
       setNewName(`${environment.name} (Copy)`);

@@ -19,7 +19,6 @@ function redactRanges(
   return output + text.slice(cursor);
 }
 
-/** Preserve fragment identity while masking private blocks spanning fragments. */
 export function redactBrainTextFragments(fragments: string[]): string[] {
   const privateKeyRanges = secretRedactor.privateKeyRanges(
     fragments.join('\n'),

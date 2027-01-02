@@ -41,8 +41,6 @@ it('preserves required Sentry scope from discovery through registered MCP dispat
   await upstream.connect(upstreamServerTransport);
   await upstreamClient.connect(upstreamClientTransport);
 
-  // Replace only catalog/transport boundaries; retain discovery, routing,
-  // member registration, wire validation, and the upstream required schema.
   vi.spyOn(integration, 'loadOnDemandMcpCatalog').mockReturnValue(catalog);
   vi.spyOn(integration, 'findOnDemandIntegrationTools').mockImplementation(
     (servers, params) =>

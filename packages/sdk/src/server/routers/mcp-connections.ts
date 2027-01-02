@@ -86,12 +86,6 @@ type ResolvedMcpServerConfig = {
   headers: Record<string, string>;
   disabledTools?: string[];
   cacheRevision?: string;
-  /**
-   * Which per-tool approval policies govern a custom server: a shared server
-   * takes the deployment's, a personal one its owner's. A name can exist in
-   * both scopes, so the name alone cannot tell them apart. Unset for
-   * built-in integrations, where both layers apply.
-   */
   toolApprovalPolicyScope?: 'deployment' | 'personal';
 };
 
@@ -129,8 +123,6 @@ async function resolveMcpServerConfigs(options: {
     Env.R_CURATED_INTEGRATIONS_DISABLED,
   );
   const customEnabled = !isCustomMcpDisabled(Env.R_CUSTOM_MCP_DISABLED);
-  // The human this request acts for decides which member-scoped entries it
-  // may see: their own catalog connections and their own personal servers.
   const actorContext: ActorScopedUserContext =
     curatedEnabled || customEnabled
       ? await resolveActorScopedUserContext(options.auth)
@@ -148,9 +140,6 @@ async function resolveMcpServerConfigs(options: {
   }
 
   if (customEnabled) {
-    // Personal servers are resolved for the acting member only and merged
-    // first, so the more specific scope wins a name shared with a
-    // deployment server.
     if (actorContext.userId) {
       const personal = await buildScopedCustomMcpServerConfigs(
         options.requestOrigin,
@@ -187,14 +176,10 @@ async function resolveMcpServerConfigs(options: {
     };
   }
 
-  // Reserved infrastructure descriptor, independent of Settings connections.
   servers[HTTP_INTEGRATIONS_MCP_ID] = {
     url: `${options.requestOrigin ?? ''}${HTTP_INTEGRATIONS_MCP_PATH}`,
     headers: {},
   };
-  // A worker writes what it receives into an agent's MCP configuration, so
-  // it gets the connection fields only. The cache revision and the approval
-  // policy scope are control-plane metadata for Roomote's Session runtime.
   if (!options.includeSessionMetadata) {
     for (const server of Object.values(servers)) {
       delete server.cacheRevision;
@@ -219,13 +204,10 @@ export async function resolveUserMcpServerConfigs(options: {
     requestOrigin: getRequestOrigin({ url: options.apiBaseUrl }),
     includeRoomoteMemberTools: options.includeRoomoteMemberTools,
     includeSessionMetadata: true,
-    // This runs on every Fast turn; the per-connection info stream is worker
-    // config-fetch debugging noise at that frequency.
     quiet: true,
   });
 }
 
-/** What a task run mounts, with the policy scope of each custom server. */
 export function resolveTaskRunMcpServerConfigs(
   auth: RunTokenContext,
   req: { url?: string } | undefined,
@@ -250,8 +232,6 @@ export const mcpConnectionsRouter = router({
         return false;
       }
 
-      // Deployment-scoped enablement: valid for any authenticated
-      // principal, including deployment-service-principal run tokens.
       const enablement = await db.query.deploymentMcpEnablements.findFirst({
         where: and(
           eq(deploymentMcpEnablements.mcpId, input.mcpId),
@@ -265,9 +245,6 @@ export const mcpConnectionsRouter = router({
       return Boolean(enablement);
     }),
 
-  /**
-   * Check if a connection has valid OAuth tokens
-   */
   hasValidTokens: userOnlyProcedure
     .input(
       z.object({
@@ -307,17 +284,6 @@ export const mcpConnectionsRouter = router({
       return { hasValidTokens: hasTokens };
     }),
 
-  /**
-   * Get ready-to-use MCP server configs for a cloud agent.
-   *
-   * Only returns connections whose MCP is enabled at the org level
-   * via deploymentMcpEnablements.
-   *
-   * Handles token refresh server-side — the caller never sees
-   * refresh tokens, client secrets, or raw OAuth tokens.
-   *
-   * Returns a map of sanitized server names to { url, headers }.
-   */
   getMcpServerConfigs: authenticatedProcedure.query(async ({ ctx }) => ({
     servers: await resolveMcpServerConfigs({
       auth: ctx.auth,
@@ -325,10 +291,6 @@ export const mcpConnectionsRouter = router({
     }),
   })),
 
-  /**
-   * The native approval rules for what a task run mounts, compiled here
-   * because the policy scopes are control-plane metadata a worker never sees.
-   */
   getTaskToolApprovals: authenticatedProcedure.query(async ({ ctx }) => {
     if (!isRunToken(ctx.auth)) {
       throw new TRPCError({
@@ -345,13 +307,6 @@ export const mcpConnectionsRouter = router({
     return { toolApprovals: toolApprovals ?? null };
   }),
 
-  /**
-   * Deployment-scoped custom stdio MCP servers, with decrypted env values.
-   *
-   * Run-token only: the response contains the secret material the sandbox
-   * needs to launch the local process, which a member's plain auth token must
-   * not be able to read directly.
-   */
   markCredentialEgressBootstrapReady: authenticatedProcedure
     .input(z.object({ nonce: z.guid() }).strict())
     .mutation(async ({ ctx, input }) => {
@@ -432,7 +387,6 @@ export const mcpConnectionsRouter = router({
   }),
 });
 
-/** Build secret-free proxy entries for one resolved custom-server scope. */
 async function buildScopedCustomMcpServerConfigs(
   requestOrigin: string | null,
   scope: CustomMcpServerScope,
@@ -440,13 +394,10 @@ async function buildScopedCustomMcpServerConfigs(
 ): Promise<ResolvedMcpServerConfigs> {
   const servers: ResolvedMcpServerConfigs = {};
   const rows = await customMcpServerStore(scope).list({ enabledOnly: true });
-  // Every entry built here belongs to this one scope, whichever branch
-  // builds it.
   const toolApprovalPolicyScope =
     scope.visibility === 'owner' ? 'personal' : 'deployment';
 
   for (const row of rows) {
-    // stdio servers ride the worker merge path via getCustomStdioMcpServers.
     if (row.stdio || !row.url) {
       continue;
     }
@@ -619,9 +570,6 @@ async function buildCuratedMcpServerConfigs(ctx: {
       continue;
     }
 
-    // Credential-only integrations (e.g. ElevenLabs narration) are consumed
-    // by control-plane features exclusively: no MCP server exists for them
-    // and their credentials must never be delivered toward a task sandbox.
     if (integration.serverMode === 'credential_only') {
       logInfo('[getMcpServerConfigs] Skipping connection:', {
         connectionId: connection.id,
@@ -673,7 +621,6 @@ async function buildCuratedMcpServerConfigs(ctx: {
       const authConfig = connection.authConfig;
 
       if (isMcpConnectionOAuthConfig(authConfig)) {
-        // OAuth flow — resolve access token, refreshing if needed
         const upstreamUrl = getMcpIntegrationUpstreamUrl(integration);
 
         if (!upstreamUrl) {
@@ -736,7 +683,6 @@ async function buildCuratedMcpServerConfigs(ctx: {
         });
         continue;
       } else {
-        // No valid auth config — skip pending/incomplete connections
         logInfo('[getMcpServerConfigs] Skipping connection:', {
           connectionId: connection.id,
           mcpId: connection.mcpId,

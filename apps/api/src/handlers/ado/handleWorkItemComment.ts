@@ -69,7 +69,6 @@ function parseIdentityField(
     return undefined;
   }
 
-  // ADO often serializes identities as `Display Name <email@org>`.
   const bracketMatch = trimmed.match(/^(.*?)\s*<([^>]+)>\s*$/);
   if (bracketMatch) {
     return {
@@ -108,11 +107,6 @@ function getWorkItemNumber(resource: AdoWorkItemResource): number | null {
   return null;
 }
 
-/**
- * Official `workitem.commented` payloads put field values on `resource.fields`.
- * Some deployments also send a work-item-update `revision.fields.*.newValue`
- * shape; flatten that as a fallback without overwriting flat field values.
- */
 function resolveWorkItemFields(
   resource: AdoWorkItemResource,
 ): Record<string, unknown> {
@@ -261,10 +255,6 @@ async function postWorkItemMentionResponseComment({
   }
 }
 
-/**
- * Resolve an active ADO repository for a work-item project. Prefers a repo
- * that already has an environment mapping so StandardTask launch can proceed.
- */
 async function resolveAdoProjectRepository({
   projectId,
   webhookHost,
@@ -293,7 +283,6 @@ async function resolveAdoProjectRepository({
     return null;
   }
 
-  // Prefer any project repo that maps to an environment; stay deterministic.
   const candidates = projectRepos
     .filter((repo) => {
       if (!webhookHost) {
@@ -313,11 +302,6 @@ async function resolveAdoProjectRepository({
   return hostScoped;
 }
 
-/**
- * Handle @mentions on Azure DevOps work item comments (not pull requests).
- * Starts a standard task bounded to a repository in the work item's project,
- * or continues an existing task already linked to the same work item.
- */
 export async function handleAdoWorkItemComment(
   payload: AdoWorkItemCommentedWebhook,
 ): Promise<WebhookResponse> {

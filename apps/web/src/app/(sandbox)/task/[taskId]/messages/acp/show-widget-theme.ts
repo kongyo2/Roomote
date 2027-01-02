@@ -67,11 +67,6 @@ function readHostValue(
   return styles.getPropertyValue(property).trim() || fallback;
 }
 
-/**
- * Resolve Roomote's computed tokens at the element that hosts the iframe. CSS
- * custom properties do not cross iframe boundaries, so the resolved values
- * become the explicit theme contract for the generated document.
- */
 export function readShowWidgetHostTheme(element: Element): ShowWidgetHostTheme {
   const styles = getComputedStyle(element);
   const documentElement = element.ownerDocument.documentElement;

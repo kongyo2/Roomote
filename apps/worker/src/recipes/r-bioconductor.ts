@@ -28,10 +28,6 @@ function rVector(values: string[]): string {
   return `c(${values.map((value) => JSON.stringify(value)).join(',')})`;
 }
 
-/**
- * Resolve the R and Bioconductor versions against the pinned constants and
- * reject any image that drifts.
- */
 function pinnedRuntimeAssertions(): string[] {
   return [
     `stopifnot(R.version$major == 4, R.version$minor == "5.2")`,
@@ -39,15 +35,6 @@ function pinnedRuntimeAssertions(): string[] {
   ];
 }
 
-/**
- * Resolve an unresolved recipe request from the official CRAN and
- * Bioconductor repositories inside the pinned image with an empty library:
- * install through BiocManager under the pinned Bioconductor release, validate
- * the installation, snapshot the complete closure into renv.lock, and emit
- * direct-package metadata with real repository provenance. GitHub remotes,
- * local packages, private registries, and dynamically computed package names
- * are out of scope and surface as actionable failures.
- */
 function buildResolveScript(packages: string[]): string {
   return [
     ...pinnedRuntimeAssertions(),
@@ -69,15 +56,6 @@ function buildResolveScript(packages: string[]): string {
   ].join(';');
 }
 
-/**
- * Put the mounted recipe library first while retaining R's base/site
- * libraries for runtime and bootstrap tooling. Direct packages are installed
- * and probed explicitly from `target`, so a package preinstalled in the image
- * cannot masquerade as part of the recipe resolution. Snapshotting resolves
- * their dependency closure across all visible libraries because BiocManager
- * can legitimately reuse dependencies bundled in the pinned image; the clean
- * restore step then proves that the resulting lock is self-contained.
- */
 function recipeLibrarySetup(): string[] {
   return [
     "target <- normalizePath('/roomote-recipe/library')",

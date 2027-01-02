@@ -5,13 +5,6 @@ import type {
   MockAgentMailState,
 } from './mock-agentmail-server';
 
-/**
- * Scenario-file schema for the mock AgentMail harness CLI
- * (`scripts/run-mock-agentmail.ts`). Kept next to the server so the file
- * format and the in-process mock cannot drift: every state field the mock
- * understands (pods, pod scoping, delivery-failure replays) must be declared
- * here, or Zod strips it before the server ever sees it.
- */
 const inboundEmailSchema = z
   .object({
     kind: z.literal('message').optional(),
@@ -46,8 +39,6 @@ const configSchema = z.object({
   port: z.number().int().positive().optional(),
   state: z.object({
     acceptedApiKeys: z.array(z.string().min(1)).optional(),
-    // Pods let a scenario exercise the pod-scoped management routes
-    // (`/v0/pods/{pod_id}/...`) the app uses under R_AGENTMAIL_POD_ID.
     pods: z
       .array(
         z
@@ -86,8 +77,6 @@ const configSchema = z.object({
       )
       .optional(),
     messages: z.array(z.record(z.string(), z.unknown())).optional(),
-    // Seeded events make `kind: "redeliver"` usable from a scenario file:
-    // the redelivery reuses the stored svix id and resends the payload.
     events: z
       .array(
         z

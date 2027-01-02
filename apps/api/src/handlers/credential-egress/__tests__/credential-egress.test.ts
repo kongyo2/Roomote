@@ -142,7 +142,6 @@ async function call(
   try {
     json = text ? JSON.parse(text) : null;
   } catch {
-    // Unknown routes answer with Hono's plain-text 404.
     json = text;
   }
   return { status: response.status, json };
@@ -187,7 +186,6 @@ function authorizeBody(
   };
 }
 
-/** The proxy's in-process decision; the same live path the handler takes per request. */
 async function authorize(
   body: unknown,
 ): Promise<CredentialEgressAuthorization> {
@@ -323,7 +321,6 @@ it('accepts only the controller service principal and serves no gateway routes',
     expect((await call('/workloads', { token, body })).status).toBe(401);
     expect((await call('/authorize', { token, body: {} })).status).toBe(401);
   }
-  // The former gateway routes no longer exist, even for the controller.
   const controller = await createCredentialEgressControllerToken();
   expect(
     (await call('/authorize', { token: controller, body: {} })).status,
@@ -340,7 +337,6 @@ it('accepts only the controller service principal and serves no gateway routes',
       )
     )[0],
   ).toEqual({ n: 0 });
-  // The controller keeps its routes on every deployment.
   const result = await register({ provider: 'modal' });
   expect(result.status).toBe(201);
 });
@@ -479,7 +475,6 @@ it('authorizes each phase live and resolves the credential only on the request p
   });
   const authorizationId = (request as { authorizationId: string })
     .authorizationId;
-  // A 24h grant is capped by the one-hour default lease.
   expect((request as { expiresAt: string }).expiresAt).toBe(
     base.registration.expiresAt,
   );
@@ -534,7 +529,6 @@ it('denies an unknown substitute without attributing it to any Session or grant'
   const earlier = await authorize(authorizeBody(a));
   expect(earlier.allowed).toBe(true);
   if (!earlier.allowed) throw new Error('Expected initial authorization');
-  // Even an ID from a successful check by the same principal is only correlation.
   expect(
     await authorize({
       ...authorizeBody(a, {
@@ -543,7 +537,6 @@ it('denies an unknown substitute without attributing it to any Session or grant'
       authorizationId: earlier.authorizationId,
     }),
   ).toEqual({ allowed: false, reason: 'unknown_substitute' });
-  // A token that names nothing leaves no audit row to misattribute.
   const denied = await db.execute(
     sql`select 1 from credential_egress_audit where decision = 'denied' and workload_id = ${a.registration.workloadId}`,
   );
@@ -653,7 +646,6 @@ it.each([
       );
       expect(decision).toEqual({ allowed: false, reason });
     }
-    // Neither a lease renewal nor a substitute refresh can resurrect the binding.
     const controller = await createCredentialEgressControllerToken();
     const lease = await call(
       `/workloads/${base.registration.workloadId}/lease`,
@@ -752,7 +744,6 @@ describe.each(['request', 'response', 'stream'] as const)(
         const [database] = await db.execute<{ name: string }>(
           sql`select current_database() as name`,
         );
-        // Check the live DB before locking: CI uses "test", local DBs use "*_test".
         expect(isAuditRaceTestDatabase(database?.name)).toBe(true);
         const base = await registered();
         const authorizationId = randomUUID();
@@ -773,8 +764,6 @@ describe.each(['request', 'response', 'stream'] as const)(
               authorizeBody(base, { phase, authorizationId }),
             );
             void pending.catch(() => undefined);
-            // Observe the real INSERT waiting on this separate connection's lock,
-            // rather than guessing when the initial authorization SELECT finished.
             await expect
               .poll(
                 async () => {
@@ -815,7 +804,6 @@ describe.each(['request', 'response', 'stream'] as const)(
                 .where(eq(taskRuns.id, runId));
           });
           const result = await pending!;
-          // Assert nonsecret fields first so a regressing request cannot print its key.
           expect(result.allowed).toBe(false);
           expect('credential' in result).toBe(false);
           expect(result).toEqual({ allowed: false, reason });
@@ -832,13 +820,10 @@ describe.each(['request', 'response', 'stream'] as const)(
                 base.registration.workloadId,
               ),
             );
-          // The pre-wait evaluation was allowed, but is not evidence of release.
           expect(attempts).toEqual([
             { id: expect.any(String), authorizationId, decision: 'allowed' },
           ]);
         } finally {
-          // transaction() commits/rolls back (and releases the lock) even if polling
-          // or mutation fails; server timeouts bound a stranded lock as a backstop.
           await pending?.catch(() => undefined);
         }
       },
@@ -857,7 +842,6 @@ it('rotates the generation on re-registration and invalidates earlier substitute
   expect(second.generation).toBe(2);
   expect(second.substitutes).toHaveLength(1);
   expect(second.substitutes[0]!.substitute).not.toBe(first.substitute);
-  // The earlier generation's token is dead everywhere.
   expect(await authorize(authorizeBody(first))).toEqual({
     allowed: false,
     reason: 'stale_generation',
@@ -876,7 +860,6 @@ it('rotates the generation on re-registration and invalidates earlier substitute
     .from(credentialEgressRevocations)
     .where(eq(credentialEgressRevocations.workloadId, second.workloadId));
   expect(feed).toContainEqual({ kind: 'generation', generation: 2 });
-  // A workload identity still bound to another live workload cannot be reused.
   const otherRun = await run(ownerId, (await session(ownerId)).id);
   expect(
     await register({ runId: otherRun.id, connectorIdentity: rotatedIdentity }),
@@ -936,7 +919,6 @@ it('issues substitutes for grants approved after registration without rotating',
       value: 'second-real-key-value-9876',
     },
   });
-  // The first substitute still resolves only its own grant.
   expect(await authorize(authorizeBody(base))).toMatchObject({
     allowed: true,
     secretRef,
@@ -1024,7 +1006,6 @@ it('allows write methods only for grants the owner explicitly acknowledged, with
     allowed: false,
     reason: 'method_not_allowed',
   });
-  // The read-only grant prepared without a policy stays GET/HEAD-only everywhere.
   expect(await authorize(authorizeBody(base, { method: 'POST' }))).toEqual({
     allowed: false,
     reason: 'method_not_allowed',

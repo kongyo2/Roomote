@@ -1,16 +1,5 @@
 #!/usr/bin/env tsx
 
-/**
- * Inspect or remove stale BullMQ schedulers and delayed jobs from the
- * scheduled-jobs queue.
- *
- * Dry run is the default.
- *
- * Usage (from repo root):
- *   pnpm --filter @roomote/bullmq exec tsx scripts/cleanup-legacy-scheduled-jobs.ts
- *   pnpm --filter @roomote/bullmq exec tsx scripts/cleanup-legacy-scheduled-jobs.ts --apply
- */
-
 import { Queue } from 'bullmq';
 
 import { closeRedis, getRedis } from '../src/redis';

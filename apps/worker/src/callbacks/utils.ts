@@ -1,12 +1,5 @@
 import type { CallbackEvent } from '../run-task';
 
-/**
- * Produce a stable deduplication key for a callback event.
- *
- * Multiple CallbackEvents can share the same `ts` (e.g. a `tool_action` and a
- * `todo_update` from one Roomote message). This key lets callers distinguish
- * genuinely distinct events that happen to arrive at the same timestamp.
- */
 export function getCallbackEventKey(event: CallbackEvent): string {
   if (event.type === 'turn_started') {
     return event.type;

@@ -981,8 +981,6 @@ describe('TeamsCommunicationProvider', () => {
       fetch: fetchMock as unknown as typeof fetch,
     });
 
-    // Group chats share the `19:...@thread.v2` id format with channels; the
-    // absence of a Bot Framework teamId selects the chats endpoint.
     const result = await provider.fetchChannelMessages({
       channelId: '19:groupchat@thread.v2',
       oldest: '2026-07-03T09:00:00Z',

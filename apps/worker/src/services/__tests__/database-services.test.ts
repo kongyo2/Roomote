@@ -41,14 +41,12 @@ describe('database service startup commands', () => {
       .find((c) => c.name === 'Install MySQL 8 Server')?.run;
     expect(installRun).toBeDefined();
 
-    // Native package branch
     expect(installRun).toContain('apt-cache show mysql-client');
     expect(installRun).toContain('apt-cache show mysql-server-core-8.0');
     expect(installRun).toContain(
       'apt-get install -y mysql-client mysql-server-core-8.0',
     );
 
-    // Community repo fallback branch
     expect(installRun).toContain(
       'curl -fsSL https://repo.mysql.com/RPM-GPG-KEY-mysql-2023 | gpg --dearmor',
     );
@@ -57,7 +55,6 @@ describe('database service startup commands', () => {
     );
     expect(installRun).toContain('apt-get install -y mysql-community-server');
 
-    // The two branches are gated behind an if/else — verify the structure
     const nativeIdx = installRun!.indexOf('apt-get install -y mysql-client');
     const communityIdx = installRun!.indexOf(
       'apt-get install -y mysql-community-server',

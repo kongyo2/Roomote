@@ -34,12 +34,6 @@ const fastSessionMessageInputShape = {
   reasoningEffort: z.enum(REASONING_EFFORT_VALUES).nullable().optional(),
 };
 
-/**
- * A launch whose workspace the person already chose. The Session records the
- * request and delegates the task immediately instead of asking Fast to decide.
- * When present, the top-level `model` selects the task model, and an empty
- * prompt opens a blank workspace.
- */
 export const pinnedFastSessionLaunchSchema = z.object({
   launchId: z.guid(),
   repo: z.string().trim().min(1),
@@ -64,8 +58,6 @@ function requireFastSessionContent(
   },
   ctx: z.RefinementCtx,
 ): void {
-  // A pinned launch may open a blank workspace with nothing to say yet, and a
-  // voice call opens the Session first and talks inside it.
   if (input.pinnedLaunch || input.voiceCall) {
     return;
   }
@@ -96,15 +88,12 @@ export const startFastSessionInputSchema = z
     conversationId: z.guid().optional(),
     privacy: z.enum(['shared', 'private']).optional(),
     pinnedLaunch: pinnedFastSessionLaunchSchema.optional(),
-    /** Open the Session for a voice call; any text is the pre-typed message. */
     voiceCall: z.boolean().optional(),
-    /** Start the session with Auto tool approvals on; it is off otherwise. */
     autoToolApprovals: z.boolean().optional(),
   })
   .superRefine(requireFastSessionContent);
 
 export const fastSessionAutoToolApprovalsInputSchema = z.object({
-  /** The unified session; omitted for one that has not started yet. */
   sessionId: z.guid().optional(),
 });
 
@@ -117,7 +106,6 @@ export const replyToFastSessionInputSchema = z
   .object({
     sessionId: z.guid(),
     clientMessageId: z.guid().optional(),
-    /** The message was spoken on a voice call; the reply goes to the voice. */
     voiceMode: z.boolean().optional(),
     ...fastSessionMessageInputShape,
   })
@@ -125,13 +113,11 @@ export const replyToFastSessionInputSchema = z
 
 export const deleteFastSessionQueuedMessageInputSchema = z.object({
   sessionId: z.guid(),
-  /** The client id the queued reply was sent with. */
   clientMessageId: z.guid(),
 });
 
 export const steerFastSessionQueuedMessageInputSchema = z.object({
   sessionId: z.guid(),
-  /** The client id of the oldest queued reply to send now. */
   clientMessageId: z.guid(),
 });
 

@@ -24,11 +24,6 @@ import {
   SetupSessionActionCardActions,
 } from './SetupSessionActionCard';
 
-/**
- * A compact setup action card, intentionally matching the other cards in the
- * setup conversation. Detailed integration configuration reuses the shared
- * Integrations page surface without navigating away from the session.
- */
 export function SetupIntegrationsCard({
   sessionId,
   request,

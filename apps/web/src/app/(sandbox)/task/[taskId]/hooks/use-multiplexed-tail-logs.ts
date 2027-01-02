@@ -8,26 +8,13 @@ interface PerFileTailState {
 }
 
 interface MultiplexedTailLogs {
-  /** Get the current lines for a specific file path. */
   getLines: (filePath: string) => string[];
-  /** Whether the multiplexed subscription is active. */
   active: boolean;
-  /** Connection error, if any. */
   error: string | null;
-  /** Clear lines for a specific file path. */
   clear: (filePath: string) => void;
-  /** Clear lines for all file paths. */
   clearAll: () => void;
 }
 
-/**
- * Multiplexes multiple tail log streams over a single tRPC subscription using
- * `tailMulti`.
- *
- * The hook subscribes once with all file paths and demuxes incoming tagged
- * chunks into per-file line buffers. When the file list changes the
- * subscription is torn down and recreated.
- */
 export function useMultiplexedTailLogs(
   filePaths: string[],
 ): MultiplexedTailLogs {
@@ -37,12 +24,8 @@ export function useMultiplexedTailLogs(
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Per-file partial-line buffers (not part of React state since they're
-  // internal bookkeeping for line splitting).
   const buffersRef = useRef<Record<string, string>>({});
 
-  // Stable serialized key so the effect only re-runs when the actual list of
-  // paths changes, not on every render.
   const filePathsKey = useMemo(
     () => [...filePaths].sort().join('\0'),
     [filePaths],
@@ -80,7 +63,6 @@ export function useMultiplexedTailLogs(
       return;
     }
 
-    // Reset state for new subscription.
     setError(null);
     buffersRef.current = {};
 

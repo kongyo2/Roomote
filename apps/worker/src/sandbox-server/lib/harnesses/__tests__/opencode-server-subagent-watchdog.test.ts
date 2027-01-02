@@ -16,7 +16,6 @@ import type {
 } from '../opencode-server/types';
 
 const TEST_OPENCODE_MODEL = 'test-provider/main-model';
-// Legacy subtask markers without a running child do not start an execution pass.
 const SIX_HOURS_MS = 6 * 60 * 60_000;
 
 class FakeOpenCodeServerClient {
@@ -123,10 +122,6 @@ async function connectHarness(
   await connectPromise;
 }
 
-// Mirrors the real OpenCode 1.17.18 shape observed live: subagent spawns
-// arrive as `task` tool parts on the parent session; state.input carries
-// subagent_type and state.metadata.sessionId points at the child session once
-// it exists.
 function createTaskToolPart(options: {
   status?: string;
   metadata?: Record<string, unknown>;
@@ -207,8 +202,6 @@ async function armSpawn(
   client: FakeOpenCodeServerClient,
   harness: OpenCodeServerHarness,
 ) {
-  // Establish the parent session so child-session events hit the
-  // sessionId guard instead of being processed as parent parts.
   harness.sendCommand({
     commandName: TaskCommandName.StartNewTask,
     data: { text: 'Do work.', visibleInTranscript: true },
@@ -622,7 +615,6 @@ describe('OpenCode subagent run tracking', () => {
 
       const settledCount = subagentActivityEvents(outputs).length;
 
-      // Child events after settlement no longer fold into the spawn row.
       await client.emit({
         type: 'message.part.updated',
         properties: {
@@ -683,8 +675,6 @@ describe('OpenCode subagent run tracking', () => {
         expect(client.createSession).toHaveBeenCalled();
       });
 
-      // Keep the parent turn in flight so a wrongly routed child idle would
-      // observably complete the turn.
       await client.emit({
         type: 'session.status',
         properties: { sessionID: 'ses_1', status: { type: 'busy' } },
@@ -701,8 +691,6 @@ describe('OpenCode subagent run tracking', () => {
         },
       });
 
-      // The child session going idle is the background run's completion
-      // signal: it ends tracking and must not finish the parent turn.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_child_1' },
@@ -714,7 +702,6 @@ describe('OpenCode subagent run tracking', () => {
         ),
       ).toBe(false);
 
-      // The parent session's own idle still completes the turn afterwards.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_1' },
@@ -764,15 +751,11 @@ describe('OpenCode subagent run tracking', () => {
         },
       });
 
-      // The parent turn finishes right after launching the background run —
-      // the canonical non-blocking delivery shape.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_1' },
       });
 
-      // The background child keeps working: its events still fold into the
-      // spawn row after the parent turn finished.
       await client.emit({
         type: 'message.part.updated',
         properties: {
@@ -818,8 +801,6 @@ describe('OpenCode subagent run tracking', () => {
       const settledCount = subagentActivityEvents(outputs).length;
       const persistedCount = persistedEnvelopes.length;
 
-      // Foreground spawn tracking ended with the turn: late child events are
-      // inert.
       await client.emit({
         type: 'message.part.updated',
         properties: {
@@ -867,8 +848,6 @@ describe('OpenCode subagent settlement recovery', () => {
       vi.useFakeTimers();
       await armSpawn(client, harness);
 
-      // The child session finishes, but no terminal task tool part ever
-      // arrives: the spawn leaked inside OpenCode.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_child_1' },
@@ -887,7 +866,6 @@ describe('OpenCode subagent settlement recovery', () => {
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringContaining('did not settle'),
       );
-      // Recovery acts on the child only; the parent turn is untouched.
       expect(
         taskEvents.some(
           (event) =>
@@ -908,10 +886,6 @@ describe('OpenCode subagent settlement recovery', () => {
       vi.useFakeTimers();
       await armSpawn(client, harness);
 
-      // Provider timeouts can leave the child terminal while its persisted
-      // assistant message never receives a completion timestamp. Preserve one
-      // conservative re-check, then recover the leaked spawn if no child event
-      // proves that work resumed.
       client.messages.mockResolvedValue([
         {
           info: {
@@ -1056,8 +1030,6 @@ describe('OpenCode subagent settlement recovery', () => {
         properties: { sessionID: 'ses_child_1' },
       });
 
-      // A provider retry picks the child session back up before the grace
-      // expires: the child is alive, so nothing may abort it.
       await vi.advanceTimersByTimeAsync(SETTLEMENT_GRACE_MS - 1);
       await client.emit({
         type: 'message.part.updated',
@@ -1153,8 +1125,6 @@ describe('OpenCode subagent settlement recovery', () => {
         type: 'session.idle',
         properties: { sessionID: 'ses_child_1' },
       });
-      // Parent turn finish tears down foreground spawn tracking, and with it
-      // the pending recovery.
       await client.emit({
         type: 'session.idle',
         properties: { sessionID: 'ses_1' },
@@ -1233,7 +1203,6 @@ describe('OpenCode visual proof deadline', () => {
             },
           },
         });
-        // Replaying the prior skill event is not a new invocation/handoff.
         await client.emit({
           type: 'message.part.updated',
           properties: { part: delivery },
@@ -1296,8 +1265,6 @@ describe('OpenCode visual proof deadline', () => {
           type: 'message.part.updated',
           properties: { part: { ...judge, state: { ...judge.state, status } } },
         });
-        // Do not load another skill: the judge may stay queued through the
-        // original deadline without a workflow transition clearing it for us.
         await client.emit({
           type: 'message.part.updated',
           properties: { part: proof },
@@ -1436,7 +1403,6 @@ describe('OpenCode visual proof deadline', () => {
           properties: { part },
         });
       }
-      // Reloading capture during an attempt is a retry, not a fresh budget.
       await client.emit({
         type: 'message.part.updated',
         properties: {
@@ -1778,8 +1744,6 @@ describe('OpenCode subagent live activity', () => {
       vi.useFakeTimers();
       await armSpawn(client, harness);
 
-      // Text parts carry the full accumulated message, so a streamed response
-      // arrives as a growing prefix on every token.
       for (const text of ['The', 'The final', 'The final child response.']) {
         await client.emit({
           type: 'message.part.updated',
@@ -1822,8 +1786,6 @@ describe('OpenCode subagent live activity', () => {
 
       expect(subagentActivityEvents(outputs)).toHaveLength(1);
 
-      // Nothing further arrives from the child, so only the trailing edge can
-      // carry the newest text to the transcript.
       await vi.advanceTimersByTimeAsync(6_000);
 
       const activity = subagentActivityEvents(outputs);
@@ -1873,8 +1835,6 @@ describe('OpenCode subagent live activity', () => {
         },
       });
 
-      // A flush firing after settlement would emit `running: true` and flip the
-      // settled row back to in progress.
       await vi.advanceTimersByTimeAsync(30_000);
 
       expect(subagentActivityEvents(outputs)).toHaveLength(1);
@@ -1959,7 +1919,6 @@ describe('OpenCode subagent live activity', () => {
 
       expect(subagentActivityEvents(outputs)).toHaveLength(1);
 
-      // The trailing edge delivers the call the throttle swallowed.
       await vi.advanceTimersByTimeAsync(6_000);
       expect(subagentActivityEvents(outputs)).toHaveLength(2);
 

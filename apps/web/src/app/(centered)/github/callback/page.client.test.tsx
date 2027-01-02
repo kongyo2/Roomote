@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/web test src/app/\(centered\)/github/callback/page.client.test.tsx
-
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { encodeRecord } from '@/lib';
@@ -236,8 +234,6 @@ describe('GitHub callback page', () => {
     });
     fireEvent.click(returnButton);
 
-    // Full document navigation so the setup wizard reads the ?step= deep
-    // link on a fresh load instead of racing a client-side transition.
     expect(assignMock).toHaveBeenCalledWith('/settings/source-control');
     expect(mockPush).not.toHaveBeenCalled();
 

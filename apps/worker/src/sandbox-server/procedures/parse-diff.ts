@@ -2,12 +2,6 @@ import parseDiff from 'parse-diff';
 
 import type { FileDiff, GitDiffLine } from '../types';
 
-/**
- * Parse a unified diff output into structured FileDiff objects.
- *
- * Delegates to the `parse-diff` library and maps its output to our
- * internal types.
- */
 export function parseUnifiedDiff(rawDiff: string): FileDiff[] {
   if (!rawDiff.trim()) {
     return [];
@@ -31,8 +25,6 @@ export function parseUnifiedDiff(rawDiff: string): FileDiff[] {
       diffLines.push({ type: 'header', content: chunk.content });
 
       for (const change of chunk.changes) {
-        // `parse-diff` classifies "\ No newline at end of file" markers
-        // with the same type as the preceding line. Reclassify them as context.
         if (change.content === '\\ No newline at end of file') {
           diffLines.push({
             type: 'context',
@@ -78,8 +70,6 @@ export function parseUnifiedDiff(rawDiff: string): FileDiff[] {
       }
     }
 
-    // Handle binary files: check if the raw section for this file contains a
-    // binary marker.
     if (diffLines.length === 0 && filePath) {
       const binaryPattern = new RegExp(
         `Binary files.*${filePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`,

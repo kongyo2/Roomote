@@ -660,8 +660,6 @@ describe('setup-new auth config commands', () => {
         tenantId: 'ms-tenant-id',
       }),
     );
-    // A stale 30s runtime cache would make the next status refresh report the
-    // credentials that were replaced, not the ones just verified.
     expect(invalidateTeamsBotRuntimeCredentialsCache).toHaveBeenCalled();
   });
 
@@ -831,8 +829,6 @@ describe('setup bootstrap token gating', () => {
   });
 
   it('satisfies bootstrap status from the invite cookie when no explicit token is provided', async () => {
-    // OAuth sign-in round-trips drop the ?token= query param, so the invite
-    // cookie has to keep satisfying the gate.
     mockSetupTokenState.inviteCookieToken = 'expected-setup-token';
 
     mockTxSelect.mockReset();
@@ -1048,8 +1044,6 @@ describe('setup-new compute config commands', () => {
     vi.clearAllMocks();
     mockTxSelect.mockReset();
     mockResolveSavedWorkerImage.mockResolvedValue(null);
-    // These can leak in from the sandbox environment and would otherwise lock
-    // the credential fields (runtime env values are not overwritten).
     vi.stubEnv('MODAL_TOKEN_ID', '');
     vi.stubEnv('MODAL_TOKEN_SECRET', '');
     vi.stubEnv('E2B_API_KEY', '');
@@ -1817,8 +1811,6 @@ describe('setup recommendation commands', () => {
 
 describe('chooseSetupTrialInferenceCommand', () => {
   function createTxStub(row: Record<string, unknown>) {
-    // Records only the config upserts; the setup-state save and the bare row
-    // insert that backs the FOR UPDATE lock stay out of assertions.
     const inserted: Array<Record<string, unknown>> = [];
     const tx = {
       select: vi.fn(() => ({
@@ -1842,9 +1834,6 @@ describe('chooseSetupTrialInferenceCommand', () => {
       })),
     };
 
-    // The import's lock-free pre-check reads setup state through the plain
-    // `db` handle (whose `select` is mockTxSelect) before any transaction
-    // opens, so serve it the same row the transaction stub returns.
     mockTxSelect.mockImplementation(() => tx.select());
 
     return { tx, inserted };
@@ -1854,8 +1843,6 @@ describe('chooseSetupTrialInferenceCommand', () => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     mockGetPersistedEnvironmentVariableNames.mockResolvedValue([]);
-    // Hermetic against the host environment: a developer or CI shell with
-    // role models or provider keys set must not change these outcomes.
     for (const role of TASK_MODEL_ROLES) {
       vi.stubEnv(TASK_MODEL_ROLE_DESCRIPTORS[role].modelEnvVar, '');
     }
@@ -1968,9 +1955,6 @@ describe('chooseSetupTrialInferenceCommand', () => {
   });
 
   it('refuses after the stored key was deleted, even with the variable still injected', async () => {
-    // Disabling the trial = deleting the Roomote inference provider's stored
-    // key. The import marker keeps the still-injected env variable from
-    // resurrecting it.
     vi.stubEnv('R_TRIAL_OPENROUTER_API_KEY', 'sk-trial');
     const { tx } = createTxStub({
       setupNewState: { trialInferenceKeyImportedAt: '2026-08-27T00:00:00Z' },
@@ -2030,10 +2014,6 @@ describe('chooseSetupTrialInferenceCommand', () => {
   });
 
   it('no-ops when model choices already exist', async () => {
-    // A repeat click: the trial was already chosen (`modelProvider` recorded)
-    // and its models seeded. A bare task-model-settings row alone is NOT a
-    // choice — deleting the last provider leaves one behind, and treating it
-    // as a choice would silently skip seeding.
     vi.stubEnv('R_TRIAL_OPENROUTER_API_KEY', 'sk-trial');
     mockGetPersistedEnvironmentVariableNames.mockResolvedValue([
       'R_TRIAL_OPENROUTER_API_KEY',
@@ -2056,9 +2036,6 @@ describe('chooseSetupTrialInferenceCommand', () => {
   });
 
   it('seeds over a leftover task-model-settings row after the last provider was deleted', async () => {
-    // Deleting the last provider nulls `modelProvider` and role config but
-    // leaves a task-model-settings row behind; the trial choice must still
-    // seed rather than silently no-op with a success payload.
     vi.stubEnv('R_TRIAL_OPENROUTER_API_KEY', 'sk-trial');
     mockGetPersistedEnvironmentVariableNames.mockResolvedValue([
       'R_TRIAL_OPENROUTER_API_KEY',

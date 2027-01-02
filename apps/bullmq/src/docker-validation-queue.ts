@@ -19,8 +19,6 @@ export function startDockerValidationQueue() {
   >(DOCKER_VALIDATION_QUEUE_NAME, {
     connection,
     defaultJobOptions: {
-      // Validation is interactive and single-shot: the settings UI waits on
-      // the result, so a retry would only delay an accurate failure report.
       attempts: 1,
       removeOnComplete: { age: 600, count: 50 },
       removeOnFail: { age: 3600 },
@@ -35,7 +33,6 @@ export function startDockerValidationQueue() {
     connection,
     concurrency: 1,
     autorun: true,
-    // Image pulls can be slow on first validation.
     lockDuration: 180_000,
   });
 

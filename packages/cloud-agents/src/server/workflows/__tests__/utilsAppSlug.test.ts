@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/cloud-agents test src/server/workflows/__tests__/utilsAppSlug.test.ts
-
 vi.mock('@roomote/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/env')>();
 

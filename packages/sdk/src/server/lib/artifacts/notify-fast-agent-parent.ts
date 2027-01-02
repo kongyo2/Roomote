@@ -37,7 +37,6 @@ function buildArtifactViewUrl(input: {
   return `${baseUrl}/task/${encodeURIComponent(input.taskId)}/artifacts/${encodedPath}?v=${input.version}`;
 }
 
-/** Publish and durably admit notification together; delivery never gates upload success. */
 export async function notifyFastAgentParentOnArtifact(input: {
   id: string;
   taskId: string;
@@ -73,7 +72,6 @@ export async function notifyFastAgentParentOnArtifact(input: {
     const marker = (run.result as Record<string, unknown> | null)?.[
       `fastAgentArtifact:${artifact.id}`
     ];
-    // Preserve settled notifications written by the previous inline delivery path.
     if (marker === 'delivered' || marker === 'skipped')
       return { notification: 'already_delivered' as const };
     const conversation = await tx.query.fastAgentConversations.findFirst({
@@ -119,7 +117,6 @@ export async function notifyFastAgentParentOnArtifact(input: {
       })
       .onConflictDoUpdate({
         target: fastAgentParentEvents.eventKey,
-        // Only alter the legacy hold; preserve any queue delivery backoff.
         set: { claimedUntil: retryAt ?? null, updatedAt: new Date() },
         setWhere: and(
           isNull(fastAgentParentEvents.deliveredAt),
@@ -136,8 +133,6 @@ export async function notifyFastAgentParentOnArtifact(input: {
     };
   });
   if ('wake' in result && result.wake) {
-    // The durable event is authoritative. The existing recovery sweep recreates
-    // a missed BullMQ wakeup and its delivery retry/backoff handles parent outages.
     const wakeup = result.retryAt
       ? wakeFastAgentParentEventAt(result.wake, result.retryAt)
       : wakeFastAgentParentEventNow(result.wake);

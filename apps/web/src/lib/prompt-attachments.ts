@@ -113,11 +113,6 @@ export async function preparePromptAttachments(
     attachments?: PromptAttachmentPart[];
   },
   options?: {
-    /**
-     * Enforce the session aggregate attachment-text limit client-side.
-     * The standard task and wake composers accept unbounded prompts, so the
-     * check stays opt-in to avoid narrowing those flows.
-     */
     enforceAttachmentTextLimit?: boolean;
   },
 ): Promise<{

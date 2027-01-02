@@ -23,11 +23,6 @@ import {
   type RepositoryRow,
 } from './source-control-pull-request-shared';
 
-/**
- * Operation vocabulary used only in credential-missing error text so read,
- * write, and create/update surfaces can share resolvers without changing the
- * messages callers and tests already rely on.
- */
 type SourceControlApiPurpose = 'read' | 'write' | 'create';
 
 function purposeVerb(purpose: SourceControlApiPurpose): string {
@@ -103,8 +98,6 @@ export async function resolveBitbucketProviderContext(
   workspace: string;
   repo: string;
 }> {
-  // Keep the shared purpose parameter for the provider-context contract; the
-  // OAuth resolver owns the credential error text now.
   void purpose;
   const auth = await resolveBitbucketAuth();
   const { baseUrl, token } = auth;

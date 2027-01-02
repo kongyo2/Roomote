@@ -42,7 +42,6 @@ export const FileSearch = ({
   const [loading, setLoading] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // Reset state when dialog closes
   useEffect(() => {
     if (!open) {
       setQuery('');

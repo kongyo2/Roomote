@@ -70,7 +70,6 @@ const storyVariantLabels: Record<(typeof storyVariants)[number], string> = {
   link: 'Link',
 };
 
-// Default button
 export const Default: Story = {
   args: {
     children: 'Button',
@@ -79,7 +78,6 @@ export const Default: Story = {
   },
 };
 
-// All variants
 export const Variants: Story = {
   args: {
     size: 'icon',
@@ -97,7 +95,6 @@ export const Variants: Story = {
   ),
 };
 
-// All sizes
 export const Sizes: Story = {
   render: () => (
     <div className="flex items-center gap-4">
@@ -109,7 +106,6 @@ export const Sizes: Story = {
   ),
 };
 
-// Icon sizes
 export const IconSizes: Story = {
   render: () => (
     <div className="flex items-center gap-4">
@@ -156,7 +152,6 @@ export const IconSizes: Story = {
   ),
 };
 
-// With icons
 export const WithIcons: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -207,7 +202,6 @@ export const WithIcons: Story = {
   ),
 };
 
-// Disabled state
 export const Disabled: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -231,7 +225,6 @@ export const Disabled: Story = {
   ),
 };
 
-// Loading state
 export const Loading: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -246,7 +239,6 @@ export const Loading: Story = {
   ),
 };
 
-// Spinner in all variants and states
 export const SpinnerVariantsAndStates: Story = {
   render: () => (
     <div className="space-y-4">
@@ -270,7 +262,6 @@ export const SpinnerVariantsAndStates: Story = {
   ),
 };
 
-// Spinner icon buttons in all variants and states
 export const SpinnerIconVariantsAndStates: Story = {
   render: () => (
     <div className="space-y-4">
@@ -303,7 +294,6 @@ export const SpinnerIconVariantsAndStates: Story = {
   ),
 };
 
-// Real icons (no spinner) in all variants and states
 export const CheckIconVariantsAndStates: Story = {
   render: () => (
     <div className="space-y-4">
@@ -327,7 +317,6 @@ export const CheckIconVariantsAndStates: Story = {
   ),
 };
 
-// As Child example (button as a link)
 export const AsChild: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -345,7 +334,6 @@ export const AsChild: Story = {
   ),
 };
 
-// Full width button
 export const FullWidth: Story = {
   render: () => (
     <div className="w-full max-w-md">
@@ -357,7 +345,6 @@ export const FullWidth: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     children: 'Click me',

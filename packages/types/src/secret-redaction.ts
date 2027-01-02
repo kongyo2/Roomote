@@ -12,11 +12,9 @@ interface SecretTextOptions {
   hashShaped?: boolean;
 }
 
-/** Pure, self-contained core: also instantiated in the generated worker plugin. */
 export function createSecretRedactor() {
   const privateKeyBlock =
     /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/;
-  // One inventory for published credential formats and optional log heuristics.
   const patterns = [
     { pattern: /\b(?:sk|rk)-[A-Za-z0-9_-]{8,}/, published: true },
     {
@@ -70,8 +68,6 @@ export function createSecretRedactor() {
     { pattern: /\b[A-Fa-f0-9]{40,}\b/, published: false, opaque: true },
     { pattern: /\b[A-Za-z0-9+/]{48,}={0,2}\b/, published: false, opaque: true },
   ];
-  // Key policy differs from value detection: webhook free text stays intact;
-  // integration previews are conservative; diagnostics preserve count metadata.
   const keyRules = [
     { name: 'secret', webhookSuffix: true },
     { name: 'secrets' },
@@ -90,16 +86,12 @@ export function createSecretRedactor() {
     { name: 'connectionstring', integration: false, webhook: false },
     { name: 'key', integration: false, webhook: false, diagnostic: false },
   ];
-  // Object methods keep their property names under worker minification, so
-  // serializing the factory does not capture external keepNames shims.
   const methods = {
     isSensitiveKey(
       key: string,
       policy: SecretKeyPolicy = 'diagnostic',
     ): boolean {
       const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
-      // Count metadata is not a free-text exemption: diagnostic assignments
-      // retain legacy masking even when their label normalizes to tokenCount.
       if (normalized === 'tokencount' && policy !== 'diagnostic-text')
         return false;
       return keyRules.some((rule) => {
@@ -147,7 +139,6 @@ export function createSecretRedactor() {
     keyChar(char: string): boolean {
       return /[A-Za-z0-9_.-]/.test(char);
     },
-    // Linear key scan avoids backtracking over long non-secret assignment names.
     maskNamedAssignments(
       text: string,
       placeholder: string,
@@ -238,7 +229,6 @@ export function createSecretRedactor() {
       let masked = text;
       for (const entry of patterns) {
         const { opaque } = entry;
-        // Retain legacy diagnostic acceptance without widening other consumers.
         const pattern =
           options.policy === 'diagnostic'
             ? (entry.diagnosticPattern ?? entry.pattern)
@@ -256,7 +246,6 @@ export function createSecretRedactor() {
                 : match,
           );
       }
-      // Scan runs linearly; only attempt decoding runs that actually contain '%'.
       masked = masked.replace(/[^\s"'<>]+/g, (run) =>
         run.includes('%') && methods.hasSecret(run) ? placeholder : run,
       );

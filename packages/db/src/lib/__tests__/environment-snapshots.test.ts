@@ -210,7 +210,6 @@ describe('environment snapshot helpers', () => {
       expect.objectContaining({ snapshotStatus: 'failed', deletedAt: null }),
     );
 
-    // Once an edit retires that row there is no live row, and the claim wins.
     await softDeleteEnvironmentSnapshots(db, {
       environmentId: testEnvironmentId,
     });

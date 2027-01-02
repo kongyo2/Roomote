@@ -65,7 +65,6 @@ describe('isRoomoteGitHubLogin', () => {
     const { isRoomoteGitHubLogin } = await import('../schema');
     const { setConfiguredGitHubAppSlugCache } = await import('../app-slug');
 
-    // Before resolution the process-env default applies.
     expect(isRoomoteGitHubLogin('acme[bot]')).toBe(false);
 
     setConfiguredGitHubAppSlugCache({

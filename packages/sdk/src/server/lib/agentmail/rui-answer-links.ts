@@ -2,15 +2,6 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Env } from '@roomote/env';
 
-/**
- * One-click answer links for request_user_input over email. Each option in a
- * question email is a button whose href carries a signed token; opening it
- * records the answer. The trust model is the magic link's: the token was
- * delivered to the responder's mailbox, expiry bounds replay, and the claim
- * itself still goes through the atomic pending → submitted transition, so a
- * stale or double-clicked link can never double-answer.
- */
-
 const TOKEN_VERSION = 'v1';
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -19,14 +10,11 @@ type AgentMailRuiAnswerTokenPayload = {
   requestId: string;
   questionId: string;
   optionIndex: number;
-  /** The user the answer is attributed to (the email's recipient). */
   userId: string;
   expiresAtMs: number;
 };
 
 function signingKey(): Buffer {
-  // Domain-separated derivation from the deployment's URL-signing key so a
-  // leaked answer token can never be replayed against another surface.
   return createHmac('sha256', Env.ARTIFACT_SIGNING_KEY)
     .update('agentmail-rui-answer')
     .digest();

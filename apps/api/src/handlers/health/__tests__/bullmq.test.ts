@@ -92,7 +92,6 @@ describe('bullmqHealth', () => {
   });
 
   it('reports a stale heartbeat when the worker stopped writing it', async () => {
-    // The Roo Vet signature: process alive, Redis ready, job loop silent.
     redisGetMock.mockResolvedValue(String(Date.now() - 70 * 60_000));
 
     const response = await createApp(authContext).request('/health/bullmq');

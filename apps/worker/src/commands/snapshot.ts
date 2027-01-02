@@ -21,16 +21,10 @@ import { resolveRepositoryProvidersFromPayload } from './utils/repository-provid
 import { scrubSandboxSecretsBeforeSnapshot } from './utils/scrub-sandbox-secrets';
 import { findRuntimeEnvironmentConfig } from './utils/workspace-config';
 
-/**
- * Shared completion timeout used by the external sleep handoff path while it
- * waits for BullMQ to finish a claimed sleep action.
- */
 export const AUTO_SNAPSHOT_TIMEOUT_MS = 5 * 60 * 1_000;
 
-/** Maximum time (ms) to wait for the explicit snapshot command to complete. */
 export const EXPLICIT_SNAPSHOT_TIMEOUT_MS = 10 * 60 * 1_000;
 
-/** Interval (ms) between polling for snapshot completion. */
 export const SNAPSHOT_POLL_INTERVAL_MS = 2_000;
 
 interface SnapshotOptions {
@@ -97,8 +91,6 @@ export async function snapshot({
     const workerEnv = WorkerEnv.fromProcessEnv(process.env);
     const startupLogger = createStartupLogger();
 
-    // Write source-control tokens under ~/.roomote and set up shell env files
-    // so file-backed credential helpers can authenticate git operations.
     failureStage = 'inject_environment';
     await injectEnvVars(envVars, undefined, { sourceControlToken });
 
@@ -139,14 +131,9 @@ export async function snapshot({
       status: RunStatus.Running,
     });
 
-    // The provider snapshots the entire filesystem, so drop credential
-    // material (env.sh exports, git tokens, OpenCode auth files) now that
-    // setup is done. Task runs launched from the snapshot re-inject env vars
-    // and tokens at startup.
     failureStage = 'scrub_secrets';
     await scrubSandboxSecretsBeforeSnapshot();
 
-    // Enqueue snapshot request via SDK.
     failureStage = 'enqueue_snapshot';
     const { enqueued } = await sdk.taskRuns.createSnapshot({
       runId,
@@ -162,7 +149,6 @@ export async function snapshot({
       async () => {
         const updatedRun = await sdk.taskRuns.findRuntimeStateById(runId);
 
-        // Explicitly check for undefined (job not found) vs null (snapshot not yet created).
         return (
           updatedRun !== undefined && updatedRun.snapshotCreatedAt !== null
         );
@@ -175,8 +161,6 @@ export async function snapshot({
 
     console.info('Workspace snapshot completed');
 
-    // Note that we call `sdk.taskRuns.done()` in the error case, but in the
-    // success case the BullMQ job does this for us.
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -201,7 +185,6 @@ export async function snapshot({
       );
     }
 
-    // Mark the environment snapshot as failed so the UI stops showing "Snapshotting..."
     try {
       await sdk.environments.updateSnapshotStatus({
         environmentId,

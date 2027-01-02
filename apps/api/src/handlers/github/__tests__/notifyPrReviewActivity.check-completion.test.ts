@@ -11,8 +11,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@roomote/sdk/server', async () => ({
-  // Exercise the real check reconciler, with only the GitHub/lock boundaries
-  // substituted. Task, run and canonical-comment linkage queries use Postgres.
   completeGithubPrReviewCheckFromSummary: (
     await vi.importActual<typeof import('@roomote/sdk/server')>(
       '@roomote/sdk/server',
@@ -185,8 +183,6 @@ describe('session-linked review summary check completion', () => {
   it.each(['completion', 'terminal rewrite'])(
     'ignores retained deleted owners before limiting a canonical %s lookup',
     async (eventKind) => {
-      // Several historical tasks can retain the reused canonical comment ID.
-      // Filtering after LIMIT 2 would still hide the current owner.
       for (let i = 0; i < 3; i++) {
         const { task } = await fixture(RunStatus.Completed);
         await db

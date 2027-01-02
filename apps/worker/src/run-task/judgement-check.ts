@@ -4,7 +4,6 @@ import {
   type JudgeRequest,
 } from '@roo-code/judgement';
 
-/** Task tools receive only the local endpoint; provider and run keys stay outside. */
 export async function evaluateTaskJudgement(
   request: JudgeRequest,
   signal: AbortSignal,
@@ -51,7 +50,6 @@ export async function evaluateTaskJudgement(
   }
 }
 
-/** Hook defaults are retained for managed callers; the shared CLI supplies its mode. */
 export async function checkRepositoryJudgement(
   env: NodeJS.ProcessEnv = process.env,
   cwd = process.cwd(),

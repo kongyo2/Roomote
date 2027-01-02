@@ -1198,9 +1198,6 @@ export async function runAutomationRecommendationInitialRunJob(
     }));
   } catch (error) {
     if (launched) {
-      // The task has already been enqueued. Persist a terminal marker when
-      // possible; if this fallback write also fails, retain the claim. Claims
-      // are never stale-reclaimed, so a retry cannot launch a duplicate.
       try {
         await updateAutomationRecommendationInitialRun(request, (item) => ({
           ...item,

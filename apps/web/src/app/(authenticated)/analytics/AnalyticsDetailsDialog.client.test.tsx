@@ -176,7 +176,6 @@ describe('AnalyticsDetailsDialog', () => {
       />,
     );
 
-    // Footer total and per-row cost cell both use currency formatting.
     expect(screen.getAllByText('$12.34').length).toBeGreaterThanOrEqual(1);
   });
 
@@ -208,7 +207,6 @@ describe('AnalyticsDetailsDialog', () => {
       />,
     );
 
-    // Footer total and per-row tokens cell both use compact token formatting.
     expect(screen.getAllByText('1.5K').length).toBeGreaterThanOrEqual(1);
   });
 

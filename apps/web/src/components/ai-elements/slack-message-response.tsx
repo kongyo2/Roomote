@@ -9,7 +9,6 @@ import { CustomLink } from './custom-link';
 import { CustomParagraph, MessageResponse } from './message';
 import { SlackMessageText } from './slack-message-text';
 
-// The small structural subset shared by HAST root, element, and text nodes.
 type MarkdownNode = Node & {
   tagName?: string;
   value?: string;
@@ -63,8 +62,6 @@ function SlackReferenceSpan({
   return <span {...props}>{children}</span>;
 }
 
-// Run after Streamdown's sanitization, preserving its default renderers and
-// code/diagram plugins. Only eligible text leaves subscribe to Slack names.
 const rehypePlugins = [
   ...Object.values(defaultRehypePlugins),
   rehypeSlackReferences,

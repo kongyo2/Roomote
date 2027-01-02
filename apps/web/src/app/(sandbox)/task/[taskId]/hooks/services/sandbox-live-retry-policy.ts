@@ -9,12 +9,6 @@ interface SandboxReconnectRetryState {
   hasConnectedOnce: boolean;
   initialConnectionRetryCount: number;
   postConnectRetryCount: number;
-  /**
-   * Whether this disconnection episode already reported an exhausted retry
-   * budget. Auto-recovery restarts the retry chain indefinitely, so without
-   * this flag a dead sandbox would re-emit the same Sentry event and warning
-   * on every recovery cycle. Reset only by a successful connection.
-   */
   hasReportedExhaustion: boolean;
 }
 

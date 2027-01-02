@@ -103,7 +103,6 @@ export async function createCustomSkill(
       const { actorUserId, ...definition } = input;
       const actor = await requireMember(tx, actorUserId);
       const skill = createCustomSkillInputSchema.parse(definition);
-      // One logical instance per DB. Serialize count + insert so concurrent creates cannot exceed the cap.
       await tx.execute(sql`select pg_advisory_xact_lock(1936419180, 1)`);
       const [total] = await tx.select({ value: count() }).from(instanceSkills);
       if (total!.value >= CUSTOM_SKILL_MAX_COUNT)
@@ -273,7 +272,6 @@ export async function deleteCustomSkill(input: {
   });
 }
 
-/** Internal trusted caller only: SDK must first authenticate a signed, nonterminal run bound to this DB. */
 export async function listInstanceSkillDefinitions(): Promise<
   Array<{ name: string; description: string; content: string }>
 > {

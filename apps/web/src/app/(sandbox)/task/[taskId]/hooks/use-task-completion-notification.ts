@@ -10,26 +10,16 @@ const RESUMING_SESSION_STATE = 'resuming';
 
 const INTERACTIVE_SESSION_STATE = 'interactive';
 
-/** Phases that should draw user attention (done or needs input). */
 const ATTENTION_PHASES = new Set<TaskPhase>([
   'idle',
   'waiting_for_prompt',
   'waiting_for_user_input',
 ]);
 
-/** Phases that represent "task is actively working". */
 const ACTIVE_PHASES = new Set<TaskPhase>(['running']);
 
-/**
- * Size of the green circle indicator relative to the favicon dimension.
- * e.g. 0.35 means the circle diameter is 35% of the favicon size.
- */
 const DOT_RATIO = 0.35;
 
-/**
- * Draw a green circle overlay on a favicon image and return the modified
- * image as a data URL.
- */
 function addGreenDotToFavicon(
   img: HTMLImageElement,
   size: number,
@@ -49,13 +39,11 @@ function addGreenDotToFavicon(
   const cx = size - dotRadius - 1;
   const cy = size - dotRadius - 1;
 
-  // White border ring for contrast.
   ctx.beginPath();
   ctx.arc(cx, cy, dotRadius + 1, 0, Math.PI * 2);
   ctx.fillStyle = '#ffffff';
   ctx.fill();
 
-  // Green circle.
   ctx.beginPath();
   ctx.arc(cx, cy, dotRadius, 0, Math.PI * 2);
   ctx.fillStyle = '#22c55e';
@@ -64,9 +52,6 @@ function addGreenDotToFavicon(
   return canvas.toDataURL('image/png');
 }
 
-/**
- * Find the <link rel="icon"> elements in the document head.
- */
 function getFaviconLinks(): HTMLLinkElement[] {
   return Array.from(
     document.querySelectorAll<HTMLLinkElement>(
@@ -142,14 +127,6 @@ function playNotificationSound(): HTMLAudioElement {
   return audio;
 }
 
-/**
- * Watches the sandbox task phase and triggers a notification (beep sound +
- * green-dot favicon) when either:
- * - the task transitions from an active phase to an attention phase, or
- * - a task finishes resuming and becomes interactive in an attention phase.
- *
- * Clears the modified favicon when the tab regains focus.
- */
 export function useTaskCompletionNotification(
   phase: TaskPhase | undefined,
   options?: {
@@ -163,7 +140,6 @@ export function useTaskCompletionNotification(
   const hasPendingHiddenNotificationRef = useRef(false);
   const pendingAudioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Lazily capture the original favicon hrefs once.
   const ensureFaviconState = useCallback(() => {
     if (!faviconStateRef.current) {
       faviconStateRef.current = saveFaviconState();
@@ -208,7 +184,6 @@ export function useTaskCompletionNotification(
     );
   }, [ensureFaviconState]);
 
-  // Handle focus to clear the notification favicon.
   useEffect(() => {
     const handleVisible = () => {
       if (!document.hidden) {
@@ -228,7 +203,6 @@ export function useTaskCompletionNotification(
 
   const sessionState = options?.sessionState;
 
-  // React to phase transitions.
   useEffect(() => {
     const prev = prevPhaseRef.current;
     prevPhaseRef.current = phase;
@@ -237,8 +211,6 @@ export function useTaskCompletionNotification(
       return;
     }
 
-    // Only trigger when transitioning from an active phase to an attention phase
-    // AND the tab is not currently visible (user is in another tab/window).
     const wasActive = ACTIVE_PHASES.has(prev);
     const isNowAttention = ATTENTION_PHASES.has(phase);
 
@@ -247,7 +219,6 @@ export function useTaskCompletionNotification(
     }
   }, [phase, notifyHiddenAttention]);
 
-  // Notify when a sleeping task finishes waking up and is ready again.
   useEffect(() => {
     const prevSessionState = prevSessionStateRef.current;
     prevSessionStateRef.current = sessionState;
@@ -271,9 +242,6 @@ export function useTaskCompletionNotification(
   }, [notifyHiddenAttention, phase, sessionState]);
 }
 
-/**
- * Exported utilities for Storybook / testing.
- */
 export const _testUtils = {
   playNotificationSound,
   setNotificationFavicon,

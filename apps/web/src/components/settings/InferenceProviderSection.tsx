@@ -69,25 +69,13 @@ const TYPESAFE_PROVIDER_DESCRIPTION =
 
 type InferenceProviderSectionProps = {
   providerSetup: SetupModelStatus | null;
-  /**
-   * Whether the Roomote trial is actually in use (chosen or seeded), as
-   * opposed to merely having its key imported. Mirrors the server-side
-   * delete guard: a merely-imported trial row must not count as a provider
-   * that keeps other providers deletable.
-   */
   trialInferenceActive?: boolean;
   providerSetupPending: boolean;
   connectedProviders: SetupModelProviderStatus[];
   availableProviders: SetupModelProviderStatus[];
-  /**
-   * Called after connecting a provider auto-added its recommended models,
-   * so the page can bring the refreshed model list into view.
-   */
   onRecommendedModelsAdded?: () => void;
 };
 
-// TypeSafe shares the credentials dialog but is not a setup model provider:
-// its key saves through the judgment model procedures, never `saveProvider`.
 type ProviderCredentialsDialogState =
   | { mode: 'add'; providerId?: SetupModelProviderId }
   | {
@@ -104,8 +92,6 @@ function getInitialAdditionalEnvValues(
     return {};
   }
 
-  // Endpoint providers expose the primary base URL in additionalEnvValues for
-  // list display, but save only accepts declared additional fields.
   const declaredNames = new Set(
     (provider.additionalEnvFields ?? []).map((field) => field.envVarName),
   );
@@ -295,7 +281,6 @@ function ProviderCredentialsDialog({
   mode: 'add' | 'edit';
   providers: SetupModelProviderStatus[];
   isSaving: boolean;
-  /** Offer TypeSafe (the judgment model key) alongside `providers`. */
   includeTypeSafe?: boolean;
   onSave: (
     providerId: SetupModelProviderId,
@@ -303,7 +288,6 @@ function ProviderCredentialsDialog({
     additionalEnvValues?: Record<string, string>,
     connectionName?: string,
   ) => Promise<void>;
-  /** Rejects with a message to show under the key field. */
   onSaveTypeSafe?: (apiKey: string) => Promise<void>;
   onOpenChange: (open: boolean) => void;
   onConnectOAuth: (providerId: SetupModelProviderId) => void;
@@ -360,11 +344,6 @@ function ProviderCredentialsDialog({
       return;
     }
 
-    // Saving an endpoint provider refreshes its metadata and replaces the
-    // provider objects passed to this dialog. Keep the current selection and
-    // form values when that happens; otherwise the refresh clears the endpoint
-    // while model discovery is in flight and repeatedly reinitializes the
-    // dialog. Only initialize values when the selection is no longer valid.
     const firstOptionId = options[0]?.id ?? null;
     const provider =
       providers.find((candidate) => candidate.id === firstOptionId) ?? null;
@@ -1132,8 +1111,6 @@ export function InferenceProviderSection({
   const [isDeleteTypeSafeDialogOpen, setIsDeleteTypeSafeDialogOpen] =
     useState(false);
 
-  // TypeSafe is listed with the inference providers but is not one: it never
-  // counts toward the keep-one-provider guard or the model pickers.
   const judgmentSettingsQuery = useJudgmentModelSettings();
   const typeSafeStatus = judgmentSettingsQuery.data?.typeSafe ?? null;
   const saveTypeSafeKey = useSaveTypeSafeKey();
@@ -1150,8 +1127,6 @@ export function InferenceProviderSection({
   const xaiStatusQuery = useQuery(trpc.xaiSubscription.status.queryOptions());
   const xaiStatus = xaiStatusQuery.data ?? null;
 
-  // Usage endpoints are unofficial upstream surfaces; a provider missing from
-  // the result just means no usage line is rendered for it.
   const subscriptionUsageQuery = useQuery(
     trpc.subscriptionUsage.list.queryOptions(undefined, {
       staleTime: 60_000,
@@ -1168,7 +1143,6 @@ export function InferenceProviderSection({
     [subscriptionUsageQuery.data],
   );
 
-  // Credit-balance endpoints soft-fail the same way: missing means no line.
   const providerCreditsQuery = useQuery(
     trpc.providerCredits.list.queryOptions(undefined, {
       staleTime: 60_000,
@@ -1416,14 +1390,6 @@ export function InferenceProviderSection({
     await deleteProvider.mutateAsync({ provider: deleteProviderId });
   };
 
-  // Drive the ChatGPT row's connected/errored/reconnect states from a single
-  // source. `chatgptStatus.status` is 'connected' or 'error' when a record
-  // exists, so a record exists iff status is one of those. The earlier check
-  // mixed `providerSetup.chatgptConnected` (true only when status==='connected')
-  // with `chatgptStatus.status==='error'`, which were mutually exclusive and
-  // made the Reconnect/Disconnect branch unreachable for an errored record.
-  // While the status query is still loading, fall back to the provider-setup
-  // flag so a connected subscription does not flash as addable.
   const chatgptHasRecord =
     chatgptStatus?.status === 'connected' ||
     chatgptStatus?.status === 'error' ||
@@ -1443,8 +1409,6 @@ export function InferenceProviderSection({
   const xaiErrored = xaiStatus?.status === 'error';
   const xaiHasApiKey = Boolean(providerSetup?.xaiApiKeyConnected);
 
-  // Subscription oauth rows are rendered separately; API-key xAI stays in the
-  // key list and can coexist with the SuperGrok subscription provider.
   const apiKeyConnectedProviders = connectedProviders.filter((provider) => {
     if (
       provider.id === CHATGPT_SUBSCRIPTION_PROVIDER_ID ||
@@ -1561,11 +1525,6 @@ export function InferenceProviderSection({
       ? !providerDialog.providerId && canAddTypeSafe
       : providerDialog.providerId === TYPESAFE_PROVIDER.id
     : false;
-  // Count key rows and subscription rows independently so dual-path xAI
-  // (API key + SuperGrok) can delete the key while the subscription remains.
-  // Mirrors the server-side delete guard: a row is deletable only while at
-  // least one other connected provider remains, and a merely-imported (never
-  // chosen) Roomote trial row does not count as one.
   const countOtherConnectedProviders = (excludedProviderId: string) =>
     sortedApiKeyConnectedProviders.filter(
       (candidate) =>

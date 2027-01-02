@@ -332,8 +332,6 @@ describe('findActiveGitHubBranchWork', () => {
     const prNumber = 352;
     const branchName = 'feature/cross-provider';
 
-    // Legacy GitHub payload: no sourceControlProvider field, which defaults
-    // to 'github' at runtime.
     const githubRun = await runFactory.create({
       actingUserId: user.id,
       payloadKind: TaskPayloadKind.StandardTask,
@@ -346,8 +344,6 @@ describe('findActiveGitHubBranchWork', () => {
       },
     });
 
-    // A GitLab scan for the same repository fullName + branch must not match
-    // the GitHub run.
     const gitlabResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -357,7 +353,6 @@ describe('findActiveGitHubBranchWork', () => {
 
     expect(gitlabResult).toBeNull();
 
-    // The default (GitHub) lookup still matches the legacy payload.
     const githubResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -401,7 +396,6 @@ describe('findActiveGitHubBranchWork', () => {
       match: 'branch',
     });
 
-    // The GitLab-tagged run must not suppress GitHub or ADO lookups.
     const githubResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -437,8 +431,6 @@ describe('findActiveGitHubBranchWork', () => {
       host: 'gitlab.host-a.example',
     });
 
-    // A same-name PR on another self-managed instance is a different PR:
-    // the host-A association must not suppress a host-B lookup.
     const otherHostResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -449,7 +441,6 @@ describe('findActiveGitHubBranchWork', () => {
 
     expect(otherHostResult).toBeNull();
 
-    // The same-host lookup still matches.
     const sameHostResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -463,7 +454,6 @@ describe('findActiveGitHubBranchWork', () => {
       match: 'task_pull_request',
     });
 
-    // A host-less lookup (legacy caller) is unchanged and still matches.
     const hostlessResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -492,8 +482,6 @@ describe('findActiveGitHubBranchWork', () => {
       sourceControlProvider: 'gitlab',
     });
 
-    // A pre-backfill association row has no recorded host; it may be the
-    // same PR, so a host-scoped lookup still treats it as active work.
     const result = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -528,7 +516,6 @@ describe('findActiveGitHubBranchWork', () => {
       },
     });
 
-    // A payload stamped for host A must not match a host-B lookup.
     const otherHostResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -552,7 +539,6 @@ describe('findActiveGitHubBranchWork', () => {
       match: 'branch',
     });
 
-    // A host-less lookup (legacy caller) is unchanged and still matches.
     const hostlessResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -585,9 +571,6 @@ describe('findActiveGitHubBranchWork', () => {
       },
     });
 
-    // A payload written before host stamping carries no sourceControlHost;
-    // with no linkage row recording a conflicting host, it may be the same
-    // branch, so the host-scoped lookup still matches.
     const result = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -608,8 +591,6 @@ describe('findActiveGitHubBranchWork', () => {
     const prNumber = 366;
     const branchName = 'feature/host-conflicting-linkage';
 
-    // The task is pinned to host A by its linkage row, but its payload
-    // predates host stamping (no sourceControlHost).
     const taskId = await createPrLinkedTask({
       repoFullName,
       prNumber,
@@ -632,9 +613,6 @@ describe('findActiveGitHubBranchWork', () => {
       },
     });
 
-    // A host-B lookup must not match on either tier: the linkage host
-    // excludes tier 1, and the conflicting linkage host disables the
-    // unstamped-payload tolerance on tier 2.
     const hostBResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -645,7 +623,6 @@ describe('findActiveGitHubBranchWork', () => {
 
     expect(hostBResult).toBeNull();
 
-    // The host-A lookup still matches (tier 1, via the linkage row).
     const hostAResult = await findActiveGitHubBranchWork({
       repoFullName,
       prNumber,
@@ -666,9 +643,6 @@ describe('findActiveGitHubBranchWork', () => {
     const prNumber = 367;
     const branchName = 'feature/host-null-linkage-branch';
 
-    // The linkage row references a different PR number so tier 1 cannot
-    // match; only the tier-2 branch fallback can. Its host is NULL, so it
-    // is not a conflicting pin.
     const taskId = await createPrLinkedTask({
       repoFullName,
       prNumber: prNumber + 1,
@@ -807,8 +781,6 @@ describe('findReusableGitHubPrFollowUpOwner', () => {
       linkedByUserId: user.id,
       fullName: repoFullName,
     });
-    // No linkage row: only the payload-branch fallback could match this run,
-    // and a repository-pinned lookup must not take it.
     const task = await taskFactory.create({ initiatorUserId: user.id });
     await runFactory.create({
       actingUserId: user.id,
@@ -861,8 +833,6 @@ describe('findReusableGitHubPrFollowUpOwner', () => {
     const { user } = await createActor();
     const repoFullName = 'owner/repo-reusable-owner-host-pin';
     const branchName = 'feature/host-pin';
-    // The linkage row pins this task to ghe-a, so its unstamped payload must
-    // not satisfy a lookup for ghe-b.
     const taskId = await createPrLinkedTask({
       repoFullName,
       prNumber: 902,
@@ -1339,8 +1309,6 @@ describe('findReusableGitHubPrFollowUpOwner', () => {
     const prNumber = 552;
     const branchName = 'feature/owner-cross-provider';
 
-    // Legacy GitHub payload: no sourceControlProvider field, which defaults
-    // to 'github' at runtime.
     const githubRun = await runFactory.create({
       actingUserId: user.id,
       payloadKind: TaskPayloadKind.StandardTask,
@@ -1353,8 +1321,6 @@ describe('findReusableGitHubPrFollowUpOwner', () => {
       },
     });
 
-    // A GitLab follow-up for the same repository fullName + branch must not
-    // attach to the GitHub run.
     const gitlabResult = await findReusableGitHubPrFollowUpOwner({
       repoFullName,
       prNumber,
@@ -1364,7 +1330,6 @@ describe('findReusableGitHubPrFollowUpOwner', () => {
 
     expect(gitlabResult).toBeNull();
 
-    // The default (GitHub) lookup still matches the legacy payload.
     const githubResult = await findReusableGitHubPrFollowUpOwner({
       repoFullName,
       prNumber,
@@ -1410,7 +1375,6 @@ describe('findReusableGitHubPrFollowUpOwner', () => {
       delivery: 'attach',
     });
 
-    // The GitLab-tagged run must not claim GitHub or ADO follow-ups.
     const githubResult = await findReusableGitHubPrFollowUpOwner({
       repoFullName,
       prNumber,
@@ -1492,7 +1456,6 @@ describe('findReusableGitHubIssueTaskOwner', () => {
       taskPhase: 'running',
     });
 
-    // Different issue should not match.
     await createIssueLinkedStandardTaskRun({
       repoFullName,
       issueNumber: issueNumber + 1,
@@ -1609,7 +1572,6 @@ describe('findReusableGitHubIssueTaskOwner', () => {
       },
     });
 
-    // Same number/repo with the default GitHub provider must not match.
     await createIssueLinkedStandardTaskRun({
       repoFullName,
       issueNumber,
@@ -1771,8 +1733,6 @@ describe('findReusableGitHubIssueTaskOwner', () => {
       host: 'gitlab.host-a.example',
     });
 
-    // Newest matching row is the unstamped legacy task; stamped host-B must
-    // not win a host-A lookup.
     expect(hostScopedWithLegacy).toEqual({
       runId: legacyUnstamped.id,
       taskId: legacyUnstamped.taskId,

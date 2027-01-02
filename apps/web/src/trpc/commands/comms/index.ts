@@ -206,9 +206,7 @@ type AgentMailWebhookStatus = {
 };
 
 export type AgentMailCommsStatus = {
-  /** The routed inbox_id (derived from the key on save and persisted). */
   inboxAddress: string | null;
-  /** The deliverable address for display, resolved live from AgentMail. */
   inboxEmail: string | null;
   webhook: AgentMailWebhookStatus;
 };
@@ -460,7 +458,6 @@ function createTelegramBotApiFetch(): typeof fetch {
 
 const TELEGRAM_WEBHOOK_ERROR_RECENCY_MS = 60 * 60 * 1000;
 
-/** Map Bot API / network failures into admin-facing webhook check copy. */
 export function classifyTelegramWebhookCheckError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   const lower = message.toLowerCase();
@@ -492,7 +489,6 @@ export function classifyTelegramWebhookCheckError(error: unknown): string {
     lower.includes('unauthorized') ||
     lower.includes('invalid token') ||
     lower.includes('(401)') ||
-    // Malformed tokens often get HTTP 404 Not Found from Telegram.
     lower.includes('(404)') ||
     /(?:^|:\s*)not found\.?$/i.test(message.trim())
   ) {
@@ -527,8 +523,6 @@ async function getTelegramWebhookStatus(): Promise<TelegramWebhookStatus | null>
 
   try {
     const rawInfo = await provider.getWebhookInfo();
-    // Telegram keeps last_error_message forever; only surface errors that
-    // happened recently so a healed webhook does not look broken.
     const isRecentError =
       rawInfo.lastErrorAtMs !== null &&
       Date.now() - rawInfo.lastErrorAtMs < TELEGRAM_WEBHOOK_ERROR_RECENCY_MS;
@@ -646,11 +640,6 @@ export async function repairTelegramWebhookCommand(auth: UserAuthSuccess) {
 }
 
 const AGENTMAIL_API_TIMEOUT_MS = 5_000;
-/**
- * Client id used before webhook ids became deployment-specific. Still matched
- * on lookup so existing registrations are adopted and converged instead of
- * orphaned.
- */
 const AGENTMAIL_LEGACY_WEBHOOK_CLIENT_ID = 'roomote-agentmail-webhook';
 const AGENTMAIL_HOST_HASH_LENGTH = 6;
 
@@ -658,12 +647,6 @@ function buildExpectedAgentMailWebhookUrl(): string {
   return new URL('/api/webhooks/agentmail', Env.R_APP_URL).toString();
 }
 
-/**
- * Every AgentMail call the deployment makes is addressed to its one inbox:
- * message reads and sends by design, and webhook management through the
- * inbox's own endpoints, which is all an inbox-scoped key can reach (an
- * organization-level key can reach them too).
- */
 function createAgentMailApiClient(apiKey: string, inboxId: string | null) {
   return new AgentMailApiClient({
     apiKey,
@@ -687,11 +670,6 @@ function assertAgentMailMutationAllowed(provider: CommsProviderId): void {
   }
 }
 
-/**
- * Pull "METHOD /path" plus AgentMail's response detail out of the client's
- * error message (`AgentMail GET /v0/webhooks failed (403): {...}`), trimmed
- * so a long body cannot swamp the settings toast.
- */
 function describeAgentMailRequest(message: string): string | null {
   const match =
     /^AgentMail (GET|POST|PATCH|DELETE) (\S+) failed \(\d+\)(?::\s*([\s\S]*))?$/u.exec(
@@ -706,19 +684,12 @@ function describeAgentMailRequest(message: string): string | null {
   return clipped ? `${method} ${path} (${clipped})` : `${method} ${path}`;
 }
 
-/**
- * AgentMail keys carry fine-grained permissions
- * (https://docs.agentmail.to/core-concepts/permissions); this is the full set
- * the channel needs across setup, inbound processing, and replies. An
- * inbox-scoped key with these permissions is the intended shape.
- */
 const AGENTMAIL_REQUIRED_PERMISSIONS =
   'inbox_read, inbox_update, webhook_read, webhook_create, webhook_update, webhook_delete, message_read, message_send';
 
 const AGENTMAIL_KEY_GUIDANCE =
   'In the AgentMail console, open the inbox Roomote should use and create an API key from inside it (an inbox-scoped key) with these permissions or full access';
 
-/** Map AgentMail API / network failures into admin-facing setup copy. */
 function classifyAgentMailSetupError(
   error: unknown,
   operation:
@@ -759,8 +730,6 @@ function classifyAgentMailSetupError(
     lower.includes('forbidden') ||
     lower.includes('invalid api key')
   ) {
-    // Name the exact request AgentMail refused; "check your permissions"
-    // alone sends the operator in circles.
     const request = describeAgentMailRequest(message);
     const requestDetail = request ? ` Request: ${request}.` : '';
     if (operation === 'validating the API key') {
@@ -772,11 +741,6 @@ function classifyAgentMailSetupError(
   return `AgentMail failed while ${operation}: ${message.trim() || 'could not connect.'}`;
 }
 
-/**
- * Short stable hash of the deployment's public hostname, keying the webhook
- * client id so two deployments sharing one inbox or account never adopt (or
- * delete) each other's registration.
- */
 function buildAgentMailHostHash(publicAppUrl: string): string {
   return createHash('sha256')
     .update(new URL(publicAppUrl).hostname)
@@ -818,13 +782,6 @@ function normalizeAgentMailInboxAddress(
   return normalized || null;
 }
 
-/**
- * The value setup persists and every later call routes by. AgentMail's
- * schema carries both `inbox_id` and `email` (equal today), but `inbox_id`
- * is the key the API contract requires in request paths and webhook
- * `inbox_ids` filters — so it must win if the fields ever diverge. `email`
- * is only a display fallback for a hypothetical object without an id.
- */
 function readAgentMailInboxAddress(
   inbox: Record<string, unknown>,
 ): string | null {
@@ -833,12 +790,6 @@ function readAgentMailInboxAddress(
   return normalizeAgentMailInboxAddress(inboxId ?? email);
 }
 
-/**
- * The deliverable address of an inbox object, for operator-facing display
- * only — never persisted and never used to route (see
- * readAgentMailInboxAddress). Deriving it live from the API each time means
- * a stored value can never drift from AgentMail's record.
- */
 function readAgentMailInboxEmail(
   inbox: Record<string, unknown>,
 ): string | null {
@@ -848,7 +799,6 @@ function readAgentMailInboxEmail(
   );
 }
 
-/** `email (inbox_id)` when the fields differ, else just the address. */
 function formatAgentMailInboxLabel(
   inboxId: string,
   email: string | null,
@@ -867,9 +817,6 @@ async function getAgentMailCommsStatus(): Promise<AgentMailCommsStatus | null> {
   );
 
   try {
-    // Display only: the deliverable address may differ from the routed
-    // inbox_id, and resolving it live means it can never drift. Best-effort;
-    // the webhook status below is the load-bearing part.
     let inboxEmail: string | null = null;
     if (credentials.inboxId) {
       try {
@@ -883,8 +830,6 @@ async function getAgentMailCommsStatus(): Promise<AgentMailCommsStatus | null> {
     const { webhooks } = await client.listWebhooks();
     const webhook = findRoomoteAgentMailWebhook(webhooks);
     const registeredUrl = webhook?.url ?? null;
-    // A webhook without inbox_ids receives every inbox's events, so only an
-    // explicit scope that omits the configured inbox counts as drift.
     const registeredInboxIds = webhook
       ? readAgentMailWebhookInboxIds(webhook)
       : [];
@@ -922,26 +867,12 @@ async function getAgentMailCommsStatus(): Promise<AgentMailCommsStatus | null> {
 }
 
 type AgentMailReconcileResult = {
-  /** The routed inbox_id — persisted and used in API paths/webhook scoping. */
   inboxAddress: string;
-  /** The deliverable address, display only. */
   inboxEmail: string;
   webhookUrl: string;
   webhookSecret: string | null;
 };
 
-/**
- * Reconcile AgentMail against this deployment before persisting anything:
- * validate the API key, resolve the one inbox it is for, and converge the
- * webhook registration on this deployment's URL. The inbox is derived from
- * the key, never entered: the intended key is inbox-scoped (it sees exactly
- * its inbox), and an organization-level key is accepted only while the
- * account has exactly one inbox, so there is never a wrong inbox to pick.
- * Every step is idempotent (the webhook is keyed by client id), so a
- * partial failure is fixed by saving again. Failures throw with
- * admin-facing copy and abort the save so credentials are never persisted
- * half-configured.
- */
 async function reconcileAgentMailSetup(input: {
   enteredApiKey: string | null;
 }): Promise<AgentMailReconcileResult> {
@@ -956,8 +887,6 @@ async function reconcileAgentMailSetup(input: {
     );
   }
 
-  // Prove the key authenticates with the cheapest read, which also tells us
-  // which inbox the key is for.
   const visibleInboxes: string[] = [];
   const inboxDisplayNames = new Map<string, string | null>();
   const inboxEmails = new Map<string, string>();
@@ -982,7 +911,6 @@ async function reconcileAgentMailSetup(input: {
     );
   }
 
-  // An env-var-pinned inbox wins, provided the key can actually see it.
   const pinnedInboxId = process.env.R_AGENTMAIL_INBOX_ID?.trim()
     ? existing.inboxId
     : null;
@@ -1010,18 +938,9 @@ async function reconcileAgentMailSetup(input: {
   const inboxAddress = pinnedInboxId ?? visibleInboxes[0]!;
   const client = createAgentMailApiClient(apiKey, inboxAddress);
 
-  // Prove message_read without side effects: fetching a sentinel message id
-  // returns 404 when the permission exists and 403 when it does not. An
-  // already-converged webhook would otherwise let a key without message
-  // permissions reach the successful save path, deferring the failure to
-  // runtime (oversize-body re-fetches and every reply). message_send has no
-  // side-effect-free probe; it is exercised on the first reply.
   try {
     await client.getMessage(inboxAddress, 'roomote-permission-probe');
   } catch (error) {
-    // Only the expected 404 proves the permission; anything else — 403, but
-    // also timeouts and network failures — means validation never completed
-    // and must fail the save rather than persist an unvalidated key.
     if (!(error instanceof AgentMailApiError) || error.status !== 404) {
       throw new Error(
         classifyAgentMailSetupError(error, 'reading inbox messages'),
@@ -1029,9 +948,6 @@ async function reconcileAgentMailSetup(input: {
     }
   }
 
-  // Recipients see the inbox display name as the sender ("Roomote
-  // <address>"); AgentMail's own default reads as "AgentMail". Converging is
-  // cosmetic, so a failure logs instead of aborting the save.
   if (inboxDisplayNames.get(inboxAddress) !== PRODUCT_NAME) {
     try {
       await client.updateInbox(inboxAddress, { displayName: PRODUCT_NAME });
@@ -1042,15 +958,7 @@ async function reconcileAgentMailSetup(input: {
     }
   }
 
-  // Converge the deployment's webhook (found by client id) on the current
-  // URL and event types. The registration is pinned to the inbox by the
-  // endpoint it is created through. The webhook secret only exists where
-  // AgentMail returns it, so a registration we can no longer verify
-  // deliveries for is recreated.
   const webhookUrl = buildExpectedAgentMailWebhookUrl();
-  // Bounce/complaint events feed the outbound suppression list; a webhook
-  // created by an earlier release only carries message.received, so event
-  // types are converged like the URL.
   const desiredEventTypes = [
     'message.received',
     'message.bounced',
@@ -1086,9 +994,6 @@ async function reconcileAgentMailSetup(input: {
       if (apiSecret) {
         webhookSecret = apiSecret;
       }
-      // The URL is immutable on AgentMail's update, and a registration whose
-      // secret we cannot verify deliveries for is useless: both cases mean a
-      // fresh registration. Event-type drift converges in place.
       if (existingWebhook.url !== webhookUrl || !webhookSecret) {
         await client.deleteWebhook(existingWebhook.webhook_id);
         webhookSecret = await createDeploymentWebhook();
@@ -1114,7 +1019,6 @@ async function reconcileAgentMailSetup(input: {
   };
 }
 
-/** Deleting the webhook must never block a disconnect. */
 async function deleteAgentMailWebhookBestEffort(): Promise<void> {
   try {
     const credentials = await resolveAgentMailRuntimeCredentials();
@@ -1195,9 +1099,6 @@ async function registerDiscordCommandsBestEffort(
 ): Promise<DiscordRegistrationResult> {
   invalidateDiscordRuntimeCredentialsCache();
   try {
-    // Heal upgrades that configured Discord before R_DISCORD_GATEWAY_SECRET
-    // existed so Repair/register can re-enable event forwarding without a
-    // full re-save of the bot token.
     const gatewaySecret = await resolveDiscordGatewaySecret();
     if (!gatewaySecret) {
       return {
@@ -1437,8 +1338,6 @@ function withAdditionalCommsProviders(
       ...status.providers,
       buildProviderStatus(ADDITIONAL_COMMS_PROVIDERS.telegram),
       buildProviderStatus(ADDITIONAL_COMMS_PROVIDERS.discord),
-      // Email is gated by R_EMAIL_CHANNEL_ENABLED (see isEmailChannelEnabled)
-      // and stays out of the settings surface entirely until it is set.
       ...(isEmailChannelEnabled()
         ? [buildProviderStatus(ADDITIONAL_COMMS_PROVIDERS.agentmail)]
         : []),
@@ -1522,17 +1421,10 @@ export async function saveCommsAuthConfigCommand(
     }
   }
 
-  // Prove the Teams bot credentials authenticate before storing them; a wrong
-  // app id or secret otherwise only surfaces as unexplained 401s on the
-  // messaging endpoint, long after setup reported success.
   if (input.provider === 'microsoft') {
     await assertTeamsBotCredentialsAuthenticate(input.values);
   }
 
-  // AgentMail saves are a reconcile: validate the key, adopt or provision the
-  // inbox, and converge the webhook before anything is persisted, so the
-  // stored configuration always includes the final inbox address and the
-  // webhook secret AgentMail issued.
   const agentmailSetup =
     input.provider === 'agentmail'
       ? await reconcileAgentMailSetup({
@@ -1654,9 +1546,6 @@ export async function saveCommsAuthConfigCommand(
     }
 
     if (input.provider === 'agentmail' && agentmailSetup) {
-      // The inbox is derived from the key, never entered: persist the
-      // reconciled address (so runtime callers route without re-listing)
-      // plus the webhook secret AgentMail issued for delivery verification.
       valuesToSave.push({
         name: 'R_AGENTMAIL_INBOX_ID',
         value: agentmailSetup.inboxAddress,
@@ -1693,8 +1582,6 @@ export async function saveCommsAuthConfigCommand(
         return false;
       }
 
-      // Microsoft single-app setup can satisfy Teams bot fields from Microsoft
-      // sign-in values without writing explicit R_TEAMS_BOT_* snapshots.
       if (
         microsoftTeamsBotResolution?.source === 'microsoft_auth' &&
         microsoftTeamsBotResolution.fieldSourceEnvVarNames[
@@ -1738,9 +1625,6 @@ export async function saveCommsAuthConfigCommand(
     invalidateAgentMailRuntimeCredentialsCache();
   }
 
-  // Registration talks to the Telegram Bot API, so it runs after the
-  // transaction commits; a registration failure must not roll back the
-  // saved configuration.
   const telegramWebhook =
     input.provider === 'telegram'
       ? await registerTelegramWebhookBestEffort()
@@ -1778,18 +1662,10 @@ export async function clearCommsAuthConfigCommand(
     ...field.acceptedEnvVarNames,
   ]);
   if (input.provider === 'telegram') {
-    // Clean up the retired field for existing installations.
     fieldEnvVarNames.push('R_TELEGRAM_BOT_USERNAME');
   }
 
   if (input.provider === 'agentmail') {
-    // The webhook secret is provisioned server-side rather than entered, so
-    // it is not a field; remove it with the credentials, and best-effort
-    // unregister the webhook while the API key is still available.
-    // The inbox and webhook secret are derived on save rather than entered,
-    // so they are not fields; remove them with the key, and best-effort
-    // unregister the webhook while the key is still available. The pod id
-    // is a retired field from an earlier build.
     fieldEnvVarNames.push(
       'R_AGENTMAIL_INBOX_ID',
       'R_AGENTMAIL_WEBHOOK_SECRET',

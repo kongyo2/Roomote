@@ -59,11 +59,6 @@ type RoomoteOwnedSlackThreadMatch = {
   trackedAliasTaskId: string | null;
   userId: string | null;
   slackUserId: string | null;
-  /**
-   * True when the thread-bound task was launched by an automation. These
-   * report threads have a bot-authored root and no owning Slack user, so
-   * unmentioned-reply routing treats any human reply as eligible.
-   */
   isAutomationReportThread: boolean;
 };
 
@@ -142,9 +137,6 @@ export async function findRoomoteOwnedSlackThread(params: {
     threadTs: params.threadTs,
   });
 
-  // Any automation thread carrying a sourceTaskId is task-backed by
-  // construction. Only platform issue alerts are alternate aliases that may
-  // route outside the task's canonical Slack thread.
   const sourceTaskId =
     typeof trackedAutomationThread?.metadata?.sourceTaskId === 'string' &&
     trackedAutomationThread.metadata.sourceTaskId.trim().length > 0

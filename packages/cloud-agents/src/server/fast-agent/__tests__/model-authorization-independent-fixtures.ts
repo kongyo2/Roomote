@@ -1,4 +1,3 @@
-/** Supplied independent regressions. These are not the fresh evaluation set. */
 export const independentAuthorizationRegressions = [
   [
     '01',

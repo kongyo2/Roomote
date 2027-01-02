@@ -55,11 +55,6 @@ const UNUSABLE_SELECTION_MESSAGES: Record<
     'Vercel AI Gateway is not connected, so these decisions use the helper model.',
 };
 
-/**
- * The judgment model row in Settings > Models > Model mapping. It sits with
- * the task model roles but is not one: it saves immediately through its own
- * procedure and never joins the model settings form or runtime model config.
- */
 export function JudgmentModelRow() {
   const settingsQuery = useJudgmentModelSettings();
   const setSelection = useSetJudgmentModelSelection();

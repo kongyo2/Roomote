@@ -7,15 +7,8 @@ import type {
 } from '@/trpc/commands/brain';
 import { getChartCategoryColor } from '@/lib/chart-colors';
 
-/** The catch-all bucket is deliberately colorless: it names nothing. */
 const OTHER_NAMESPACE_COLOR = 'var(--color-muted-foreground)';
 
-/**
- * Color follows the namespace, never its rank: keyed off the registry's
- * stable order rather than the size-sorted chart order, so Slack keeps its
- * hue when it overtakes Meetings, and any second surface (the browse dialog's
- * chips) can reproduce the same colors without reproducing the sort.
- */
 export function brainNamespaceColor(id: string): string {
   const index = BRAIN_NAMESPACES.findIndex((namespace) => namespace.id === id);
 
@@ -24,7 +17,6 @@ export function brainNamespaceColor(id: string): string {
 
 type BrainNamespaceSegment = BrainNamespaceSummary & {
   color: string;
-  /** Share of the sample, 0-100. */
   percent: number;
 };
 
@@ -46,7 +38,6 @@ export function buildNamespaceSegments(
 
 type BrainStatusPresentation = {
   label: string;
-  /** Tailwind background class for the status dot. */
   dotClassName: string;
   tone: 'ok' | 'warning' | 'neutral';
 };
@@ -119,6 +110,5 @@ export const BRAIN_INFERENCE_PROVIDER_LABELS: Record<
 > = {
   openrouter: 'OpenRouter',
   openai: 'OpenAI',
-  // No Brain-specific key: the gateway rides the deployment's helper model.
   helper: 'Helper model',
 };

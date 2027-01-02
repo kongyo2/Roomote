@@ -33,8 +33,6 @@ vi.mock('@roomote/github', async (importOriginal) => ({
   }),
 }));
 
-// Deliberately no Redis or database mocks: contention and all ownership rows
-// exercise the production lifecycle lock and Postgres queries.
 import {
   db,
   eq,
@@ -50,7 +48,6 @@ import { RunStatus } from '@roomote/types';
 import { queuePrReviewSummaryNotification } from '../notifyPrReviewActivity';
 
 const head = '1234567890abcdef1234567890abcdef12345678';
-// Separate from the ordinary suite's repository so real locks/rows cannot clash.
 const repository = 'review-owner-race/repo';
 const commentId = 987654321;
 const checkId = 987654322;
@@ -193,7 +190,6 @@ describe('canonical owner revalidation under real Redis contention', () => {
           ),
         );
         await bounded(selected.promise);
-        // Let the real reconciler attempt the held lock, not just the enqueue mock.
         await new Promise((resolve) => setTimeout(resolve, 150));
         expect(
           await getRedis().exists(`pr-review-synchronize:${repository}:42`),
@@ -241,7 +237,6 @@ describe('canonical owner revalidation under real Redis contention', () => {
           })),
         }),
       );
-      // Neither the old nor replacement check belongs to this stale callback.
       expect(mocks.updateCheck).not.toHaveBeenCalled();
     },
     20_000,
@@ -350,8 +345,6 @@ describe('canonical owner revalidation under real Redis contention', () => {
       data: { body: body('session', owner.task.id), updated_at: updatedAt },
     });
     mocks.updateCheck.mockImplementationOnce(async () => {
-      // The final local validation has already passed and the remote PATCH is
-      // in flight. Real deletion still commits while the Redis lock is held.
       expect(
         await getRedis().exists(`pr-review-synchronize:${repository}:42`),
       ).toBe(1);

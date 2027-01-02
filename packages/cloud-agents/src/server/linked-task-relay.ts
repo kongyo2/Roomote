@@ -133,10 +133,6 @@ export async function isLinkedTaskCreatorRelayEnabled({
   ).relayEnabled;
 }
 
-/**
- * The Fast parent of the session-delegated task that opened this PR, for
- * attaching follow-on work (like the PR's review task) to the same session.
- */
 export async function getPrOriginFastAgentParent({
   repository,
   prNumber,
@@ -150,11 +146,6 @@ export async function getPrOriginFastAgentParent({
   branchName: string;
   sourceControlProvider?: SourceControlProvider;
   host?: string | null;
-  /**
-   * The reviewing repository's own row id. Required so legacy null-host
-   * linkage rows on another instance can never supply the session; the
-   * origin task must be linked to this exact connected repository.
-   */
   repositoryId: string;
 }): Promise<FastAgentParent | null> {
   const owner = await findReusableGitHubPrFollowUpOwner({

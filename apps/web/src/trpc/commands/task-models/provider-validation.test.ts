@@ -75,8 +75,6 @@ describe('assertInferenceProviderConnection', () => {
       credentialValues: [{ name: 'ANTHROPIC_API_KEY', value: 'candidate-key' }],
     });
 
-    // The submitted value is what the save persists, so it is the value
-    // exercised even though this process would resolve the runtime key.
     expect(mockValidateNonTaskInference).toHaveBeenCalledWith({
       model: 'anthropic/claude-sonnet-5',
       runtimeEnv: { ANTHROPIC_API_KEY: 'candidate-key' },
@@ -107,8 +105,6 @@ describe('assertInferenceProviderConnection', () => {
   });
 
   it('saves a key whose account is out of credits and returns a warning instead', async () => {
-    // Operators add the provider and top the account up in parallel, so an
-    // exhausted account must not block the save the way a bad key does.
     mockValidateNonTaskInference.mockResolvedValue({
       success: false,
       checkedAt: '2026-08-13T12:00:00.000Z',

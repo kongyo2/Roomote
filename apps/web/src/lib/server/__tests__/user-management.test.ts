@@ -61,12 +61,10 @@ vi.mock('@roomote/db/server', () => {
   const selectBuilder = {
     from: () => selectBuilder,
     where: () => selectBuilder,
-    // The deployment_settings mutex; resolves like an awaited row set.
     for: async () => {
       state.lockTaken += 1;
       return [{ id: 'default' }];
     },
-    // The "another active admin" probe.
     limit: async () => (state.otherAdminExists ? [{ id: 'other-admin' }] : []),
   };
 

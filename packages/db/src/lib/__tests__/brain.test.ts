@@ -1,8 +1,3 @@
-// Real-DB coverage for the Brain outbox helpers. The unique(runId) contract
-// is load-bearing: finish-run enqueues inside the completion transaction and
-// agents write their own narrative through a separate path, so both must
-// converge on exactly one memory candidate per completed run.
-
 import {
   BRAIN_COLLECTOR_IDS,
   RunStatus,
@@ -370,8 +365,6 @@ describe('Brain collector item inventory', () => {
   it('canonicalizes mixed-case rows, merging by freshest lastSeenAt', async () => {
     const fresh = new Date('2026-08-20T12:00:00Z');
     await upsertBrainCollectorItems(db, 'slack-public-channels:day-pages', [
-      // A mixed-case row whose lowercase twin already exists with an older
-      // timestamp: merge keeps the freshest.
       {
         itemId: 'slack/T1/C1/2026-08-13/1-0-2-0',
         slug: 'slack/T1/C1/2026-08-13/1-0-2-0',
@@ -382,13 +375,11 @@ describe('Brain collector item inventory', () => {
         slug: 'slack/t1/c1/2026-08-13/1-0-2-0',
         lastSeenAt: new Date(0),
       },
-      // A mixed-case row with no twin: simply rewritten.
       {
         itemId: 'slack/T1/C1/2026-08-14/3-0-4-0',
         slug: 'slack/T1/C1/2026-08-14/3-0-4-0',
         lastSeenAt: new Date('2026-08-20T13:00:00Z'),
       },
-      // Already canonical: untouched.
       {
         itemId: 'slack/t1/c1/2026-08-15/5-0-6-0',
         slug: 'slack/t1/c1/2026-08-15/5-0-6-0',
@@ -413,7 +404,6 @@ describe('Brain collector item inventory', () => {
       ['slack/t1/c1/2026-08-15/5-0-6-0', Date.parse('2026-08-20T14:00:00Z')],
     ]);
 
-    // Already canonical: the second pass is a no-op.
     expect(
       await canonicalizeBrainCollectorItemSlugs(
         db,
@@ -489,7 +479,6 @@ describe('Brain collector item inventory', () => {
     await upsertBrainSyncState(db, 'slack-public-channels:entity-timeline-v3', {
       backfillCursor: '{"completed":[]}',
     });
-    // A different family sharing no prefix boundary stays.
     await upsertBrainSyncState(db, 'slack-public-channels:day-pages:census', {
       backfillCompletedAt: new Date('2026-08-20T00:00:00Z'),
     });
@@ -525,11 +514,9 @@ describe('Brain collector item inventory', () => {
     await upsertBrainSyncState(db, 'github-issues:occurrence-date-v2:acme/b', {
       watermark,
     });
-    // The new writer already created acme/b under the new id: its row wins.
     await upsertBrainSyncState(db, 'github-issues:occurrence-date-v3:acme/b', {
       watermark: new Date('2026-08-20T19:00:00Z'),
     });
-    // The parent (exact id) is not part of the family rename.
     await upsertBrainSyncState(db, 'github-issues:occurrence-date-v2', {
       backfillCursor: '{"completed":[]}',
     });
@@ -575,7 +562,6 @@ describe('Brain collector item inventory', () => {
         slug: 'slack/T1/C1/2026-08-14/5-0-6-0',
         lastSeenAt: new Date('2026-08-15T00:00:00Z'),
       },
-      // LIKE metacharacters in the stored id must not widen the prefix.
       {
         itemId: 'slack/T_/C1/2026-08-13/7-0-8-0',
         slug: 'slack/T_/C1/2026-08-13/7-0-8-0',
@@ -593,7 +579,6 @@ describe('Brain collector item inventory', () => {
       'slack/T1/C1/2026-08-13/1-0-2-0',
     ]);
 
-    // An underscore in the requested prefix matches itself, not any char.
     const underscored = await listBrainCollectorItemsBySlugPrefix(
       db,
       'slack-public-channels:day-pages',
@@ -771,9 +756,6 @@ describe('saveBrainAgentSummary', () => {
       (candidate) => candidate.runId === run.id,
     );
 
-    // A save lands between the claim and the drainer's completion: the row
-    // stays 'processing' (no second claimer can pick it up) but its revision
-    // moves past the drainer's snapshot.
     await saveBrainAgentSummary(db, run.id, 'late richer narrative');
 
     const [held] = await db
@@ -783,7 +765,6 @@ describe('saveBrainAgentSummary', () => {
     expect(held!.status).toBe('processing');
     expect(held!.revision).toBe(claimed!.revision + 1);
 
-    // The stale-revision settle fails the fence and hands the row back.
     const outcome = await settleBrainMemoryEvent(
       db,
       claimed!.id,
@@ -801,7 +782,6 @@ describe('saveBrainAgentSummary', () => {
     expect(row!.processedAt).toBeNull();
     expect(row!.agentSummary).toBe('late richer narrative');
 
-    // The next tick re-claims it and completes normally.
     const reclaimed = (await claimPendingBrainMemoryEvents(db, 10)).find(
       (candidate) => candidate.id === claimed!.id,
     );
@@ -826,7 +806,6 @@ describe('saveBrainAgentSummary', () => {
     const run = await makeCompletedRun();
     await maybeEnqueueBrainMemoryEvent(db, run.id);
 
-    // Writer A claims, then hangs in its page write past the reclaim window.
     const claimedA = (await claimPendingBrainMemoryEvents(db, 10)).find(
       (candidate) => candidate.runId === run.id,
     );
@@ -836,7 +815,6 @@ describe('saveBrainAgentSummary', () => {
       .set({ updatedAt: new Date(Date.now() - 16 * 60 * 1000) })
       .where(eq(brainMemoryEvents.id, claimedA!.id));
 
-    // Writer B stale-reclaims the newer revision, writes it, settles done.
     const claimedB = (await claimPendingBrainMemoryEvents(db, 10)).find(
       (candidate) => candidate.id === claimedA!.id,
     );
@@ -850,9 +828,6 @@ describe('saveBrainAgentSummary', () => {
       ),
     ).toBe('settled');
 
-    // A's stale page write finally lands and A settles: the fence miss must
-    // re-queue the row even though it is already 'done', so the next tick
-    // re-puts the newest content over A's stale snapshot.
     expect(
       await settleBrainMemoryEvent(
         db,
@@ -1022,7 +997,6 @@ describe('backfillBrainMemoryEvents', () => {
     });
     const unlinked = await makeCompletedRun(recent);
     await saveBrainAgentSummary(db, linkable.id, 'Keep this summary.');
-    // Every fixture run reaches the Brain once before the replay is asked for.
     await backfillBrainMemoryEvents(db);
     const claimed = await claimPendingBrainMemoryEvents(db, 1_000);
     for (const event of claimed) {
@@ -1067,8 +1041,6 @@ describe('getBrainMemoryEventSummary', () => {
 
     const summary = await getBrainMemoryEventSummary(db);
 
-    // Other real-DB test files share this database and can leave unrelated
-    // legacy completed runs visible while Vitest executes them concurrently.
     expect(summary.historicalCompletedRunsWithoutEvent).toBeGreaterThanOrEqual(
       1,
     );
@@ -1145,8 +1117,6 @@ describe('stranded claim recovery', () => {
     const [claimed] = await claimPendingBrainMemoryEvents(db, 10);
     expect(claimed?.status).toBe('processing');
 
-    // A drainer that dies mid-batch leaves the row exactly like this. Age it
-    // past the reclaim interval rather than waiting fifteen real minutes.
     await db
       .update(brainMemoryEvents)
       .set({ updatedAt: new Date(Date.now() - 60 * 60 * 1000) })
@@ -1155,7 +1125,6 @@ describe('stranded claim recovery', () => {
     const [reclaimed] = await claimPendingBrainMemoryEvents(db, 10);
 
     expect(reclaimed?.id).toBe(claimed!.id);
-    // Attempts keep climbing across reclaims, so a poisonous row still dies.
     expect(reclaimed?.attempts).toBe(2);
   });
 
@@ -1177,7 +1146,6 @@ describe('stranded claim recovery', () => {
     const [reclaimed] = await claimPendingBrainMemoryEvents(db, 10);
 
     expect(reclaimed?.id).toBe(claimed!.id);
-    // Backpressure is not a failed try: net zero attempts consumed.
     expect(reclaimed?.attempts).toBe(1);
   });
 

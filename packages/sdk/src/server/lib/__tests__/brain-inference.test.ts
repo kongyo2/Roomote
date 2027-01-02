@@ -62,10 +62,6 @@ describe('mapBrainModelName', () => {
   });
 
   it('never substitutes the embedding model at request time', () => {
-    // The width of the Brain's vector column was fixed when it was created.
-    // Swapping the embedding model per request would send vectors of a
-    // different width into that column, so this setting is create-time only
-    // and must not leak into a live request.
     mockEnv.R_BRAIN_EMBEDDING_MODEL = 'text-embedding-3-large';
 
     expect(mapBrainModelName('text-embedding-3-small', OPENROUTER)).toBe(
@@ -86,7 +82,6 @@ describe('mapBrainModelName', () => {
 describe('isBrainEmbeddingAvailable', () => {
   it('is ready when a self-run embedder is configured, with no provider key', async () => {
     mockEnv.R_BRAIN_EMBEDDINGS_UPSTREAM_URL = 'https://embedder.example/v1';
-    // No provider key of any kind — the trial/Anthropic-only case.
     await expect(isBrainEmbeddingAvailable()).resolves.toBe(true);
     expect(mockResolveModelProviderEnvValue).not.toHaveBeenCalled();
   });

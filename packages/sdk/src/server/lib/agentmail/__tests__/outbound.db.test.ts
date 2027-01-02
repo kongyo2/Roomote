@@ -166,8 +166,6 @@ describe('startAgentMailConversation (real database, stubbed AgentMail API)', ()
 
     process.env.R_EMAIL_CHANNEL_ENABLED = 'false';
     try {
-      // The shared reply-path factory is the kill switch for conversations
-      // that were admitted before the flag was turned off.
       expect(
         await createAgentMailCommunicationProviderFromRuntimeCredentials(),
       ).toBeNull();
@@ -261,8 +259,6 @@ describe('startAgentMailConversation (real database, stubbed AgentMail API)', ()
       subject: 'Automation report',
       text: expect.stringContaining('Final report'),
     });
-    // The unverified recipient's first email carries the reply-verification
-    // token so their reply can verify the address implicitly.
     expect(String(requests[0]!.body.text)).toMatch(/rvk_[A-Za-z0-9_-]{32}/);
     expect(String(requests[0]!.body.text)).not.toContain('is running');
     const conversation = await db.query.agentmailConversations.findFirst({
@@ -330,8 +326,6 @@ describe('startAgentMailConversation (real database, stubbed AgentMail API)', ()
       /^<.*\/api\/webhooks\/agentmail\/unsubscribe\?token=.*>$/,
     );
     expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
-    // Idempotency key present: the client's internal 5xx/lost-response
-    // retries replay the accepted send instead of emailing twice.
     expect(requests[0]!.headers['idempotency-key']).toMatch(/^[0-9a-f]{64}$/);
 
     const conversation = await db.query.agentmailConversations.findFirst({
@@ -402,7 +396,6 @@ describe('startAgentMailConversation (real database, stubbed AgentMail API)', ()
       emailAddress: accountEmail.toLowerCase(),
       consumedAt: null,
     });
-    // Only the hash is stored; the raw token never touches the database.
     expect(proofs[0]!.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(proofs[0]!.tokenHash).not.toBe(token);
     expect(proofs[0]!.expiresAt.getTime()).toBeGreaterThan(Date.now());

@@ -83,11 +83,6 @@ export function getCanonicalUserDimensionValue(user: {
   return createDimensionValue(key, label, formatDisambiguatedUserLabel(user));
 }
 
-/**
- * Creator dimension: a pure function of the tasks initiator columns
- * (GROUP BY initiatorKind + COALESCE(initiatorUserId, initiatorAutomation,
- * actorExternalId) semantics, computed per row).
- */
 export function getTaskInitiatorDimensionValue(input: {
   initiatorKind: 'user' | 'automation';
   initiatorUserId: string | null;

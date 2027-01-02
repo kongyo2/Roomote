@@ -10,14 +10,9 @@ import {
 
 const MODELS_DEV_CATALOG_URL = 'https://models.dev/catalog.json';
 const BEDROCK_MANTLE_PROVIDER_PREFIX = 'bedrock-mantle/';
-// models.dev renamed Roomote's `kimi-for-coding` provider; this is the entry
-// for the same api.kimi.com endpoint, so metadata keeps resolving.
 const KIMI_FOR_CODING_PROVIDER_PREFIX = 'kimi-for-coding/';
 const KIMI_FOR_CODING_MODELS_DEV_PROVIDER_PREFIX = 'kimi-code-plan-cn/';
 const MODELS_DEV_CATALOG_CACHE_TTL_MS = 5 * 60 * 1_000;
-// Failures are cached briefly so a models.dev outage does not make every
-// request that wants the catalog (e.g. the launch-options page load) block on
-// its own doomed fetch until the timeout.
 const MODELS_DEV_CATALOG_FAILURE_TTL_MS = 60 * 1_000;
 
 let cachedModelsDevCatalog:
@@ -152,11 +147,6 @@ function extractMetadataFromEntry(
     metadata.outputPricePerToken = outputPricePerToken;
   }
   if (typeof entry.reasoning === 'boolean') {
-    // `supportsReasoning` gates the configurable reasoning-effort surface, so
-    // it must track configurability, not whether the model reasons at all: a
-    // reasoning model with an explicitly empty `reasoning_options` list (for
-    // example GitHub Copilot's kimi-k2.7-code) reasons internally but rejects
-    // effort/budget parameters outright.
     metadata.supportsReasoning =
       entry.reasoning &&
       !(
@@ -240,9 +230,6 @@ export async function fetchModelsDevCatalog(
     modelsDevCatalogFailureExpiresAt = 0;
     return catalog;
   } catch (error) {
-    // A caller-side abort or timeout is not a service failure: the catalog
-    // sync fetches with a short budget, and its aborts must not blank the
-    // cache for interactive callers that allow a longer wait.
     if (
       !(
         error instanceof Error &&
@@ -255,14 +242,6 @@ export async function fetchModelsDevCatalog(
   }
 }
 
-/**
- * Resolves the models.dev catalog slug for a Roomote task model id.
- * Strips a leading gateway provider prefix (`openrouter/`, `vercel/`,
- * `requesty/`, `baseten/`, `togetherai/`) and any leading `~` alias marker.
- * Mantle's `lab.model` identifiers are converted to models.dev's `lab/model`
- * slugs so metadata continues to resolve through the underlying model lab.
- * Kimi for Coding ids map onto the provider id models.dev renamed it to.
- */
 export function resolveModelsDevSlug(modelId: string): string {
   let slug = modelId;
   for (const gatewayProviderId of GATEWAY_TASK_MODEL_PROVIDER_IDS) {
@@ -290,23 +269,10 @@ export function resolveModelsDevSlug(modelId: string): string {
   return slug;
 }
 
-/**
- * Looks up model metadata for a single task model id from the models.dev catalog.
- * For gateway-routed models (OpenRouter, Vercel AI Gateway, Requesty, Baseten,
- * Together AI), prefers the gateway provider entry (which carries gateway
- * pricing).
- * Otherwise falls back to the provider-agnostic `models` map for
- * context/modalities and the matching lab provider for pricing.
- * Returns partial metadata plus an optional display name; never throws.
- */
 export function lookupModelMetadataFromCatalog(
   catalog: ModelsDevCatalog,
   modelId: string,
 ): ExtractedMetadata {
-  // Roomote inference models are OpenRouter models under a separate id
-  // namespace; resolve their metadata (context window, pricing) through the
-  // upstream OpenRouter identity or every trial model stays metadata-less
-  // and OpenCode reports zero cost for trial usage.
   const upstreamSlug = rebaseRoomoteModelIdToUpstream(modelId);
   if (upstreamSlug !== null)
     return lookupModelMetadataFromCatalog(
@@ -391,12 +357,6 @@ export function applyModelsDevMetadata(
   });
 }
 
-/**
- * Chat-capable Grok models from the models.dev `xai` provider. Image, video,
- * and other non-text outputs are omitted so the task switcher only offers
- * models Roomote can run. New Grok releases appear here without a Roomote
- * catalog change.
- */
 export function listXaiChatModelsFromCatalog(
   catalog: ModelsDevCatalog,
 ): Array<{ id: string; displayName: string; family: string }> {
@@ -432,9 +392,6 @@ function isXaiChatModelEntry(entry: ModelsDevModelEntry): boolean {
     return false;
   }
 
-  // Entries with no declared output modalities are skipped rather than
-  // assumed chat-capable: a freshly published image/video/embedding model
-  // whose catalog data is still sparse must not be auto-enabled.
   return entry.modalities?.output?.includes('text') ?? false;
 }
 
@@ -450,8 +407,6 @@ export function suggestModelsFromCatalog(options: {
     return [];
   }
 
-  // Suggestions keep Roomote's provider id; only the catalog lookup follows
-  // the models.dev rename.
   const catalogProviderId =
     `${options.providerId}/` === KIMI_FOR_CODING_PROVIDER_PREFIX
       ? KIMI_FOR_CODING_MODELS_DEV_PROVIDER_PREFIX.slice(0, -1)

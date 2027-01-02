@@ -9,9 +9,6 @@ import {
   tasks,
 } from '@roomote/db/server';
 
-/**
- * Common task select columns used by searchTasks and getTaskSummary.
- */
 export const TASK_SELECT_COLUMNS = {
   id: tasks.id,
   title: tasks.title,
@@ -37,9 +34,6 @@ interface LatestTaskRunSummary {
 
 export const visibleTaskHistoryCondition = isVisibleTask();
 
-/**
- * Fetch the latest run row for each task ID.
- */
 export async function getLatestTaskRunsByTaskIds(
   taskIds: string[],
 ): Promise<Record<string, LatestTaskRunSummary>> {
@@ -74,10 +68,6 @@ export async function getLatestTaskRunsByTaskIds(
   return Object.fromEntries(latestByTask);
 }
 
-/**
- * Find the most recent run for a task.
- * Used by cancelTask and sendMessage.
- */
 export function findLatestTaskRun<
   T extends Record<string, boolean> | undefined,
 >(taskId: string, columns?: T) {
@@ -88,11 +78,6 @@ export function findLatestTaskRun<
   });
 }
 
-/**
- * Channel bindings now live on the tasks row (moved off runs in the Stage 2
- * data-model simplification). Shared lookup for handlers that need Slack or
- * Linear thread routing for a task.
- */
 export function getTaskChannelBindings(taskId: string) {
   return db.query.tasks.findFirst({
     where: eq(tasks.id, taskId),

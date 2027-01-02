@@ -37,7 +37,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic form example
 const basicFormSchema = z.object({
   username: z.string().min(2, {
     message: 'Username must be at least 2 characters.',
@@ -113,7 +112,6 @@ export const BasicForm: Story = {
   },
 };
 
-// Complex form with validation
 const profileFormSchema = z.object({
   username: z
     .string()
@@ -240,7 +238,6 @@ export const ProfileForm: Story = {
   },
 };
 
-// Form with different field types
 const settingsFormSchema = z.object({
   notifications: z.boolean().default(false).optional(),
   marketingEmails: z.boolean().default(false).optional(),
@@ -452,7 +449,6 @@ export const DifferentFieldTypes: Story = {
   },
 };
 
-// Form with error states
 const errorFormSchema = z
   .object({
     username: z.string().min(3, 'Username must be at least 3 characters'),
@@ -486,7 +482,6 @@ export const WithErrorStates: Story = {
       });
     }
 
-    // Trigger validation errors for demo
     const triggerErrors = () => {
       form.setValue('username', 'ab');
       form.setValue('password', 'weak');
@@ -562,7 +557,6 @@ export const WithErrorStates: Story = {
   },
 };
 
-// Responsive form layout
 const responsiveFormSchema = z.object({
   firstName: z.string().min(1, 'First name is required'),
   lastName: z.string().min(1, 'Last name is required'),
@@ -735,7 +729,6 @@ export const ResponsiveForm: Story = {
   },
 };
 
-// Inline form
 const inlineFormSchema = z.object({
   email: z.string().email('Invalid email address'),
 });

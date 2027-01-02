@@ -15,8 +15,6 @@ const {
 }));
 
 vi.mock('@roomote/sdk/server', async (importOriginal) => ({
-  // Keep the real gbrain transport (postBrainToolCall/parseBrainToolPayloads):
-  // these tests exercise it through the mocked global fetch.
   ...(await importOriginal<typeof import('@roomote/sdk/server')>()),
   getBrainGatewayToken: () => 'brain-gateway-token',
   resolveBrainConnection: mockResolveConnection,
@@ -28,8 +26,6 @@ vi.mock('@roomote/env', () => ({
 }));
 
 vi.mock('@roomote/db/server', async (importOriginal) => ({
-  // The sdk/server barrel (kept real above for its gbrain transport) reaches
-  // schema exports through this module, so the mock must carry them.
   ...(await importOriginal<typeof import('@roomote/db/server')>()),
   db: {},
   getBrainSyncState: mockGetBrainSyncState,
@@ -256,9 +252,6 @@ describe('brainMaintenanceJob', () => {
   });
 
   it('does not queue a second maintenance cycle on the same day', async () => {
-    // Synthesis failures are rethrown after the submission so they stay
-    // visible, and the scheduler retries the job; without the day marker
-    // each retry queued another full cycle over the whole corpus.
     mockIsBrainEmbeddingAvailable.mockResolvedValue(true);
     mockResolveConnection.mockImplementation(async (credential: string) => ({
       baseUrl: 'http://gbrain.test',
@@ -282,7 +275,6 @@ describe('brainMaintenanceJob', () => {
 
     await brainMaintenanceJob();
 
-    // Four searches and one synthesis; no submit_job.
     expect(fetchSpy).toHaveBeenCalledTimes(5);
     expect(mockUpsertBrainSyncState).not.toHaveBeenCalledWith(
       expect.anything(),
@@ -305,9 +297,6 @@ describe('brainMaintenanceJob', () => {
     await expect(brainMaintenanceJob()).rejects.toThrow(
       'gbrain submit_job failed: 400',
     );
-    // A 4xx is a definitive refusal: the day was claimed before the
-    // submission and released after it, so the scheduler's retry can submit
-    // again.
     const autopilotWrites = mockUpsertBrainSyncState.mock.calls
       .filter((call) => call[1] === 'roomote-autopilot-cycle')
       .map((call) => call[2]);
@@ -318,8 +307,6 @@ describe('brainMaintenanceJob', () => {
   });
 
   it('keeps the claim on a 5xx, which can follow an accepted submission', async () => {
-    // A gateway can answer 5xx after gbrain already queued the job, so the
-    // claim must stand and the retry must not resubmit.
     mockIsBrainEmbeddingAvailable.mockResolvedValue(true);
     mockResolveConnection.mockResolvedValue({
       baseUrl: 'http://gbrain.test',
@@ -371,8 +358,6 @@ describe('brainMaintenanceJob', () => {
   });
 
   it('keeps the claim when the submission fails in transport', async () => {
-    // No HTTP answer means gbrain may already have queued the job; releasing
-    // the claim would let the retry queue a second corpus-wide cycle.
     mockIsBrainEmbeddingAvailable.mockResolvedValue(true);
     mockResolveConnection.mockResolvedValue({
       baseUrl: 'http://gbrain.test',
@@ -392,9 +377,6 @@ describe('brainMaintenanceJob', () => {
   });
 
   it('claims the day before submitting the maintenance cycle', async () => {
-    // A crash between the submission and a marker written afterwards would
-    // let the retry queue a second corpus-wide cycle; the claim has to land
-    // first.
     mockIsBrainEmbeddingAvailable.mockResolvedValue(true);
     mockResolveConnection.mockResolvedValue({
       baseUrl: 'http://gbrain.test',
@@ -406,8 +388,6 @@ describe('brainMaintenanceJob', () => {
         if (collectorId === 'roomote-autopilot-cycle') order.push('claim');
       },
     );
-    // Queued responses cover the searches and the synthesis; the submission
-    // falls through to the implementation so its ordering can be observed.
     const fetchSpy = mockDigestFetch([searchResponse()], [synthesisResponse()]);
     fetchSpy.mockImplementation(async (...args) => {
       const body = String((args[1] as RequestInit | undefined)?.body ?? '');
@@ -605,10 +585,6 @@ describe('runBrainDailyDigest', () => {
   });
 
   it('repairs a citation outside the bounded evidence with one corrective pass', async () => {
-    // The model cites a neighbour of the page it was given. Failing the job
-    // here used to cost a full scheduler retry (every search re-run and the
-    // maintenance cycle re-queued); one corrective call that names the
-    // violation is enough.
     mockGetBrainSyncState.mockResolvedValue(null);
     const fetchSpy = mockDigestFetch(
       [searchResponse()],
@@ -1027,8 +1003,6 @@ describe('runBrainWeeklySynthesis', () => {
   });
 
   it('accepts a source cited inside one of the digests it was given', async () => {
-    // Digests are full of citations to the pages they drew on; a model that
-    // re-cites one is citing evidence it was handed, not inventing a page.
     vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(
         pageResponse({

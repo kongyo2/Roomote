@@ -456,10 +456,6 @@ export async function listCommunicationDestinations(
   });
 }
 
-/**
- * An agent that cannot find its automation's private target channel here
- * should not conclude that Slack access was lost.
- */
 const SLACK_CHANNEL_LISTING_LIMITATION = {
   provider: 'slack' as const,
   reason:

@@ -32,7 +32,6 @@ async function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Retry a transient Redis enqueue without retrying duplicate results. */
 export async function enqueueDiscordInboundWithRetry(
   options: EnqueueRetryOptions,
 ): Promise<boolean> {

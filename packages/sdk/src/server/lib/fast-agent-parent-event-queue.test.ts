@@ -91,8 +91,6 @@ vi.mock('@roomote/db/server', () => ({
     select: vi.fn(() => ({
       from: vi.fn(() => ({
         where: vi.fn(() => {
-          // Both recovery queries await the rows; the pending one first
-          // orders them.
           const rows: Promise<unknown[]> = mocks.selectRows();
           return Object.assign(rows, { orderBy: vi.fn(() => rows) });
         }),
@@ -222,7 +220,6 @@ function pendingRow(id: string, queuedEvent: FastAgentParentEvent = event) {
   };
 }
 
-/** What the session throws when the model call itself failed. */
 function inferenceError(reason: string, terminal: boolean) {
   return new mocks.DeliveryError(`Fast mode inference failed (${reason})`, {
     replyPosted: false,
@@ -255,8 +252,6 @@ describe('Fast parent event durable queue', () => {
         }),
     );
     mocks.updateSet.mockReturnValue({ where: mocks.updateWhere });
-    // Settlement writes are awaited directly; an attempt start reads back
-    // the row it claimed.
     mocks.updateWhere.mockImplementation(() =>
       Object.assign(Promise.resolve(undefined), {
         returning: mocks.updateReturning,
@@ -963,7 +958,6 @@ describe('Fast parent event durable queue', () => {
     mocks.findPending
       .mockResolvedValueOnce(inlineRow)
       .mockResolvedValueOnce(inlineRow)
-      // The resumed run settled its own row.
       .mockResolvedValueOnce({ deliveredAt: new Date(), discardedAt: null })
       .mockResolvedValueOnce(undefined);
     mocks.acquireLock.mockResolvedValueOnce(mocks.releaseLock);
@@ -995,9 +989,6 @@ describe('Fast parent event durable queue', () => {
       }),
       mocks.releaseLock,
     );
-    // While the resumed turn runs, its row is bound to the lock so a process
-    // shutdown that aborts it during setup can still release the claim and
-    // wake the queue; the binding does not outlive the delivery.
     expect(boundDuringDelivery?.durableRowId).toBe('inline-1');
     await boundDuringDelivery?.durableResume?.();
     expect(mocks.queueAdd).toHaveBeenCalledWith(
@@ -1008,9 +999,6 @@ describe('Fast parent event durable queue', () => {
     expect(
       (mocks.releaseLock as { durableRowId?: string }).durableRowId,
     ).toBeUndefined();
-    // The resumed run settled its own row; the drain must not overwrite
-    // that settlement (a replay-withdrawn row would otherwise also read as
-    // delivered, losing its recorded reason).
     expect(
       mocks.updateSet.mock.calls.some(
         ([value]) =>
@@ -1047,8 +1035,6 @@ describe('Fast parent event durable queue', () => {
       }),
     ).resolves.toBeUndefined();
 
-    // No failure recorded on the row and no BullMQ failure: the row already
-    // carries its retry time and its delayed wakeup is queued.
     expect(
       mocks.updateSet.mock.calls.some(
         ([value]) =>
@@ -1076,8 +1062,6 @@ describe('Fast parent event durable queue', () => {
     mocks.findPending
       .mockResolvedValueOnce(inlineRow)
       .mockResolvedValueOnce(inlineRow)
-      // The run released its claim without settling: its terminal
-      // revocation did not land, so recovery still owns the outcome.
       .mockResolvedValueOnce({ deliveredAt: null, discardedAt: null });
     mocks.acquireLock.mockResolvedValueOnce(mocks.releaseLock);
     mocks.deliver.mockResolvedValueOnce('delivered');
@@ -1088,7 +1072,6 @@ describe('Fast parent event durable queue', () => {
     });
 
     expect(mocks.deliver).toHaveBeenCalledTimes(1);
-    // Not settled here and not re-run in a loop; the sweep retries later.
     expect(
       mocks.updateSet.mock.calls.some(
         ([value]) =>
@@ -1129,10 +1112,8 @@ describe('Fast parent event durable queue', () => {
       durableAdmission: { eventId: 'inline-3', inferenceRetries: 2 },
     });
     expect(params.resumedAfterInterruption).toBeUndefined();
-    // An inline row keeps its retry time: the resumed run reads it.
     expect(mocks.updateSet.mock.calls[0]?.[0]).not.toHaveProperty('retryAt');
 
-    // A second park schedules its own delayed wakeup keyed by the time.
     const retryAt = new Date(Date.now() + 30_000);
     await params.requestDurableRetry(retryAt);
     const [name, request, options] = mocks.queueAdd.mock.lastCall!;
@@ -1147,7 +1128,6 @@ describe('Fast parent event durable queue', () => {
     expect(options.delay).toBeGreaterThan(29_000);
     expect(options.delay).toBeLessThanOrEqual(30_000);
 
-    // An interruption of the resumed run wakes the queue at once.
     await params.requestDurableResume();
     expect(mocks.queueAdd).toHaveBeenLastCalledWith(
       'deliver',
@@ -1357,9 +1337,7 @@ describe('Fast parent event durable queue', () => {
     };
     const row = pendingRow('human-follow-up', humanFollowUp);
     mocks.findPending
-      // The first wakeup overlaps the response finalization window.
       .mockResolvedValueOnce(row)
-      // The retry acquires the released lock and drains the same durable row.
       .mockResolvedValueOnce(row)
       .mockResolvedValueOnce(row)
       .mockResolvedValueOnce(undefined);
@@ -1396,11 +1374,9 @@ describe('Fast parent event durable queue', () => {
     const next = pendingRow('next-event', { ...event, messageId: 'message-2' });
     mocks.findPending
       .mockResolvedValueOnce(withdrawn)
-      // The lookup still sees the row as pending...
       .mockResolvedValueOnce(withdrawn)
       .mockResolvedValueOnce(next)
       .mockResolvedValueOnce(undefined);
-    // ...but the withdrawal commits first, so the attempt start claims nothing.
     mocks.updateReturning.mockResolvedValueOnce([]);
 
     await drainFastAgentParentEvents({
@@ -1410,8 +1386,6 @@ describe('Fast parent event durable queue', () => {
 
     expect(mocks.deliver).toHaveBeenCalledOnce();
     expect(mocks.deliver.mock.calls[0]?.[0]?.event).toEqual(next.event);
-    // The attempt starts only on a still-pending row, and clears a queued
-    // row's elapsed retry time so a withdrawal sees it in flight.
     expect(mocks.updateWhere.mock.calls[0]?.[0]).toEqual([
       ['id', withdrawn.id],
       'delivered_at',
@@ -1437,7 +1411,6 @@ describe('Fast parent event durable queue', () => {
       createdByUserId: 'user-1',
     };
 
-    /** Abort the turn lock mid-delivery, the way a stop or a shutdown does. */
     function interruptDelivery(reason: Error, replyPosted = false) {
       const controller = new AbortController();
       mocks.releaseLock.signal = controller.signal;
@@ -1450,7 +1423,6 @@ describe('Fast parent event durable queue', () => {
       });
     }
 
-    /** Every row write after the one that started the attempt. */
     const settlementWrites = () =>
       mocks.updateSet.mock.calls.slice(1).map(([values]) => values);
 
@@ -1513,7 +1485,6 @@ describe('Fast parent event durable queue', () => {
         ).rejects.toBeInstanceOf(FastAgentParentBusyError);
 
         expect(mocks.deliver).toHaveBeenCalledOnce();
-        // Nothing was written to the second row, not even an attempt.
         expect(mocks.updateWhere.mock.calls.slice(1)).toEqual([
           [['id', first.id]],
         ]);
@@ -1540,7 +1511,6 @@ describe('Fast parent event durable queue', () => {
           .mockResolvedValueOnce(undefined);
         interruptDelivery(
           new mocks.SessionStoppedError('Stopped by the user.'),
-          // The service replaces a visible retry notice before rethrowing.
           true,
         );
 
@@ -1584,13 +1554,11 @@ describe('Fast parent event durable queue', () => {
     mocks.deliver.mockRejectedValueOnce(new Error('provider offline'));
     const before = Date.now();
 
-    // Resolves: failing the job would retry it within seconds.
     await drainFastAgentParentEvents({
       conversationId: parent.sessionId,
       eventKey: first.eventKey,
     });
 
-    // Order is preserved: the second event is not delivered around the head.
     expect(mocks.deliver).toHaveBeenCalledOnce();
     const parked = mocks.updateSet.mock.calls
       .map(([values]) => values as { retryAt?: Date; lastError?: string })
@@ -1610,8 +1578,6 @@ describe('Fast parent event durable queue', () => {
   it('does not deliver an event held behind a parked head', async () => {
     const second = pendingRow('event-2', { ...event, messageId: 'message-2' });
     mocks.findPending.mockResolvedValue(second);
-    // An older worker-queued event in this conversation is waiting out its
-    // backoff.
     mocks.selectRows.mockResolvedValue([{ id: 'event-1' }]);
 
     await drainFastAgentParentEvents({
@@ -1653,7 +1619,6 @@ describe('Fast parent event durable queue', () => {
         .map(([values]) => values as { discardedAt?: Date; retryAt?: Date })
         .filter((values) => values.discardedAt);
       expect(discarded).toHaveLength(1);
-      // Settled, not parked: nothing schedules another attempt.
       expect(
         mocks.updateSet.mock.calls.some(
           ([values]) => (values as { retryAt?: Date }).retryAt,
@@ -1666,8 +1631,6 @@ describe('Fast parent event durable queue', () => {
   it('retries an inference failure that is not terminal instead of discarding it', async () => {
     const first = pendingRow('event-1');
     mocks.findPending.mockResolvedValueOnce(first).mockResolvedValueOnce(first);
-    // Includes a generic provider rejection: a rebuilt session can still
-    // succeed, so it is retried within the attempt budget.
     mocks.deliver.mockRejectedValueOnce(
       inferenceError('provider_error', false),
     );
@@ -1926,8 +1889,6 @@ describe('Fast parent event durable queue', () => {
 
       await drainRow(setupTurn);
 
-      // The second look follows the committed attempt, so leaving setup either
-      // sees the attempt or is seen by it.
       expect(mocks.updateReturning.mock.invocationCallOrder[0]).toBeLessThan(
         mocks.getSetupTurnsClosedAt.mock.invocationCallOrder[1]!,
       );
@@ -2035,8 +1996,6 @@ describe('Fast parent event durable queue', () => {
   it('abandons an attempted event once it is too old, but still delivers one never attempted', async () => {
     const old = new Date(Date.now() - FAST_AGENT_PARENT_EVENT_MAX_AGE_MS - 1);
     const attempted = { ...pendingRow('event-1'), attempts: 3, createdAt: old };
-    // The worker never reached this one (for example it was down), so it is
-    // still owed its first delivery however long it waited.
     const neverAttempted = {
       ...pendingRow('event-2', { ...event, messageId: 'message-2' }),
       createdAt: old,
@@ -2084,8 +2043,6 @@ describe('Fast parent event durable queue', () => {
     expect(getFastAgentParentEventRetryDelayMs(5)).toBe(480_000);
     expect(getFastAgentParentEventRetryDelayMs(9)).toBe(2 * 60 * 60 * 1_000);
     expect(getFastAgentParentEventRetryDelayMs(500)).toBe(2 * 60 * 60 * 1_000);
-    // The whole budget spans more than a day, so a provider outage is ridden
-    // out, and is still finite.
     const total = Array.from(
       { length: FAST_AGENT_PARENT_EVENT_MAX_ATTEMPTS },
       (_, index) => getFastAgentParentEventRetryDelayMs(index + 1),

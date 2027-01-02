@@ -63,7 +63,6 @@ export function SessionSelection({
   const [selectedIds, setSelectedIds] = useState(new Set<string>());
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
-  // Refreshes can remove sessions or management permissions without changing URL.
   const selected = new Set(sessionIds.filter((id) => selectedIds.has(id)));
   useEffect(() => {
     setSelectedIds((previous) => {
@@ -91,8 +90,6 @@ export function SessionSelection({
     setPending(true);
     const deleted = new Set<string>();
     const failureCauses = new Set<string>();
-    // Reuse each session's authorization, stop, artifact, and memory safeguards.
-    // Keep failures selected so a partial deletion can be retried safely.
     for (const sessionId of selected) {
       try {
         const result = await deleteSession.mutateAsync({ sessionId });

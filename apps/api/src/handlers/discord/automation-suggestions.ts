@@ -87,10 +87,6 @@ function fitDiscordInitialPost(text: string): string {
   return `${text.slice(0, DISCORD_MAX_INITIAL_POST_LENGTH - 1).trimEnd()}…`;
 }
 
-/**
- * Posts a scheduled suggestion summary into a fresh Discord task thread/forum
- * post, with one launch button per suggestion.
- */
 export async function postScheduledSuggestionsToDiscord(params: {
   sourceTaskId: string;
   createdByUserId: string | null;
@@ -107,8 +103,6 @@ export async function postScheduledSuggestionsToDiscord(params: {
   const slackConfig = resolveScheduledSuggestionSlackConfig(
     params.suggestionSource,
   );
-  // The automation's own Discord channel target wins over the deployment
-  // default, mirroring Slack's per-automation channel.
   const destination =
     (await findDiscordAutomationDestination(slackConfig.automationKey)) ??
     (await findDiscordDefaultDestination());

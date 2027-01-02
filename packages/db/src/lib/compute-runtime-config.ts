@@ -157,10 +157,6 @@ function pickDefaultComputeProvider({
   return preferredConfigured;
 }
 
-/**
- * Lists sandbox providers that are both not excluded and fully configured for
- * task launch. Used by surfaces that let users pick a compute backend.
- */
 export async function listConfiguredComputeProviders(
   options: {
     runtimeEnv?: Partial<Record<string, string | undefined>>;
@@ -177,8 +173,6 @@ export async function listConfiguredComputeProviders(
     persistedComputeConfig,
   );
 
-  // Promise.all keeps independent provider checks to one latency window while
-  // map/filter preserve setup-catalog display order.
   return listConfiguredComputeProvidersFromState({
     runtimeEnv,
     executor,
@@ -186,10 +180,6 @@ export async function listConfiguredComputeProviders(
   });
 }
 
-/**
- * Resolves both values needed by provider pickers with one deployment-settings
- * read and one parallel readiness scan.
- */
 export async function resolveComputeProviderSelection(
   options: {
     runtimeEnv?: Partial<Record<string, string | undefined>>;
@@ -225,17 +215,6 @@ export async function resolveComputeProviderSelection(
   };
 }
 
-/**
- * Resolves the deployment default compute provider. Order of preference:
- * Only configured, non-excluded providers can be selected:
- * 1. Ready persisted setup/admin default (explicit deployment choice).
- * 2. Ready DEFAULT_COMPUTE_PROVIDER env when it is a non-docker provider.
- * 3. When the env default is docker or unset/unready: scan configured providers and
- *    prefer the last catalog-ordered configured cloud over Local Docker.
- *    Compose stacks often inject DEFAULT_COMPUTE_PROVIDER=docker; a ready
- *    cloud provider outranks that barrier default.
- * 4. Keyless Local Docker when allowed; fail if no provider is ready.
- */
 export async function resolveDefaultComputeProvider(
   options: {
     runtimeEnv?: Partial<Record<string, string | undefined>>;
@@ -246,17 +225,6 @@ export async function resolveDefaultComputeProvider(
   return selection.defaultComputeProvider;
 }
 
-/**
- * Resolves the setup-catalog env values for one compute provider, preferring
- * the process env and falling back to encrypted deployment environment
- * variables saved during setup. For Modal, an explicit process-level base
- * image wins; otherwise the deployment's current worker image (the explicit
- * DOCKER_WORKER_IMAGE or the ref derived from the baked RELEASE_VERSION)
- * outranks a saved base image so upgrades cannot remain pinned to an older
- * auto-derived worker image. Development finally falls back to the public
- * GHCR channel image. The published worker image doubles as the Modal base
- * image.
- */
 export async function resolveComputeProviderEnvValues(
   provider: ComputeProvider,
   options: {
@@ -335,12 +303,6 @@ export async function resolveComputeProviderEnvValues(
     }
   }
 
-  // Effective worker image is deploy/runtime-managed only: process env
-  // DOCKER_WORKER_IMAGE, then the ref derived from the baked RELEASE_VERSION.
-  // Legacy deployment-env rows from the removed Settings worker-image UI are
-  // intentionally ignored so a sticky saved value cannot pin release-derived
-  // workers back to a stale image. Development falls back to the public
-  // latest image when no hosted image is derivable.
   if (usesModalBaseImage && !resolvedValues.MODAL_BASE_IMAGE_REF) {
     const derivedBaseImageRef = resolveDerivedModalBaseImageRef({
       ...runtimeEnv,
@@ -355,22 +317,12 @@ export async function resolveComputeProviderEnvValues(
   return resolvedValues;
 }
 
-/**
- * @deprecated Shared worker images are no longer stored via Settings. Returns
- * null so callers drop the old DB-backed middle layer in favor of process env
- * + release-image derivation.
- */
 export async function resolveSavedWorkerImage(
   _executor: DatabaseOrTransaction = db,
 ): Promise<string | null> {
   return null;
 }
 
-/**
- * Deletes any deployment-scoped `DOCKER_WORKER_IMAGE` rows left from the
- * removed Settings worker-image editor so they cannot linger as reserved,
- * hidden, sticky configuration.
- */
 export async function purgeSavedDeploymentWorkerImage(
   executor: DatabaseOrTransaction = db,
 ): Promise<void> {

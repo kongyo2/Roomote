@@ -81,24 +81,10 @@ export interface EnvironmentWithMeta {
   config: EnvironmentConfig;
   repositoryMappings: Array<{ repositoryId: string }>;
   repositoryCount: number;
-  /**
-   * Set when the environment is provisioned declaratively at deployment
-   * startup (file basename or inline-env-var document reference). Such
-   * environments stay editable, but the declarative definition wins again on
-   * the next restart.
-   */
   declarativeSource: string | null;
   createdAt: Date;
   updatedAt: Date;
   snapshots: Partial<Record<ComputeProvider, EnvironmentSnapshotWithMeta>>;
-  /**
-   * Verification state. `isVerified` is true once a verification task reported
-   * success for the current configuration. `verificationTaskId` links to the
-   * Roomote task that most recently ran (or is running) verification.
-   * `verificationTaskActive` is true only while that task still has an active
-   * run, so the UI can distinguish "verification in progress" from a stale
-   * task id left by a crashed or unreported attempt.
-   */
   isVerified: boolean;
   verificationTaskId: string | null;
   verificationTaskActive: boolean;
@@ -264,11 +250,6 @@ function toEnvironmentWithMeta(
   };
 }
 
-/**
- * Given a set of environments, return the subset of their `verificationTaskId`
- * values that still have an active task run. Used to distinguish an in-progress
- * verification from a stale task id left by a crashed or unreported attempt.
- */
 async function getActiveVerificationTaskIds(
   envs: Array<{ verificationTaskId: string | null }>,
 ): Promise<Set<string>> {
@@ -326,8 +307,6 @@ async function getRepositoryMappingsByEnvironmentId(environmentIds: string[]) {
 
   return mappingsByEnvironmentId;
 }
-
-// --- Queries ---
 
 export async function getEnvironmentsCommand(
   auth: UserAuthSuccess,
@@ -455,8 +434,6 @@ export async function getEnvironmentByIdCommand(
   );
 }
 
-// --- Mutations ---
-
 export async function createEnvironmentCommand(
   auth: UserAuthSuccess,
   input: {
@@ -540,7 +517,6 @@ export async function createEnvironmentCommand(
           description: input.description,
           config: parseResult.data,
           createdByUserId: userId,
-          // New environments start configured but not yet verified.
           isVerified: false,
           verificationError: null,
         })
@@ -903,10 +879,6 @@ export async function startEnvironmentDefinitionTaskCommand(
   let prompt: string;
 
   if (!input.environmentId) {
-    // Brand-new repos with no commits are a supported setup target: the
-    // environment-setup skill bootstraps them with an initial commit, so the
-    // prompt flags which selected repositories are empty. Non-GitHub repos
-    // never appear in the empty-state map and are treated as non-empty.
     const emptyStates =
       selectedRepositories.length > 0
         ? await GitHub.getRepositoryEmptyStates({
@@ -990,16 +962,6 @@ export async function startEnvironmentDefinitionTaskCommand(
   };
 }
 
-/**
- * Find an active verification task for the given environment, if any. This
- * covers both retry-launched verification tasks (marked with
- * `verifiesEnvironmentId`) and the initial onboarding setup task (workflow
- * `setup_onboarding`, marked with `environmentDefinitionId`) that performs and
- * records the first verification. Both are explicitly authorized to record a
- * result for the environment, so both must block a concurrent retry from
- * superseding an in-flight attempt. Accepts a transaction so the check can run
- * inside the retry critical section.
- */
 async function getActiveVerificationTaskId(
   dbOrTx: DatabaseOrTransaction,
   environmentId: string,
@@ -1009,19 +971,6 @@ async function getActiveVerificationTaskId(
   );
 }
 
-/**
- * Find the active agent task working on the given environment, if any: either
- * a retry-launched verification task (`verifiesEnvironmentId`) or a
- * setup/definition task (workflow `setup_onboarding` with
- * `environmentDefinitionId`). Shared by the verification-retry guard and the
- * preview-setup CTA so neither launches a duplicate agent while one is
- * in flight.
- *
- * `isPreviewSetupTask` distinguishes preview setup/repair agents (definition
- * tasks that run inside the environment, i.e. payload `environmentId` matches)
- * from the initial environment-creation task, which is necessarily repo-only,
- * and from verification retries.
- */
 export async function getActiveEnvironmentAgentTask(
   dbOrTx: DatabaseOrTransaction,
   environmentId: string,
@@ -1062,12 +1011,6 @@ export async function getActiveEnvironmentAgentTask(
   return job ?? null;
 }
 
-/**
- * Test-only export of the active-verification-attempt guard so its
- * environment-marker matching (retry `verifiesEnvironmentId` and onboarding
- * `setup_onboarding` + `environmentDefinitionId`) can be verified against a
- * real database.
- */
 export async function getActiveVerificationTaskIdForTest(
   dbOrTx: DatabaseOrTransaction,
   environmentId: string,
@@ -1075,22 +1018,6 @@ export async function getActiveVerificationTaskIdForTest(
   return getActiveVerificationTaskId(dbOrTx, environmentId);
 }
 
-/**
- * Re-run environment verification: enqueue a standard task that runs inside the
- * target environment, verifies it, and records the result through the
- * `record_verification` MCP action. Resets the environment to the unverified
- * state and stores the new verification task id.
- *
- * The active-run check, task enqueue, and attempt registration are serialized
- * per environment by a `withEnvironmentVerificationRetryLock` advisory lock, so
- * two concurrent retries cannot both pass the check and enqueue duplicate
- * verification runs; the second waits for the first to commit and then sees the
- * active attempt and is rejected. The attempt is registered in `enqueueTask`'s
- * `afterCreateInTransaction` hook, so the environment's `verificationTaskId`
- * commits atomically with the run row and before the run is queued — avoiding a
- * race where the run's `record_verification` is rejected as a mismatched
- * attempt because the claim had not committed yet.
- */
 export async function retryEnvironmentVerificationCommand(
   auth: UserAuthSuccess,
   input: { environmentId: string },
@@ -1148,15 +1075,6 @@ export async function retryEnvironmentVerificationCommand(
         trigger: 'manual',
       },
       {
-        // Claim this verification attempt inside enqueue's own run-creation
-        // transaction, so the task id and the environment's verificationTaskId
-        // commit atomically with the run row and before the run is pushed onto
-        // the controller queue. `beforeEnqueue` (or writing through the outer
-        // advisory-lock transaction) is not sufficient here: the run row is
-        // committed by enqueue's transaction before the outer transaction
-        // commits, so the controller could start the run and call
-        // record_verification before the claim is visible, yielding a
-        // mismatched-attempt rejection.
         afterCreateInTransaction: async (enqueueTx, taskRun) => {
           await beginEnvironmentVerification(enqueueTx, {
             environmentId: environment.id,
@@ -1269,13 +1187,6 @@ export async function duplicateEnvironmentCommand(
   });
 }
 
-// --- Validation ---
-
-/**
- * Validates an environment configuration asynchronously against server-side
- * resources. Checks repository accessibility (hard error) and branch existence
- * for providers with a branch-listing implementation (soft warning).
- */
 export async function validateConfigCommand(
   auth: UserAuthSuccess,
   input: { config: EnvironmentConfig },
@@ -1330,12 +1241,9 @@ export async function validateConfigCommand(
         errors.push(
           `Repository '${repo.repository}' is not accessible. Ensure it is connected through its source-control provider.`,
         );
-        return; // skip branch check if repo itself is inaccessible
+        return;
       }
 
-      // Branch listing is currently implemented only for GitHub. Do not send
-      // repositories from other providers through the GitHub API: its
-      // provider-scoped lookup correctly returns no branches for those rows.
       if (
         repo.branch &&
         repositoryProviders.get(repo.repository) === 'github'

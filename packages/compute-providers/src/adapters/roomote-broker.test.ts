@@ -241,7 +241,6 @@ describe('RoomoteBrokerClient', () => {
       stdout: 'hello world',
       stderr: 'warn',
     });
-    // Aggregated delivery, one call per non-empty stream (Modal parity).
     expect(outputs).toEqual([
       { stream: 'stdout', data: 'hello world' },
       { stream: 'stderr', data: 'warn' },
@@ -383,7 +382,6 @@ describe('RoomoteBrokerClient', () => {
           return new Response(stream, { status: 200 });
         }
 
-        // Exec-status poll must use the late-arriving exec id.
         if (request.path.endsWith('/exec/exec-late')) {
           return jsonResponse({ status: 'exited', exitCode: 5 });
         }
@@ -401,14 +399,12 @@ describe('RoomoteBrokerClient', () => {
         },
       });
 
-      // No events inside the grace period: the command reports as running.
       await vi.advanceTimersByTimeAsync(1_100);
       await expect(resultPromise).resolves.toEqual({
         commandId: undefined,
         exitCode: null,
       });
 
-      // started lands only now, then the stream drops before exit.
       controller.enqueue(
         encoder.encode(
           `${JSON.stringify({ type: 'started', execId: 'exec-late' })}\n`,
@@ -629,9 +625,6 @@ describe('RoomoteBrokerClient', () => {
       vi.useRealTimers();
     }
 
-    // The broker has already torn the sandbox down by the time it reports
-    // success, so a stall before the caller records the id would strand the
-    // snapshot with no way to look it up again.
     expect(reported).toEqual(['im-1']);
   });
 

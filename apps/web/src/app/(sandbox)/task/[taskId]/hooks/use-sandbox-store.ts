@@ -52,8 +52,6 @@ import {
   type QueuedMessagesUpdateCause,
 } from './services/queued-message-state';
 
-/** Client-side task status with an absolute sleep deadline computed from the
- *  server's relative `sleepRemainingMs` at receipt time. */
 export type TaskStatus = Omit<TaskStatusEvent, 'sleepRemainingMs'> & {
   sleepExpiresAt: number | null;
 };
@@ -82,7 +80,6 @@ export interface LogfileInfo {
 }
 
 interface SandboxState {
-  // Connection (written by provider).
   client: SandboxClient | null;
   connected: boolean;
   hasConnectedOnce: boolean;
@@ -94,17 +91,13 @@ interface SandboxState {
   sandboxToken: string | undefined;
   taskStatus: TaskStatus | null;
 
-  // Read-only mode (for historical/archived sessions).
   readOnly: boolean;
 
-  // Current message protocol mode.
   protocol: SandboxMessageProtocol;
 
-  // Roomote runtime chat.
   messages: AcpUiMessage[];
   acpUsage: AcpContextUsage | null;
 
-  // Todos emitted from runtime plan updates.
   todos: AcpPlanTodo[];
   queuedMessages: QueuedMessage[];
   runtimeQueuedMessages: QueuedMessage[];
@@ -112,20 +105,15 @@ interface SandboxState {
   pendingUserInputRequests: PendingTaskUserInputRequest[];
   pendingEnvVarRequest: PendingTaskEnvVarRequest | null;
 
-  // Logfiles derived from environment config.
   logfiles: LogfileInfo[];
 
-  // Reasoning expansion preference (user intent based on last expand/collapse).
   reasoningExpanded: boolean | null;
 
-  // Current user info for local prompt UX and userId-based message resolution.
   currentUserInfo: AcpUserInfo | null;
 
-  // Actions (called by consumer hooks).
   setLogfiles: (files: LogfileInfo[]) => void;
   setReasoningExpanded: (expanded: boolean) => void;
 
-  // Internal (called by provider only).
   _setClient: (client: SandboxClient | null) => void;
   _setConnected: (connected: boolean) => void;
   _setHasConnectedOnce: (hasConnectedOnce: boolean) => void;
@@ -225,14 +213,6 @@ function getOptimisticUserTextDedupeKey(message: AcpUiMessage): string | null {
   return [message.sessionId ?? '', message.kind, text].join('\u0000');
 }
 
-/**
- * Identity keys that link a live in-memory message to its persisted
- * counterpart in a rebuilt transcript. Live messages carry ephemeral ids
- * (`opencode-server:N`), so reconciliation matches on the durable
- * identities both sides share: the logical event id, the user prompt's
- * clientMessageId, the tool call id, and the emitter timestamp of the
- * originating runtime event.
- */
 function getMergeCoverageBaseKeys(message: AcpUiMessage): string[] {
   const keys: string[] = [`id:${message.id}`];
 
@@ -257,8 +237,6 @@ function getMergeCoverageBaseKeys(message: AcpUiMessage): string[] {
   return keys;
 }
 
-/** Keys a rebuilt (persisted) message provides as coverage. A terminal tool
- *  result also covers its own tool call. */
 function getMergeCoverageProvidedKeys(message: AcpUiMessage): string[] {
   const keys = getMergeCoverageBaseKeys(message);
 
@@ -266,19 +244,12 @@ function getMergeCoverageProvidedKeys(message: AcpUiMessage): string[] {
     (message.kind === 'tool_call' || message.kind === 'tool_result') &&
     message.toolCallId
   ) {
-    // Any persisted row for a call (pending call or any result) covers the
-    // live pending tool_call; live results are matched by terminality in
-    // the carry-over filter instead.
     keys.push(`tool:tool_call:${message.toolCallId}`);
   }
 
   return keys;
 }
 
-/** Keys that mark a live message as covered when any of them is provided by
- *  the rebuild. Live terminal tool results are matched separately by
- *  terminality (see the carry-over filter), so only pending tool calls use
- *  the tool key here. */
 function getMergeCoverageRequiredKeys(message: AcpUiMessage): string[] {
   const keys = getMergeCoverageBaseKeys(message);
 
@@ -507,8 +478,6 @@ export function createSandboxStore(
   }
   acpService.setCurrentUserInfo(initialCurrentUser);
 
-  // Timer handle for debouncing queued-messages updates. Kept outside Zustand
-  // state so it doesn't trigger re-renders.
   let queuedMessagesTimer: ReturnType<typeof setTimeout> | null = null;
 
   const clearQueuedMessagesTimer = () => {
@@ -622,11 +591,6 @@ export function createSandboxStore(
 
         set({ taskStatus: status });
 
-        // A cancel or terminal session error aborts the in-flight turn and
-        // clears the worker-side pending question map, but no
-        // request_user_input lifecycle event reaches the client. Drop the
-        // stale requests here so the question panel does not stay
-        // answerable (and swallow free-text sends) after an abort.
         if (wireStatus?.taskStateEvent === 'taskAborted') {
           acpService.replacePendingRequestUserInputRequests([]);
           set((state) =>
@@ -854,18 +818,6 @@ export function createSandboxStore(
         const sorted = envelopes.slice().sort(compareHistoricalEnvelopeOrder);
 
         set((state) => {
-          // Rebuild the transcript from the persisted envelopes with the
-          // same builder the historical view uses, instead of patching the
-          // live in-memory list envelope-by-envelope through the live-event
-          // handler. Every refetch thereby converges the UI to the server's
-          // authoritative transcript, so any live-session drift (missed
-          // socket events, mis-applied replacements, ordering skew) heals on
-          // the next refetch rather than persisting until the sandbox
-          // sleeps.
-          // Preserve the trailing turn-completion decision: derive it from
-          // the current live status when we have one, otherwise keep what
-          // the transcript already shows (the initial hydration decided
-          // from the page-load task state).
           const lastAssistantMessage = state.messages.findLast(
             (message) => message.role === 'assistant',
           );
@@ -881,8 +833,6 @@ export function createSandboxStore(
             state.optimisticQueuedMessages,
           );
 
-          // Startup delivery can finish before the live subscription attaches.
-          // Persisted user prompts are authoritative acknowledgements too.
           for (const message of rebuilt.acpMessages) {
             if (message.role === 'user' && message.clientMessageId) {
               queuedMessageState =
@@ -919,20 +869,7 @@ export function createSandboxStore(
             }
           }
 
-          // Keep what the fetch does not cover yet: optimistic sends and
-          // live-only messages whose envelopes have not been persisted.
-          // Everything the rebuilt transcript covers — matched by id,
-          // logical event id, user clientMessageId, tool call id, or the
-          // emitter timestamp of the same event — is dropped in favor of
-          // the persisted version.
           const carriedOver = state.messages.filter((message) => {
-            // Live tool results are matched by terminality, not id: live
-            // updates mutate the loaded tool_call in place, so the live
-            // result can sit under the pending call's envelope id. A live
-            // terminal result is only covered by a persisted *terminal*
-            // result (an in-progress ToolCallUpdate also rebuilds as a
-            // partial tool_result); a live in-progress result is covered
-            // by any persisted row for the call.
             if (message.kind === 'tool_result' && message.toolCallId) {
               if (message.partial !== true) {
                 return !rebuiltTerminalToolCallIds.has(message.toolCallId);
@@ -950,10 +887,6 @@ export function createSandboxStore(
             );
           });
 
-          // A carried-over live terminal tool result supersedes the rebuilt
-          // pending tool_call / in-progress tool_result row for the same
-          // call, so the tool does not render twice (or appear
-          // still-running) until the terminal result envelope is persisted.
           const carriedTerminalToolCallIds = new Set(
             carriedOver
               .filter(
@@ -978,16 +911,10 @@ export function createSandboxStore(
                 )
               : rebuilt.acpMessages;
 
-          // Carried-over messages go first so an optimistic user prompt is
-          // indexed before its persisted counterpart and gets replaced by
-          // the text-dedupe pass; the final order is by timestamp anyway.
           const normalized = normalizeMergedAcpMessages([
             ...carriedOver,
             ...rebuiltMessages,
           ]);
-          // When the fetched history carries plan state, its todo list is
-          // authoritative — including an intentionally empty one. Only fall
-          // back to the live todos when history has no plan state at all.
           const todos = rebuilt.hasPlanHistory ? rebuilt.todos : state.todos;
 
           if (
@@ -998,9 +925,6 @@ export function createSandboxStore(
             state.optimisticQueuedMessages ===
               queuedMessageState.optimisticQueuedMessages
           ) {
-            // Nothing user-visible changed — keep the existing references
-            // (no re-render), but leave the service indexes pointing at the
-            // kept array's ids/positions, which are identical by check.
             acpService.rebindMessages(state.messages);
             return state;
           }

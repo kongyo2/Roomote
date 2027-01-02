@@ -49,8 +49,6 @@ const OWNED_NGROK_SERVICES = [
 ];
 const LEGACY_LOCAL_SERVICES = [
   'api',
-  // Retired when the Discord Gateway moved into BullMQ. Keep cleaning up an
-  // existing process from older branches so it cannot publish stale status.
   'roomote-discord-gateway',
   'discord-gateway',
   'web',
@@ -175,12 +173,6 @@ export class PM2Service {
     await this.validatePublicEdge(options);
   }
 
-  /**
-   * Docker workers call back into the API through the public URL (ngrok →
-   * Caddy edge), which can lag behind the local services after a (re)start.
-   * Poll the API health route through the edge so jobs launched right after
-   * startup don't race a proxy that isn't serving yet.
-   */
   private static async validatePublicEdge(
     options: ScriptOptions,
   ): Promise<void> {
@@ -298,7 +290,6 @@ export class PM2Service {
         continue;
       }
 
-      // Check if service is online.
       if (serviceStatus.pm2_env.status !== 'online') {
         results.hasErrors = true;
 
@@ -308,7 +299,6 @@ export class PM2Service {
         );
       }
 
-      // Check restart count (warning if > 3).
       const restartCount = serviceStatus.pm2_env.restart_time || 0;
 
       if (restartCount > 3) {
@@ -317,7 +307,6 @@ export class PM2Service {
         );
       }
 
-      // Check if service crashed recently.
       if (serviceStatus.pm2_env.status === 'online' && restartCount > 0) {
         const unstableLimit = serviceStatus.pm2_env.unstable_restarts || 0;
 

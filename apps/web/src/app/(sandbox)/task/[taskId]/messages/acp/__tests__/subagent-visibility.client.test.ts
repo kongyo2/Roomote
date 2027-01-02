@@ -1,8 +1,6 @@
 import type { AcpToolCallUiMessage, AcpUiMessage } from '../types';
 import { buildAcpRenderBlocks } from '../render-blocks';
 
-// A spawn row as it comes back from a transcript rebuild: persisted envelope
-// data only, no live-only `subagentActivity` payload.
 function rebuiltSpawnMessage(params: {
   id: string;
   status?: 'completed' | 'failed' | 'in_progress';

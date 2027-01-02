@@ -213,11 +213,6 @@ async function getVisibleMcpConnectionForToolCatalog(
   return { id: connection.id, mcpId: connection.mcpId };
 }
 
-/**
- * Resolve the bearer credential used to list an upstream integration's tool
- * catalog. Admin-configured upstream integrations store encrypted static
- * credentials; everything else resolves OAuth tokens.
- */
 async function resolveUpstreamCatalogAuth(
   connectionId: string,
   integrationUrl: string,
@@ -305,7 +300,6 @@ async function fetchUpstreamMcpTools(input: {
     });
   } catch (error) {
     if (isMcpAuthenticationError(error)) throw new Error(reconnectMessage);
-    // Upstream messages can contain credentials; do not expose them in the UI.
     throw new Error(
       `Failed to load tools from ${resolvedIntegration.name}. Please try again.`,
     );
@@ -340,9 +334,6 @@ async function fetchUpstreamMcpTools(input: {
   }));
 }
 
-/**
- * Get deployment-level MCP enablements
- */
 export async function getDeploymentMcpEnablementsCommand(
   _auth: UserAuthSuccess,
 ) {
@@ -365,7 +356,6 @@ export function getCuratedIntegrationsAvailabilityCommand() {
   };
 }
 
-/** Resolve catalog metadata and actor-scoped state without exposing credentials. */
 export async function getEffectiveMcpIntegrationsCommand(
   auth: UserAuthSuccess,
 ): Promise<EffectiveMcpIntegration[]> {
@@ -467,11 +457,6 @@ export async function getEffectiveMcpIntegrationsCommand(
   });
 }
 
-/**
- * Return public-safe OAuth setup status for integrations that require a
- * deployment-configured client. Credential names and values never leave the
- * server.
- */
 export async function getMcpOauthReadinessCommand(_auth: UserAuthSuccess) {
   const readiness = await Promise.all(
     MCP_INTEGRATIONS.map(async (integration) => ({
@@ -490,9 +475,6 @@ export async function getMcpOauthReadinessCommand(_auth: UserAuthSuccess) {
   );
 }
 
-/**
- * Admin: enable or disable a curated MCP for the deployment
- */
 export async function setDeploymentMcpEnabledCommand(
   auth: UserAuthSuccess,
   input: { mcpId: string; enabled: boolean },
@@ -512,11 +494,6 @@ export async function setDeploymentMcpEnabledCommand(
     throw new Error(`Unknown MCP integration: ${input.mcpId}`);
   }
 
-  // Voice's key can come from the environment (an operator's or a fleet-wide
-  // key) with no connection row at all. That key decides who pays for Voice;
-  // this switch still decides whether the deployment has it on. So enabling
-  // needs no stored connection, and disabling must not delete a stored key
-  // the deployment would fall back to if the environment key went away.
   const voiceConfiguredByEnvironment =
     input.mcpId === 'voice' &&
     Boolean(
@@ -587,7 +564,6 @@ export async function setDeploymentMcpEnabledCommand(
     })
     .returning();
 
-  // When disabling, clean up all user connections for this MCP
   if (
     !input.enabled &&
     !voiceConfiguredByEnvironment &&
@@ -607,10 +583,6 @@ export async function setDeploymentMcpEnabledCommand(
   return result!;
 }
 
-/**
- * Get MCP connections visible to the current user.
- * This includes user-scoped connections plus deployment-scoped connections.
- */
 export async function getUserMcpConnectionsCommand(auth: UserAuthSuccess) {
   const visibleMcpIntegrationIds = getMcpIntegrationIds();
 
@@ -822,13 +794,6 @@ export async function getElevenLabsConnectionCommand(auth: UserAuthSuccess) {
   };
 }
 
-/**
- * Where the deployment's voice key comes from. An `R_VOICE_OPENAI_API_KEY`
- * environment variable wins over the Settings-managed connection, so the
- * card shows as connected without anything to configure or disconnect. The
- * deployment's admins can still switch Voice off; `enabled` carries that
- * state so the card can offer the switch (no enablement row means on).
- */
 export async function getVoiceConnectionCommand(
   auth: UserAuthSuccess,
 ): Promise<{
@@ -2126,9 +2091,6 @@ export async function setDeploymentDisabledMcpIntegrationToolsCommand(
   return updatedEnablement;
 }
 
-/**
- * Create or restart the OAuth flow for a curated MCP connection.
- */
 export async function connectMcpCommand(
   auth: UserAuthSuccess,
   input: { mcpId: string; redirectTo?: string; role?: McpConnectionRole },
@@ -2176,7 +2138,6 @@ export async function connectMcpCommand(
     }
   }
 
-  // Upsert the connection row
   const [connection] = await db
     .insert(mcpConnections)
     .values({
@@ -2196,10 +2157,6 @@ export async function connectMcpCommand(
       set: {
         userId: isDeploymentScoped ? null : auth.userId,
         connectionRole,
-        // Keep Linear's last verified account identity through the pending
-        // authorization flow. The callback uses it to retain an omitted
-        // refresh token only when the newly authorized account matches.
-        // Other integrations still reset their client configuration.
         ...(integration.id === 'linear' ? {} : { authConfig: {} }),
         enabled: false,
         authStatus: 'pending',
@@ -2212,7 +2169,6 @@ export async function connectMcpCommand(
     throw new Error('Failed to create MCP connection');
   }
 
-  // Return relative path so the browser uses its current domain
   if (input.redirectTo) {
     return `/api/mcp-oauth/initiate/${connection.id}?redirectTo=${encodeURIComponent(input.redirectTo)}`;
   }
@@ -2220,9 +2176,6 @@ export async function connectMcpCommand(
   return `/api/mcp-oauth/initiate/${connection.id}`;
 }
 
-/**
- * Remove the visible curated MCP connection.
- */
 export async function disconnectMcpCommand(
   auth: UserAuthSuccess,
   input: { mcpId: string; role?: McpConnectionRole },

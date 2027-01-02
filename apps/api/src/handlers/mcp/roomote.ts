@@ -166,10 +166,6 @@ async function resolveRoomoteMcpAuth(
 }
 
 async function buildAboutMePayload(options: {
-  /**
-   * The acting human user, or null when the job runs as the deployment
-   * service principal.
-   */
   userId: string | null;
   operation: 'overview' | 'integrations';
 }) {
@@ -205,9 +201,6 @@ async function buildAboutMePayload(options: {
     }),
     db.query.mcpConnections.findMany({
       where: and(
-        // Deployment-service-principal jobs have no human actor; their
-        // legitimate connections are the deployment-scoped rows
-        // (userId IS NULL).
         options.userId === null
           ? isNull(mcpConnections.userId)
           : eq(mcpConnections.userId, options.userId),
@@ -595,9 +588,6 @@ function createRoomoteMcpRouter(options: {
         );
       }
       const auth = await resolveRoomoteMcpAuth(rawAuth, options);
-      // Null means the job runs as the deployment service principal; the
-      // context tools are informational and support that case. Member tools
-      // are only mounted on the public endpoint and retain the resolved user.
       const actingUserId = await resolveActingUserIdOrNull(auth);
       const toolAuth = {
         userId: actingUserId ?? undefined,

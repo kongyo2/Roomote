@@ -126,37 +126,19 @@ type FastAgentSurfaceReplyParams = {
   userId: string;
   senderDisplayName: string | null;
   question: string;
-  /** Surface context the model reads with this message, for example the
-   * Linear issue a session belongs to. */
   agentContext?: string;
   currentMessageId: string;
   replyToMessageId?: string;
   images?: string[];
   attachmentTexts?: string[];
-  /**
-   * Tasks the Session may steer on this turn beyond the ones it delegated,
-   * for example the task that already owns the pull request a comment is on.
-   */
   activeTasks?: FastAgentActiveTask[];
   externalInput?: FastAgentReactionExternalInput;
-  /** The message was entered on the web and is being relayed to a side surface. */
   webFollowUp?: boolean;
-  /** Per-turn provider route for an explicit cross-surface notification reply. */
   deliveryConversation?: FastAgentConversation;
-  /**
-   * Admission-time hooks for callers that must not block on the whole turn
-   * (suggestion launchers finalize their claim as soon as the turn is
-   * admitted). `onAccepted` fires once the follow-up is durably queued,
-   * steered into a running turn, or owns the turn lock, with a callback that
-   * aborts that admission; `onRejected` fires when the session refuses it.
-   */
   onAccepted?: (abort: () => Promise<void>) => void;
   onRejected?: () => void;
 };
 
-// Sessions follow the same rules as tasks: every authenticated user of the
-// deployment can read and reply to every conversation, so access reduces to
-// the conversation existing. Replies stay attributed to the sending user.
 export async function canUserAccessFastAgentSession(params: {
   sessionId: string;
   userId: string;
@@ -167,16 +149,8 @@ export async function canUserAccessFastAgentSession(params: {
   return conversation !== null;
 }
 
-/**
- * Build the platform delivery for a web-initiated reply to an existing Fast
- * session: the adapter posts the agent's replies back into the conversation's
- * home surface, and the first reply carries a quote of the web-typed message
- * (mirroring the task thread-reply quote treatment). Returns null only when
- * the surface's delivery credentials are unavailable.
- */
 export async function buildFastAgentSurfaceReplyDelivery(params: {
   sessionId: string;
-  /** The replying user; delegated tasks are attributed to them. */
   userId: string;
   senderDisplayName: string | null;
   question: string;
@@ -186,8 +160,6 @@ export async function buildFastAgentSurfaceReplyDelivery(params: {
   webFollowUp?: boolean;
   deliveryConversation?: FastAgentConversation;
 }): Promise<FastAgentSurfaceReplyDelivery | null> {
-  // A turn Roomote framed for the agent (the post-save continuation) is
-  // quoted on side surfaces exactly as the human sees it on the web.
   const visibleQuestion = stripLeadingIntegrationSavedBlock(params.question);
   const session = await fastAgentConversationRepository.findById({
     id: params.sessionId,
@@ -203,9 +175,6 @@ export async function buildFastAgentSurfaceReplyDelivery(params: {
     return null;
   }
   const conversation = params.deliveryConversation ?? session.conversation;
-  // Slack and Discord already quote ordinary surface turns. Preserve that
-  // shipped behavior while extending explicit web follow-ups to every comms
-  // surface without making native Teams, Telegram, or email replies noisy.
   const shouldQuoteReply =
     !params.externalInput &&
     (params.webFollowUp ||
@@ -228,9 +197,6 @@ export async function buildFastAgentSurfaceReplyDelivery(params: {
   });
 
   if (conversation.surface === 'web' || conversation.surface === 'automation') {
-    // No side channel to post into: the canonical transcript the service
-    // persists is the reply surface, and the shared conversation context
-    // carries the exchange into the automation's future runs.
     return withCanonical({
       conversation,
       adapter: {
@@ -264,8 +230,6 @@ export async function buildFastAgentSurfaceReplyDelivery(params: {
     }
 
     const slack = new SlackNotifier(installation.botAccessToken);
-    // Streaming a reply outside a DM needs the Slack user it is addressed
-    // to; a sender without a linked Slack account gets whole replies.
     const senderSubject = await findSlackConversationSubjectByUserId({
       userId: params.userId,
       slackTeamId: conversation.workspaceId,
@@ -731,12 +695,6 @@ export async function buildFastAgentSurfaceReplyDelivery(params: {
     if (!provider) {
       return null;
     }
-    // Deterministic per-post identity: a re-run of the same inbound turn
-    // (crash between the provider accepting the email and the turn being
-    // marked consumed) replays the same key sequence, so retries cannot
-    // duplicate outbound emails. The text digest keeps distinct replies
-    // from ever colliding — web-initiated turns have no unique inbound
-    // message id, and a reused key with a different body is a provider 409.
     let agentMailPostIndex = 0;
     return withCanonical({
       conversation,
@@ -745,11 +703,6 @@ export async function buildFastAgentSurfaceReplyDelivery(params: {
           userId: params.userId,
           conversation,
         }),
-        // The adapter resolves the durable reply anchor and recipient from
-        // the conversation row; threadId carries the internal conversation
-        // id. A sent email is immutable, so replaceReply keeps the original
-        // message instead of editing (email is one final reply per turn,
-        // never a streamed draft).
         postReply: async ({ message }) => {
           const quote = pendingReplyQuote.peek(buildMarkdownReplyQuote);
           const bodyText = quote ? `${quote}\n\n${message}` : message;
@@ -798,11 +751,6 @@ type FastAgentSurfaceHumanFollowUpAdmission = Awaited<
   ReturnType<typeof admitFastAgentHumanFollowUp>
 > | null;
 
-/**
- * The durable record of a surface turn. It carries the surface context and
- * steerable tasks too, so a turn that is queued behind a busy Session or
- * resumed after an interruption reads the same context the inline turn would.
- */
 function buildSurfaceHumanFollowUpEvent(
   params: FastAgentSurfaceReplyParams,
 ): FastAgentHumanFollowUpEvent {
@@ -842,11 +790,6 @@ async function admitFastAgentSurfaceHumanFollowUp(
   delivery: FastAgentSurfaceReplyDelivery,
   forceQueue = false,
 ): Promise<FastAgentSurfaceHumanFollowUpAdmission> {
-  // A reaction is admitted like a message so its row exists before the
-  // webhook is acknowledged: inline under this owner's claim when the
-  // conversation is idle, steered into the active turn otherwise. It is
-  // never force-queued, because the reaction's reply targets the reacted-to
-  // message and only the inline surface delivery knows how to do that.
   return admitFastAgentHumanFollowUp({
     parent: {
       sessionId: params.sessionId,
@@ -885,24 +828,12 @@ async function runFastAgentSurfaceReply(
   }
 }
 
-/**
- * How a lock-owned surface turn ended. `settled` means the same message had
- * already run to completion (or was retired) under its durable row, so the
- * turn was skipped; `parked` means it deferred itself for a durable inference
- * retry at `retryAt` and the parent-event queue will resume it.
- */
 export type FastAgentSurfaceReplyWithLockOutcome =
   | { outcome: 'delivered' }
   | { outcome: 'settled' }
   | { outcome: 'parked'; retryAt: Date }
   | { outcome: 'unroutable' };
 
-/**
- * Run one surface turn while the CALLER owns the Fast turn lock. Durable
- * queue drainers (AgentMail inbound turns) hold the lock across a whole
- * ordered drain, so the per-turn acquire in `runFastAgentSurfaceReply` would
- * deadlock; this awaited variant mirrors `deliverFastAgentParentEventWithLock`.
- */
 export async function continueFastAgentSurfaceReplyWithLock(
   params: FastAgentSurfaceReplyParams,
   turnLock: FastAgentTurnLockHandle,
@@ -911,8 +842,6 @@ export async function continueFastAgentSurfaceReplyWithLock(
   if (!delivery) {
     return { outcome: 'unroutable' };
   }
-  // AgentMail drains own one lock across multiple ordered turns and enter
-  // through this continuation instead of the independently-acquired wrapper.
   wakeFastAgentParentEventsOnTurnRelease(turnLock, params.sessionId);
 
   try {
@@ -921,8 +850,6 @@ export async function continueFastAgentSurfaceReplyWithLock(
       turnLock,
     );
   } finally {
-    // The caller's lock carries every turn of its drain; a settled turn must
-    // not stay bound to it.
     delete turnLock.durableRowId;
     delete turnLock.durableResume;
   }
@@ -939,11 +866,6 @@ async function runFastAgentSurfaceReplyWithLock(
 
   const apiBaseUrl = resolveApiBaseUrl() ?? undefined;
   {
-    // Durable admission: persisted under this owner's claim before the turn
-    // runs. A reaction rides the same row with its input recorded, so the
-    // queue resumes it as a reaction turn rather than a typed message. A
-    // message whose row already settled (the queue resumed and delivered an
-    // interrupted attempt, or its replay was revoked) is never run again.
     if (admission?.kind === 'turn' && admission.settled) {
       return { outcome: 'settled' };
     }
@@ -1031,8 +953,6 @@ async function runFastAgentSurfaceReplyWithLock(
       ...(admittedTurn
         ? { durableAdmission: { eventId: admittedTurn.id } }
         : {}),
-      // A redelivered message whose earlier inline attempt never settled
-      // resumes that attempt instead of repeating its recorded actions.
       ...(admittedTurn?.resumed ? { resumedAfterInterruption: true } : {}),
       senderDisplayName: params.senderDisplayName ?? undefined,
       ...(activeTasks ? { activeTasks } : {}),
@@ -1076,8 +996,6 @@ async function runFastAgentSurfaceReplyWithLock(
       .then(
         (): FastAgentSurfaceReplyWithLockOutcome => ({ outcome: 'delivered' }),
         (error: unknown): FastAgentSurfaceReplyWithLockOutcome => {
-          // Not a failure: the turn parked itself for a durable retry and the
-          // queue re-runs it at the scheduled time, so the reply is on its way.
           if (error instanceof FastAgentDurableRetryScheduledError) {
             console.info(
               `[Fast Agent] Surface reply turn parked for a durable retry: ${error.message}`,
@@ -1102,8 +1020,6 @@ export async function queueFastAgentSurfaceReply(
     delivery,
     true,
   );
-  // Queued messages and steered reactions are on record for the active or
-  // next turn; only an inline admission still needs this process to run it.
   if (admission && admission.kind !== 'turn') return true;
 
   void runFastAgentSurfaceReply({ ...params, delivery, admission }).catch(

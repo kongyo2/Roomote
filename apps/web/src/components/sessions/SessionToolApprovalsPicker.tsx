@@ -46,11 +46,6 @@ const COPY = {
   resume: 'Resume Auto',
 };
 
-/**
- * The composer's tool approvals chip: what happens, in this session, to the
- * tools nobody has made a choice about. It opens a short list of modes. The
- * mode is the session owner's choice and every session starts in Run.
- */
 export function ToolApprovalsPicker({
   mode,
   available = true,
@@ -61,9 +56,7 @@ export function ToolApprovalsPicker({
   onResume,
 }: {
   mode: ToolApprovalsMode;
-  /** Whether Auto can be chosen; leaving it always works. */
   available?: boolean;
-  /** Auto stopped because calls could not be checked. */
   paused?: boolean;
   disabled?: boolean;
   size?: 'compact' | 'base';
@@ -174,12 +167,10 @@ export function ToolApprovalsPicker({
   );
 }
 
-/** The tool approvals chip for one running session, shown to its owner. */
 export function SessionToolApprovalsPicker({
   sessionId,
   disabled,
 }: {
-  /** The unified session, which approvals are keyed on. */
   sessionId: string;
   disabled?: boolean;
 }) {

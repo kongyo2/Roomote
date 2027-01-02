@@ -230,11 +230,6 @@ export function PendingEnvVarRequestPanel({
           error,
         );
 
-        // The follow-up prompt (which would have persisted the durable
-        // fulfillment envelope) failed, so record that envelope directly.
-        // Without this, a reconnect or history refetch rebuilds the pending
-        // request from persisted envelopes and resurfaces it even though the
-        // values were already saved.
         try {
           await trpcClient.taskEnvVarRequests.markFulfilled.mutate({
             taskId,

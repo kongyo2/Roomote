@@ -140,9 +140,6 @@ async function getAdoSyncReviewDecision({
     return { shouldEnqueue: true };
   }
 
-  // PR association lives on task_pull_requests (inserted at enqueue for
-  // pr_review launches): head-SHA dedup is tasks JOIN task_pull_requests
-  // (+ task_runs for run status).
   const [currentHeadReviewRun] = await db
     .select({ id: taskRuns.id })
     .from(tasks)
@@ -223,8 +220,6 @@ function scheduleAdoPullRequestFactSync(
       authorLogin: getAdoIdentityName(pullRequest.createdBy) ?? null,
       state: status,
       createdAt: pullRequest.creationDate ?? null,
-      // Azure DevOps webhooks carry no last-updated timestamp; closedDate is
-      // the terminal-event time.
       updatedAt: pullRequest.closedDate ?? null,
       mergedAt: status === 'merged' ? (pullRequest.closedDate ?? null) : null,
     },
@@ -376,8 +371,6 @@ export async function handleAdoPullRequest(
   const result = await getAdoAutomationTargets({
     workflow: 'pr_review',
     payload: { ...payload, repositoryFullName: repoFullName },
-    // The PR web URL (or the account/collection base URL it is built from)
-    // carries the instance host, matching repositories.host.
     webhookHost: toHostFromUrl(
       getAdoPullRequestUrl({
         resourceContainers: payload.resourceContainers,
@@ -440,9 +433,6 @@ export async function handleAdoPullRequest(
   const prAuthorId = pullRequest.createdBy?.id?.trim() || prAuthorName;
 
   const enqueued = await pMap(targets, async (target) => {
-    // A PR opened by a session-delegated task pulls its review into that
-    // same session, so the review shows up as a task there instead of
-    // spawning an unrelated one.
     const reviewBranch = branchName;
     const originParent = reviewBranch
       ? await getPrOriginFastAgentParent({
@@ -451,9 +441,6 @@ export async function handleAdoPullRequest(
           branchName: reviewBranch,
           sourceControlProvider: 'ado',
           repositoryId: target.repo.id,
-          // Legacy repository rows may lack a host; fall back to the
-          // webhook's own host so a same-named repository on another
-          // instance can never supply this review's session.
           host: target.repo.host ?? toHostFromUrl(prUrl),
         }).catch(() => null)
       : null;
@@ -464,9 +451,6 @@ export async function handleAdoPullRequest(
           payload: {
             repo: repoFullName,
             sourceControlProvider: 'ado',
-            // Pin repository resolution to the webhook repository's host so
-            // same-name repositories on other hosts cannot be picked up.
-            // Legacy rows without a recorded host omit the field.
             ...(target.repo.host
               ? { sourceControlHost: target.repo.host }
               : {}),

@@ -31,7 +31,6 @@ export interface EnvironmentSnapshotMutationInput {
   snapshotStatus: EnvironmentSnapshotStatus | null;
   snapshotCreatedAt: Date | null;
   snapshotExpiresAt: Date | null;
-  /** Worker release that built the snapshot; omitted keeps the stored value. */
   workerVersion?: string | null;
   updatedAt?: Date;
 }
@@ -42,12 +41,6 @@ export interface ClaimPendingEnvironmentSnapshotInput {
   updatedAt?: Date;
   allowStalePendingBefore?: Date;
   requireMissingSnapshot?: boolean;
-  /**
-   * Claim only when the environment has no live snapshot row at all for this
-   * provider. Stricter than `requireMissingSnapshot`, which still claims over
-   * a live `failed` row: a caller that must not repeat another build's failed
-   * attempt uses this.
-   */
   requireNoSnapshotRow?: boolean;
 }
 
@@ -514,9 +507,6 @@ async function attachEnvironmentSnapshotLocked(
     return false;
   }
 
-  // legacy_sandbox_row attachments predate the environment_snapshots table
-  // (and the removed Vercel Sandbox provider); they are no longer
-  // re-attachable.
   if (params.attachmentSource?.source === 'legacy_sandbox_row') {
     return false;
   }

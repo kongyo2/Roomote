@@ -107,10 +107,6 @@ function useResolvedSlackReferences(
   );
 }
 
-/**
- * Resolves all Slack references in a transcript once so child messages share
- * one bounded lookup instead of issuing one request per message.
- */
 export function SlackMentionResolutionProvider({
   children,
   text,
@@ -151,8 +147,6 @@ export function useSlackMessageReferences(text: string): {
 } {
   const tokens = useMemo(() => parseSlackMessageTokens(text), [text]);
   const sharedReferences = useContext(SlackMessageReferencesContext);
-  // Keep this hook unconditional, but disable its observer under the
-  // transcript provider so child messages never issue independent lookups.
   const references = useResolvedSlackReferences(
     text,
     sharedReferences === null,

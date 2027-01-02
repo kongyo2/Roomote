@@ -14,23 +14,12 @@ export type ThreadReplyFooterImage = {
 };
 
 export type ThreadReplyFooterRecord = {
-  /** Provider message id of the latest footer-bearing reply in the thread. */
   messageId: string;
-  /**
-   * The reply text without the footer, used to rewrite the previous message
-   * when the footer is relocated to a newer reply.
-   */
   textWithoutFooter: string;
-  /**
-   * Images originally attached to the footer-bearing reply. Required when
-   * clearing the footer via text-only providers like Teams Bot Framework so
-   * re-edits do not drop attachment content.
-   */
   images?: ThreadReplyFooterImage[];
   buttons?: CommunicationMessageButton[][];
   refresh?: {
     footerText: string;
-    /** Discord thread channels differ from the pointer's parent channel. */
     channelId: string;
     serviceUrl?: string;
   };
@@ -111,8 +100,6 @@ export async function getThreadReplyFooterRecord(
     ) {
       const images = parseThreadReplyFooterImages(parsed.images);
 
-      // Malformed image payload: keep text/name only rather than rejecting the
-      // whole footer record, so footer relocation for text still works.
       return {
         messageId: parsed.messageId,
         textWithoutFooter: parsed.textWithoutFooter,
@@ -132,10 +119,6 @@ export async function getThreadReplyFooterRecord(
   }
 }
 
-/**
- * Returns false when the supplied lease no longer owns the lock, or when a
- * `keepTtl` write found no record to update (it expired since it was read).
- */
 export async function setThreadReplyFooterRecord(
   provider: CommunicationProvider,
   channelId: string,

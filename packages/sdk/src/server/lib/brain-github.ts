@@ -17,22 +17,9 @@ import {
   renderBrainFrontmatter,
 } from '@roomote/types';
 
-/**
- * GitHub issues as Brain memory: the discussion around bugs, features, and
- * decisions that the merged-PR facts mirror does not carry. Reads run with
- * the deployment's own GitHub App installation, so visibility matches what
- * Roomote can already see in the repositories an admin connected.
- *
- * Every GitHub failure is swallowed into a no-progress result: the Brain
- * collector engine treats '429'/'rate_limit' in a thrown message as
- * brain-side backpressure, so an upstream GitHub rate limit must never
- * escape from here and abort the whole collector pass.
- */
-
 const ISSUE_BODY_CHAR_CAP = 4000;
 const COMMENT_BODY_CHAR_CAP = 600;
 const MAX_COMMENTS_PER_ISSUE = 20;
-/** Bounds extra API calls: only this many issues per pass get their comments. */
 const MAX_COMMENT_FETCHES_PER_PASS = 30;
 const BACKFILL_PER_PAGE = 50;
 const GITHUB_REPLAY_OVERLAP_MS = 1000;
@@ -128,7 +115,6 @@ function parseIncrementalCursor(
   }
 }
 
-/** Fields visible without another API call that change the rendered page. */
 function issueRevision(issue: GithubIssue): string {
   return JSON.stringify([
     issue.updated_at,
@@ -149,10 +135,6 @@ function renderedIssueRevision(
   return JSON.stringify([issueRevision(issue), comments]);
 }
 
-/**
- * Active GitHub repositories whose installation is present and not
- * suspended, in a stable order so backfill cursors stay meaningful.
- */
 async function listEligibleRepositories(): Promise<EligibleRepository[]> {
   const rows = await db
     .select({
@@ -319,7 +301,6 @@ async function pagesForIssues(input: {
           issue.number,
         );
       } catch {
-        // A comment fetch failure must not drop the issue itself.
         comments = [];
       }
     }
@@ -340,10 +321,6 @@ async function pagesForIssues(input: {
   return pages;
 }
 
-/**
- * Incremental pass: issues updated since the watermark, oldest first, across
- * every eligible repository until the page budget is spent.
- */
 export async function collectBrainGithubIssues(input: {
   now: Date;
   limit: number;
@@ -366,10 +343,6 @@ export async function collectBrainGithubIssues(input: {
   const commentBudget = { remaining: MAX_COMMENT_FETCHES_PER_PASS };
   const repositoriesWithState = await Promise.all(
     repositoriesToScan.map(async (repository) => {
-      // Keyed off the SAME versioned id as the collector: these rows are
-      // the source's live streams, and drifting from the collector id (as a
-      // hardcoded v2 once did here) strands them under a name nothing else
-      // recognizes.
       const stateId = `${BRAIN_COLLECTOR_IDS.githubIssues}:${repository.fullName}`;
 
       return {
@@ -387,11 +360,6 @@ export async function collectBrainGithubIssues(input: {
       a.fullName.localeCompare(b.fullName),
   );
 
-  // A completed deep backfill stays honest only while it covers every
-  // eligible repository. Eligibility is re-derived every pass, so a
-  // repository the finished walk never read (connected after completion)
-  // re-arms the backfill; the preserved completed-set cursor makes the
-  // resumed walk read just that repository's history.
   const backfillState = await getBrainSyncState(
     db,
     BRAIN_COLLECTOR_IDS.githubIssues,
@@ -426,8 +394,6 @@ export async function collectBrainGithubIssues(input: {
     }
 
     try {
-      // New repositories start with a short recent window; the separate
-      // durable backfill walks their older history.
       const cursor = parseIncrementalCursor(
         repository.state?.backfillCursor ?? null,
       );
@@ -478,10 +444,6 @@ export async function collectBrainGithubIssues(input: {
             ? progressBoundary.getTime()
             : updatedAt.getTime();
 
-          // Do not advance beyond a keyset boundary until every previously
-          // seen issue there has had its comment revision checked. Otherwise
-          // the per-pass probe cap could strand an edited comment behind the
-          // next boundary.
           if (
             deferredBoundaryProbe &&
             updatedAtMs > progressBoundary.getTime()
@@ -545,8 +507,6 @@ export async function collectBrainGithubIssues(input: {
                     continue;
                   }
                 } catch {
-                  // Do not suppress or overwrite a page when its comment
-                  // revision cannot be checked. Holding the cursor retries it.
                   deferredBoundaryProbe = true;
                   continue;
                 }
@@ -612,9 +572,6 @@ export async function collectBrainGithubIssues(input: {
           break;
         }
 
-        // Any progress changes the keyset. Restart at page one so an item
-        // shifted backward by a concurrent update cannot fall behind the
-        // local offset. Exhaustion requires a complete scan with no progress.
         if (processed.length > 0) {
           apiPage = 1;
           continue;
@@ -628,11 +585,6 @@ export async function collectBrainGithubIssues(input: {
         apiPage += 1;
       }
 
-      // Keep the keyset cursor even after a scan catches up. A mutable offset
-      // can look exhausted after an unread issue shifted into an earlier page;
-      // replaying this boundary next tick makes that issue reachable. The
-      // scheduling watermark can still move forward so quiet repositories do
-      // not starve active ones.
       stateUpdates.push({
         collectorId: repository.stateId,
         watermark: caughtUp
@@ -690,16 +642,6 @@ function parseBackfillCursor(cursor: string | null): BackfillCursor {
   }
 }
 
-/**
- * One bounded deep-backfill step: a single page of one repository's full
- * issue history, newest first, so a long backlog surfaces its most useful
- * (recent) issues before its stale tail. An issue updated mid-walk shifts
- * toward page 1 and can be missed by the positional cursor, but the
- * incremental pass owns updates and re-reads it from the watermark.
- * Completed repository identities are retained while the collector stays
- * open, so a repository connected later is found and backfilled without
- * invalidating a positional cursor.
- */
 export async function backfillBrainGithubIssuesStep(input: {
   cursor: string | null;
 }): Promise<{
@@ -728,12 +670,6 @@ export async function backfillBrainGithubIssuesStep(input: {
     repositoriesToScan.find((candidate) => !completed.has(candidate.fullName));
 
   if (!repository) {
-    // Every eligible repository has been read: the deep backfill is
-    // genuinely complete, and reporting it records that honestly. Completion
-    // is not permanent: the incremental pass re-lists repositories every
-    // tick and re-arms the backfill when one this walk never read appears,
-    // and the engine preserves this cursor on completion so the resumed
-    // walk reads only the new repository.
     const nextCursor = JSON.stringify({
       completed: [...completed].sort(),
       repository: null,
@@ -782,7 +718,6 @@ export async function backfillBrainGithubIssuesStep(input: {
       commentBudget: { remaining: MAX_COMMENT_FETCHES_PER_PASS },
     });
 
-    // Short page means this repository's history is exhausted.
     const repositoryExhausted = rawIssues.length < BACKFILL_PER_PAGE;
     if (repositoryExhausted) {
       completed.add(repository.fullName);
@@ -810,7 +745,6 @@ export async function backfillBrainGithubIssuesStep(input: {
       }`,
     );
 
-    // No progress: hold this cursor and retry on the next tick.
     return { pages: [], nextCursor: input.cursor, done: false };
   }
 }

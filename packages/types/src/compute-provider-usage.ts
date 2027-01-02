@@ -55,7 +55,6 @@ export function resolveConfiguredComputeProviderResources(input: {
   configuredMemoryMiB?: number | null;
 }): ComputeProviderConfiguredResources {
   switch (input.provider) {
-    // Roomote Cloud sandboxes run on Modal, so they share its resource model.
     case 'modal':
     case 'roomote': {
       const configuredCpuCores =

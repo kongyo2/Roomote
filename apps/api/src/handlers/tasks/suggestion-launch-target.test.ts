@@ -13,9 +13,6 @@ describe.each(['slack', 'discord', 'teams', 'telegram'])(
         { launchTarget: 'env-1', targetEnvironmentId: 'env-1' },
         { kind: 'environment', environmentId: 'env-1' },
       ],
-      // The environment FK nulls `targetEnvironmentId` when the environment
-      // is deleted; the explicit target must still classify as that
-      // environment so the launcher reports it unavailable.
       [
         { launchTarget: 'env-1', targetEnvironmentId: null },
         { kind: 'environment', environmentId: 'env-1' },

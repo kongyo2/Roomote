@@ -1,5 +1,3 @@
-// The preview widget script that gets injected into sandbox HTML pages.
-// Runs in the browser - must be self-contained with no imports.
 export const PREVIEW_WIDGET = `
 (function() {
   if (document.documentElement.hasAttribute('data-roomote-injected')) return;

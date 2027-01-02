@@ -1,10 +1,3 @@
-/**
- * Cloud Agents package - Client-side exports.
- *
- * This module exports types and configurations that can be used
- * on both client and server side.
- */
-
 export * from './utils';
 export { STANDARD_TASK_MULTI_AGENT_GUIDANCE } from './standard-task-multi-agent-guidance';
 export { ROOMOTE_COMPACT_PROMPT } from './compact-prompt';

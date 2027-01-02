@@ -227,8 +227,6 @@ vi.mock('@/hooks/linear', () => ({
   }),
 }));
 
-// The approval controls are covered by the tool dialog tests; here they only
-// need to stay out of the hand-rolled `@/components/system` mock's way.
 vi.mock('./IntegrationToolApprovalControls', () => ({
   IntegrationToolApprovalList: <T extends { name: string }>({
     tools,
@@ -429,8 +427,6 @@ vi.mock('@/trpc/client', () => ({
   useTRPC: () => ({}),
 }));
 
-// Custom MCP servers are covered by their own suite; this one exercises the
-// catalog cards, so stub the hook that feeds custom cards into the grids.
 vi.mock('./CustomMcpServers', () => ({
   useCustomMcpServers: () => ({
     isEnabled: true,
@@ -1622,7 +1618,6 @@ describe('Integrations settings', () => {
       screen.getByRole('heading', { name: 'Manage tools for Sentry' }),
     ).toBeInTheDocument();
     expect(screen.getByText('get_sentry_resource')).toBeInTheDocument();
-    // Per-tool choices save immediately; there is no staged Save step.
     expect(
       screen.queryByRole('button', { name: 'Save changes' }),
     ).not.toBeInTheDocument();
@@ -2735,8 +2730,6 @@ describe('Integrations settings', () => {
     render(<ActualIntegrations />);
 
     expect(await screen.findByText('Voice')).toBeInTheDocument();
-    // The key is not the admin's to edit, and where it came from is not
-    // something the card needs to say.
     expect(
       screen.queryByText(/R_VOICE_OPENAI_API_KEY/),
     ).not.toBeInTheDocument();

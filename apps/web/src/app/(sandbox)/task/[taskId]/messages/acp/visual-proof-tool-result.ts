@@ -201,7 +201,6 @@ function resolveVisualProofDisplayMedia(
   const version = artifact?.version ?? parsedLocation.version;
   const contentType = artifact?.contentType ?? '';
 
-  // Prefer session-supplied thumbnails whenever present.
   if (artifact?.thumbnailUrl) {
     return {
       kind: 'image',
@@ -228,7 +227,6 @@ function resolveVisualProofDisplayMedia(
     }
   }
 
-  // Upload contract: rawUrl is only set for images.
   if (extraction.rawUrl) {
     return {
       kind: 'image',
@@ -252,12 +250,6 @@ function resolveVisualProofDisplayMedia(
 const URL_CANDIDATE_PATTERN = /https?:\/\/[^\s"'`<>]+/g;
 const TASK_ARTIFACT_VIEW_PATH_PATTERN = /^\/task\/[^/]+\/artifacts\/.+$/;
 
-/**
- * Pull task-artifact viewUrls (`/task/<id>/artifacts/<path>?v=N`) out of
- * free-form subagent result text. Signed rawUrls (`/api/artifacts/...`) are
- * deliberately skipped: their signatures expire, so they cannot back a
- * durable inline preview.
- */
 function extractArtifactViewUrlsFromText(text: string): string[] {
   const viewUrls: string[] = [];
 
@@ -302,14 +294,6 @@ function findSessionArtifactByLocation(
   );
 }
 
-/**
- * Proof-runner delegation path: the subagent uploads through
- * manage_artifacts inside its own session, so the transcript only carries
- * the spawn's terminal tool_result — a text blob with artifact viewUrls in
- * prose, not the structured upload JSON. Recover those viewUrls and resolve
- * them against the session artifact list, which supplies fresh signed
- * thumbnail/preview URLs.
- */
 function resolveSubagentVisualProofMedia(
   msg: AcpToolCallUiMessage | AcpToolResultUiMessage,
   artifacts: readonly TaskArtifact[] | null | undefined,
@@ -363,8 +347,6 @@ function resolveSubagentVisualProofMedia(
       artifacts,
     );
 
-    // Without renderable media there is nothing to preview inline; the
-    // subagent row's regular details already carry the artifact link.
     if (resolved && resolved.kind !== 'link') {
       seenArtifactIds.add(artifact.id);
       media.push(resolved);
@@ -383,8 +365,6 @@ export function resolveVisualProofMediaForToolMessage(
     artifacts,
   );
 
-  // Only mount preview chrome when something can actually render/open.
-  // `kind: 'link'` without a path produced blank non-clickable tool rows.
   if (direct && canRenderVisualProofPreview(direct)) {
     return [direct];
   }
@@ -392,7 +372,6 @@ export function resolveVisualProofMediaForToolMessage(
   return resolveSubagentVisualProofMedia(msg, artifacts);
 }
 
-/** True when the media object can produce non-empty chat preview chrome. */
 function canRenderVisualProofPreview(
   media: VisualProofDisplayMedia | null | undefined,
 ): boolean {

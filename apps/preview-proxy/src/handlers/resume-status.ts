@@ -7,9 +7,6 @@ import { db } from '../lib/db';
 import { logger, escapeForLog } from '../lib/logger';
 import { parseHostForConfig } from '../lib/url-parser';
 
-/**
- * Extract cookie value from request headers.
- */
 function getCookie(req: IncomingMessage, name: string): string | undefined {
   const cookies = req.headers.cookie;
   if (!cookies) return undefined;
@@ -22,17 +19,6 @@ function getCookie(req: IncomingMessage, name: string): string | undefined {
   return match ? match.slice(name.length + 1) : undefined;
 }
 
-/**
- * Handle a request to get the status of a resume task run.
- * Used by the resuming progress page to poll for completion.
- *
- * GET /api/resume-status/:resumeStatusId
- *
- * Requires a valid preview auth cookie and a resume run belonging to the task
- * encoded in the current preview host. Preview tokens are user-scoped but any
- * authenticated viewer of a task preview must be able to poll the one resume
- * run won by a concurrent request.
- */
 export async function handleResumeStatusRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -43,7 +29,6 @@ export async function handleResumeStatusRequest(
     res.end(JSON.stringify(data));
   };
 
-  // Validate auth cookie
   const authCookie = getCookie(req, config.PREVIEW_AUTH_COOKIE_NAME);
   if (!authCookie) {
     logger.debug(

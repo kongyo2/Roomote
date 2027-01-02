@@ -41,7 +41,6 @@ const SUBAGENT_FALLBACK_ROLES: readonly TaskModelRole[] = Object.values(
   MODEL_FALLBACK_AGENT_ROLES,
 );
 
-/** Prompts the worker sends itself to continue the request it is working on. */
 function isContinuationPromptSource(source: string | undefined): boolean {
   return (
     source === 'model-fallback-recovery' ||
@@ -58,16 +57,7 @@ interface CreateHarnessOptions {
   integrations: IntegrationMcpOptions;
   mcpTaskEnv: Record<string, string>;
   environmentMcpServers?: EnvironmentMcpServers;
-  /**
-   * Deployment-scoped custom stdio MCP servers, fetched once at task start.
-   * Merged after environment servers, so an environment entry with the same
-   * name wins.
-   */
   deploymentMcpServers?: EnvironmentMcpServers;
-  /**
-   * Operator-defined deployment env vars. Always eligible for ${...}
-   * substitution in custom MCP config, regardless of variable name.
-   */
   operatorEnvVars?: Record<string, string>;
   taskRun: DequeuedTaskRun['taskRun'];
   userAttentionNotificationsEnabled?: boolean;
@@ -92,11 +82,8 @@ interface CreateHarnessOptions {
 interface CreateHarnessResult {
   harness: Harness;
   getSubprocess: () => ResultPromise | null;
-  /** Unsubscribe from message/envelope event subscriptions. */
   unsubscribe: () => Promise<void>;
-  /** Deliver the turn's closing assistant message before idle settlement. */
   flushPendingCompletionEvents: () => Promise<void>;
-  /** Skip a fallback for the current request because it cannot be selected. */
   markFallbackTargetUnavailable: (role: TaskModelRole, modelId: string) => void;
 }
 
@@ -120,7 +107,6 @@ export async function createHarness({
   prepareQueuedPromptActorScope,
 }: CreateHarnessOptions): Promise<CreateHarnessResult> {
   const stampHarnessStarted = () => {
-    // Best-effort: do not derail task startup on telemetry failures.
     void sdk.taskRuns
       .stampMilestone({
         runId: taskRun.id,
@@ -134,8 +120,6 @@ export async function createHarness({
     logger,
   });
 
-  // Shared by every harness this task spawns. The chains are those of the
-  // latest spawn.
   const fallbackTracker = new ModelFallbackTracker();
   const fallbackChains = new Map<TaskModelRole, ModelFallbackEntry[]>();
   let turnCompleted = false;
@@ -152,7 +136,6 @@ export async function createHarness({
     const triedModels = next
       ? ''
       : formatTriedModelsText(fallbackTracker.tried(role, activeModelId));
-    // The provider reports every retry, so the same failure asks repeatedly.
     if (triedModels && fallbackTracker.markExhausted(role, activeModelId)) {
       logger.warn(
         `[createHarness] No fallback model is left for role=${role}. ${triedModels}`,
@@ -177,21 +160,14 @@ export async function createHarness({
           harnessType,
         )
       : undefined;
-    // Per-task reasoning effort stamped at launch (or set explicitly via the
-    // public API). Applied to the effective coding model, which per-role env
-    // levels do not cover when a launch-time model override is in play.
     const reasoningEffortOverride = isReasoningEffort(
       taskRun.payload?.reasoningEffort,
     )
       ? taskRun.payload.reasoningEffort
       : undefined;
-    // Read at every spawn (not just the first) so a config-update restart
-    // regenerates the OpenCode config from the task's current overrides.
     const modelRoleOverrideEnv = buildTaskModelRoleOverrideEnv(
       taskRun.payload?.modelRoleOverrides,
     );
-    // Rebuilt at every spawn so a restart picks up guards added to the
-    // runtime env after startup, such as on-demand checkout tool config.
     const harnessCommandEnv = buildHarnessCommandEnv(runtimeEnv);
     const spawnRuntimeEnv =
       Object.keys(modelRoleOverrideEnv).length > 0
@@ -203,8 +179,6 @@ export async function createHarness({
     for (const role of [fallbackRole, ...SUBAGENT_FALLBACK_ROLES]) {
       fallbackChains.set(role, readModelFallbackChain(spawnRuntimeEnv, role));
     }
-    // Subagent roles left at "Same as coding" have no role model env var; the
-    // generated OpenCode agents then run on the effective coding model.
     const effectiveCodingModel =
       modelOverride ??
       spawnRuntimeEnv[TASK_MODEL_ROLE_DESCRIPTORS.coding.modelEnvVar];
@@ -218,8 +192,6 @@ export async function createHarness({
               ? effectiveCodingModel
               : undefined);
           if (!activeModelId) return [];
-          // A role stays registered while its request used a fallback, so that
-          // the last failure can still be attributed to the whole list.
           const canFallBack =
             resolveNextModelFallback(
               fallbackChains.get(role) ?? [],
@@ -328,9 +300,6 @@ export async function createHarness({
     }
   });
   reconnectableHarness.on('runtimePersistedEnvelope', (envelope) => {
-    // A background delegation can fail after its turn and wake the agent
-    // without a prompt. Subagent failures therefore last until the next
-    // request: otherwise every re-delegation would start the list over.
     if (
       turnCompleted &&
       envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.UserPrompt &&

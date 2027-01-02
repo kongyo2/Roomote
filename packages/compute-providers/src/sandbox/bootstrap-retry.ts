@@ -1,12 +1,3 @@
-/**
- * Bootstrap (file upload + worker install) runs after an instance exists.
- * Its failures used to fail the run outright even when the instance was
- * fine and only the controller's connection to the provider dropped: a cut
- * exec stream, a reset socket, a proxy 502. Those say nothing about the next
- * instance, so the creators retry the whole create-and-bootstrap sequence a
- * bounded number of times for transport-shaped errors only. An install
- * script that exits non-zero is deterministic and is never retried.
- */
 export const MAX_BOOTSTRAP_ATTEMPTS = 3;
 export const BOOTSTRAP_RETRY_DELAY_MS = 2_000;
 

@@ -1,12 +1,5 @@
 import { INTEGRATION_SAVED_TAG } from '@roomote/types';
 
-/**
- * The human turn Roomote sends into a session after its owner saves an
- * API key through the Session form. The technical instruction rides in an
- * `<integration_saved>` block that the Session transcript hides; the text
- * after it is what the human sees. The text is fixed: it never carries the
- * label, the reference, or anything else from the saved credential.
- */
 export function buildIntegrationSavedContinuation(): string {
   const framing =
     "The human just saved an API key privately through this Session's integration form; it is now an integration for every Session they own. This block is hidden from them. Unless this Session's home surface is the web, post the usual brief acknowledgement with send_chat_reply before anything else, since every credential tool on other surfaces needs one. Then call list_integration_keys for the ready reference and continue the work the human originally asked for, using only the approved origin and methods: if their request named what to do with the service, do it now without asking again, using the _roomote_http_integrations integration_request tool with integrationId set to the ready reference with a session: prefix for one or a few direct calls (a coding task only for scripts or many calls). If a call could cost them money, run the smallest bounded version and say so. Report two things separately: that the key was saved, and whether the first real call worked. Coding tasks attached to this Session receive the same integration automatically. Ask for the request path only if the request never said what to do. Never ask the human to paste credentials into chat.";
@@ -38,19 +31,10 @@ export function buildNativeIntegrationOauthContinuation(
   return `<${INTEGRATION_SAVED_TAG}>\n${framing}\n</${INTEGRATION_SAVED_TAG}>\n${visible}`;
 }
 
-/**
- * The human turn Roomote sends into a session when the human opened a
- * custom remote MCP authorization link and the provider refused to register
- * this deployment as a client, so authorization never started. `reason` is
- * the provider's own bounded explanation, or undefined.
- */
 export function buildRemoteMcpSetupFailedContinuation(
   name: string,
   reason: string | undefined,
 ): string {
-  // Provider text rides inside the hidden envelope and later inside a Fast
-  // turn, so it must not be able to close either: markup delimiters never
-  // survive, whatever the caller passed.
   const safeReason = reason
     ?.replace(/[<>"'&]/g, '')
     .replace(/\s+/g, ' ')

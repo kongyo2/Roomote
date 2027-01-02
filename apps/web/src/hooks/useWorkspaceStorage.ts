@@ -14,10 +14,6 @@ const DEFAULT_WORKSPACE: WorkspaceSelection = {
   workspace: { type: 'auto' },
 };
 
-/**
- * Hook to persist workspace selection (repository/environment) in localStorage.
- * Returns the stored workspace selection and a setter function.
- */
 export function useWorkspaceStorage() {
   const [workspace, setStoredWorkspace] = useLocalStorage<WorkspaceSelection>(
     `${STORAGE_KEY_PREFIX}:deployment`,

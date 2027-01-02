@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/worker test src/services/__tests__/auth-proxy.test.ts
-
 import http from 'node:http';
 import { readFile, rm } from 'node:fs/promises';
 import net from 'node:net';
@@ -125,7 +123,6 @@ describe('extractPortNameFromHost', () => {
     });
 
     it('should return null for non-taskId identifiers', () => {
-      // 10-char identifiers that aren't 13-char taskIds should not match
       expect(
         extractPortNameFromHost('k5lx9czkmn-web.preview.roomote.run'),
       ).toBeNull();
@@ -208,7 +205,6 @@ describe('startMultiplexAuthProxy subdomain rewriting', () => {
       origin: undefined,
     };
 
-    // Start a target HTTP server that records incoming headers
     targetServer = http.createServer((req, res) => {
       lastTargetRequest = {
         host: req.headers.host,
@@ -322,7 +318,6 @@ describe('startMultiplexAuthProxy subdomain rewriting', () => {
       req.end();
     });
 
-    // Host should NOT contain a subdomain rewrite
     expect(lastTargetRequest.host).not.toContain('admin.localhost');
   });
 
@@ -333,7 +328,7 @@ describe('startMultiplexAuthProxy subdomain rewriting', () => {
       publicKey: Buffer.from('unused').toString('base64'),
       taskId: 'test-task',
       unauthenticatedPorts: new Set(['WEB']),
-      subdomains: { API: 'api' }, // subdomain configured for API, not WEB
+      subdomains: { API: 'api' },
     });
 
     proxyPort = (proxyServer.address() as { port: number }).port;
@@ -361,7 +356,6 @@ describe('startMultiplexAuthProxy subdomain rewriting', () => {
       req.end();
     });
 
-    // Host should NOT contain a subdomain rewrite since WEB has no subdomain
     expect(lastTargetRequest.host).not.toContain('api.localhost');
   });
 
@@ -409,7 +403,6 @@ describe('startMultiplexAuthProxy subdomain rewriting', () => {
   });
 
   it('should rewrite Host header for WebSocket upgrade', async () => {
-    // Set up a target WebSocket server
     let wsHost: string | undefined;
     targetServer.on('upgrade', (req, socket) => {
       wsHost = req.headers.host;
@@ -458,7 +451,6 @@ describe('startMultiplexAuthProxy subdomain rewriting', () => {
   });
 
   it('should rewrite Location headers in redirect responses', async () => {
-    // Replace target server with one that issues a redirect using the rewritten host
     targetServer.close();
     targetServer = http.createServer((req, res) => {
       const host = req.headers.host;
@@ -1656,7 +1648,6 @@ describe('loopback address probing', () => {
     });
 
     it('should return false for a non-listening port', async () => {
-      // Use an ephemeral port that's very unlikely to be in use
       expect(await testConnection('127.0.0.1', 19999)).toBe(false);
     });
 
@@ -1670,7 +1661,6 @@ describe('loopback address probing', () => {
       const port = (server.address() as net.AddressInfo).port;
 
       try {
-        // testConnection strips brackets for net.connect
         expect(await testConnection('[::1]', port)).toBe(true);
       } finally {
         server.close();
@@ -1723,7 +1713,6 @@ describe('loopback address probing', () => {
         expect(loopbackCache.has(port)).toBe(true);
         expect(loopbackCache.get(port)).toBe('127.0.0.1');
 
-        // Second call should use cache (even if server stops)
         server.close();
         const addr = await resolveLoopback(port);
         expect(addr).toBe('127.0.0.1');
@@ -1735,7 +1724,6 @@ describe('loopback address probing', () => {
     it('should default to 127.0.0.1 when nothing responds', async () => {
       const addr = await resolveLoopback(19998);
       expect(addr).toBe('127.0.0.1');
-      // Should NOT cache the default
       expect(loopbackCache.has(19998)).toBe(false);
     });
   });
@@ -1779,7 +1767,6 @@ describe('loopback address probing', () => {
         return;
       }
 
-      // Start target on IPv6 only (simulating storybook --host localhost on Linux)
       targetServer = http.createServer((_req, res) => {
         res.writeHead(200, { 'Content-Type': 'text/plain' });
         res.end('hello from ipv6');

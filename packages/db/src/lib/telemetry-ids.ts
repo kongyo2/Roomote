@@ -8,26 +8,12 @@ import { eq, isNull, and } from 'drizzle-orm';
 
 const DEFAULT_DEPLOYMENT_ID = 'default';
 
-/**
- * Length of the anonymous analytics identifiers. 12 characters of the
- * default nanoid alphabet (64 symbols) is ~71 bits of randomness, which keeps
- * collision odds negligible while staying short.
- */
 const ANALYTICS_ID_LENGTH = 12;
 
 export function generateAnalyticsId(): string {
   return nanoid(ANALYTICS_ID_LENGTH);
 }
 
-/**
- * Returns the configured instance analytics id or lazily generates and
- * persists one on first use. Without R_INSTANCE_ID, the id lives on the
- * deployment_settings singleton row, is never derived from customer data, and
- * has no user-facing write path.
- *
- * Concurrency-safe: the UPDATE only fills a NULL column, so racing callers
- * converge on whichever id was committed first.
- */
 export async function getInstanceAnalyticsId(): Promise<string> {
   if (Env.R_INSTANCE_ID) {
     return Env.R_INSTANCE_ID;
@@ -77,13 +63,6 @@ export async function getInstanceAnalyticsId(): Promise<string> {
   return settled.instanceAnalyticsId;
 }
 
-/**
- * Returns the anonymous analytics id for a user, lazily generating and
- * persisting it on first use. Returns null when the user does not exist.
- *
- * Concurrency-safe like getInstanceAnalyticsId: the UPDATE only fills a NULL
- * column, so racing callers converge on the committed id.
- */
 export async function getUserAnalyticsId(
   userId: string,
 ): Promise<string | null> {
@@ -115,11 +94,6 @@ export async function getUserAnalyticsId(
   return settled?.analyticsId ?? null;
 }
 
-/**
- * Persists the latest version published on GitHub Releases, or clears it when
- * the repository has no release. Read by the in-app "update available" notice
- * for self-host admins.
- */
 export async function recordLatestKnownVersion(
   latestVersion: string | null,
   checkedAt: Date = new Date(),

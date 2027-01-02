@@ -20,7 +20,6 @@ export interface SessionBrokerContext {
   fastConversationId: string;
 }
 
-/** Internal server-to-API authority, never an upstream key or model tool argument. */
 export async function createSessionBrokerToken(input: {
   userId: string;
   fastConversationId: string;

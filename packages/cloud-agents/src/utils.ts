@@ -4,10 +4,6 @@ import {
   PRODUCT_NAME,
 } from '@roomote/types';
 
-/**
- * Generates a human-readable title from a task run.
- */
-
 const UNTITLED_TASK = 'Untitled task';
 const LEADING_SLACK_MENTION_TRAILER_PATTERN = String.raw`[\s,:;.!?-]*`;
 const LEADING_RAW_SLACK_MENTION_PATTERN = new RegExp(
@@ -65,8 +61,6 @@ export function findLatestSlackBotReply<
       return latest;
     }
 
-    // Real Slack bot messages carry the bot's `U…` user ID in `user` and a
-    // separate `B…` ID in `bot_id`, so accept either as the bot identity.
     if (
       botUserId &&
       message.bot_id !== botUserId &&
@@ -369,12 +363,6 @@ const DETERMINISTIC_TITLE_TASK_TYPES: ReadonlySet<TaskPayloadKind> = new Set([
   TaskPayloadKind.GithubPrConflictResolve,
 ]);
 
-/**
- * Task types whose `generateTaskRunTitle` result is a stable payload-derived
- * string such as `Review PR #<n>: <prTitle>`. These titles carry structured
- * provenance the UI relies on, so LLM title refresh must never replace them
- * with a summary of the structured startup prompt.
- */
 export function hasDeterministicTaskRunTitle(type: TaskPayloadKind): boolean {
   return DETERMINISTIC_TITLE_TASK_TYPES.has(type);
 }

@@ -11,10 +11,6 @@ import { deploymentSettings } from '../schema';
 const DEFAULT_DEPLOYMENT_ID = 'default';
 const JUDGMENT_MODEL_METADATA_KEY = 'judgment_model';
 
-/**
- * The judgment model an admin chose in Settings > Models, or null when none
- * was chosen (a TypeSafe key alone then selects Jev via TypeSafe).
- */
 export async function getDeploymentJudgmentModelSelection(
   options: { executor?: DatabaseOrTransaction } = {},
 ): Promise<JudgmentModelSelection | null> {
@@ -40,8 +36,6 @@ export async function setDeploymentJudgmentModelSelection(
   const now = new Date();
   const patch = { [JUDGMENT_MODEL_METADATA_KEY]: selection };
 
-  // Upsert: the default deployment row is not guaranteed to exist yet, and a
-  // plain update would silently drop the admin's choice.
   await executor
     .insert(deploymentSettings)
     .values({ id: DEFAULT_DEPLOYMENT_ID, metadata: patch, updatedAt: now })

@@ -6,7 +6,6 @@ import type {
 
 import { ComputeProviderSection } from './ComputeProviderSection';
 
-// Requires a TRPCProvider; its behavior is not under test here.
 vi.mock('./DockerEnvironmentValidation', () => ({
   DockerEnvironmentValidation: () => null,
 }));

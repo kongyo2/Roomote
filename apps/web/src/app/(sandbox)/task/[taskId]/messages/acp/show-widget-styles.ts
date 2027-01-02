@@ -1,8 +1,3 @@
-/**
- * Versioned presentation vocabulary for sandboxed Roomote widgets. These
- * styles are serialized into srcDoc because the iframe cannot inherit CSS from
- * the task view. Keep public selectors and --rw-* variables backward compatible.
- */
 export const SHOW_WIDGET_DEFAULT_CSS = `
 :root {
   --rw-background: #f8f3ea;

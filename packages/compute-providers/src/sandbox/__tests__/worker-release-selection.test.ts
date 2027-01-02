@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/compute-providers test src/sandbox/__tests__/worker-release-selection.test.ts
-
 import {
   extractWorkerReleaseTagFromArchivePath,
   extractWorkerReleaseVersionFromArchivePath,

@@ -16,7 +16,6 @@ describe('handleDownload', () => {
 
     const fetchMock = vi
       .fn()
-      // Step 1: fetch metadata
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -29,7 +28,6 @@ describe('handleDownload', () => {
           uploaded: true,
         }),
       })
-      // Step 2: get download URL
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
@@ -39,7 +37,6 @@ describe('handleDownload', () => {
           size: content.length,
         }),
       })
-      // Step 3: download from S3
       .mockResolvedValueOnce({
         ok: true,
         arrayBuffer: async () => new TextEncoder().encode(content).buffer,
@@ -56,11 +53,9 @@ describe('handleDownload', () => {
     expect(parsed.filePath).toContain('roomote-artifact-');
     expect(parsed.filePath).toContain('test.md');
 
-    // Verify file was actually written
     const downloaded = await readFile(parsed.filePath, 'utf-8');
     expect(downloaded).toBe(content);
 
-    // Cleanup
     const dir = parsed.filePath.replace(/\/[^/]+$/, '');
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   });

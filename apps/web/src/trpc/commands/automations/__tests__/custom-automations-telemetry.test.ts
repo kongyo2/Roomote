@@ -285,7 +285,6 @@ describe('custom automation activation telemetry', () => {
     mocks.updateCustomAutomation.mockResolvedValue(
       customAutomation(emailTarget),
     );
-    // The identity is stale, e.g. AgentMail was disabled since.
     mocks.canStartAgentMailConversationWithUser.mockResolvedValue(false);
 
     const base = {

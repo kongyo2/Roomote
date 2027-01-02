@@ -60,7 +60,6 @@ describe('Session running-task resolution with persisted runs', () => {
       taskId: first.id,
       status: RunStatus.Running,
     });
-    // A newer waiting run supersedes the old running one even though task.state is active.
     const latest = await runFactory.create({
       taskId: first.id,
       status: RunStatus.Idle,

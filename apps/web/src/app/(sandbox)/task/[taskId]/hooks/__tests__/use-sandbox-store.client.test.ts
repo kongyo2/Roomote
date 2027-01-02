@@ -281,9 +281,6 @@ describe('createSandboxStore', () => {
       }),
     ]);
 
-    // The refreshed history is authoritative: the surviving message is the
-    // persisted envelope (its id is the durable anchor used by reloads and
-    // the historical view), not the ephemeral live twin.
     expect(store.getState().messages).toMatchObject([
       {
         id: 'persisted:slack-follow-up',
@@ -1176,7 +1173,6 @@ describe('createSandboxStore', () => {
       },
     ];
 
-    // The pending request arrives in the persisted history...
     store.getState()._mergeAcpHistory([
       acpEnvelope({
         id: 'persisted:secret-request',
@@ -1198,9 +1194,6 @@ describe('createSandboxStore', () => {
       }),
     ]);
 
-    // ...and the live response lands after the refetch. The refetch must
-    // not have discarded the pending-request lookup, or the secret answer
-    // renders raw.
     emitAcp(
       store,
       acpRequestUserInputResponse({
@@ -1239,7 +1232,6 @@ describe('createSandboxStore', () => {
     );
     expect(store.getState().todos).toHaveLength(2);
 
-    // Server history's latest plan state is an intentionally empty list.
     store.getState()._mergeAcpHistory([
       acpEnvelope({
         id: 'persisted-plan-clear',
@@ -1280,8 +1272,6 @@ describe('createSandboxStore', () => {
     );
     expect(store.getState().pendingUserInputRequests).toHaveLength(1);
 
-    // Cancel/session-error clears the worker-side map and emits a
-    // taskAborted status; the client must drop the stale question too.
     store.getState()._setTaskStatus({
       phase: 'waiting_for_prompt',
       taskStateEvent: 'taskAborted',
@@ -1364,8 +1354,6 @@ describe('createSandboxStore', () => {
       },
     ];
 
-    // Plan state arriving through a ToolCallUpdate todowrite envelope (not a
-    // Plan or ToolResult envelope) must still count as plan history.
     store.getState()._mergeAcpHistory([
       acpEnvelope({
         id: 'persisted-todowrite-update',
@@ -1421,7 +1409,6 @@ describe('createSandboxStore', () => {
 
     store.getState()._loadAcpHistory([pendingCallEnvelope]);
 
-    // The terminal result arrives over the live socket...
     emitAcp(
       store,
       acpToolCallUpdate({
@@ -1435,7 +1422,6 @@ describe('createSandboxStore', () => {
       }),
     );
 
-    // ...and the next refetch still only has the pending call persisted.
     store.getState()._mergeAcpHistory([pendingCallEnvelope]);
 
     const toolMessages = store
@@ -1510,7 +1496,6 @@ describe('createSandboxStore', () => {
       }),
     );
 
-    // Refetch still only has the call + in-progress update persisted.
     store
       .getState()
       ._mergeAcpHistory([pendingCallEnvelope, inProgressUpdateEnvelope]);
@@ -2776,9 +2761,6 @@ describe('createSandboxStore', () => {
   it('dedupes a finalized live assistant chunk when refreshed history includes the persisted final assistant message', () => {
     const store = createAcpStore();
 
-    // The runtime emitter stamps chunks with a chunk-typed logical id; the
-    // persisted final message carries the consolidated event type. Both must
-    // canonicalize to the same logical identity.
     emitAcp(
       store,
       acpAssistantChunk('Fri Jun 26 16:48:50 UTC 2026', {

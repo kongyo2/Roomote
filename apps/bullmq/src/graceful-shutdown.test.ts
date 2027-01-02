@@ -52,7 +52,6 @@ describe('gracefullyShutdownBullMq', () => {
     );
     const abortTurns = vi.fn(async () => {
       order.push('abort');
-      // The aborted turns reject their jobs, which lets the worker close.
       finishWorkerClose?.();
       return 1;
     });

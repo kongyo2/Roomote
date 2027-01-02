@@ -147,8 +147,6 @@ describe('MockAgentMailServer', () => {
     expect(second.body.webhook_id).toBe(first.body.webhook_id);
     expect(second.body.secret).toBe(first.body.secret);
 
-    // Real update semantics: add/remove inbox lists, a non-empty event_types
-    // list replaces the subscription, and the URL is immutable.
     const patched = await api(
       baseUrl,
       'PATCH',
@@ -175,7 +173,6 @@ describe('MockAgentMailServer', () => {
       { remove_inbox_ids: ['other@agentmail.to'], event_types: [] },
     );
     expect(rescoped.body.inbox_ids).toEqual([INBOX_ID]);
-    // An empty list leaves event types unchanged, never clears them.
     expect(rescoped.body.event_types).toEqual([
       'message.received',
       'message.bounced',
@@ -207,7 +204,6 @@ describe('MockAgentMailServer', () => {
     });
     expect(again.body.pod_id).toBe(podId);
 
-    // Unknown pods 404 before any resource work, like the real API.
     expect(
       (await api(baseUrl, 'GET', '/v0/pods/pod_missing/inboxes')).status,
     ).toBe(404);
@@ -220,8 +216,6 @@ describe('MockAgentMailServer', () => {
     expect(created.body.pod_id).toBe(podId);
     const podInboxId = String(created.body.inbox_id);
 
-    // The pod listing only shows the pod's inbox; the organization listing
-    // shows everything, carrying pod_id on pod inboxes.
     const podInboxes = await api(baseUrl, 'GET', `/v0/pods/${podId}/inboxes`);
     expect(
       (podInboxes.body.inboxes as Array<{ inbox_id: string }>).map(
@@ -242,8 +236,6 @@ describe('MockAgentMailServer', () => {
       ).body.display_name,
     ).toBe('Roomote');
 
-    // Pod webhooks are scoped to the pod by the path and invisible to other
-    // pods; the organization listing still sees them.
     const webhook = await api(baseUrl, 'POST', `/v0/pods/${podId}/webhooks`, {
       url: 'https://roomote.example.test/api/webhooks/agentmail',
       client_id: 'roomote-webhook-acme',
@@ -296,7 +288,6 @@ describe('MockAgentMailServer', () => {
         url: 'https://roomote.example.test/api/webhooks/agentmail',
         client_id: 'roomote-webhook',
         event_types: ['message.received'],
-        // Ignored: the path pins the scope.
         inbox_ids: ['other@agentmail.to'],
       },
     );
@@ -332,7 +323,6 @@ describe('MockAgentMailServer', () => {
         event_types: ['message.received', 'message.bounced'],
       },
     );
-    // Only event types move on an inbox-scoped webhook.
     expect(patched.body.inbox_ids).toEqual([INBOX_ID]);
     expect(patched.body.event_types).toEqual([
       'message.received',
@@ -416,8 +406,6 @@ describe('MockAgentMailServer', () => {
     const timestamp = String(delivery.headers['svix-timestamp']);
     const signature = String(delivery.headers['svix-signature']);
 
-    // Verify the way the `svix` package does: HMAC-SHA256 over
-    // `${id}.${timestamp}.${body}` keyed with the base64-decoded secret.
     const expected = createHmac(
       'sha256',
       Buffer.from(secret.slice('whsec_'.length), 'base64'),
@@ -496,7 +484,6 @@ describe('MockAgentMailServer', () => {
       unknown
     >;
     expect(bouncePayload.event_type).toBe('message.bounced');
-    // Bounce recipients are objects; complaint recipients are bare strings.
     expect(bouncePayload.bounce).toMatchObject({
       inbox_id: INBOX_ID,
       type: 'Permanent',
@@ -552,7 +539,6 @@ describe('MockAgentMailServer', () => {
     expect(received[1]!.body).toBe(received[0]!.body);
     expect(received[2]!.body).toBe(received[0]!.body);
 
-    // No second inbound message was stored for the duplicate delivery.
     const inbound = (server.getState().messages ?? []).filter(
       (m) => m.direction === 'inbound',
     );
@@ -586,7 +572,6 @@ describe('MockAgentMailServer', () => {
     expect(payload.message.html).toBeUndefined();
     expect(payload.message.subject).toBe('Huge attachment recap');
 
-    // Re-fetching the message by id still returns the full content.
     const fetched = await api(
       baseUrl,
       'GET',
@@ -802,7 +787,6 @@ describe('MockAgentMailServer', () => {
     expect(state.messages).toHaveLength(1);
     expect(state.events).toHaveLength(1);
 
-    // POST /mock/state resets the harness in place.
     const resetResponse = await fetch(`${baseUrl}/mock/state`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

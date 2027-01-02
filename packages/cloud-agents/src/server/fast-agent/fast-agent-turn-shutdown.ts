@@ -5,19 +5,8 @@ import {
   waitForActiveFastAgentTurnsToSettle,
 } from './fast-agent-turn-lock';
 
-/**
- * Most Fast turns finish within seconds, so letting them settle turns a
- * deploy-time interruption into a completed answer. The default leaves room
- * for the straggler abort, the durable hand-back, and a Sentry flush inside
- * a typical 30s SIGTERM-to-SIGKILL grace window.
- */
 export const DEFAULT_FAST_AGENT_SHUTDOWN_DRAIN_MS = 20_000;
 
-/**
- * Resolve the shutdown drain window from the first of `keys` that is set. A
- * non-numeric or negative value falls back to the default; 0 is the
- * abort-immediately kill switch.
- */
 export function resolveFastAgentShutdownDrainMs(
   keys: readonly string[],
   env: NodeJS.ProcessEnv = process.env,
@@ -39,25 +28,11 @@ export type FastAgentShutdownDrainDeps = {
   abortTurns?: typeof abortActiveFastAgentTurns;
 };
 
-/**
- * The shutdown sequence for every process that executes Fast turns: the API
- * runs the turns it admits, and the bullmq service runs the turns the queue
- * resumes. Admissions close first, in-flight turns get the window to finish
- * on their own, and only the stragglers are aborted, so each one hands its
- * durable row back to the queue instead of dying with the claim and the
- * conversation lock held. Returns how many turns were aborted.
- */
 export async function drainAndAbortFastAgentTurns(
   params: {
     reason: FastAgentProcessShutdownError;
     drainMs: number;
-    /** Process name for the straggler log line. */
     service: string;
-    /**
-     * Runs once admissions are closed, alongside the drain: stop accepting
-     * connections or fetching queue jobs so nothing new arrives while the
-     * turns already here finish.
-     */
     onDrainStarted?: () => void;
     logWarn?: (message: string) => void;
   },

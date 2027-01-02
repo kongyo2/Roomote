@@ -163,8 +163,6 @@ const adoWorkItemResourceSchema = z
     id: z.union([z.string(), z.number()]).optional(),
     rev: z.union([z.string(), z.number()]).optional(),
     fields: adoWorkItemFieldsSchema.optional(),
-    // Some Azure DevOps deployments deliver comment events in the
-    // work-item-update shape with per-field old/new values.
     revision: z
       .object({
         fields: z.record(z.string(), adoWorkItemRevisionFieldSchema).optional(),

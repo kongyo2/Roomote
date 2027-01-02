@@ -8,7 +8,6 @@ export default function LoadingSession() {
     <WorkspaceSurface
       role="status"
       aria-label="Loading session"
-      // Holds the width of the action rail, which mobile keeps closed.
       sideActions={<div className="hidden w-11 shrink-0 md:block" />}
     >
       <WorkspaceHeader

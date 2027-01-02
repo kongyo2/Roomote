@@ -51,7 +51,6 @@ export function resolveTaskToolReference(
   }
 
   const currentTaskId = nonemptyString(context?.currentTaskId);
-  // Parent reports describe their source, not a child or the destination Session.
   if (toolName === 'report_to_parent_session') return { taskId: currentTaskId };
 
   const isDirect = DIRECT_TASK_TOOLS.has(toolName);
@@ -74,8 +73,6 @@ export function resolveTaskToolReference(
   if (msg.kind === 'tool_result') {
     try {
       let result = asRecord(JSON.parse(msg.data.output));
-      // Only structural result envelopes and typed task targets carry identity.
-      // Never infer a task from Session IDs, prose, or a list of child tasks.
       for (let depth = 0; result && depth < 4; depth += 1) {
         const target = asRecord(result.target);
         const taskId =

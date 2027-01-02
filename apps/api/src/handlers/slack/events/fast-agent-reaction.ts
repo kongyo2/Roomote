@@ -96,10 +96,6 @@ async function processFastAgentReaction(params: {
   };
   const question = buildFastAgentReactionExternalInputQuestion(reactionInput);
   const currentMessageId = `slack-reaction:${event.event_ts}`;
-  // Durable admission: the reaction turn is persisted under this process's
-  // claim before it runs, so an interruption hands it to the queue, which
-  // resumes it with the same reaction input instead of asking the user to
-  // react again.
   const durableTurn = await persistFastAgentInlineHumanTurn({
     parent: { sessionId: session.id, conversation },
     event: {
@@ -403,7 +399,6 @@ export async function maybeRouteFastAgentReaction(params: {
       }),
     onError: (error) => {
       if (error instanceof FastAgentDurableRetryScheduledError) {
-        // Not a failure: the queue re-runs this turn at the scheduled time.
         console.info(
           `[SlackWebhook] Fast reaction turn parked for a durable retry: ${error.message}`,
         );

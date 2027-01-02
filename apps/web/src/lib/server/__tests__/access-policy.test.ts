@@ -94,8 +94,6 @@ function fakeJwt(claims: Record<string, unknown>): string {
   return `header.${payload}.signature`;
 }
 
-// Serves every select shape in the module: .from().limit(), awaited
-// .from().where(), and .from().where().limit().
 function queueSelect(result: unknown) {
   const limit = vi.fn(async () => result);
   mockDbSelect.mockReturnValueOnce({
@@ -116,8 +114,6 @@ afterEach(() => {
 function resetMocks() {
   vi.clearAllMocks();
   mockDbSelect.mockReset();
-  // Default to local development so tokenless bootstrap is permitted unless a
-  // test explicitly simulates a non-local deployment.
   vi.stubEnv('NODE_ENV', 'development');
   vi.stubEnv('R_APP_ENV', 'development');
   mockEnvState.R_ALLOWED_EMAILS = undefined;
@@ -160,8 +156,8 @@ describe('evaluateSignInAccess', () => {
   });
 
   it('admits existing members', async () => {
-    queueWhereLimitSelect([{ id: 'other-user' }]); // hasAnyOtherRealAppUser
-    queueWhereLimitSelect([{ id: 'user-1' }]); // hasExistingAppUser
+    queueWhereLimitSelect([{ id: 'other-user' }]);
+    queueWhereLimitSelect([{ id: 'user-1' }]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-1', email: 'member@example.com' }),
@@ -169,15 +165,15 @@ describe('evaluateSignInAccess', () => {
   });
 
   it('admits slack users from the anchored workspace', async () => {
-    queueWhereLimitSelect([{ id: 'founding-user' }]); // hasAnyOtherRealAppUser
-    queueWhereLimitSelect([]); // hasExistingAppUser -> none
+    queueWhereLimitSelect([{ id: 'founding-user' }]);
+    queueWhereLimitSelect([]);
     queueWhereSelect([
       {
         providerId: 'slack',
         idToken: fakeJwt({ 'https://slack.com/team_id': 'T123' }),
       },
-    ]); // accounts
-    queueWhereLimitSelect([{ accessPolicy: { slackTeamId: 'T123' } }]); // policy
+    ]);
+    queueWhereLimitSelect([{ accessPolicy: { slackTeamId: 'T123' } }]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-2', email: 'team@example.com' }),
@@ -185,12 +181,12 @@ describe('evaluateSignInAccess', () => {
   });
 
   it('admits microsoft users because the tenant is enforced at OAuth', async () => {
-    queueWhereLimitSelect([{ id: 'founding-user' }]); // hasAnyOtherRealAppUser
-    queueWhereLimitSelect([]); // hasExistingAppUser
+    queueWhereLimitSelect([{ id: 'founding-user' }]);
+    queueWhereLimitSelect([]);
     queueWhereSelect([
       { providerId: 'microsoft-entra-id', idToken: fakeJwt({ tid: 't' }) },
-    ]); // accounts
-    queueWhereLimitSelect([{ accessPolicy: null }]); // policy
+    ]);
+    queueWhereLimitSelect([{ accessPolicy: null }]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-2', email: 'team@example.com' }),
@@ -212,8 +208,8 @@ describe('evaluateSignInAccess', () => {
     mockInviteState.requestToken = 'invite-token';
     mockInviteState.usableInvite = { id: 'invite-1' };
 
-    queueWhereLimitSelect([{ id: 'founding-user' }]); // hasAnyOtherRealAppUser
-    queueWhereLimitSelect([]); // hasExistingAppUser
+    queueWhereLimitSelect([{ id: 'founding-user' }]);
+    queueWhereLimitSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-3', email: 'new@example.com' }),
@@ -224,8 +220,8 @@ describe('evaluateSignInAccess', () => {
     mockEnvState.SETUP_TOKEN = 'setup-secret';
     mockInviteState.requestToken = 'setup-secret';
 
-    queueWhereLimitSelect([]); // hasExistingAppUser
-    queueWhereSelect([]); // accounts
+    queueWhereLimitSelect([]);
+    queueWhereSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-1', email: 'admin@example.com' }),
@@ -233,14 +229,12 @@ describe('evaluateSignInAccess', () => {
   });
 
   it('re-admits the setup-token holder while setup is open even after an earlier account was created', async () => {
-    // An aborted first attempt can leave a user row behind while
-    // setupCompletedAt is still null; the operator token must keep working.
     mockEnvState.SETUP_TOKEN = 'setup-secret';
     mockInviteState.requestToken = 'setup-secret';
     mockSetupBootstrapState.open = true;
 
-    queueWhereLimitSelect([]); // hasExistingAppUser -> this auth user is new
-    queueWhereSelect([]); // accounts
+    queueWhereLimitSelect([]);
+    queueWhereSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-2', email: 'admin@example.com' }),
@@ -252,8 +246,8 @@ describe('evaluateSignInAccess', () => {
     mockInviteState.requestToken = 'setup-secret';
     mockSetupBootstrapState.open = false;
 
-    queueWhereLimitSelect([]); // hasExistingAppUser
-    queueWhereSelect([]); // accounts
+    queueWhereLimitSelect([]);
+    queueWhereSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-2', email: 'late@example.com' }),
@@ -264,8 +258,8 @@ describe('evaluateSignInAccess', () => {
     mockEnvState.SETUP_TOKEN = 'setup-secret';
     mockInviteState.requestToken = 'wrong-token';
 
-    queueWhereLimitSelect([]); // hasExistingAppUser
-    queueWhereSelect([]); // accounts
+    queueWhereLimitSelect([]);
+    queueWhereSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-1', email: 'admin@example.com' }),
@@ -274,7 +268,7 @@ describe('evaluateSignInAccess', () => {
 
   it('admits the first sign-in in local development when no setup token is configured', async () => {
     vi.stubEnv('R_APP_ENV', 'development');
-    queueWhereLimitSelect([]); // hasAnyOtherRealAppUser
+    queueWhereLimitSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-1', email: 'dev@example.com' }),
@@ -283,7 +277,7 @@ describe('evaluateSignInAccess', () => {
 
   it('treats local tokenless Microsoft setup as bootstrap before org membership', async () => {
     vi.stubEnv('R_APP_ENV', 'development');
-    queueWhereLimitSelect([]); // hasAnyOtherRealAppUser
+    queueWhereLimitSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-2', email: 'admin@example.com' }),
@@ -293,8 +287,8 @@ describe('evaluateSignInAccess', () => {
 
   it('denies the first sign-in on a non-local deployment when no setup token is configured', async () => {
     vi.stubEnv('R_APP_ENV', 'production');
-    queueWhereLimitSelect([]); // hasExistingAppUser
-    queueWhereSelect([]); // accounts
+    queueWhereLimitSelect([]);
+    queueWhereSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-1', email: 'attacker@example.com' }),
@@ -304,8 +298,8 @@ describe('evaluateSignInAccess', () => {
   it('fails closed for NODE_ENV=production even when R_APP_ENV is unset', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('R_APP_ENV', undefined);
-    queueWhereLimitSelect([]); // hasExistingAppUser
-    queueWhereSelect([]); // accounts
+    queueWhereLimitSelect([]);
+    queueWhereSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-1', email: 'attacker@example.com' }),
@@ -315,8 +309,8 @@ describe('evaluateSignInAccess', () => {
   it('denies strangers once setup is complete', async () => {
     mockSetupBootstrapState.open = false;
 
-    queueWhereLimitSelect([]); // hasExistingAppUser
-    queueWhereSelect([]); // accounts
+    queueWhereLimitSelect([]);
+    queueWhereSelect([]);
 
     await expect(
       evaluateSignInAccess({ userId: 'user-9', email: 'nope@example.com' }),

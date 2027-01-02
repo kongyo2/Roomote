@@ -101,7 +101,6 @@ function bufferToString(value: string | Buffer | undefined): string {
   return '';
 }
 
-/** Hide env values from docker CLI diagnostics so auth tokens never reach the UI. */
 export function sanitizeDockerCommandForDisplay(
   command: string | string[],
 ): string {
@@ -128,8 +127,6 @@ export function sanitizeDockerCommandForDisplay(
     return `docker ${sanitized.join(' ')}`.trim();
   }
 
-  // Unquoted values are redacted to the next whitespace only: worker env
-  // values must stay space-free or the remainder would survive redaction.
   return command
     .replace(
       /(^|\s)(-e|--env)\s+([A-Za-z_][\w]*)=(?:"[^"]*"|'[^']*'|\S+)/g,
@@ -142,10 +139,6 @@ export function sanitizeDockerCommandForDisplay(
     .trim();
 }
 
-/**
- * Prefer Docker's diagnostic output (stderr/stdout) over the full argv list
- * so spawn failures surface *why* the command failed in the product UI.
- */
 export function formatDockerCommandError(
   args: string[],
   error: unknown,
@@ -162,8 +155,6 @@ export function formatDockerCommandError(
       ? sanitizeDockerCommandForDisplay(failure.cmd)
       : sanitizeDockerCommandForDisplay(args);
   const operation = args[0] ? `docker ${args[0]}` : 'docker';
-  // Node's execFile error.message embeds the full argv (including -e secrets)
-  // when stderr/stdout are empty — always redact before surfacing.
   const reason = sanitizeDockerCommandForDisplay(
     stderr ||
       stdout ||
@@ -186,11 +177,6 @@ export function formatDockerCommandError(
   return details.filter(Boolean).join('\n\n');
 }
 
-/**
- * Boot/spawn failure with a machine-readable category. Thrown at the sites
- * that know exactly what went wrong (preflight, worker start assertions) so
- * the category survives to finishRun without re-parsing error prose.
- */
 export class DockerBootError extends Error {
   readonly errorCode: TaskRunErrorCode;
 
@@ -237,12 +223,6 @@ const SPAWN_ERROR_CLASSIFIERS: ReadonlyArray<{
   },
 ];
 
-/**
- * Fallback categorization for spawn failures that were not raised as
- * DockerBootError (e.g. a docker run failure surfacing daemon stderr).
- * Single source of truth for these patterns — the web app matches on the
- * persisted code, not on error prose.
- */
 export function classifyDockerSpawnError(
   message: string,
 ): TaskRunErrorCode | undefined {
@@ -250,7 +230,6 @@ export function classifyDockerSpawnError(
     ?.code;
 }
 
-/** Normalize spawn failures so finishRun stores a useful diagnostic message. */
 export function formatSpawnWorkerError(error: unknown): string {
   if (error instanceof Error) {
     const failure = error as Error & DockerExecFailure;
@@ -262,7 +241,6 @@ export function formatSpawnWorkerError(error: unknown): string {
     );
     const message = error.message.trim();
 
-    // Already formatted by formatDockerCommandError / spawn-docker-worker.
     if (message.startsWith('Failed to run docker')) {
       return sanitizeDockerCommandForDisplay(message);
     }
@@ -306,8 +284,6 @@ export async function docker(
       return stdout;
     }
 
-    // `docker cp -` reads a tar stream from stdin, so callers can stream file
-    // content into a container without staging it on controller disk.
     const input = options.input;
     return await new Promise<string>((resolve, reject) => {
       const child = execFile('docker', args, execOptions, (error, stdout) => {
@@ -323,8 +299,6 @@ export async function docker(
       child.stdin?.end(input);
     });
   } catch (error) {
-    // Cancellation must not be treated as a soft failure; allowFailure only
-    // covers Docker CLI / object-state errors, not AbortSignal abort.
     if (options.signal?.aborted || isAbortError(error)) {
       throw error;
     }
@@ -333,8 +307,6 @@ export async function docker(
       return '';
     }
 
-    // Do not attach the raw execFile error as `cause`: Sentry LinkedErrors
-    // would serialize the unredacted argv (including AUTH_TOKEN) from it.
     throw new Error(formatDockerCommandError(args, error));
   }
 }
@@ -347,7 +319,6 @@ export function isAbortError(error: unknown): boolean {
   return (
     error.name === 'AbortError' ||
     error.name === 'TimeoutError' ||
-    // Node's aborted execFile errors use this code.
     ('code' in error && error.code === 'ABORT_ERR')
   );
 }
@@ -393,11 +364,6 @@ export function buildDockerWorkerResourceArgs(
   limits: DockerWorkerResourceLimits,
 ): string[] {
   return [
-    // Run an init process (tini) as PID 1 so orphaned child processes are
-    // reaped. Browser-driving tasks (agent-browser daemon restarts) leak
-    // Chrome process trees whose defunct children otherwise accumulate until
-    // they exhaust --pids-limit, after which fresh Chrome launches fail with
-    // `pthread_create: Resource temporarily unavailable`.
     '--init',
     '--cpus',
     String(limits.cpuLimit),
@@ -425,7 +391,6 @@ export function buildDockerTaskDaemonResourceArgs(
   limits: DockerWorkerResourceLimits,
 ): string[] {
   return [
-    // Reap orphaned children (see buildDockerWorkerResourceArgs).
     '--init',
     '--cpus',
     String(limits.cpuLimit),
@@ -538,7 +503,6 @@ export async function prepareDockerTaskNetwork(
       );
     }
   } catch (error) {
-    // Network teardown must not share a possibly-aborted spawn signal.
     await removeDockerTaskNetwork(taskNetwork, docker);
     throw error;
   }
@@ -546,11 +510,6 @@ export async function prepareDockerTaskNetwork(
   return taskNetwork;
 }
 
-/**
- * Shell fragment that resolves a working iptables backend into
- * `$iptables_cmd` (installing it on Alpine-based worker images when absent)
- * and fails the helper when none exists.
- */
 const IPTABLES_PRELUDE = [
   'find_iptables() {',
   '  for candidate in iptables-nft iptables-legacy iptables; do',
@@ -572,20 +531,11 @@ const IPTABLES_PRELUDE = [
   'fi',
 ].join('\n');
 
-/**
- * Drop packets destined TO the Docker bridge gateway so a sandbox cannot
- * hairpin into host-published services, while keeping the gateway usable as
- * the default next hop.
- */
 const DOCKER_GATEWAY_BLOCK = [
   'gateway="$(ip route show default | awk \'NR == 1 { print $3 }\')"',
   'if [ -n "$gateway" ]; then',
-  // Heal namespaces set up by controllers that still blackholed the gateway
-  // as a route; retained standby workers keep their netns across upgrades.
   '  ip route del blackhole "$gateway/32" 2>/dev/null || true',
   '  "$iptables_cmd" -C OUTPUT -d "$gateway" -j DROP 2>/dev/null || "$iptables_cmd" -A OUTPUT -d "$gateway" -j DROP',
-  // The route blackhole also covered forwarded traffic; keep that property in
-  // case the worker netns ever routes packets.
   '  "$iptables_cmd" -C FORWARD -d "$gateway" -j DROP 2>/dev/null || "$iptables_cmd" -A FORWARD -d "$gateway" -j DROP',
   'fi',
 ].join('\n');
@@ -623,8 +573,6 @@ export async function attachDockerEgressPolicy(
     'ALL',
     '--cap-add',
     'NET_ADMIN',
-    // Legacy iptables needs CAP_NET_RAW on top of CAP_NET_ADMIN. Keep both
-    // capabilities because the helper selects the supported backend at runtime.
     '--cap-add',
     'NET_RAW',
     '--entrypoint',
@@ -638,8 +586,6 @@ export async function attachDockerEgressPolicy(
 function buildDockerEgressPolicyScript(params: {
   blockDockerGateway: boolean;
 }): string {
-  // `replace` keeps the script idempotent when a helper is re-run against a
-  // network namespace that already holds some of the routes.
   return [
     ...BLOCKED_METADATA_ROUTES.map(
       (route) => `ip route replace blackhole ${route}`,
@@ -650,19 +596,10 @@ function buildDockerEgressPolicyScript(params: {
         )
       : []),
     ...(params.blockDockerGateway ? [IPTABLES_PRELUDE] : []),
-    // Do not blackhole the default gateway as a host route: on Linux that
-    // /32 is more specific than the on-link bridge subnet and breaks
-    // next-hop resolution for public egress (git clone, HTTPS).
     ...(params.blockDockerGateway ? [DOCKER_GATEWAY_BLOCK] : []),
   ].join(' && ');
 }
 
-/**
- * Restores network state that is not guaranteed to survive while a retained
- * worker container is stopped. Egress routes live in the container network
- * namespace, and trusted control-plane containers may have been recreated
- * while the task was in standby.
- */
 export async function restoreDockerStandbyNetworking(
   params: {
     containerName: string;
@@ -748,8 +685,6 @@ export async function cleanupStaleDockerSandboxes(
         runDocker,
       );
     } catch (error) {
-      // One unreconcilable network must not stop the sweep: skip it and let
-      // the next cycle retry. Nothing is removed for a network that throws.
       console.error(
         `[cleanupStaleDockerSandboxes] Skipping ${taskNetwork} this cycle: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -779,9 +714,6 @@ async function reconcileTaskNetwork(
   const container = await inspectContainer(containerName, runDocker);
 
   if (!container) {
-    // A concurrent spawn creates and wires the network immediately before
-    // creating the worker container. Do not let the periodic reaper race
-    // that valid provisioning window.
     if (isPastProvisioningTimeout) {
       await removeDockerTaskNetwork(taskNetwork, runDocker);
     }
@@ -810,8 +742,6 @@ async function reconcileTaskNetwork(
     return;
   }
 
-  // Fail open from here: never force-remove a running container whose task
-  // run we cannot positively identify as finished.
   const taskRunId = Number(labels[TASK_RUN_ID_LABEL]);
 
   if (!Number.isInteger(taskRunId)) {
@@ -823,8 +753,6 @@ async function reconcileTaskNetwork(
   try {
     processList = await runDocker(['exec', containerName, 'ps', '-eo', 'args']);
   } catch {
-    // The container likely exited between inspect and exec; the next cycle
-    // observes the stopped state and reaps it through the branch above.
     return;
   }
 
@@ -881,8 +809,6 @@ async function connectTrustedControlPlaneServices(
           containerId,
         ]);
       } catch (error) {
-        // A concurrent spawn or reaper cycle can win the inspect-then-connect
-        // race; the endpoint existing is the outcome we wanted.
         if (!isDockerAlreadyConnectedError(error)) {
           throw error;
         }
@@ -914,7 +840,6 @@ async function removeDockerTaskNetwork(
     });
   }
 
-  // Networks from before the gateway removal still hold host firewall chains.
   if (network) await removeLegacyCredentialEgressHostPolicy(network, runDocker);
 
   await runDocker(['network', 'rm', taskNetwork], { allowFailure: true });

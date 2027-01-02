@@ -7,8 +7,6 @@ const globalIntegrationGrantTests = [
   'src/handlers/mcp/http-integrations/session-grants.test.ts',
 ];
 
-// These real-DB suites replace or delete the singleton deployment settings row.
-// Keep both their fixture reads and writes outside the parallel API project.
 const singletonDeploymentSettingsTests = [
   'src/handlers/mcp/__tests__/models.access.test.ts',
   'src/handlers/sessions/model-selection.access.test.ts',
@@ -47,8 +45,6 @@ export default defineConfig({
         test: {
           name: 'api-global-integration-grants',
           include: globalIntegrationGrantTests,
-          // Deployment-visible grants are intentionally global. Keep suites
-          // that enumerate them from observing another file's live fixture.
           sequence: { groupOrder: 2 },
           fileParallelism: false,
         },

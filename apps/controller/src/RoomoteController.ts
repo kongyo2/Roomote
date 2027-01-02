@@ -35,7 +35,6 @@ import {
 
 export class RoomoteController extends BaseController {
   private dockerCleanupInterval?: NodeJS.Timeout;
-  /** Session-egress workload registration; fails closed for every provider but Docker. */
   private readonly credentialEgress: CredentialEgressLifecycle;
 
   public constructor(
@@ -43,8 +42,6 @@ export class RoomoteController extends BaseController {
     options: { credentialEgress?: CredentialEgressLifecycle } = {},
   ) {
     super(appEnv);
-    // Misconfiguration (partial CREDENTIAL_EGRESS_* values, unusable CA) is a
-    // startup error: never silently run without the enforcement it implies.
     this.credentialEgress =
       options.credentialEgress ?? createCredentialEgressLifecycle();
 
@@ -90,19 +87,10 @@ export class RoomoteController extends BaseController {
     timeoutMs: number,
     provider: ComputeProvider,
   ) {
-    // Credentials resolve from the runtime env first and fall back to the
-    // encrypted deployment env vars saved by the setup flow.
     const resolvedEnv = await resolveComputeProviderEnvValues(provider, {
-      // The validated env includes typed numeric policy values; the resolver
-      // normalizes scalars before combining them with saved string values.
       runtimeEnv: Env,
     });
 
-    // Providers with no admission path fail closed for Credential egress: the
-    // run is spawned normally, receives no substitute tokens, and the Session
-    // sees a nonsecret status explaining why. `register` returns `skipped`
-    // here without contacting the control plane. Docker and every hosted
-    // provider admit inside their own spawn paths after bootstrap.
     if (
       getComputeProviderCredentialEgressCapability(provider) === 'unsupported'
     ) {
@@ -114,16 +102,8 @@ export class RoomoteController extends BaseController {
     }
 
     switch (provider) {
-      // Roomote spawns with deployment-managed credentials, persisting its
-      // own vendor on the task run. ROOMOTE_CLOUD_BACKEND selects the engine
-      // backing it; only the Modal backend exists today, so both providers
-      // share the Modal spawn path below — a new backend dispatches to its
-      // own spawn function here after the backend resolution.
       case 'modal':
       case 'roomote': {
-        // Throws on an unsupported backend. `broker` routes all sandbox
-        // operations through the hosting operator's compute broker; the
-        // token pair then carries the tenant id + derived broker credential.
         const backend =
           provider === 'roomote'
             ? resolveRoomoteCloudBackend(resolvedEnv)
@@ -211,8 +191,6 @@ export class RoomoteController extends BaseController {
           );
         }, spawnTimeoutMs);
 
-        // Interrupt provisioning when the run is canceled after dequeue so we
-        // do not keep creating containers/networks for a discarded task.
         const cancelPollId = setInterval(() => {
           void db.query.taskRuns
             .findFirst({
@@ -316,9 +294,6 @@ export class RoomoteController extends BaseController {
           e2bApiKey,
           e2bDomain: resolvedEnv.E2B_DOMAIN,
           e2bTemplateId,
-          // E2B rejects sandbox timeouts above the plan's lifetime cap, so
-          // clamp to the configured ceiling; sleep-check's provider-timeout
-          // backstop reads the real deadline and winds the task run down first.
           e2bTimeoutMs: Math.min(timeoutMs, Env.E2B_MAX_SANDBOX_TIMEOUT_MS),
           localTarballPath: this.localWorkerReleasePath,
         });
@@ -445,9 +420,6 @@ export class RoomoteController extends BaseController {
     };
   }
 
-  // Reaping is best-effort: a transient Docker daemon or control-network
-  // error (for example a rolling deploy replacing the API container) must not
-  // crash the controller, especially not during startup.
   private async cleanStaleDockerSandboxes(): Promise<void> {
     try {
       await cleanupStaleDockerSandboxes({

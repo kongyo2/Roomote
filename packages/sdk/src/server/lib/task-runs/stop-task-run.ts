@@ -18,10 +18,6 @@ interface StopTaskRun {
   actingUserId: string | null;
 }
 
-/**
- * Attribution for the user stop, forwarded to the sandbox so the transcript
- * gets a visible `task_cancelled` marker naming who stopped the task.
- */
 interface StopTaskAttribution {
   name?: string;
   source?: string;
@@ -53,12 +49,6 @@ async function findCurrentStopTaskRun(
   );
 }
 
-/**
- * Persist the stop request on the task run row before the cancel is carried
- * out. If the sandbox dies before the row reaches a terminal state, recovery
- * sweeps use this to finalize the run as canceled instead of misreporting the
- * deliberate stop as a runtime failure. Keeps the earliest request time.
- */
 async function markCancelRequested(runId: number): Promise<void> {
   await db
     .update(taskRuns)
@@ -67,9 +57,6 @@ async function markCancelRequested(runId: number): Promise<void> {
 }
 
 async function cancelTaskRunBeforeSandbox(runId: number): Promise<boolean> {
-  // Shared @roomote/db helper (also used by the work-item launch surfaces to
-  // clean up an orphaned run after a lost fenced finalize): guarded
-  // pre-sandbox cancel + task-state re-derive + parallel-count close.
   const canceled = await cancelTaskRunDirect({ runId });
   if (canceled) {
     void captureTaskSettled(runId, 'canceled');
@@ -146,22 +133,11 @@ async function stopTaskSandboxRun(params: {
   run: StopTaskRun & { sandboxServerUrl: string };
   authUserId?: string | null;
   cancelledBy?: StopTaskAttribution;
-  /**
-   * When true, the worker cancels the turn and shuts the sandbox down. Soft
-   * stops omit this so the UI stop path can leave a resumable session.
-   */
   terminate?: boolean;
 }): Promise<StopTaskRunResult> {
   const { run, authUserId, cancelledBy, terminate } = params;
-  // Prefer the caller's auth identity, then the live run actor. Both may be
-  // null for chat-started / automation runs that still only have a deployment
-  // service principal; createRunToken accepts that and mints a principal token
-  // so provider cancel buttons (Slack/Telegram) can stop active sandboxes
-  // without a human user claim on the run row.
   const tokenUserId = authUserId ?? run.actingUserId ?? null;
 
-  // Only terminal provider cancels stamp cancelRequestedAt. Soft stops stay
-  // resumable and must not look like snapshot/destroy candidates later.
   if (terminate) {
     await markCancelRequested(run.id);
   }
@@ -197,10 +173,6 @@ export async function stopTaskRun(params: {
   authUserId?: string | null;
   allowDirectCancelWithoutSandbox?: boolean;
   cancelledBy?: StopTaskAttribution;
-  /**
-   * Terminal cancel for provider affordances (Slack/Telegram Cancel). Soft
-   * web/API stop omits this so the sandbox stays resumable.
-   */
   terminate?: boolean;
 }): Promise<StopTaskRunResult> {
   const {

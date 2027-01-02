@@ -7,8 +7,6 @@ const unknownGuidance =
   'Delivery is unknown. Do not resend or reword the instruction. Check the task status and transcript before taking further action.';
 
 function signature(args: MessageArgs): string {
-  // Attachments are fixed within the human instruction boundary. Keep the
-  // signature private; persisted receipts already contain the original args.
   return JSON.stringify([
     args.message.trim(),
     args.includeAttachments ?? false,

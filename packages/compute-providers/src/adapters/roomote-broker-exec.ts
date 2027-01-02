@@ -23,7 +23,6 @@ type BrokerExecEvent =
 type Request = (input: BrokerRequestInput) => Promise<Response>;
 type RequestJson = (input: BrokerRequestInput) => Promise<unknown>;
 
-/** Preserves Modal-compatible exec semantics over the broker NDJSON protocol. */
 export class RoomoteBrokerExec {
   public constructor(
     private readonly request: Request,
@@ -76,8 +75,6 @@ export class RoomoteBrokerExec {
         return finishCommandResult(graceOutcome, input);
       }
 
-      // The caller's timeout only bounds launch. Once detached execution is
-      // established, keep the broker stream alive for runtime diagnostics.
       detachedRequest?.detach();
       deliverOutput(graceOutcome, input.onOutput);
       this.watchDetachedCommand(input, graceOutcome);

@@ -270,8 +270,6 @@ describe('startNewDiscordTask', () => {
           },
         ],
       }),
-      // The message this thread was started from lives in the parent channel
-      // (its id equals the thread id) and is absent from the thread listing.
       fetchMessage: vi.fn().mockResolvedValue({
         provider: 'discord',
         id: '50',

@@ -40,7 +40,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default tabs
 export const Default: Story = {
   render: () => (
     <Tabs defaultValue="account" className="w-[400px]">
@@ -94,7 +93,6 @@ export const Default: Story = {
   ),
 };
 
-// Multiple tabs
 export const MultipleTabs: Story = {
   render: () => (
     <Tabs defaultValue="overview" className="w-[600px]">
@@ -141,7 +139,6 @@ export const MultipleTabs: Story = {
   ),
 };
 
-// With icons
 export const WithIcons: Story = {
   render: () => (
     <Tabs defaultValue="settings" className="w-[500px]">
@@ -223,7 +220,6 @@ export const WithIcons: Story = {
   ),
 };
 
-// Disabled tabs
 export const DisabledTabs: Story = {
   render: () => (
     <Tabs defaultValue="active" className="w-[400px]">
@@ -247,7 +243,6 @@ export const DisabledTabs: Story = {
   ),
 };
 
-// Vertical orientation
 export const VerticalOrientation: Story = {
   render: () => (
     <Tabs
@@ -350,7 +345,6 @@ export const VerticalOrientation: Story = {
   ),
 };
 
-// Controlled state
 export const ControlledState: Story = {
   render: function ControlledTabs() {
     const [activeTab, setActiveTab] = useState('tab1');
@@ -416,7 +410,6 @@ export const ControlledState: Story = {
   },
 };
 
-// Tabs as navigation
 export const TabsAsNavigation: Story = {
   render: () => (
     <div className="w-[600px]">
@@ -501,7 +494,6 @@ export const TabsAsNavigation: Story = {
   ),
 };
 
-// Custom styled tabs
 export const CustomStyled: Story = {
   render: () => (
     <Tabs defaultValue="option1" className="w-[400px]">
@@ -538,7 +530,6 @@ export const CustomStyled: Story = {
   ),
 };
 
-// Playground - interactive story
 export const Playground: Story = {
   args: {
     defaultValue: 'tab1',

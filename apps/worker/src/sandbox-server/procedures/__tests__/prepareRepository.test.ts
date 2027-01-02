@@ -84,7 +84,6 @@ vi.mock('../../../commands/setup/workspace/shared', async (importOriginal) => {
 
 function createCaller(runtimeEnv: Record<string, string> = {}) {
   const userEnv: Record<string, string> = {};
-  // Like the real WorkerEnv: system variables are not part of getRuntimeEnv().
   const { HOME: _home, PATH: _path, ...deploymentEnv } = runtimeEnv;
   mockAddUserEnv.mockImplementation((vars: Record<string, string>) => {
     Object.assign(userEnv, vars);
@@ -301,7 +300,6 @@ describe('prepareRepository procedure', () => {
       message: 'guard_repository_tool_config',
       details: { repositoryFullName: 'acme/gitlab-app' },
     });
-    // The refresh lists every provider so the GitHub rows survive.
     expect(mockListRepositories).toHaveBeenCalledWith({});
     const manifest = fs.readFileSync(result.manifestPath, 'utf8');
     expect(manifest).toContain('| `acme/api` | no |');

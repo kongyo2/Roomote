@@ -155,14 +155,9 @@ function AnalyticsEmptyState({ onReset }: { onReset: () => void }) {
   );
 }
 
-/** How many rows fit in the tooltip before its list scrolls. */
 const MAX_VISIBLE_COST_ROWS = 8;
 const MAX_VISIBLE_ROWS = 9;
 
-/**
- * Shows that the list goes on below its edge. At the end of the list it comes
- * to rest under the last row and covers nothing.
- */
 function TooltipScrollFade() {
   return (
     <div

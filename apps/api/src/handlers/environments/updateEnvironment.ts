@@ -36,11 +36,6 @@ function duplicateEnvironmentNameResponse(
 ): Response {
   return c.json({ error: DUPLICATE_ENVIRONMENT_NAME_ERROR }, 409);
 }
-/**
- * PATCH /api/mcp/environments/:id
- *
- * Updates an existing deployment environment.
- */
 export async function updateEnvironment(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -194,10 +189,6 @@ export async function updateEnvironment(
         },
         updatedAt: now,
         repositoryIds,
-        // When this runtime-affecting update resets verification, register the
-        // calling setup task as the current attempt atomically under the same
-        // row lock, so a concurrent edit cannot associate an older task with
-        // this newer configuration.
         registerVerificationTaskId: verificationTaskId,
         configVersion: {
           config: environment.config,

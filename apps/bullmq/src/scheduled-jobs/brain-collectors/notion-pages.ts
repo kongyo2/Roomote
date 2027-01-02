@@ -50,17 +50,6 @@ import { asObject, asString, formatUtcDay, parseDate } from './shared';
 
 const LOG_PREFIX = '[brainCollectors]';
 
-/**
- * Notion: pages shared with the deployment integration
- * -----------------------------------------------------
- *
- * Notion's search API enumerates only content explicitly shared with the
- * stored internal integration. Its first-party page-as-Markdown endpoint
- * supplies the complete agent-friendly body without maintaining a second
- * block renderer here. Search is newest-first, with durable cursors for both
- * the initial backfill and incremental scans.
- */
-
 const NOTION_PAGES_COLLECTOR_ID = BRAIN_COLLECTOR_IDS.notionPages;
 const NOTION_INCREMENTAL_STATE_ID = `${NOTION_PAGES_COLLECTOR_ID}:incremental`;
 const NOTION_USERS_COLLECTOR_ID = 'notion-users';
@@ -68,34 +57,15 @@ const NOTION_USERS_REFRESH_STATE_ID = `${NOTION_USERS_COLLECTOR_ID}:refresh`;
 const NOTION_SEARCH_PAGE_SIZE = 20;
 const NOTION_USERS_PAGE_SIZE = 100;
 const NOTION_USERS_REFRESH_MS = 24 * 60 * 60 * 1000;
-/** Bound per-tick /users pagination; longer directories continue next tick. */
 const NOTION_USERS_MAX_REQUESTS_PER_PASS = 5;
 const NOTION_FULL_SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const NOTION_REQUEST_INTERVAL_MS = process.env.NODE_ENV === 'test' ? 0 : 350;
 const NOTION_MAX_SEARCH_REQUESTS_PER_PASS = 10;
-/**
- * Traversal phase budgets. Notion's search API is documented as not
- * guaranteed to return everything the integration can access — only
- * directly-shared content is guaranteed; children reachable through a shared
- * parent may never appear (see
- * https://developers.notion.com/reference/search-optimizations-and-limitations).
- * After each sweep+reconcile cycle the collector therefore enumerates every
- * data source the integration can see and walks the block tree of every
- * inventoried page, discovering inheritance-shared pages — database rows
- * above all — that the search index missed.
- */
 const NOTION_MAX_TRAVERSAL_REQUESTS_PER_PASS = 24;
 const NOTION_TRAVERSAL_SEED_BATCH = 25;
 const NOTION_TRAVERSAL_BLOCK_PAGE_SIZE = 100;
 const NOTION_TRAVERSAL_QUERY_PAGE_SIZE = 50;
-/** Block-container nesting to follow (toggles, columns) below a page. */
 const NOTION_TRAVERSAL_MAX_BLOCK_DEPTH = 3;
-/**
- * Ceiling on carried-over traversal work between passes. The seed side needs
- * no queue (it iterates the inventory by durable id cursor); this bounds only
- * discovered-but-unexpanded containers, and dropping past the cap trades a
- * deeper corner of the tree for a bounded cursor row — logged, never silent.
- */
 const NOTION_TRAVERSAL_MAX_PENDING = 300;
 
 let notionRequestAvailableAt = 0;
@@ -193,12 +163,6 @@ export function parseNotionUser(value: unknown): NotionUserIdentity | null {
 
 type NotionDirectoryUser = NotionUserIdentity & { deleted: boolean };
 
-/**
- * The durable directory snapshot is the only source consumed by projections.
- * The live /users API is read exclusively by refreshNotionUserDirectory, so
- * Notion outages and permission changes can never abort or flap the person
- * and page collectors.
- */
 async function loadNotionDirectory(): Promise<NotionDirectoryUser[]> {
   const rows = await db.select().from(notionDirectoryUsers);
 
@@ -206,7 +170,6 @@ async function loadNotionDirectory(): Promise<NotionDirectoryUser[]> {
     .map((row) => ({
       id: row.notionUserId,
       name: row.name,
-      // A retracted row's email must stop linking canonical identities.
       email: row.isDeleted ? null : row.email,
       deleted: row.isDeleted,
     }))
@@ -241,7 +204,6 @@ async function persistNotionDirectoryUsers(
   }
 }
 
-/** Mark rows unseen since `before` (or every live row) as deleted. */
 async function tombstoneNotionDirectoryUsers(
   before: Date | null,
   now: Date,
@@ -282,13 +244,6 @@ function parseNotionUsersRefreshCursor(
   }
 }
 
-/**
- * Refresh the durable directory from GET /users on a daily cadence, paging a
- * bounded number of requests per tick. Failure semantics: 403 (integration
- * has no user-information capability) retracts the directory; a stale-cursor
- * 400 restarts the sweep; anything else keeps the stored directory untouched
- * and retries next tick.
- */
 async function refreshNotionUserDirectory(input: {
   config: McpConnectionNotionConfig;
   state: { watermark: Date | null; backfillCursor: string | null } | null;
@@ -362,7 +317,6 @@ async function refreshNotionUserDirectory(input: {
       };
     }
     if (saved && error instanceof NotionApiError && error.status === 400) {
-      // Notion pagination cursors expire; restart the sweep from the top.
       return { collectorId: NOTION_USERS_REFRESH_STATE_ID, cursor: null };
     }
     console.warn(
@@ -614,13 +568,6 @@ function notionNamedOptions(value: unknown): string | null {
   return names.length > 0 ? names.join(', ') : null;
 }
 
-/**
- * Human-readable value for one database property, or null when the property
- * is empty or adds nothing beyond the frontmatter (timestamps and authorship
- * already have fields there). People resolve through the stored directory and
- * relations render as Brain slug links so property lines stay meaningful
- * inside Memory search results.
- */
 function renderNotionPropertyValue(
   record: Record<string, unknown>,
   context: NotionPageIdentityContext,
@@ -695,8 +642,6 @@ function renderNotionPropertyValue(
       }
       return renderNotionPropertyValue(rollup, context);
     }
-    // Formula results arrive as {type: 'string' | 'boolean', ...}; plain
-    // strings and dates above cover the other two result shapes.
     case 'string':
       return asString(record.string) ?? null;
     case 'boolean':
@@ -706,8 +651,6 @@ function renderNotionPropertyValue(
           ? 'No'
           : null;
     default:
-      // Timestamps and authorship live in the frontmatter; buttons,
-      // verification, and future property types have no stable text value.
       return null;
   }
 }
@@ -722,9 +665,6 @@ function renderNotionPropertyLines(
       if (!record || record.type === 'title') return [];
       const value = renderNotionPropertyValue(record, context);
       if (!value) return [];
-      // Notion caps inline multi-value properties (relations above all) at
-      // 25 entries and signals the rest with has_more; an unmarked subset
-      // would read as the complete list.
       const truncated =
         record.has_more === true
           ? ' _(Notion truncated this list; open the source page for the rest)_'
@@ -794,9 +734,6 @@ export function buildNotionPage(
       '',
       `# ${title}`,
       ...(sourceUrl ? ['', `[Open in Notion](${sourceUrl})`] : []),
-      // Database property values: the page-as-Markdown body carries only the
-      // page content, so rows would otherwise lose their Status/Owner/date
-      // columns in Memory.
       ...(propertyLines.length > 0
         ? ['', '## Properties', '', ...propertyLines]
         : []),
@@ -853,12 +790,6 @@ let notionPageIdentityContextCache: {
 } | null = null;
 const NOTION_IDENTITY_CONTEXT_CACHE_MS = 60 * 1000;
 
-/**
- * DB-only identity context for page snapshots, memoized so backfill steps do
- * not reload the person-identity tables per step. Identity links are an
- * enrichment: a load failure degrades to unlinked references (or the last
- * loaded context) instead of blocking page collection.
- */
 async function loadNotionPageIdentityContext(): Promise<NotionPageIdentityContext> {
   const now = Date.now();
   if (
@@ -962,13 +893,9 @@ type NotionTraverseNode =
   | { kind: 'data_source'; id: string; cursor?: string };
 
 type NotionTraverseState = {
-  /** Durable iteration cursor over the inventory being walked. */
   afterItemId: string;
-  /** Discovered containers awaiting expansion, bounded. */
   pending: NotionTraverseNode[];
-  /** Search cursor for the shared data-source enumeration, when paused. */
   dataSourceCursor?: string;
-  /** True once every directly-shared data source is enqueued this cycle. */
   dataSourcesDone?: boolean;
 };
 
@@ -1083,16 +1010,6 @@ function isNotionBlock(value: unknown): value is NotionBlock {
   return !!block && asString(block.id) !== undefined;
 }
 
-/**
- * Walk the inventory's block trees and data sources, emitting pages the
- * search-based sweep never surfaced. Directly-shared data sources are
- * enumerated first via search (their rows inherit access but are the classic
- * search-index gap), then the seed side iterates brain_collector_items by
- * durable id cursor (no queue growth); only discovered containers carry over
- * between passes, bounded by NOTION_TRAVERSAL_MAX_PENDING. A pass ends when
- * its request budget or page limit is spent; completion flips the scan back
- * to idle.
- */
 export async function collectNotionTraversal(input: {
   config: McpConnectionNotionConfig;
   saved: NotionScanCursor;
@@ -1123,15 +1040,6 @@ export async function collectNotionTraversal(input: {
     pending.push(node);
   };
 
-  /**
-   * Resume/continuation nodes carry the current container's remaining
-   * children; dropping one at the cap silently skips those children until
-   * the next daily cycle. They go to the FRONT of the queue (finish current
-   * work before opening new frontier) and, at the cap, evict a discovered
-   * container from the tail instead of being dropped — the evicted
-   * container is re-discovered when its parent is re-listed, the resume
-   * node is not.
-   */
   const pushResume = (node: NotionTraverseNode) => {
     if (pending.length >= NOTION_TRAVERSAL_MAX_PENDING) {
       pending.pop();
@@ -1140,13 +1048,6 @@ export async function collectNotionTraversal(input: {
     pending.unshift(node);
   };
 
-  /**
-   * An ingest costs two requests (page object + markdown). Refusing to start
-   * one that cannot finish keeps the pass inside its budget, and stopping at
-   * the page limit prevents an overshoot the engine would answer by
-   * withholding state persistence — which would retry this same traversal
-   * state forever.
-   */
   const canIngestAnotherPage = () =>
     requests + 2 <= NOTION_MAX_TRAVERSAL_REQUESTS_PER_PASS &&
     pages.length < input.limit;
@@ -1177,9 +1078,6 @@ export async function collectNotionTraversal(input: {
         path: `pages/${encodeURIComponent(pageId)}`,
       });
     } catch (error) {
-      // A child_page block whose page the integration cannot read (or that
-      // moved to the trash between listing and fetch) is not a traversal
-      // failure; the rest of the tree still counts.
       if (error instanceof NotionApiError && error.status === 404) {
         return;
       }
@@ -1193,17 +1091,10 @@ export async function collectNotionTraversal(input: {
     if (mapped) {
       pages.push(mapped);
       itemUpdates.push(notionItemUpdate(page, mapped.slug, scanStartedAt));
-      // The new page's own subtree may hide further pages.
       pushPending({ kind: 'blocks', id: pageId, depth: 0 });
     }
   };
 
-  // Freshness skim: a traversal cycle spans hours of ticks, and routing
-  // every tick here would pause incremental scanning for the whole walk —
-  // turning minutes of edit-to-Brain latency into hours, daily. One
-  // newest-first search page per tick keeps recent edits flowing; anything
-  // deeper than a page waits for the post-traversal incremental pass, whose
-  // watermark only advances here when the skim provably caught up.
   let watermarkUpdate: Date | undefined;
   if (input.watermark && requests < NOTION_MAX_TRAVERSAL_REQUESTS_PER_PASS) {
     const skimStartedAt = new Date();
@@ -1229,8 +1120,6 @@ export async function collectNotionTraversal(input: {
         requests + 1 > NOTION_MAX_TRAVERSAL_REQUESTS_PER_PASS ||
         pages.length >= input.limit
       ) {
-        // Edits past this point were seen but not emitted; the watermark
-        // must not move past them or they would never ingest at all.
         skimIngestedAll = false;
         break;
       }
@@ -1255,10 +1144,6 @@ export async function collectNotionTraversal(input: {
 
     if (!node) {
       if (!dataSourcesDone) {
-        // Rows of a database shared directly with the integration inherit
-        // access but rarely reach the search index, and no inventoried page
-        // holds them as child_database blocks — search is the only way to
-        // find those data sources at all.
         requests++;
         let found: NotionSearchResponse;
         try {
@@ -1274,7 +1159,6 @@ export async function collectNotionTraversal(input: {
             error instanceof NotionApiError &&
             error.status === 400
           ) {
-            // Notion pagination cursors expire; restart the enumeration.
             dataSourceCursor = null;
             continue;
           }
@@ -1329,12 +1213,6 @@ export async function collectNotionTraversal(input: {
         }
         throw error;
       }
-      // Containers found in this response are committed only if the whole
-      // response is processed. On a mid-response stop the node re-queues
-      // with the same cursor, so committing eagerly would duplicate these
-      // pushes when the response is re-listed next pass. Ingest-driven
-      // pushes (a discovered page's own subtree) stay immediate: a page
-      // ingests exactly once, so they cannot repeat.
       const discoveredContainers: NotionTraverseNode[] = [];
       let stoppedMidResponse = false;
       for (const raw of listed.results ?? []) {
@@ -1353,9 +1231,6 @@ export async function collectNotionTraversal(input: {
           raw.has_children &&
           node.depth < NOTION_TRAVERSAL_MAX_BLOCK_DEPTH
         ) {
-          // Any block Notion reports as having children can hide a child
-          // page (paragraph indents, to-dos, toggleable headings, …); an
-          // allowlist here is exactly the discovery gap this phase closes.
           discoveredContainers.push({
             kind: 'blocks',
             id: raw.id,
@@ -1404,7 +1279,6 @@ export async function collectNotionTraversal(input: {
       continue;
     }
 
-    // node.kind === 'data_source' — Notion's recommended enumeration path.
     let queried: NotionListResponse<unknown>;
     try {
       requests++;
@@ -1436,8 +1310,6 @@ export async function collectNotionTraversal(input: {
       await ingestDiscoveredPage(id);
     }
     if (stoppedMidRows) {
-      // Re-query the same row page next pass; already-ingested rows skip via
-      // the inventory check, so the retry converges.
       pushResume(node);
       break;
     }
@@ -1528,8 +1400,6 @@ export async function collectNotionReconciliation(input: {
     pages,
     nextSince: null,
     itemUpdates,
-    // Reconcile always hands off to another historical phase (more stale
-    // items, or the traversal walk), so the fast loop keeps going.
     historicalPending: true,
     itemDeletes: [
       {
@@ -1544,8 +1414,6 @@ export async function collectNotionReconciliation(input: {
         cursor: serializeNotionScanCursor(
           complete
             ? {
-                // Reconcile settles the sweep's watermark; traversal then
-                // hunts the pages Notion's search index never surfaced.
                 mode: 'traverse',
                 lastSweepAt: scanStartedAt.toISOString(),
                 scanStartedAt: scanStartedAt.toISOString(),
@@ -1614,8 +1482,6 @@ async function collectNotionPages(input: {
     getBrainSyncState(db, NOTION_INCREMENTAL_STATE_ID),
   ]);
 
-  // Establish the incremental boundary before the newest-first backfill. Any
-  // edit made while backfill runs is then picked up after backfill completes.
   if (!collectorState?.backfillCompletedAt) {
     if (state) {
       return { pages: [], nextSince: null };
@@ -1729,10 +1595,6 @@ async function collectNotionPages(input: {
     pages,
     nextSince: null,
     itemUpdates,
-    // A sweep (finished or not) always leaves historical phases ahead of it;
-    // ordinary incremental catch-up must NOT hold the fast loop open — it
-    // re-polls the same newest-first search, and its watermark chase settles
-    // on the next scheduled tick.
     historicalPending: mode === 'sweep',
     stateUpdates: [
       {
@@ -1800,12 +1662,6 @@ type NotionUserProjectionEntry = {
   reference: NotionUserReference;
 };
 
-/**
- * Everything a Notion user card's content depends on. When this changes for
- * any user — a rename, a deletion, or a canonical link appearing after a
- * member signs up — the next tick re-emits the affected pages instead of
- * waiting out the daily refresh.
- */
 function notionUsersProjectionHash(
   entries: NotionUserProjectionEntry[],
 ): string {
@@ -1900,8 +1756,6 @@ export const notionUsersCollector: BrainCollector = {
     if (await isBrainSourceAvailable('notion')) {
       return true;
     }
-    // Stored directory rows still need deletion tombstones after the
-    // integration is removed.
     const rows = await db
       .select({ id: notionDirectoryUsers.id })
       .from(notionDirectoryUsers)
@@ -1931,8 +1785,6 @@ export const notionUsersCollector: BrainCollector = {
         stateUpdates.push(refreshUpdate);
       }
     } else {
-      // The integration was removed: retract every stored directory row so
-      // the projected person cards tombstone below.
       await tombstoneNotionDirectoryUsers(null, now);
     }
 
@@ -1941,8 +1793,6 @@ export const notionUsersCollector: BrainCollector = {
       return { pages: [], nextSince: null, stateUpdates };
     }
 
-    // Deleted rows never link, so an all-deleted directory (integration
-    // removed or capability revoked) skips the person-identity load entirely.
     const identityLookup = directory.some((user) => !user.deleted)
       ? buildPersonIdentityLookup(await loadPersonIdentityRecords())
       : new Map<string, PersonIdentityReference>();

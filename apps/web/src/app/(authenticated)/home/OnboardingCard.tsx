@@ -133,7 +133,6 @@ function getMcpIntegration(id: string) {
   return integration;
 }
 
-/** Shows at most one onboarding guidance card at a time, in priority order. */
 export function OnboardingCard() {
   const { isAdmin } = useAuthorizedUser();
   const searchParams = useSearchParams();
@@ -488,8 +487,6 @@ export function OnboardingCard() {
 
   const activeCard = cards.find((card) => card.visible && !dismissed[card.id]);
   if (!activeCard) {
-    // Keep a pending launch validation failure visible even after every
-    // onboarding card is dismissed.
     return (
       <ComposerErrorDialog
         error={delegationSession.error}

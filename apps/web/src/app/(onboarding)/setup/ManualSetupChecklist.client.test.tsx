@@ -38,7 +38,6 @@ const mocks = vi.hoisted(() => {
     searchParams: '',
     connectionReturnPath: undefined as string | undefined,
     configurationReturnPath: undefined as string | undefined,
-    // Only what the checklist may use: any other endpoint throws.
     trpc: {
       setup: {
         skipSourceControl: mutation(() => {
@@ -366,7 +365,6 @@ describe('ManualSetupChecklist', () => {
   it('notices access that is approved while the page is open', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      // The sandbox card has its own polling, so it must not be shown here.
       mocks.loaders.setupStatus.mockResolvedValue(
         setupStatus({ sandbox: true }),
       );
@@ -449,7 +447,6 @@ describe('ManualSetupChecklist', () => {
     expect(sandbox.getByText('Where should tasks run?')).toBeVisible();
     expect(sandbox.queryByText('Create a Modal account.')).toBeNull();
 
-    // Choosing the saved provider again leads back to its configuration.
     fireEvent.click(sandbox.getByRole('button', { name: 'Modal' }));
     expect(await sandbox.findByText('Create a Modal account.')).toBeVisible();
 

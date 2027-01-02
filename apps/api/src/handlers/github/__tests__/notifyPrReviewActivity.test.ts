@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/api test src/handlers/github/__tests__/notifyPrReviewActivity.test.ts
-
 const {
   mockCompleteGithubPrReviewCheckFromSummary,
   mockEnqueuePrReviewNotification,
@@ -686,7 +684,6 @@ function summaryPayload({
   login?: string | null;
   commentId?: number;
   isPr?: boolean;
-  /** When set, models an issue_comment.edited payload with changes.body.from. */
   previousBody?: string | null;
   updatedAt?: string | null;
 } = {}): any {
@@ -933,11 +930,6 @@ describe('buildPrReviewSummaryNotification', () => {
   });
 });
 
-// Regression: a deployment whose GitHub App was created through the /setup
-// flow keeps its slug in the encrypted environment_variables table, so the
-// process env falls back to `roomote` while the bot posts under the
-// configured slug (e.g. acme[bot]). The identity helpers must honor the
-// resolved slug or every review-summary notification is silently dropped.
 describe('with a database-configured app slug', () => {
   beforeEach(() => {
     setConfiguredGitHubAppSlugCache({

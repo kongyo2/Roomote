@@ -43,10 +43,6 @@ import type { WebhookResponse } from '../../types';
 
 import { recordLinearWebhook } from './recordWebhook';
 
-/**
- * Get the base URL for auth links.
- * Uses R_APP_URL which is already set per-environment (ngrok in dev, production URLs in prod).
- */
 function getAuthBaseUrl(): string {
   return Env.R_APP_URL;
 }
@@ -57,16 +53,10 @@ async function findLinearDeploymentMcpConnectionByOrganizationId(
   return findLinearDeploymentMcpConnectionByIdentity({ linearOrganizationId });
 }
 
-/**
- * Generate a secure random token for auth flow.
- */
 function generateAuthToken(): string {
   return crypto.randomUUID();
 }
 
-/**
- * Auth token expiration time (15 minutes).
- */
 const AUTH_TOKEN_EXPIRY_MS = 15 * 60 * 1000;
 
 const LINEAR_FAST_UNAVAILABLE_MESSAGE =
@@ -74,15 +64,6 @@ const LINEAR_FAST_UNAVAILABLE_MESSAGE =
 
 export const linear = new Hono();
 
-/**
- * Linear Agent Session Webhook Handler
- *
- * Handles AgentSessionEvent webhooks from Linear:
- * - created: Initial session creation when agent is delegated an issue or mentioned
- * - prompted: Follow-up prompts in the same session
- *
- * The handler must emit a "thought" activity within 10 seconds to acknowledge receipt.
- */
 linear.post('/', async (c) => {
   if (areCuratedIntegrationsDisabled(Env.R_CURATED_INTEGRATIONS_DISABLED)) {
     return c.body(null, 204);
@@ -91,14 +72,12 @@ linear.post('/', async (c) => {
   const headers = c.req.header();
   const rawBody = await c.req.text();
 
-  // Extract Linear-Delivery header for idempotency (unique per delivery)
   const deliveryId = headers['linear-delivery'];
   if (!deliveryId) {
     console.error('[LinearWebhook] Missing Linear-Delivery header');
     return c.json({ error: 'Missing delivery ID' }, { status: 400 });
   }
 
-  // Verify webhook signature
   const signature = headers['linear-signature'] ?? '';
   const webhookSecret = await resolveDeploymentEnvVar(
     'R_LINEAR_WEBHOOK_SECRET',
@@ -139,7 +118,6 @@ linear.post('/', async (c) => {
 
   const payload = parseResult.data;
 
-  // Validate webhook type
   if (payload.type !== 'AgentSessionEvent') {
     console.log(
       `[LinearWebhook] Ignoring non-AgentSessionEvent: ${payload.type}`,
@@ -147,7 +125,6 @@ linear.post('/', async (c) => {
     return c.json({ ok: true });
   }
 
-  // Validate timestamp to prevent replay attacks
   if (!isWebhookTimestampValid(payload.webhookTimestamp)) {
     console.error('[LinearWebhook] Webhook timestamp is invalid or expired');
     return c.json({ error: 'Webhook timestamp expired' }, { status: 400 });
@@ -155,7 +132,6 @@ linear.post('/', async (c) => {
 
   const { organizationId, agentSession, action, agentActivity } = payload;
 
-  // Check for signal in the agent activity (e.g., stop signal from user)
   const signal = agentActivity?.signal;
 
   console.log(
@@ -168,7 +144,6 @@ linear.post('/', async (c) => {
       (signal ? `, signal: ${signal}` : ''),
   );
 
-  // Use Linear-Delivery header for idempotency (unique per webhook delivery)
   await recordLinearWebhook(
     deliveryId,
     `agent_session.${action}`,
@@ -181,21 +156,12 @@ linear.post('/', async (c) => {
   return c.json({ ok: true });
 });
 
-/**
- * Handle an AgentSessionEvent webhook.
- *
- * Every session event enters the session: the session reads
- * the issue, replies as agent responses, and delegates work to tasks bound
- * to the session. Only two things bypass it: stop signals, and answers to a
- * question a running task asked through request_user_input.
- */
 async function handleAgentSessionEvent(
   payload: AgentSessionEventPayload,
 ): Promise<WebhookResponse> {
   const { organizationId, agentSession, action, agentActivity } = payload;
   const sessionId = agentSession.id;
 
-  // Extract signal from agent activity (e.g., stop signal from user)
   const signal = agentActivity?.signal;
 
   const deploymentConnection =
@@ -226,11 +192,8 @@ async function handleAgentSessionEvent(
     };
   }
 
-  // Create Linear client to emit activities
   const linearClient = createLinearClient(accessToken);
 
-  // Check for stop signal - handle it immediately without further processing
-  // Stop signals are allowed even if user isn't linked (to cancel task runs started before auth was required)
   if (signal === 'stop') {
     console.log(
       `[LinearWebhook] Received stop signal for session ${sessionId}`,
@@ -239,8 +202,6 @@ async function handleAgentSessionEvent(
     return handleStopSignal(sessionId, linearClient, agentSession.issue.id);
   }
 
-  // Direct issue delegations can omit human identity entirely. The signed
-  // webhook and org-level connection establish the trusted automation caller.
   const linearUserId =
     agentSession.creator?.id ?? agentSession.user?.id ?? agentActivity?.userId;
 
@@ -280,7 +241,7 @@ async function handleAgentSessionEvent(
 
       await createMcpOauthReplay({
         token: authToken,
-        payload, // Store the original payload to replay after auth
+        payload,
         userId: null,
         mcpId: 'linear',
         connectionId: null,
@@ -297,7 +258,6 @@ async function handleAgentSessionEvent(
       const authUrl = `${getAuthBaseUrl()}/api/mcp-oauth/replay/${authToken}`;
       console.log(`[LinearWebhook] Auth URL created for session ${sessionId}`);
 
-      // Emit an auth elicitation signal
       console.log(
         `[LinearWebhook] Emitting auth elicitation for session ${sessionId}`,
       );
@@ -343,8 +303,6 @@ async function handleAgentSessionEvent(
       `[LinearWebhook] Linear user ${linearUserId} is linked to Roomote user ${userId}`,
     );
   } else {
-    // A trusted delegation with no human runs in a Session owned by the
-    // deployment's first administrator.
     const automationUserId = await resolveLinearAutomationLaunchUserId();
     if (!automationUserId) {
       console.error(
@@ -362,8 +320,6 @@ async function handleAgentSessionEvent(
     );
   }
 
-  // A running task that asked a question through request_user_input owns
-  // the next reply. Everything else in the session belongs to Fast.
   if (action === 'prompted') {
     const activeRun = await findActiveLinearTaskRun(
       sessionId,
@@ -394,9 +350,6 @@ async function handleAgentSessionEvent(
 
         if (parsedReply) {
           const answerUserId = userId;
-          // Apply the trusted sender before marking the request submitted.
-          // Otherwise the worker drops a different linked user's answer as
-          // a mismatch and it cannot be resent.
           await setTrustedRunActingUserOnSuccess({
             runId: activeRun.id,
             userId: answerUserId,
@@ -419,13 +372,10 @@ async function handleAgentSessionEvent(
 
           return { status: 'ok' };
         }
-        // Not a recognizable answer: the Session handles it like any other
-        // message and can steer the task itself.
       }
     }
   }
 
-  // Linear expects an activity within seconds; the Session's reply follows.
   const thoughtResult = await linearClient.emitThought(
     sessionId,
     action === 'prompted' ? 'Thinking...' : 'Getting started...',
@@ -436,12 +386,8 @@ async function handleAgentSessionEvent(
     console.error(
       `[LinearWebhook] Failed to emit thought for session ${sessionId}: ${thoughtResult.error}`,
     );
-
-    // Continue anyway - the thought is nice to have but not critical
   }
 
-  // The first turn carries the whole discussion, including comments from
-  // other integrations; later turns already have that context in the Session.
   const enrichedSession =
     action === 'prompted'
       ? agentSession
@@ -469,22 +415,12 @@ async function handleAgentSessionEvent(
   return { status: 'ok' };
 }
 
-/**
- * Handle a stop signal from the user.
- *
- * The stop signal instructs the agent to halt work immediately.
- * This function will:
- * 1. Cancel any active task run for the session
- * 2. Clear any pending messages in the queue
- * 3. Emit a response to Linear confirming the stop
- */
 async function handleStopSignal(
   sessionId: string,
   linearClient: LinearClient,
   linearIssueId?: string,
 ): Promise<WebhookResponse> {
   try {
-    // Find any active task run for this session (or same issue via fallback)
     const activeRun = await findActiveLinearTaskRun(sessionId, linearIssueId);
 
     if (activeRun) {
@@ -492,7 +428,6 @@ async function handleStopSignal(
         `[LinearWebhook] Canceling active task run ${activeRun.id} for session ${sessionId}`,
       );
 
-      // Cancel the job and clear the message queue
       const cancelResult = await cancelLinearTaskRun(activeRun, sessionId);
 
       if (!cancelResult.success) {
@@ -517,7 +452,6 @@ async function handleStopSignal(
         };
       }
 
-      // Emit a response confirming the stop
       const responseResult = await linearClient.emitResponse(
         sessionId,
         'Work has been stopped as requested. The agent has halted all ongoing tasks.',
@@ -537,8 +471,6 @@ async function handleStopSignal(
         `[LinearWebhook] No active task run found for session ${sessionId}`,
       );
 
-      // No active task run means no queue to clear (queue is keyed by runId)
-      // Emit a response confirming the stop
       const responseResult = await linearClient.emitResponse(
         sessionId,
         'No active work to stop. The agent is now idle.',

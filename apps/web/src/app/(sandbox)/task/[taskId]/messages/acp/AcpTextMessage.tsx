@@ -278,9 +278,6 @@ export function AcpTextMessage({ msg }: AcpTextMessageProps) {
       ? 'Conversation image attachment'
       : `Conversation image attachment ${selectedImageIndex + 1}`;
 
-  // Images backed by an artifact open in the artifact viewer (Session side
-  // panel, or the task's own artifact panel); anything else falls back to the
-  // fullscreen media dialog.
   const openImage = (index: number) => {
     const url = msg.images?.[index];
     const artifact = url

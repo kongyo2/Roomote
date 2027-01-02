@@ -230,9 +230,6 @@ export async function createBlaxelMachine(
         instanceId: created.instanceId,
         cmd: 'bash',
         args: [INSTALL_SCRIPT_PATH],
-        // Blaxel's injected sandbox API runs commands as root even when the
-        // source image declares USER roomote. Point HOME back at the worker
-        // user's mise config so the image's pinned Node toolchain is active.
         env: {
           HOME: '/home/roomote',
           WORKER_RELEASE_ARCHIVE_PATH: WORKER_TARBALL_PATH,

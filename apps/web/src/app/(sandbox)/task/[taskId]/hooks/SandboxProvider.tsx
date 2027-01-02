@@ -68,8 +68,6 @@ export const SandboxHistoryControlsContext = createContext<{
 
 type SandboxTaskPhase = TaskStatus['phase'];
 
-// SandboxProvider
-
 interface SandboxProviderProps {
   taskId: string;
   runId?: number;
@@ -94,7 +92,6 @@ interface SandboxProviderProps {
     >;
   initialTaskStatus?: RunStatus | null;
   initialTaskPhase?: TaskPhase | null;
-  /** @deprecated Workspace content now renders while transcript history hydrates. */
   fallback?: ReactNode;
   children: ReactNode;
 }
@@ -260,8 +257,6 @@ export function SandboxProvider({
   );
 }
 
-// SandboxStoreContext
-
 export const SandboxStoreContext = createContext<ReturnType<
   typeof createSandboxStore
 > | null>(null);
@@ -281,8 +276,6 @@ function useSandboxStore() {
 function useOptionalSandboxStore() {
   return useContext(SandboxStoreContext);
 }
-
-// Selector Hooks
 
 export function useSandboxMessages(): {
   messages: AcpUiMessage[];
@@ -312,8 +305,6 @@ export function useSandboxClient(): SandboxClient | null {
   return useStore(store, (s) => s.client);
 }
 
-// A stable empty store so useOptionalSandboxClient can be called outside a
-// sandbox provider (e.g. the Session workspace's collated Live Preview panel).
 const nullSandboxClientStore = createStore<{ client: SandboxClient | null }>(
   () => ({ client: null }),
 );
@@ -470,12 +461,6 @@ export function useSandboxReadOnly(): boolean {
   return useStore(store, (s) => s.readOnly);
 }
 
-/**
- * Captures the conversation's reasoning-expanded override at mount time so each
- * ReasoningMessage block initialises its local open/close state once.
- * A null value lets the personal default apply until the user manually changes
- * a reasoning block; later overrides only affect newly mounted blocks.
- */
 export function useInitialSandboxReasoningExpanded(): boolean | null {
   const store = useSandboxStore();
   const initialValueRef = useRef(store.getState().reasoningExpanded);
@@ -486,8 +471,6 @@ export function useSandboxSetReasoningExpanded(): (expanded: boolean) => void {
   const store = useSandboxStore();
   return useStore(store, (s) => s.setReasoningExpanded);
 }
-
-// Helpers
 
 function getPersistedTaskStatus(
   taskPhase: TaskPhase | null | undefined,

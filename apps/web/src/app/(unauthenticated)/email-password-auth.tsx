@@ -17,14 +17,6 @@ import {
   Spinner,
 } from '@/components/system';
 
-/**
- * Email/password sign-in and sign-up. Sign-up is authorized server-side by
- * the visitor's invite cookie (or the deployment's setup token for the first
- * admin); without one the server rejects account creation. Callers that
- * already know the visitor holds no invite should pass `allowSignUp={false}`
- * so the form never offers account creation and instead points the visitor
- * at an admin for an invite.
- */
 export function EmailPasswordAuth({
   redirectUrl,
   defaultMode = 'sign-in',

@@ -67,11 +67,6 @@ interface WatcherStats {
   sampledPaths: string[];
 }
 
-/**
- * Subscribe to git diff output representing current committable changes in
- * the workspace (working tree + index vs HEAD).
- * Emits once immediately, then re-emits whenever workspace files change.
- */
 export const diffOutput = publicProcedure.subscription(({ ctx }) => {
   return observable<GitDiffResponse>((emit) => {
     const { workingDirectory } = ctx;
@@ -195,7 +190,6 @@ export const diffOutput = publicProcedure.subscription(({ ctx }) => {
       repoIgnoreMatchers = await loadRepoIgnoreMatchers(repos);
       repoIgnoreLookup = createRepoIgnoreLookup(repoIgnoreMatchers);
 
-      // Emit the initial summary immediately.
       runRefresh();
 
       if (repos.length === 0) {
@@ -487,7 +481,6 @@ async function markUntrackedFiles({
         timeout: 10_000,
       });
     } catch (error) {
-      // Log and continue — a git index.lock conflict is not fatal.
       logger.warn(
         `[diffOutput] git add --intent-to-add failed for "${repo.repoName}":`,
         error instanceof Error ? error.message : String(error),
@@ -534,8 +527,6 @@ async function computeDiffSummary({
         timeout: 30_000,
       });
 
-      // Repos without a first commit do not have HEAD.
-      // Fall back to plain `git diff` so we can still show worktree changes.
       if (
         !result.success &&
         isMissingHeadError(result.stderr || result.error)

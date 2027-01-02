@@ -33,7 +33,6 @@ const mockDeleteArtifactsBatch = vi.hoisted(() => vi.fn());
 const mockAfter = vi.hoisted(() => vi.fn());
 
 vi.mock('next/server', () => ({ after: mockAfter }));
-// The turn stop handshake runs through Redis, so undo the package-wide stub.
 vi.mock('@roomote/redis', (importOriginal) => importOriginal());
 vi.mock('@/lib/server/s3-client', () => ({
   deleteArtifactsBatch: mockDeleteArtifactsBatch,
@@ -558,7 +557,6 @@ describe('deleteSessionCommand', () => {
         .mockResolvedValue('');
       const turn = await cloudAgents.acquireFastAgentTurnLock({ conversation });
       turn!.signal.addEventListener('abort', () => void turn!());
-      // Deletion wins the released lock; the waiting turn gets it afterwards.
       const acquire = cloudAgents.acquireFastAgentTurnLock;
       let finishDeletion!: () => void;
       const deletionFinished = new Promise<void>((resolve) => {
@@ -609,7 +607,6 @@ describe('deleteSessionCommand', () => {
 
     it('also stops a queued follow-up that takes over the released turn', async () => {
       const { auth, session } = await fixture();
-      // The first owner holds the lock, then a follow-up wins the handover.
       vi.spyOn(cloudAgents, 'acquireFastAgentTurnLock')
         .mockResolvedValueOnce(null)
         .mockResolvedValueOnce(null);
@@ -700,7 +697,6 @@ describe('deleteSessionCommand', () => {
         retryAt: messageId === started ? new Date() : null,
       });
     }
-    // The response to the first email parked itself for a durable retry.
     await db.insert(fastAgentParentEvents).values({
       conversationId: record.id,
       eventKey: crypto.randomUUID(),

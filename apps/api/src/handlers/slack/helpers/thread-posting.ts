@@ -51,12 +51,9 @@ export async function postSlackThreadMarkdownMessage({
     slackTeamId: string;
     source: string;
   };
-  /** Attach the sticky session reply footer to this message. */
   fastSessionFooter?: { sessionId: string } & FastSessionReplyFooterContext;
   images?: Array<{ url: string; altText: string }>;
-  /** Native Block Kit charts rendered after the Markdown body. */
   charts?: DataVisualizationInput[];
-  /** Upload only after the source guard permits a successful text post. */
   deliverVideos?: () => Promise<string>;
 }): Promise<SlackThreadMarkdownPostResult> {
   const buildBodyBlocks = (bodyText: string) => {
@@ -91,8 +88,6 @@ export async function postSlackThreadMarkdownMessage({
       apiLogger.debug(
         `[SlackWebhook] Skipping fast-agent reply because source message ${sourceMessageTs} is no longer in thread ${threadTs}`,
       );
-      // Deliberate suppression (the triggering message was deleted), not a
-      // Slack delivery failure; callers must not treat this as an error.
       return 'suppressed';
     }
   }
@@ -201,12 +196,6 @@ export async function postSlackThreadMarkdownMessage({
   return { status: 'posted', messageId: messageTs };
 }
 
-/**
- * Applies the deleted-source rule to a streamed reply: the stream opens only
- * while the triggering message is still in the thread, and a source deleted
- * mid-stream ends it without a delivery so the regular post path suppresses
- * the reply exactly as it would have.
- */
 export function guardReplyStreamBySourceMessage(
   stream: FastAgentReplyStream,
   params: {

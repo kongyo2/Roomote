@@ -43,11 +43,6 @@ function getSnapshotQueue(): Queue<z.infer<typeof snapshotRequestSchema>> {
   return snapshotQueue;
 }
 
-/**
- * Enqueue a snapshot request for a running task run.
- *
- * The job will be processed by the BullMQ worker in apps/bullmq.
- */
 export async function createSnapshot(
   request: z.infer<typeof snapshotRequestSchema>,
 ): Promise<boolean> {
@@ -57,7 +52,6 @@ export async function createSnapshot(
     request.snapshotIntentId ?? `snapshot-${request.runId}`;
   const jobId = snapshotIntentId;
 
-  // Check if job already exists.
   const existingJob = await queue.getJob(jobId);
 
   if (existingJob) {

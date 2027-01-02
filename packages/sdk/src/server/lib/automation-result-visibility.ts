@@ -44,8 +44,6 @@ async function resolveTargetVisibility(
     }
   }
 
-  // Teams channel membership, Discord permission overwrites, and Telegram chat
-  // type are not persisted, so none can prove deployment-shared visibility.
   return 'private';
 }
 
@@ -103,8 +101,6 @@ export async function resolveBackgroundAutomationResultVisibility(
     return resolveTargetsVisibility(configuredDestinations);
   }
 
-  // The deployment default can be a DM or Email, which the channel-only
-  // `runtime.destination` cannot express.
   if (runtime.defaultAutomationTarget) {
     return resolveTargetsVisibility([runtime.defaultAutomationTarget]);
   }

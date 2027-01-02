@@ -341,8 +341,6 @@ describe('recordComputeProviderUsage', () => {
     expect(usageRows[0]).toMatchObject({
       provider: 'modal',
       lifecycleAction: 'running',
-      // Modal summarizes cgroup samples on every update, including periodic
-      // running estimates.
       observedMemoryMibMilliseconds: 245_760_000,
     });
     expect(usageRows[0]?.details).toMatchObject({

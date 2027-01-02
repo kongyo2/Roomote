@@ -9,8 +9,6 @@ import {
 
 import { writeCommonEnvFile } from './env-vars';
 
-// The env file paths are derived from homedir() at module import, so the
-// temporary home has to exist before the modules above are evaluated.
 const { testHome } = await vi.hoisted(async () => {
   const fs = await import('node:fs');
   const os = await import('node:os');
@@ -41,8 +39,6 @@ function runBash(
       HOME: testHome,
       PATH: process.env.PATH,
       BASH_ENV: COMMON_ENV_FILE_PATH,
-      // Without SHLVL, Debian and Ubuntu Bash can mistake a socket stdin for
-      // an rshd session and read bashrc instead of BASH_ENV.
       SHLVL: '1',
       ...extraEnv,
     },
@@ -53,7 +49,6 @@ function runBash(
 
 describe('common env file sourced by Bash', () => {
   beforeAll(() => {
-    // Never write to the real ~/.roomote if the homedir mock stops applying.
     if (!COMMON_ENV_FILE_PATH.startsWith(testHome + sep)) {
       throw new Error(`Unexpected env file path: ${COMMON_ENV_FILE_PATH}`);
     }
@@ -67,8 +62,6 @@ describe('common env file sourced by Bash', () => {
     rmSync(testHome, { recursive: true, force: true });
   });
 
-  // Bash exits 0 even when it abandons BASH_ENV, so every case checks the
-  // loaded values and stderr as well as the status.
   const loaded = {
     status: 0,
     stdout: 'bar|test-gh-token|UNSET',

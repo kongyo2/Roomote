@@ -26,15 +26,6 @@ import { z } from 'zod';
 
 import { assertEgressUrlAllowed } from './safe-fetch';
 
-/**
- * Credential egress control plane service layer.
- *
- * One service principal: the controller, authenticated by a short-lived
- * ES256 token signed with the deployment job-auth key (which controllers
- * already hold and sandboxes never do). Run tokens, user tokens, MCP tokens,
- * and session-broker tokens are not accepted anywhere on this surface. The
- * API-side proxy authorizes substitutes in-process through `authorizeProxy`.
- */
 export type CredentialEgressPrincipal = 'controller';
 
 function bearer(header: string | undefined): string | null {
@@ -45,7 +36,6 @@ function bearer(header: string | undefined): string | null {
     /[\r\n]/.test(header)
   )
     return null;
-  // Fixed scheme boundary plus linear scans; no overlapping whitespace matches.
   const token = header.slice(7).trim();
   return token && !/[\u2028\u2029]/.test(token) ? token : null;
 }
@@ -132,10 +122,6 @@ export async function terminateWorkload(workloadId: unknown, input: unknown) {
   return { workloadId: id, terminated };
 }
 
-/**
- * Live per-request decision for the API-side proxy. Malformed input is a
- * denial, not an exception: the proxy treats it like any other refusal.
- */
 export async function authorizeProxy(
   input: unknown,
 ): Promise<CredentialEgressAuthorization> {
@@ -152,12 +138,6 @@ function isOriginAllowed(origin: string): boolean {
   }
 }
 
-/**
- * Controller-side client for the control plane. Owns URL, auth header, and
- * payload conventions so controllers never hand-assemble them. Substitute
- * plaintext returned here must go only into the workload's client
- * configuration, never into logs, snapshots, task payloads, or diagnostics.
- */
 export function createCredentialEgressControllerClient(options: {
   apiBaseUrl: string;
   fetch?: typeof globalThis.fetch;

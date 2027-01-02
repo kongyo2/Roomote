@@ -33,8 +33,6 @@ export async function timedStep<T>(
     logger.debug.log(`${label} (done in ${formatDurationMs(durationMs)})`);
 
     if (recordPhase) {
-      // Fire and forget: phase recording is best-effort and must not change
-      // the outcome of the underlying step.
       void Promise.resolve(
         recordPhase({
           label,

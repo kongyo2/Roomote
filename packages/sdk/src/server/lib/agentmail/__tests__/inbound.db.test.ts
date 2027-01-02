@@ -61,11 +61,6 @@ function messageReceivedPayload(input: {
   from: string;
   text: string;
   timestamp?: string;
-  /**
-   * The provider's verdicts. Defaults to a full pass, which is what an
-   * ordinary delivery carries; `null` omits the field to exercise the
-   * re-fetch path.
-   */
   authenticationResults?: {
     spf?: string;
     dkim?: string;
@@ -102,7 +97,6 @@ function messageReceivedPayload(input: {
   };
 }
 
-// Senders are recognized only by a verified account email.
 async function createVerifiedSender() {
   const senderEmail = `${randomUUID()}@example.com`;
   const user = await userFactory.create({ email: senderEmail });
@@ -244,7 +238,6 @@ describe('agentmail webhook event outbox (real database)', () => {
       where: eq(agentmailConversations.providerThreadId, threadId),
     });
     expect(conversation?.ownerUserId).toBe(user.id);
-    // The reply anchor moves when the turn is delivered, not on arrival.
     expect(conversation?.latestInboundMessageId).toBeNull();
     expect(conversation?.latestInboundSenderEmail).toBeNull();
 
@@ -254,7 +247,6 @@ describe('agentmail webhook event outbox (real database)', () => {
     expect(turn?.state).toBe('pending');
     expect(turn?.providerMessageId).toBe(messageId);
 
-    // Reprocessing the same delivery is a no-op: idempotent on the event row.
     await processAgentMailWebhookEvent(deliveryId);
     const turns = await db.query.agentmailInboundTurns.findMany({
       where: eq(agentmailInboundTurns.conversationId, conversation!.id),
@@ -352,8 +344,6 @@ describe('agentmail webhook event outbox (real database)', () => {
           messageId: `m-${randomUUID()}`,
           from: `Sender <${senderEmail}>`,
           text: 'Please look into the flaky test',
-          // A domain with no DMARC policy: nothing ties the From header to
-          // the message, so a verified account address proves nothing.
           authenticationResults: { spf: 'pass', dkim: 'pass', dmarc: 'none' },
         }),
       });
@@ -536,8 +526,6 @@ describe('agentmail webhook event outbox (real database)', () => {
     };
 
     try {
-      // Ambiguous failure (503 after retries): the provider may have sent
-      // the refusal, so the once-per-thread claim must be kept.
       const ambiguousThread = `thread-${randomUUID()}`;
       const ambiguousSender = `${randomUUID()}@example.com`;
       globalThis.fetch = (async () =>
@@ -555,8 +543,6 @@ describe('agentmail webhook event outbox (real database)', () => {
       await deliverStranger(ambiguousThread, ambiguousSender);
       expect(refusalAttempts).toBe(0);
 
-      // Definite rejection (400): the refusal was never processed, so the
-      // claim is released and the next email gets its refusal.
       const rejectedThread = `thread-${randomUUID()}`;
       const rejectedSender = `${randomUUID()}@example.com`;
       globalThis.fetch = (async () =>
@@ -800,7 +786,6 @@ describe('agentmail implicit reply verification (real database)', () => {
     globalThis.fetch = originalFetch;
   });
 
-  /** Counts outbound sends (refusals) while the stub is installed. */
   function stubOutboundSends() {
     const state = { count: 0 };
     globalThis.fetch = (async () => {
@@ -837,7 +822,6 @@ describe('agentmail implicit reply verification (real database)', () => {
     return conversation!;
   }
 
-  /** Create a live proof the way an outbound send would, returning its token. */
   async function createReplyProof(userId: string, emailAddress: string) {
     const footer = await buildAgentMailReplyVerificationFooter({
       userId,
@@ -915,7 +899,6 @@ describe('agentmail implicit reply verification (real database)', () => {
       senderUserId: user.id,
       senderEmail,
     });
-    // No refusal went out: the reply itself was the verification.
     expect(sends.count).toBe(0);
   });
 
@@ -935,8 +918,6 @@ describe('agentmail implicit reply verification (real database)', () => {
     );
     const sends = stubOutboundSends();
 
-    // A forwarded thread leaked the token; the forward recipient replies with
-    // it on their own Roomote thread.
     await deliverReply({
       threadId: attackerThread,
       from: attacker.senderEmail,
@@ -999,8 +980,6 @@ describe('agentmail implicit reply verification (real database)', () => {
     expect(await isAccountVerified(user.id)).toBe(true);
     expect((await loadProofByToken(token))?.consumedAt).not.toBeNull();
 
-    // The same token quoted again is not a second verification; the sender is
-    // simply verified now, so the follow-up is admitted on its own.
     await deliverReply({
       threadId: providerThreadId,
       from: senderEmail,
@@ -1070,8 +1049,6 @@ describe('agentmail implicit reply verification (real database)', () => {
     );
     const sends = stubOutboundSends();
 
-    // A brand-new thread has no Roomote conversation the account participates
-    // in, so even a genuine token verifies nothing here.
     await deliverReply({
       threadId: `thread-${randomUUID()}`,
       from: senderEmail,
@@ -1202,11 +1179,9 @@ describe('agentmail inbound turn drain (real database)', () => {
     expect(turns[0]!.retryAt?.getTime()).toBe(retryAt.getTime());
     expect(turns[1]).toMatchObject({ state: 'pending', retryAt: null });
 
-    // Still parked: a fresh drain does not touch either turn.
     await drainAgentMailInboundTurns(conversation.id);
     expect(mocks.continueWithLock).toHaveBeenCalledTimes(1);
 
-    // Due: the parked turn runs first, then the next one.
     await db
       .update(agentmailInboundTurns)
       .set({ retryAt: new Date(Date.now() - 1_000) })
@@ -1277,7 +1252,6 @@ describe('agentmail inbound turn drain (real database)', () => {
         expect(after?.state).toBe('pending');
       }
 
-      // The capping attempt dead-letters the turn and drains past it.
       await drainAgentMailInboundTurns(conversation.id);
       const [poison, after] = await loadTurns(conversation.id);
       expect(poison).toMatchObject({ state: 'failed', attempts: 5 });
@@ -1289,7 +1263,6 @@ describe('agentmail inbound turn drain (real database)', () => {
   });
 
   describe('when the turn is interrupted', () => {
-    /** Run the next turn until its lock aborts, like a pending model call. */
     function respondUntilAborted(
       onStart: (lock: FastAgentTurnLockHandle) => void,
     ) {
@@ -1364,7 +1337,6 @@ describe('agentmail inbound turn drain (real database)', () => {
         drainAgentMailInboundTurns(conversation.id),
       ).rejects.toBeInstanceOf(AgentMailConversationBusyError);
 
-      // Settle the stop's Redis polling before the suite closes the client.
       await expect(stopping).resolves.toBe('stopped');
       expect(mocks.continueWithLock).toHaveBeenCalledOnce();
       expect(await loadTurns(conversation.id)).toMatchObject([

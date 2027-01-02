@@ -11,10 +11,6 @@ import {
   releaseFastAgentPrFeedbackDelivery,
 } from '../fast-agent-pr-feedback-deliveries';
 
-/**
- * Each case seeds its own conversation identity so runs stay independent
- * without deleting rows other suites may still reference.
- */
 async function seedConversation() {
   const user = await userFactory.create();
   const conversation = {
@@ -50,7 +46,6 @@ describe('fast agent PR feedback delivery claims', () => {
       throw new Error(`expected a claim, got ${first.status}`);
     }
 
-    // A sibling task projecting the same logical event must not double-post.
     await expect(
       claimFastAgentPrFeedbackDelivery({
         conversation,
@@ -61,7 +56,6 @@ describe('fast agent PR feedback delivery claims', () => {
 
     await completeFastAgentPrFeedbackDelivery(first.claim);
 
-    // Delivery is terminal: an expired lease must not reopen it.
     await expect(
       claimFastAgentPrFeedbackDelivery({
         conversation,

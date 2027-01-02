@@ -7,10 +7,6 @@ import { useAuthorizedUser } from '@/hooks/useUser';
 import { IntegrationToolAutoModeSetting } from './IntegrationToolAutoModeSetting';
 import { Section } from './Section';
 
-/**
- * Auto mode on the Agent guidance page. A deployment-wide, admin-only setting,
- * present only while the `integrationToolAutoApprovals` experiment is on.
- */
 export function IntegrationToolAutoModeSection() {
   const { isAdmin } = useAuthorizedUser();
   const { enabled } = useIntegrationToolAutoApprovalsExperiment();

@@ -34,47 +34,15 @@ import {
 import { createFastAgentTaskLauncher } from './fast-agent-task-launcher';
 
 export type PinnedFastSessionLaunchInput = {
-  /** The person the launch is attributed to; owns a newly created session. */
   userId: string;
   senderDisplayName?: string | null;
-  /**
-   * Launch inside this existing Fast conversation. Omit it to create a new
-   * web session owned by `userId`, or pass `conversation` to get or create a
-   * conversation by its surface identity instead.
-   */
   fastConversationId?: string | null;
-  /**
-   * Surface identity to get or create the Fast conversation from, for chat
-   * surfaces that bind the Session to a channel or thread.
-   */
   conversation?: FastAgentConversation;
-  /**
-   * The Session the request came from, for example the one that owns the
-   * scan that produced a suggestion. The launch lands there: in its Fast
-   * conversation when it has one, otherwise `conversation` becomes that
-   * Session's conversation. Ignored when `fastConversationId` is set, and
-   * when `conversation` already belongs to another Session.
-   */
   originSessionId?: string | null;
-  /**
-   * Idempotency key for the launch. Replays with the same id reuse the task
-   * the first attempt created and never write a second transcript entry.
-   */
   launchId: string;
-  /** The request as the person typed it; may be empty for a blank workspace. */
   prompt: string;
   images?: string[];
-  /**
-   * The fully built task. The launch stamps the Fast parent metadata and the
-   * idempotency key onto its payload; everything else is the caller's.
-   * Surfaces with their own launcher pass `launch` instead.
-   */
   task?: StandardTask;
-  /**
-   * Surface-specific launcher. It must attach the task to `parent` and call
-   * `postKickoff` before the child becomes runnable, the way a Fast delegate
-   * does.
-   */
   launch?: (context: {
     parent: FastAgentParent;
     launchIdempotencyKey: string;
@@ -85,12 +53,10 @@ export type PinnedFastSessionLaunchInput = {
   surface: TaskSurface;
   trigger?: TaskTrigger;
   initiator?: TaskInitiator;
-  /** Transcript line that records the delegation, for example "Started a task in Backend." */
   kickoffMessage: string;
 };
 
 export type PinnedFastSessionLaunchResult = {
-  /** The unified Session that owns the conversation and the task. */
   sessionId: string;
   fastConversationId: string;
   taskId: string;
@@ -121,12 +87,6 @@ async function findConversationTargetById(
     : null;
 }
 
-/**
- * A retry of an earlier launch must land in the Session that launch created,
- * or the queue will refuse the reused idempotency key as belonging to another
- * Session. The earlier task's Fast parent names that Session, while the
- * authenticated caller remains the actor for the retried launch.
- */
 async function findConversationTargetForLaunchKey(
   launchIdempotencyKey: string,
   userId: string,
@@ -159,12 +119,6 @@ function defaultWebConversation(userId: string): FastAgentConversation {
   };
 }
 
-/**
- * The origin Session's own conversation when it has one; otherwise the
- * caller's conversation identity is created and bound to that Session. A
- * conversation that already exists elsewhere keeps its Session, so the
- * launch still has a home even when the origin cannot take it.
- */
 async function findOriginConversationTarget(
   input: PinnedFastSessionLaunchInput,
   originSessionId: string,
@@ -251,11 +205,6 @@ const LAUNCH_LOCK_TTL_SECONDS = 60;
 const LAUNCH_LOCK_WAIT_MS = 15_000;
 const LAUNCH_LOCK_POLL_MS = 200;
 
-/**
- * Concurrent retries of one launch must agree on the Session before either
- * reaches the queue's per-key lock, or the loser creates a second Session and
- * is then refused. Serialize launches that have to discover their Session.
- */
 async function withLaunchLock<T>(
   launchIdempotencyKey: string,
   run: () => Promise<T>,
@@ -283,18 +232,10 @@ async function withLaunchLock<T>(
   }
 }
 
-/**
- * Launches a task with a workspace the person already chose, inside a Fast
- * Session, without spending a model turn. The Session records the request
- * and a kickoff line the way a delegated launch would, so the conversation
- * can continue around the task afterwards.
- */
 export async function launchPinnedFastSessionTask(
   input: PinnedFastSessionLaunchInput,
 ): Promise<PinnedFastSessionLaunchResult> {
   const turnId = `pinned-launch:${input.launchId}`;
-  // A caller that names the Session cannot disagree with a concurrent retry;
-  // the queue's own per-key lock covers the task itself.
   if (input.fastConversationId) {
     return launchInSession(input, turnId);
   }
@@ -380,7 +321,6 @@ async function launchInSession(
       ...(input.initiator ? { initiator: input.initiator } : {}),
       trigger: input.trigger ?? 'manual',
       taskUrlCampaign: 'pinned-launch',
-      // The Session timeline renders the task card itself.
       rendersTaskLink: true,
       buildTask: () => ({
         ...task,
@@ -404,10 +344,6 @@ async function launchInSession(
     throw new Error(launch.error);
   }
 
-  // The transcript renders delegated-task cards from `launch_task` tool
-  // results. A pinned launch spends no model turn, so it persists the same
-  // row a delegating turn would; without it the Session shows only the
-  // kickoff text and the task is invisible.
   await upsertFastAgentMessage({
     sessionId: target.id,
     message: {

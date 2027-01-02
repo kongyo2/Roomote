@@ -42,7 +42,6 @@ describe('ci-failure-triage-claims', () => {
       repositoryHost: 'GitLab.Example.com',
     });
 
-    // GitHub ignores host so existing webhook/Manual claims stay compatible.
     expect(fingerprint).toBe('acme/api::ci::main');
     expect(hostedFingerprint).toBe('gitlab.example.com::acme/api::ci::main');
     expect(

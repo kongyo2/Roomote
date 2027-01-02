@@ -52,9 +52,6 @@ import {
 } from '@/lib/server/out-of-band-context';
 import { restoreSnapshotResumeVisiblePromptFields } from '../snapshot-visible-prompt';
 
-// The web app's server routes can instantiate Modal compute clients through
-// @roomote/compute-providers, so the app package keeps an explicit type-level
-// dependency on the Modal SDK.
 type _ModalSdkDependency = _ModalSdkClient;
 
 type SnapshotResult =
@@ -419,8 +416,6 @@ export async function restoreTaskRunSnapshotCommand(
       };
     }
 
-    // Conversation cargo (draft prompt, Slack/Linear channel bindings) lives
-    // on the tasks row.
     await requireTaskAccess(auth, sourceRun.taskId);
     const sourceTask = await db.query.tasks.findFirst({
       where: eq(tasks.id, sourceRun.taskId),
@@ -469,10 +464,6 @@ export async function restoreTaskRunSnapshotCommand(
         )
       : undefined;
 
-    // Re-surface messages posted to the task while it was idle (e.g. PR
-    // review-feedback notifications) — they are in the transcript but not in
-    // the harness session, so the resumed agent would otherwise have no idea
-    // what the user's reply refers to.
     if (resumePrompt.length > 0 && sourceRun.taskId) {
       outOfBandContext = await claimOutOfBandContextForPrompt(sourceRun.taskId);
     }

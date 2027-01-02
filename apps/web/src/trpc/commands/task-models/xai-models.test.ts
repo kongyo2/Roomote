@@ -154,7 +154,6 @@ describe('syncConnectedXaiTaskModels', () => {
       ],
       allowedModelIds: ['xai/grok-4.6'],
       defaultModelId: 'xai/grok-4.6',
-      // The baseline predates grok-4.7, so it counts as newly published.
       catalogSyncedModelIds: ['xai/grok-4.6'],
     };
 
@@ -280,8 +279,6 @@ describe('syncConnectedXaiTaskModels', () => {
       ],
       allowedModelIds: ['xai/grok-4.6'],
       defaultModelId: 'xai/grok-4.6',
-      // A persisted empty list must not count as an established baseline
-      // that would authorize pulling in the whole back-catalog.
       catalogSyncedModelIds: [],
     };
 
@@ -345,8 +342,6 @@ describe('syncConnectedXaiTaskModels', () => {
     mockUnlockedRead([{ taskModelSettings: persistedTaskModelSettings }]);
     mockLockedTransaction([{ taskModelSettings: persistedTaskModelSettings }]);
 
-    // The first sync records the catalog ids it saw (so later deletions
-    // stick) but adds nothing and keeps the disabled model disabled.
     await expect(syncConnectedXaiTaskModels()).resolves.toBe(0);
 
     expect(txUpdateSet).toHaveBeenCalledWith(
@@ -383,7 +378,6 @@ describe('syncConnectedXaiTaskModels', () => {
       gatewayModelsByLowerSlug: {},
     });
 
-    // grok-4.5 was synced before and then deleted from the model list.
     mockUnlockedRead([
       {
         taskModelSettings: {
@@ -402,7 +396,6 @@ describe('syncConnectedXaiTaskModels', () => {
     ]);
 
     await expect(syncConnectedXaiTaskModels()).resolves.toBe(0);
-    // Nothing to change, so the steady state never takes the row lock.
     expect(mockDbTransaction).not.toHaveBeenCalled();
   });
 

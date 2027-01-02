@@ -9,14 +9,6 @@ type ParsedCronSchedule = {
   nextRunAt: Date;
 };
 
-/**
- * Client-side counterpart of the server's cron validation: interprets input as
- * a standard five-field cron expression and, when valid, returns the
- * normalized expression, a human-readable summary, and the next occurrence in
- * the given timezone. Returns null for anything else (including natural
- * language), which callers should resolve server-side instead. The server
- * remains the authority and re-validates on save.
- */
 export function tryParseCronSchedule(
   input: string,
   timeZone: string,
@@ -46,8 +38,6 @@ export function tryParseCronSchedule(
   }
 }
 
-// cronstrue renders a plain daily schedule as just "At 09:00 AM"; lead with
-// "Daily" so the cadence reads explicitly, matching the preset labels.
 function summarizeCronExpression(cronExpression: string): string {
   const summary = cronstrue.toString(cronExpression, { verbose: false });
   const [, , dayOfMonth, month, dayOfWeek] = cronExpression.split(' ');

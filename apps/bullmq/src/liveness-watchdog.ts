@@ -1,28 +1,10 @@
 import type { Worker } from 'bullmq';
 
-/**
- * How long the scheduler worker may go without finishing a job before the
- * process is considered hung. The scheduler runs several jobs every minute
- * (heartbeat, sleep check, custom automations), so five quiet minutes with
- * a ready Redis connection means the job loop itself has stopped.
- */
 export const BULLMQ_WATCHDOG_STALE_MS = 5 * 60 * 1000;
 const BULLMQ_WATCHDOG_INTERVAL_MS = 60 * 1000;
 
 type WatchedWorker = Pick<Worker, 'on' | 'off'>;
 
-/**
- * Exits the process when the scheduler worker stops making progress while
- * Redis still reports ready. A process that is alive but no longer draining
- * its queues looks healthy to the container platform (no crash), to the
- * Redis client (connected), and to `/admin/health` (job counts readable), so
- * nothing restarts it. Exiting with a failure code hands recovery to the
- * platform's on-failure restart policy instead of waiting for a human.
- *
- * Progress is any job the worker finishes, successfully or not. A Redis
- * connection that is not ready is excluded: the worker cannot make progress
- * without it, and the client's own reconnect handles that case.
- */
 export function startBullMqLivenessWatchdog(input: {
   worker: WatchedWorker;
   redisStatus: () => string;

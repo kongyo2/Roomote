@@ -41,8 +41,6 @@ const MAX_TRACKED_ENDPOINTS = 256;
 const WARN_COOLDOWN_MS = 60 * 1000;
 
 const trackedEndpoints = new Map<string, TrackedRequestEndpointMetric>();
-// Tracks which overflowed endpoint keys we've seen, capped to prevent
-// unbounded growth if a runaway client creates many unique paths.
 const overflowedEndpointKeys = new Set<string>();
 const MAX_OVERFLOW_TRACKING = MAX_TRACKED_ENDPOINTS;
 
@@ -65,9 +63,6 @@ function buildEndpointKey(method: string, route: string): string {
   return `${method} ${route}`;
 }
 
-// Primary sort: highest request count first.
-// Secondary sort: highest average duration first.
-// Tertiary: deterministic alphabetical tiebreaker by method, then route.
 function sortEndpointSnapshots(
   left: RequestEndpointMetricSnapshot,
   right: RequestEndpointMetricSnapshot,

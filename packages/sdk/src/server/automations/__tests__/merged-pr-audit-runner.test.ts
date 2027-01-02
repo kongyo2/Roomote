@@ -38,8 +38,6 @@ const {
 vi.mock('@roomote/db/server', () => ({
   db: {
     select: vi.fn(() => {
-      // Thenable so queries without a terminal `.limit()` (the repository
-      // ambiguity lookup ends at `.where()`) resolve to the next queued rows.
       const chain = {
         from: () => chain,
         innerJoin: () => chain,
@@ -180,8 +178,6 @@ describe('createMergedPullRequestAuditJob eligibility gate', () => {
 
     const result = await job(SCHEDULED_RUN_OPTS);
 
-    // The deployment is eligible; the run then stops at the disabled
-    // automation runtime rather than the repository gate.
     expect(mockGetAutomationRuntime).toHaveBeenCalledWith('security_auditor');
     expect(result.skippedReason).toBe('Automation is disabled.');
   });
@@ -299,9 +295,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockHasAnyActiveRepository.mockResolvedValue(true);
-    // Selects resolve in execution order: (1) active Slack installations,
-    // (2) merged facts (queued per test), (3) the active-repository ambiguity
-    // lookup, which defaults to no rows (nothing ambiguous).
     mockSlackInstallationRows.mockResolvedValue([]);
     mockSlackInstallationRows.mockResolvedValueOnce([{ id: 'slack-1' }]);
     mockGetAutomationRuntime.mockResolvedValue({
@@ -342,9 +335,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
 
     const [githubPayload, gitlabPayload] = enqueuedPayloads();
 
-    // GitHub partition launches with the pre-partitioning payload shape: the
-    // provider field is absent entirely, not merely undefined. Legacy
-    // partitions without a recorded host also omit the host field.
     expect('sourceControlProvider' in githubPayload!).toBe(false);
     expect('sourceControlHost' in githubPayload!).toBe(false);
     expect(githubPayload!.selectedRepositories).toEqual(['acme/gh']);
@@ -353,7 +343,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
     expect('sourceControlHost' in gitlabPayload!).toBe(false);
     expect(gitlabPayload!.selectedRepositories).toEqual(['acme/gl']);
 
-    // Each task's prompt manifest carries only its own provider's PRs.
     const manifests = buildPrompt.mock.calls.map(([params]) =>
       params.mergedPullRequests.map((pullRequest) => pullRequest.prNumber),
     );
@@ -460,8 +449,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
   });
 
   it('advances the page cursor once, after every partition has launched', async () => {
-    // 251 rows overflow the 250-row page; providers alternate so both
-    // partitions interleave across the whole page.
     const rows = Array.from({ length: 251 }, (_, index) =>
       factRow({
         index,
@@ -469,7 +456,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
         repositoryFullName: index % 2 === 0 ? 'acme/gh' : 'acme/gl',
       }),
     );
-    // Distinct PR identity per row within each repository.
     mockSlackInstallationRows.mockResolvedValueOnce(rows);
 
     const result = await job(SCHEDULED_RUN_OPTS);
@@ -477,8 +463,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
     expect(result.errors).toEqual([]);
     expect(mockEnqueueTask).toHaveBeenCalledTimes(2);
 
-    // The cursor covers the full 250-row page (last included row, index 249)
-    // even though that page was split across two launches.
     expect(mockUpdateAutomationScanCursor).toHaveBeenCalledTimes(1);
     const cursorArgs = mockUpdateAutomationScanCursor.mock.calls[0]![1];
     expect(cursorArgs.cursor).toEqual({
@@ -487,7 +471,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
       externalPullRequestId: 250,
     });
 
-    // Cursor write happens only after both partition launches.
     const cursorOrder =
       mockUpdateAutomationScanCursor.mock.invocationCallOrder[0]!;
     for (const enqueueOrder of mockEnqueueTask.mock.invocationCallOrder) {
@@ -510,8 +493,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
         host: 'gitlab.com',
       }),
     ]);
-    // One active repository row per (provider, fullName): unambiguous, so
-    // both hosts stay auditable.
     mockSlackInstallationRows.mockResolvedValueOnce([
       { sourceControlProvider: 'gitlab', fullName: 'acme/self-managed' },
       { sourceControlProvider: 'gitlab', fullName: 'acme/cloud' },
@@ -520,13 +501,10 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
     const result = await job(SCHEDULED_RUN_OPTS);
 
     expect(result.errors).toEqual([]);
-    // Same provider, two hosts: two tasks, so neither manifest mixes hosts.
     expect(mockEnqueueTask).toHaveBeenCalledTimes(2);
 
     const [firstPayload, secondPayload] = enqueuedPayloads();
 
-    // Hosts launch in lexicographic order: gitlab.com < gitlab.example.com.
-    // Each payload pins repository resolution to its partition host.
     expect(firstPayload!.sourceControlProvider).toBe('gitlab');
     expect(firstPayload!.sourceControlHost).toBe('gitlab.com');
     expect(firstPayload!.selectedRepositories).toEqual(['acme/cloud']);
@@ -557,16 +535,12 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
           repositoryFullName: 'acme/shared',
           host: 'gitlab.host-b.example',
         }),
-        // A legacy entry whose repository row has no recorded host: its
-        // launched task would resolve by (provider, fullName) alone, so a
-        // same-name collision still forces a skip.
         factRow({
           index: 2,
           provider: 'gitlab',
           repositoryFullName: 'acme/legacy',
         }),
       ]);
-      // Both full names match two active repository rows each.
       mockSlackInstallationRows.mockResolvedValueOnce([
         { sourceControlProvider: 'gitlab', fullName: 'acme/shared' },
         { sourceControlProvider: 'gitlab', fullName: 'acme/shared' },
@@ -577,8 +551,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
       const result = await job(SCHEDULED_RUN_OPTS);
 
       expect(result.errors).toEqual([]);
-      // The host-bearing entries launch one task per host: each payload
-      // carries the host, so neither task can audit the wrong instance.
       expect(mockEnqueueTask).toHaveBeenCalledTimes(2);
 
       const [hostAPayload, hostBPayload] = enqueuedPayloads();
@@ -606,9 +578,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     try {
-      // 251 rows overflow the 250-row page; the gitlab half has no recorded
-      // repository host and collides with a same-name row on another host,
-      // so it gets skipped; the github half launches.
       const rows = Array.from({ length: 251 }, (_, index) =>
         factRow({
           index,
@@ -631,12 +600,9 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
 
       const [payload] = enqueuedPayloads();
       expect('sourceControlProvider' in payload!).toBe(false);
-      // GitHub rows carry host github.com, so the payload pins it.
       expect(payload!.sourceControlHost).toBe('github.com');
       expect(payload!.selectedRepositories).toEqual(['acme/gh']);
 
-      // The cursor still covers the full 250-row page, including the skipped
-      // ambiguous gitlab rows: deliberate exclusions must not stall the scan.
       expect(mockUpdateAutomationScanCursor).toHaveBeenCalledTimes(1);
       const cursorArgs = mockUpdateAutomationScanCursor.mock.calls[0]![1];
       expect(cursorArgs.cursor).toEqual({
@@ -664,8 +630,6 @@ describe('createMergedPullRequestAuditJob provider partitioning', () => {
 
     const result = await job(SCHEDULED_RUN_OPTS);
 
-    // The run fails without checkpointing, so the next run rescans the same
-    // page instead of skipping the partition that never launched.
     expect(result.errors).toEqual(['enqueue exploded']);
     expect(mockUpdateAutomationScanCursor).not.toHaveBeenCalled();
     expect(mockRecordAutomationRunOutcome).toHaveBeenCalledWith(

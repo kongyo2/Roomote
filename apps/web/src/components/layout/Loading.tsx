@@ -11,10 +11,6 @@ type LoadingProps = Omit<React.HTMLAttributes<HTMLDivElement>, 'children'> & {
     | 'unauthenticated';
 };
 
-/**
- * With a `layout` it fills a page and shows the Roomote mark. Without one it
- * stands in for the icon of a button, so it keeps that button's colour.
- */
 export const Loading = ({ className, layout, ...props }: LoadingProps) => (
   <div
     className={cn(

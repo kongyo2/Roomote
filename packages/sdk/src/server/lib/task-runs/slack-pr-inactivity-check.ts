@@ -345,7 +345,6 @@ export async function enqueueSlackPrInactivityCheck(
       },
     );
   } catch (error) {
-    // Allow retries on later completion events if queue insertion failed.
     await redis.del(dedupeKey);
     throw error;
   }

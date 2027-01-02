@@ -12,8 +12,6 @@ import {
 } from '@roomote/db/server';
 import type { McpAuth } from './mcp/middleware';
 
-// Only userless deployment-principal runs retain trusted history access.
-// Human auth and run tokens use the persisted role in the same query.
 export function customAutomationHistoryAccess(
   auth: McpAuth,
   kind: 'task' | 'session' | 'fast',

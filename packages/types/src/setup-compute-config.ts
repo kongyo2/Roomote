@@ -5,18 +5,6 @@ import {
 } from './compute-providers';
 import { DISTRIBUTION_GITHUB_REPOSITORY } from './constants';
 
-/**
- * How the setup UI treats a compute-provider field:
- * - `credential`: an account credential (token, key) the operator enters
- *   directly for the provider.
- * - `infrastructure`: a deployment worker-image artifact (base image ref,
- *   template id, snapshot name, domain/region). Some infrastructure values are
- *   UI-editable advanced overrides; managed worker artifacts
- *   (`MODAL_BASE_IMAGE_REF`, `E2B_TEMPLATE_ID`, `DAYTONA_SNAPSHOT_NAME`,
- *   `BLAXEL_IMAGE`) are
- *   not operator-edited in the UI — process env, derivation, or detached
- *   provisioning owns them.
- */
 export type SetupComputeFieldCategory = 'credential' | 'infrastructure';
 
 export type SetupComputeFieldDescriptor = {
@@ -24,18 +12,8 @@ export type SetupComputeFieldDescriptor = {
   label: string;
   required?: boolean;
   secret?: boolean;
-  /**
-   * Distinguishes account credentials from deployment-infrastructure values.
-   * Infrastructure fields may be derived, provisioned automatically, or (for
-   * optional overrides such as domain/region) saved from the UI.
-   */
   category: SetupComputeFieldCategory;
-  /**
-   * Optional operator-editable infrastructure fields (domain/region) shown with
-   * credentials. Managed worker artifacts are never form inputs.
-   */
   advanced?: boolean;
-  /** Optional presentation and validation metadata for operator inputs. */
   input?:
     | {
         type: 'number';
@@ -49,7 +27,6 @@ export type SetupComputeFieldDescriptor = {
         options: readonly { value: string; label?: string }[];
         placeholder?: string;
       };
-  /** Short guidance displayed with advanced provider settings. */
   helpText?: string;
 };
 
@@ -84,14 +61,12 @@ export function getComputeFieldValidationError(
   return null;
 }
 
-/** True for deployment-infrastructure fields (base images, template ids, snapshot names). */
 export function isComputeInfrastructureField(
   field: Pick<SetupComputeFieldDescriptor, 'category'>,
 ): boolean {
   return field.category === 'infrastructure';
 }
 
-/** True for account-credential fields (tokens, API keys). */
 export function isComputeCredentialField(
   field: Pick<SetupComputeFieldDescriptor, 'category'>,
 ): boolean {
@@ -110,24 +85,8 @@ export type SetupComputeProviderDescriptor = {
 export type SetupComputeFieldStatus = SetupComputeFieldDescriptor & {
   runtimeSatisfied: boolean;
   savedSatisfied: boolean;
-  /** Plain-text value for non-secret fields; secrets never round-trip here. */
   savedValue?: string | null;
-  /**
-   * True when the deployment can derive a working default for this env-only
-   * field without operator input (for example the Modal base image ref from
-   * the configured worker image). Derived defaults are persisted server-side
-   * when the provider config is saved.
-   */
   defaultSatisfied: boolean;
-  /**
-   * True when this env-only field can be provisioned during setup itself
-   * (for example the E2B worker template, which Roomote builds in the
-   * operator's E2B account once their API key is saved). Unlike
-   * `defaultSatisfied`, provisioning is asynchronous: the field counts
-   * toward `infrastructureSatisfied` so the provider stays offered in the
-   * picker, but not toward `configSatisfied` — setup only completes once
-   * the provisioned value has actually been persisted.
-   */
   setupProvisionable: boolean;
 };
 
@@ -139,36 +98,15 @@ export type SetupComputeProviderStatus = Omit<
   runtimeConfigSatisfied: boolean;
   savedConfigSatisfied: boolean;
   configSatisfied: boolean;
-  /**
-   * True when every required deployment-infrastructure (`envOnly`) field is
-   * satisfied by the runtime env, a saved deployment env var, or a derivable
-   * default. Providers without that infrastructure are not offered in the
-   * setup wizard's provider picker, since the operator cannot satisfy those
-   * values from the wizard.
-   */
   infrastructureSatisfied: boolean;
 };
 
-/**
- * Status of the shared hosted-compute worker image (`DOCKER_WORKER_IMAGE`).
- * Hosted providers (Modal, E2B, Daytona) derive or provision their worker
- * base image from this value, so it is surfaced once, above the provider
- * sections, rather than per provider.
- */
 export type SetupComputeWorkerImageStatus = {
   envVarName: typeof SHARED_WORKER_IMAGE_ENV_VAR;
   label: string;
-  /** Satisfied by the process env (`DOCKER_WORKER_IMAGE`), which locks the UI field. */
   runtimeSatisfied: boolean;
-  /** Satisfied by a saved deployment env var. */
   savedSatisfied: boolean;
-  /**
-   * The registry-qualified image hosted providers can pull, if one is
-   * available (explicit env, saved deployment env var, or the ref derived
-   * from the baked `RELEASE_VERSION`). A bare local tag is not hosted-ready.
-   */
   hostedImageRef: string | null;
-  /** True when a registry-qualified worker image is available for hosted providers. */
   hostedReady: boolean;
 };
 
@@ -181,7 +119,6 @@ export type SetupComputeStatus = {
   workerImage: SetupComputeWorkerImageStatus;
   setupSatisfied: boolean;
   excludedProviders?: ComputeProvider[];
-  /** True when any hosted provider is fully configured in the process env. */
   setupSatisfiedByRuntimeEnv: boolean;
 };
 
@@ -196,11 +133,6 @@ export const DEFAULT_SETUP_COMPUTE_PROVIDER_ID: ComputeProvider = 'docker';
 
 export const DEFAULT_LOCAL_DOCKER_WORKER_IMAGE = 'roomote-worker:local';
 
-/**
- * Shared hosted-compute worker image env var. Hosted providers derive or
- * provision their worker base image from this value, so it is configured
- * once for the whole deployment rather than per provider.
- */
 export const SHARED_WORKER_IMAGE_ENV_VAR = 'DOCKER_WORKER_IMAGE';
 
 export function parseExcludedComputeProviders(
@@ -218,11 +150,6 @@ export function parseExcludedComputeProviders(
   );
 }
 
-/**
- * Preferring a configured cloud provider over Local Docker when both are
- * available. When multiple clouds are available, prefer the last one in
- * setup-catalog order (latest cloud option among those that are ready).
- */
 export function pickPreferredConfiguredComputeProvider(
   providers: readonly ComputeProvider[],
 ): ComputeProvider | undefined {
@@ -267,21 +194,13 @@ export function getDefaultAvailableComputeProvider(
       return preferred;
     }
 
-    // Nothing reported as ready (or everything excluded from the live set):
-    // keep Local Docker as the last-resort default id even when excluded from
-    // the operator-facing catalog.
     return DEFAULT_SETUP_COMPUTE_PROVIDER_ID;
   }
 
   if (!excludedProviders.has(DEFAULT_SETUP_COMPUTE_PROVIDER_ID)) {
-    // No live readiness: Local Docker is the barrier default for setup when
-    // it is still allowed. Callers that know which providers are configured
-    // pass `availableProviders` so cloud can outrank docker.
     return DEFAULT_SETUP_COMPUTE_PROVIDER_ID;
   }
 
-  // Docker excluded and no live readiness: first catalog entry that could be
-  // operator-configured.
   return (
     SETUP_COMPUTE_PROVIDER_CATALOG.find(
       (provider) =>
@@ -300,14 +219,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
     supportsSnapshots: true,
     fields: [
       {
-        // Deployment-managed credentials: seeded into the process env by the
-        // hosting operator, never collected from the setup/Settings UI. When
-        // they are absent the provider is not offered in the picker
-        // (infrastructureSatisfied is false). The id stays required while
-        // Modal is the only backend — it rejects launches without it, so a
-        // secret-only deployment must not read as configured. Future API-key
-        // backends (which use only the secret slot) should make this
-        // requiredness backend-aware rather than dropping it outright.
         envVarName: 'ROOMOTE_CLOUD_TOKEN_ID',
         label: 'Roomote Cloud Token ID',
         category: 'infrastructure',
@@ -319,41 +230,30 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
         category: 'infrastructure',
       },
       {
-        // Selects the engine backing the managed provider (default modal).
-        // See ROOMOTE_CLOUD_BACKENDS in compute-providers/roomote-cloud.ts.
         envVarName: 'ROOMOTE_CLOUD_BACKEND',
         label: 'Roomote Cloud Backend',
         required: false,
         category: 'infrastructure',
       },
       {
-        // Engine-neutral deployment identity; backends map it to their
-        // native grouping (Modal app name) for per-deployment attribution.
         envVarName: 'ROOMOTE_CLOUD_SLUG',
         label: 'Roomote Cloud Slug',
         required: false,
         category: 'infrastructure',
       },
       {
-        // Managed app-name override; deliberately separate from
-        // MODAL_APP_NAME so bring-your-own Modal settings cannot redirect
-        // managed-provider attribution.
         envVarName: 'ROOMOTE_CLOUD_APP_NAME',
         label: 'Roomote Cloud App Name',
         required: false,
         category: 'infrastructure',
       },
       {
-        // Compute broker base URL for the `broker` backend. Seeded by the
-        // hosting operator's provisioning alongside the token pair.
         envVarName: 'ROOMOTE_CLOUD_BROKER_URL',
         label: 'Roomote Cloud Broker URL',
         required: false,
         category: 'infrastructure',
       },
       {
-        // Shared with the Modal provider: the default backend runs on Modal,
-        // and the base image derives from the deployment's worker image.
         envVarName: 'MODAL_BASE_IMAGE_REF',
         label: 'Base Image Reference',
         category: 'infrastructure',
@@ -379,8 +279,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
         category: 'credential',
       },
       {
-        // Derived from the worker image (or process env); not a Settings/setup
-        // form input — matches E2B template / Daytona snapshot treatment.
         envVarName: 'MODAL_BASE_IMAGE_REF',
         label: 'Base Image Reference',
         category: 'infrastructure',
@@ -409,7 +307,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
         category: 'credential',
       },
       {
-        // Auto-provisioned (or process-env); not shown as a Settings/setup input.
         envVarName: 'E2B_TEMPLATE_ID',
         label: 'Worker Template ID',
         category: 'infrastructure',
@@ -437,7 +334,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
         category: 'credential',
       },
       {
-        // Auto-provisioned (or process-env); not shown as a Settings/setup input.
         envVarName: 'DAYTONA_SNAPSHOT_NAME',
         label: 'Worker Snapshot Name',
         category: 'infrastructure',
@@ -609,17 +505,11 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
         category: 'credential',
       },
       {
-        // Provisioned by baking the Roomote worker OCI image into a sandbox
-        // disk image (or process env); not a Settings/setup form input.
         envVarName: 'AZURE_SANDBOX_DISK_IMAGE',
         label: 'Worker Disk Image',
         category: 'infrastructure',
       },
       {
-        // Optional user-assigned managed identity client id for Azure-hosted
-        // controllers — OR the service principal's client (app) id when paired
-        // with AZURE_TENANT_ID + AZURE_CLIENT_SECRET. Omit both paths to use
-        // az-login (local) or the system-assigned identity (deployed).
         envVarName: 'AZURE_CLIENT_ID',
         label: 'Managed Identity / Service Principal Client ID',
         required: false,
@@ -629,8 +519,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
           'Set this for a user-assigned managed identity, or use it with the tenant ID and client secret for service principal authentication. Leave blank for ambient az login or a system-assigned identity.',
       },
       {
-        // Service principal auth for containerized/headless deployments where
-        // az login is impractical: all three SP values must be set together.
         envVarName: 'AZURE_TENANT_ID',
         label: 'Service Principal Tenant ID',
         required: false,
@@ -650,8 +538,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
           'Service principal authentication only. Provide this together with the client ID and tenant ID.',
       },
       {
-        // Default sandbox size. Per-task memory sizing may override the
-        // memory side; CPU always scales up to satisfy ACA's cores×2Gi tier cap.
         envVarName: 'AZURE_SANDBOX_SIZE',
         label: 'Sandbox Size',
         required: false,
@@ -671,10 +557,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
           "Default size for new sandboxes. Nested-Docker tasks always get 8 GiB; CPU is raised automatically when memory exceeds ACA's cores × 2Gi tier cap.",
       },
       {
-        // Egress proxy TLS inspection mode (ACA portal exposes the same
-        // setting). Partial = only rule-matching traffic inspected — with no
-        // egress rules configured, nothing is TLS-resigned (Java/npm trust
-        // stores work) and non-HTTP traffic (SSH git) flows.
         envVarName: 'AZURE_SANDBOX_EGRESS_INSPECTION',
         label: 'Egress TLS Inspection',
         required: false,
@@ -702,9 +584,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
           'Use Full only when wiring deny-default egress rules or header transforms; it TLS-resigns all traffic and blocks non-HTTP (SSH).',
       },
       {
-        // Pull credentials for baking the worker disk image from a private
-        // registry (GHCR: token owner's GitHub username + PAT with
-        // read:packages). Only needed when the worker image is not public.
         envVarName: 'AZURE_SANDBOX_REGISTRY_USERNAME',
         label: 'Worker Registry Username',
         required: false,
@@ -757,14 +636,6 @@ export const SETUP_COMPUTE_PROVIDER_CATALOG = [
   },
 ] as const satisfies readonly SetupComputeProviderDescriptor[];
 
-/**
- * Sandbox-provider env vars managed by the setup flow and the Settings →
- * Sandboxes page: account credentials, provider-specific infrastructure values
- * (base images, template ids, snapshot names), and the shared worker image.
- * Template IDs / snapshot names are reserved for process env + auto-
- * provisioning rather than operator form inputs; they are still reserved from
- * the generic environment-variables editor.
- */
 export const COMPUTE_PROVIDER_ENV_VAR_NAMES: ReadonlySet<string> = new Set([
   SHARED_WORKER_IMAGE_ENV_VAR,
   ...(
@@ -786,12 +657,6 @@ function isSecretSetupComputeField(
   return field.secret === true;
 }
 
-/**
- * Env-only infrastructure values that the deployment can provision itself
- * during setup (see the compute-provisioning command module in apps/web).
- * These are not operator form inputs in Settings/setup — process env or
- * detached provisioning owns them.
- */
 const SETUP_PROVISIONABLE_COMPUTE_ENV_VARS: ReadonlySet<string> = new Set([
   'E2B_TEMPLATE_ID',
   'DAYTONA_SNAPSHOT_NAME',
@@ -799,22 +664,12 @@ const SETUP_PROVISIONABLE_COMPUTE_ENV_VARS: ReadonlySet<string> = new Set([
   'AZURE_SANDBOX_DISK_IMAGE',
 ]);
 
-/**
- * True for provider worker artifacts Roomote builds/registers itself
- * (`E2B_TEMPLATE_ID`, `DAYTONA_SNAPSHOT_NAME`, `BLAXEL_IMAGE`). These are not Settings/setup
- * UI inputs: operators satisfy them via process env or auto-provisioning
- * after credentials + a registry-qualified worker image are available.
- */
 export function isAutoProvisionedComputeArtifactField(
   field: Pick<SetupComputeFieldDescriptor, 'envVarName'>,
 ): boolean {
   return SETUP_PROVISIONABLE_COMPUTE_ENV_VARS.has(field.envVarName);
 }
 
-/**
- * Deployment-managed credential env vars (Roomote Cloud) that only the
- * hosting operator's provisioning sets. Never operator form inputs.
- */
 const DEPLOYMENT_MANAGED_COMPUTE_ENV_VARS: ReadonlySet<string> = new Set([
   'ROOMOTE_CLOUD_TOKEN_ID',
   'ROOMOTE_CLOUD_TOKEN_SECRET',
@@ -824,13 +679,6 @@ const DEPLOYMENT_MANAGED_COMPUTE_ENV_VARS: ReadonlySet<string> = new Set([
   'ROOMOTE_CLOUD_BROKER_URL',
 ]);
 
-/**
- * True for managed Modal / E2B / Daytona / Blaxel worker-image artifact env vars that
- * Settings and setup never collect as form inputs. Process env, derivation
- * from DOCKER_WORKER_IMAGE / RELEASE_VERSION, or detached provisioning owns
- * them. Deployment-managed Roomote Cloud credentials are included: the
- * hosting operator's provisioning owns them.
- */
 export function isManagedComputeArtifactField(
   field: Pick<SetupComputeFieldDescriptor, 'envVarName'>,
 ): boolean {
@@ -841,10 +689,6 @@ export function isManagedComputeArtifactField(
   );
 }
 
-/**
- * True for fields the sandboxes UI and setup wizard may collect from an
- * operator. Managed worker artifacts are excluded.
- */
 export function isComputeOperatorEditableField(
   field: Pick<SetupComputeFieldDescriptor, 'envVarName'>,
 ): boolean {
@@ -908,29 +752,13 @@ function isConfiguredEnvValue(
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-/**
- * Registry repository the publish workflow pushes the worker image to, in
- * lockstep with the app image: both are tagged with the same version, which
- * the app image also bakes as the RELEASE_VERSION env var.
- */
 export const DEFAULT_WORKER_IMAGE_REPOSITORY = `ghcr.io/${DISTRIBUTION_GITHUB_REPOSITORY.split('/')[0]!.toLowerCase()}/roomote-worker`;
 
-// Source checkouts do not have a baked RELEASE_VERSION. Follow the published
-// development channel automatically for hosted providers; operators can pin
-// any registry-qualified image with DOCKER_WORKER_IMAGE.
 export const DEVELOPMENT_MODAL_BASE_IMAGE_REF = `${DEFAULT_WORKER_IMAGE_REPOSITORY}:develop`;
 
 const ROOMOTE_DEVELOPMENT_WORKER_IMAGE_REF =
   'ROOMOTE_DEVELOPMENT_WORKER_IMAGE_REF';
 
-/**
- * Derives the published worker image ref for the running app release:
- * `<repo>:${RELEASE_VERSION}`, where the repo defaults to this distribution's
- * GHCR repository and can be overridden with ROOMOTE_WORKER_IMAGE_REPO (for
- * registry mirrors). Returns null for local builds, where RELEASE_VERSION
- * is unset or a `self-host*` placeholder and no matching published tag
- * exists.
- */
 export function deriveWorkerImageFromReleaseVersion(
   runtimeEnv: Partial<Record<string, string | undefined>>,
 ): string | null {
@@ -947,12 +775,6 @@ export function deriveWorkerImageFromReleaseVersion(
   return `${repository}:${version}`;
 }
 
-/**
- * The worker image the deployment effectively uses: an explicit
- * DOCKER_WORKER_IMAGE always wins; otherwise the ref derived from the baked
- * RELEASE_VERSION. Null when neither is available (local dev, where the
- * bare local-worker fallback applies at the env-loader layer).
- */
 export function resolveEffectiveDockerWorkerImage(
   runtimeEnv: Partial<Record<string, string | undefined>>,
 ): string | null {
@@ -974,11 +796,6 @@ function isDevelopmentRuntime(
   );
 }
 
-/**
- * Canonical Modal base-image default derived from the deployment's effective
- * worker image. This keeps every caller aligned on the same release-version
- * and local-tag handling as `resolveEffectiveDockerWorkerImage`.
- */
 export function resolveDerivedModalBaseImageRef(
   runtimeEnv: Partial<Record<string, string | undefined>>,
 ): string | null {
@@ -1000,10 +817,6 @@ export function resolveDerivedModalBaseImageRef(
   );
 }
 
-/**
- * Modal base image resolution for callers that want the runtime env value when
- * present, otherwise the canonical derived default.
- */
 export function resolveEffectiveModalBaseImageRef(
   runtimeEnv: Partial<Record<string, string | undefined>>,
 ): string | null {
@@ -1016,14 +829,6 @@ export function resolveEffectiveModalBaseImageRef(
   return resolveDerivedModalBaseImageRef(runtimeEnv);
 }
 
-/**
- * Derives a default Modal worker base image ref from the configured Docker
- * worker image. The published worker image doubles as the Modal base image
- * (the installer and deployer already rely on that equivalence when they
- * manage MODAL_BASE_IMAGE_REF), but only registry-qualified refs are safe
- * defaults: a bare local tag such as `roomote-worker:local` is not pullable
- * by Modal.
- */
 export function deriveModalBaseImageRefDefault(
   dockerWorkerImage: string | null | undefined,
 ): string | null {
@@ -1042,11 +847,6 @@ export function buildSetupComputeStatus(input: {
   persistedEnvVarValues?: Partial<Record<string, string>>;
   persistedComputeConfig?: Partial<DeploymentComputeConfig> | null;
   selectedProvider?: ComputeProvider | null;
-  /**
-   * Raw saved deployment `DOCKER_WORKER_IMAGE` value, when the caller has
-   * resolved it. Process env still wins; this lets a worker image saved
-   * through the UI count toward hosted readiness before the process restarts.
-   */
   savedWorkerImage?: string | null;
 }): SetupComputeStatus {
   const runtimeEnv = input.runtimeEnv ?? {};
@@ -1072,12 +872,6 @@ export function buildSetupComputeStatus(input: {
       ? runtimeDefaultValue
       : null;
 
-  // Worker image resolution is deploy/runtime-managed only: process env wins,
-  // then the ref derived from the baked RELEASE_VERSION. Legacy saved
-  // deployment DOCKER_WORKER_IMAGE rows (from the removed Settings section)
-  // are ignored so they cannot stick above release-derived images. Only a
-  // registry-qualified ref is hosted-ready; a bare local tag is not pullable
-  // by hosted providers.
   const hostedWorkerImageRef = resolveDerivedModalBaseImageRef(runtimeEnv);
   const derivedModalBaseImageRef = hostedWorkerImageRef;
 
@@ -1085,7 +879,6 @@ export function buildSetupComputeStatus(input: {
     envVarName: SHARED_WORKER_IMAGE_ENV_VAR,
     label: 'Worker image',
     runtimeSatisfied: isConfiguredEnvValue(runtimeEnv.DOCKER_WORKER_IMAGE),
-    // Legacy DB-backed worker images are no longer part of readiness/status.
     savedSatisfied: false,
     hostedImageRef: hostedWorkerImageRef,
     hostedReady: hostedWorkerImageRef !== null,
@@ -1110,10 +903,6 @@ export function buildSetupComputeStatus(input: {
         defaultSatisfied:
           field.envVarName === 'MODAL_BASE_IMAGE_REF' &&
           derivedModalBaseImageRef !== null,
-        // The E2B worker template and the Daytona worker snapshot are
-        // provisionable during setup whenever a registry-qualified worker
-        // image is configured; the run happens in the operator's provider
-        // account after their credentials are saved.
         setupProvisionable:
           SETUP_PROVISIONABLE_COMPUTE_ENV_VARS.has(field.envVarName) &&
           derivedModalBaseImageRef !== null,
@@ -1170,8 +959,6 @@ export function buildSetupComputeStatus(input: {
       provider.configSatisfied &&
       !excludedProviders.has(provider.provider),
   );
-  // Compose stacks often inject DEFAULT_COMPUTE_PROVIDER=docker. When a cloud
-  // provider is already configured, ignore that barrier default for preselect.
   const effectiveRuntimeDefaultProvider =
     runtimeDefaultProvider === DEFAULT_SETUP_COMPUTE_PROVIDER_ID &&
     configuredCloudReady

@@ -14,9 +14,6 @@ const TASK_PHASES = new Set<TaskStatusEvent['phase']>([
   'shutting_down',
 ]);
 
-/** Coerce an optional field: null/undefined input stays undefined, non-null
- *  input is validated via `coerce`, and a failed coercion signals an invalid
- *  payload by returning the `INVALID` sentinel. */
 const INVALID = Symbol('invalid');
 
 function coerceOptional<T>(

@@ -98,11 +98,6 @@ type SlackChannelMessagesPayload = {
   }>;
 };
 
-/**
- * Slack routing context for a run. Channel bindings live on the tasks row
- * (`tasks.slackChannelId` / `tasks.slackThreadTs`); the payload keeps its
- * legacy launch-time channel/thread fields as a fallback.
- */
 type SlackReplyTargetTaskRun = {
   slackChannelId?: string | null;
   slackThreadTs: string | null;
@@ -646,7 +641,6 @@ export async function lookupSlackChannelMessages(options: {
     options.historyLatest,
     'latest',
   );
-  // Freeze an open-ended window so continuation never changes its reply bound.
   const replyLatest = latestBoundary?.slackTs ?? (Date.now() / 1000).toFixed(6);
   const historyLatest = historyBoundary?.slackTs ?? replyLatest;
   const channel =
@@ -726,10 +720,6 @@ export async function lookupSlackChannelMessages(options: {
   };
 }
 
-/**
- * Stay well inside the 60s integration-call timeout so a slow read returns
- * partial results instead of nothing.
- */
 const SLACK_CHANNEL_MESSAGES_TIME_BUDGET_MS = 40_000;
 
 function describeIncompleteSlackChannelRead(incomplete: {

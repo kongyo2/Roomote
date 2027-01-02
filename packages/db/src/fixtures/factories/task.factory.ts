@@ -37,9 +37,6 @@ export const taskFactory = Factory.define<
     state: 'active',
     initiatorKind: 'user',
     initiatorUserId: initiatorUserId ?? null,
-    // The initiator CHECK requires a user FK or a raw external actor id for
-    // user-initiated tasks; fall back to a fake external actor when the test
-    // did not supply a real user row.
     actorExternalId:
       actorExternalId ?? (initiatorUserId ? null : faker.string.uuid()),
     modelProvider: 'openai',

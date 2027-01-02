@@ -25,11 +25,10 @@ describe('preview-proxy branding', () => {
   it('uses the app colours in both colour schemes of the status pages', () => {
     const page = render404Page('0123456789abc');
 
-    // The HSL forms of the web app's page and text tokens.
-    expect(page).toContain('--background: 38.6 50% 94.5%;'); // #f8f3ea
-    expect(page).toContain('--foreground: 30 7.7% 15.3%;'); // #2a2724
-    expect(page).toContain('--background: 36 8.5% 11.6%;'); // #201e1b
-    expect(page).toContain('--foreground: 37.1 53.8% 92.4%;'); // #f6eee1
+    expect(page).toContain('--background: 38.6 50% 94.5%;');
+    expect(page).toContain('--foreground: 30 7.7% 15.3%;');
+    expect(page).toContain('--background: 36 8.5% 11.6%;');
+    expect(page).toContain('--foreground: 37.1 53.8% 92.4%;');
   });
 
   it('does not fade the steps that are still to come', () => {

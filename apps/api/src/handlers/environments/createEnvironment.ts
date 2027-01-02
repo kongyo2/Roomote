@@ -85,27 +85,6 @@ function extractRunId(auth: McpAuth): number | null {
   return 'runId' in auth.authContext ? auth.authContext.runId : null;
 }
 
-/**
- * Resolve the human user an environment write should be attributed to.
- *
- * Chat-started task runs (for example Slack app mentions) are dequeued before
- * an acting user is attached, so their run tokens are minted as the
- * deployment service principal with no mint-time user claim even when a
- * linked human is driving the task. The live actor lives on
- * `task_runs.actingUserId` — written only by trusted server-side writers
- * (web steer, follow-up delivery) — so prefer it the same way the MCP proxy
- * does and fall back to the token's mint-time claim. Returns null when no
- * human actor can be resolved; environment writes stay forbidden for pure
- * deployment-principal automation.
- *
- * This live-actor resolution is deliberately scoped to environment writes,
- * where the resolved user only feeds deployment-scoped attribution
- * (`createdByUserId`). Task-control handlers that act *as* a user
- * (launchTask, sendMessage, steerMessage) intentionally keep stricter
- * mint-time/user gating. task-stop deliberately allows a missing human
- * claim and mints a deployment-principal run token so chat cancel can
- * stop active sandboxes without a mint-time acting user.
- */
 export async function resolveEnvironmentWriteUserId(
   auth: McpAuth,
 ): Promise<string | null> {
@@ -118,8 +97,6 @@ export async function resolveEnvironmentWriteUserId(
       runId: extractRunId(auth) ?? undefined,
     });
   } catch (error) {
-    // Environment writes must fail closed when a run token is malformed, its
-    // task run no longer exists, or the live-actor lookup otherwise fails.
     if (!(error instanceof McpProxyError)) {
       logHandlerError('resolveEnvironmentWriteUserId', error);
     }
@@ -141,11 +118,6 @@ export async function canAdministerEnvironments(
   return user?.role === 'admin' && user.deletedAt == null;
 }
 
-/**
- * When environment creation/update is triggered by a running task run, persist
- * the resulting environment id on that job payload so the UI can resolve
- * completion against the exact task instance instead of timestamp heuristics.
- */
 export async function attachEnvironmentIdToTaskRun(
   auth: McpAuth,
   environmentId: string,
@@ -193,15 +165,6 @@ export async function attachEnvironmentIdToTaskRun(
     .where(eq(taskRuns.id, taskRun.id));
 }
 
-/**
- * Resolve the calling task run's Roomote task id, if the write is driven by a
- * run-token task. Used to atomically register that task as the current
- * verification attempt for the environment it just created or applied a
- * runtime-affecting update to. The environment-setup skill runs verification
- * from this same setup task and records the outcome through
- * `record_verification`; registering the caller's taskId means that recording
- * matches server-side without the agent having to hand-pass any task id.
- */
 export async function resolveCallingVerificationTaskId(
   auth: McpAuth,
 ): Promise<string | undefined> {
@@ -219,12 +182,6 @@ export async function resolveCallingVerificationTaskId(
   return taskRun?.taskId ?? undefined;
 }
 
-/**
- * POST /api/mcp/environments
- *
- * Creates a new environment for the deployment.
- * This endpoint is create-only; duplicate names return 409.
- */
 export async function createEnvironment(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -346,10 +303,6 @@ export async function createEnvironment(
           name: config.name,
           description: config.description,
           config,
-          // New environments start configured but not yet verified. A
-          // follow-up verification task confirms the runtime works. Registering
-          // the calling task here means its record_verification matches
-          // server-side without the agent hand-passing a task id.
           isVerified: false,
           verificationTaskId: verificationTaskId ?? null,
           verificationError: null,

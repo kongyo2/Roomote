@@ -13,13 +13,6 @@ export const slackInstallationsRouter = router({
     });
   }),
 
-  /**
-   * Drain pending Slack messages after auto-snapshot.
-   *
-   * Called by the worker during shutdown when a snapshot was just created
-   * for a Slack job. Checks for pending messages in Redis, and if any
-   * exist, creates a SnapshotResume run so a new sandbox picks them up.
-   */
   drainSlackMessages: runScoped(
     z.object({ runId: z.number() }),
     'runId',
@@ -33,7 +26,6 @@ export const slackInstallationsRouter = router({
       return { resumed: false, reason: 'job_not_found' } as const;
     }
 
-    // The Slack thread binding lives on the run's task row.
     const slackThreadTs = taskRun.task.slackThreadTs;
 
     if (!slackThreadTs) {

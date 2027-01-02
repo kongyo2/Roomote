@@ -25,7 +25,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default alert
 export const Default: Story = {
   args: {
     children: (
@@ -39,7 +38,6 @@ export const Default: Story = {
   },
 };
 
-// Light alert
 export const Light: Story = {
   args: {
     variant: 'light',
@@ -54,7 +52,6 @@ export const Light: Story = {
   },
 };
 
-// Destructive alert
 export const Destructive: Story = {
   args: {
     variant: 'destructive',
@@ -69,7 +66,6 @@ export const Destructive: Story = {
   },
 };
 
-// Alert with icon
 export const WithIcon: Story = {
   render: () => (
     <div className="grid gap-4">
@@ -105,7 +101,6 @@ export const WithIcon: Story = {
   ),
 };
 
-// Alert without title
 export const WithoutTitle: Story = {
   render: () => (
     <div className="grid gap-4">
@@ -134,7 +129,6 @@ export const WithoutTitle: Story = {
   ),
 };
 
-// Alert with only title
 export const OnlyTitle: Story = {
   render: () => (
     <div className="grid gap-4">
@@ -151,7 +145,6 @@ export const OnlyTitle: Story = {
   ),
 };
 
-// All variants showcase
 export const Variants: Story = {
   render: () => (
     <div className="grid gap-4">
@@ -194,7 +187,6 @@ export const Variants: Story = {
   ),
 };
 
-// Complex content
 export const ComplexContent: Story = {
   render: () => (
     <Alert>
@@ -223,7 +215,6 @@ export const ComplexContent: Story = {
   ),
 };
 
-// Multiple alerts
 export const MultipleAlerts: Story = {
   render: () => (
     <div className="grid gap-4">
@@ -249,7 +240,6 @@ export const MultipleAlerts: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     variant: 'default',

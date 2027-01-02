@@ -26,7 +26,6 @@ describe('guardReplyStreamBySourceMessage', () => {
     await guarded.append('Hel');
     await guarded.append('lo');
     expect(inner.append).toHaveBeenCalledTimes(2);
-    // The open-time check is made once; the finish re-checks.
     expect(slack.hasMessageInThread).toHaveBeenCalledTimes(1);
     await expect(
       guarded.finish({ purpose: 'closeout', message: 'Hello' }),

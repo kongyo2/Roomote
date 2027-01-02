@@ -16,10 +16,6 @@ import {
 import { enrichPullRequestFacts } from '../pull-request-facts-enrichment';
 import { upsertPullRequestFacts } from '../pull-request-facts-store';
 
-/**
- * Real-database coverage for the budgeted enrichment pass: what it picks,
- * what it writes, and how it backs off.
- */
 const repositoryIds: string[] = [];
 const userIds: string[] = [];
 
@@ -89,7 +85,6 @@ async function rowsFor(repositoryId: string) {
     .orderBy(pullRequestFacts.prNumber);
 }
 
-/** PR numbers the pass read for one repository, ignoring other suites' rows. */
 function callsForRepository(
   read: {
     mock: { calls: Array<[{ repository: { id: string }; prNumber: number }]> };
@@ -140,7 +135,6 @@ describe('enrichPullRequestFacts', () => {
 
     const result = await enrichPullRequestFacts({ now, budget: 2, read });
 
-    // Merged PRs first, newest merge first: #3 then #2; #1 waits.
     expect(read.mock.calls.map((call) => call[0].prNumber)).toEqual([3, 2]);
     expect(result).toEqual({
       attempted: 2,
@@ -158,20 +152,16 @@ describe('enrichPullRequestFacts', () => {
       reviews: [{ login: 'grace', state: 'approved' }],
       enrichedAt: now,
       enrichedForUpdatedAt: new Date('2026-07-10T00:00:00Z'),
-      // The Brain's PR-facts sync walks updatedAt; the bump re-posts the page.
       updatedAt: now,
     });
     expect(rows[0]?.enrichedAt).toBeNull();
 
-    // A second pass picks up only what is still due.
     read.mockClear();
     await enrichPullRequestFacts({ now, budget: 10, read });
     expect(callsForRepository(read, repository.id)).toEqual([1]);
   });
 
   it('re-enriches a row whose remote update moved, without a retry hold', async () => {
-    // A successful pass must not park the row: gating on every attempt left
-    // enrichedForUpdatedAt stale while the hold blocked the next pass.
     const repository = await seedRepository();
     const base = {
       repositoryId: repository.id,
@@ -199,7 +189,6 @@ describe('enrichPullRequestFacts', () => {
     });
     expect(callsForRepository(read, repository.id)).toEqual([1]);
 
-    // The PR changed upstream a minute later.
     await upsertPullRequestFacts({
       ...base,
       syncedAt: new Date('2026-07-11T00:01:00Z'),
@@ -218,7 +207,6 @@ describe('enrichPullRequestFacts', () => {
       read,
     });
 
-    // Well within the six-hour window, yet picked up again.
     expect(callsForRepository(read, repository.id)).toEqual([1]);
   });
 
@@ -252,8 +240,6 @@ describe('enrichPullRequestFacts', () => {
     });
 
     const [row] = await rowsFor(repository.id);
-    // The count is what was READ (a lower bound), never null: storing null
-    // let the page fall back to the 40 stored paths and claim "40 files".
     expect(row).toMatchObject({ changedFileCount: 300, filesCapped: true });
     expect(row?.changedFiles).toHaveLength(40);
   });
@@ -265,15 +251,11 @@ describe('enrichPullRequestFacts', () => {
       repositoryFullName: repository.fullName,
       sourceControlProvider: 'gitlab',
       syncedAt: new Date('2026-07-10T01:00:00Z'),
-      // Far-future merges so these rows sort ahead of whatever sibling
-      // real-DB suites left behind: the pass scans every repository.
       pullRequests: [
         snapshot(1, '2099-01-09T00:00:00Z'),
         snapshot(2, '2099-01-08T00:00:00Z'),
       ],
     });
-    // Scoped to this repository rather than "the first call" for the same
-    // reason; other repositories' rows resolve normally.
     let rejected = false;
     const read = vi.fn(
       async ({
@@ -300,8 +282,6 @@ describe('enrichPullRequestFacts', () => {
 
     const result = await enrichPullRequestFacts({ now, budget: 10, read });
 
-    // PR #1 (the newest merge) is this repository's first candidate; its 429
-    // ends the pass, so #2 is never attempted.
     expect(result.rateLimited).toBe(true);
     expect(callsForRepository(read, repository.id)).toEqual([1]);
     const rows = await rowsFor(repository.id);
@@ -310,7 +290,6 @@ describe('enrichPullRequestFacts', () => {
       enrichmentFailedAt: now,
     });
 
-    // Within the retry window the failed row is skipped; the other proceeds.
     read.mockClear();
     const soon = new Date(now.getTime() + 60 * 60 * 1000);
     await enrichPullRequestFacts({ now: soon, budget: 10, read });

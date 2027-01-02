@@ -442,9 +442,6 @@ export async function processActiveRunMessage(
         if (outcome === 'handled') {
           return;
         }
-        // 'forward': the reply is not a recognizable answer to the pending
-        // question, so fall through and deliver it to the agent as a normal
-        // thread message instead of blocking it behind the question.
       }
     }
 
@@ -535,9 +532,6 @@ export async function processActiveRunMessage(
     const allImages = [...attachments.images, ...claimedImageUris];
 
     try {
-      // Trusted pre-queue actor switch: the worker only runs this message's
-      // turn as `userId` if the server-side acting user already points at
-      // them (run tokens can no longer write actingUserId themselves).
       await syncActingUserForInboundMessage({
         logContext: 'slack.processActiveRunMessage',
         runId: activeRun.id,
@@ -565,7 +559,6 @@ export async function processActiveRunMessage(
         turnPolicy,
       });
       await clearLatestUserMessage(activeRun.id);
-      // A typed reply supersedes any pending PR review offers in the thread.
       retireSlackPrReviewOffersBestEffort({
         slack,
         slackTeamId,

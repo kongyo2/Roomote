@@ -38,7 +38,6 @@ describe('setup turns after guided setup was left', () => {
       .where(eq(deploymentSettings.id, 'default'));
   });
 
-  /** Runs one turn; `mode` is stored while the turn waits for the lock. */
   async function run(input: {
     turnId: string;
     platformEventKind: 'setup' | 'input_response';
@@ -190,7 +189,6 @@ describe('setup turns after guided setup was left', () => {
           discardedAt: null,
         }),
       ]);
-      // Wakes the queue for the unclaimed row once the lock is free.
       expect(release).toHaveProperty('afterRelease', expect.any(Function));
       expect(release).toHaveBeenCalledOnce();
     },

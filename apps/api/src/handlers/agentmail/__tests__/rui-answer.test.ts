@@ -97,8 +97,6 @@ describe('agentmail one-click request_user_input answers', () => {
       ),
     );
 
-    // The GET is read-only (mail link scanners follow every URL in an
-    // email): it renders a confirmation form and must not claim anything.
     const preview = await agentmail.request(`/answer${url.search}`);
     expect(preview.status).toBe(200);
     expect(await preview.text()).toContain(

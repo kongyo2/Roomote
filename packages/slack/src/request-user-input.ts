@@ -242,7 +242,6 @@ export async function setPendingSlackRequestUserInput(
   );
 }
 
-/** Atomically move a pending prompt and any submitted answer to a resumed run. */
 export async function rebindPendingSlackRequestUserInputRun(params: {
   threadId: string;
   taskId: string;

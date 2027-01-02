@@ -43,7 +43,6 @@ describe('Alert', () => {
     const alert = screen.getByRole('alert');
     const content = screen.getByText('Invalid email or password').parentElement;
 
-    // The icon stays a direct child, because `[&>svg]` sizes and colours it.
     expect(screen.getByTestId('icon').parentElement).toBe(alert);
     expect(alert).toHaveClass('flex-wrap', 'md:flex-nowrap');
     expect(alert).not.toHaveClass('flex-col');
@@ -72,7 +71,6 @@ describe('Alert', () => {
 
       expect(alert).toHaveClass('border-0');
       expect(alert).not.toHaveClass('border');
-      // These set their own border width after `border-0`.
       expect(alert.className).not.toContain('callout-');
     },
   );

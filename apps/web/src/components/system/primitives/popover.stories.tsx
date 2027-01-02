@@ -17,7 +17,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default popover
 export const Default: Story = {
   render: () => (
     <Popover>
@@ -36,7 +35,6 @@ export const Default: Story = {
   ),
 };
 
-// Different positions
 export const Positions: Story = {
   render: () => (
     <div
@@ -101,7 +99,6 @@ export const Positions: Story = {
   ),
 };
 
-// Different alignments
 export const Alignments: Story = {
   render: () => (
     <div className="flex gap-8 items-center" style={{ minHeight: '200px' }}>
@@ -135,7 +132,6 @@ export const Alignments: Story = {
   ),
 };
 
-// Different trigger types
 export const TriggerTypes: Story = {
   render: () => (
     <div className="flex gap-4 items-center">
@@ -194,7 +190,6 @@ export const TriggerTypes: Story = {
   ),
 };
 
-// Rich content examples
 export const RichContent: Story = {
   render: () => (
     <div className="flex gap-4">
@@ -331,7 +326,6 @@ export const RichContent: Story = {
   ),
 };
 
-// Controlled state example
 export const ControlledState: Story = {
   render: () => {
     const [open, setOpen] = React.useState(false);
@@ -387,7 +381,6 @@ export const ControlledState: Story = {
   },
 };
 
-// With offset
 export const WithOffset: Story = {
   render: () => (
     <div className="flex gap-4">
@@ -421,7 +414,6 @@ export const WithOffset: Story = {
   ),
 };
 
-// Custom styling
 export const CustomStyling: Story = {
   render: () => (
     <div className="flex gap-4">
@@ -470,7 +462,6 @@ export const CustomStyling: Story = {
   ),
 };
 
-// Nested popovers
 export const NestedPopovers: Story = {
   render: () => (
     <Popover>

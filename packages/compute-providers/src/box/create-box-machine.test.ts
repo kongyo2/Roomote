@@ -128,7 +128,6 @@ describe('createBoxMachine', () => {
         idempotencyKey: 'task:456',
       }),
     );
-    // Forks still refresh the shipped worker runtime.
     expect(runCommand).toHaveBeenCalledWith(
       expect.objectContaining({
         cmd: 'bash',

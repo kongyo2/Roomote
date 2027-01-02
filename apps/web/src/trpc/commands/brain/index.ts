@@ -53,16 +53,6 @@ const EMPTY_MEMORY_SUMMARY: Awaited<
   recentCompletedRunsWithoutEvent: 0,
 };
 
-/**
- * - `connected`: a Brain is configured, provisioned, and answering.
- * - `unreachable`: configured, but the corpus did not answer. Ingestion is
- *   holding its checkpoints; this is an outage, not data loss.
- * - `incomplete`: half-configured. A Brain container without an inference
- *   provider still answers keyword queries, which is worse than absent
- *   because recall looks real while missing everything semantic — so it is
- *   reported as a fault rather than as a working Brain.
- * - `not_configured`: this deployment has no Brain.
- */
 export type BrainStatus =
   | 'connected'
   | 'unreachable'
@@ -81,13 +71,9 @@ export type BrainSourceSummary = {
   description: string;
   namespaceLabel: string;
   status: BrainSourceStatus;
-  /** Newest checkpoint across the source's partitions. */
   lastSyncedAt: Date | null;
-  /** Live partitions (channels, repositories, workspaces) being read. */
   streams: number;
-  /** Deep-replay progress while `backfilling`, or null when unknowable. */
   backfillProgress: { read: number; total: number } | null;
-  /** Upstream objects this source is tracking (pages it owns and refreshes). */
   trackedItems: number;
 };
 
@@ -99,57 +85,25 @@ export type BrainNamespaceSummary = {
 
 export type BrainCorpusSummary = {
   reachable: boolean;
-  /** Pages in the exhaustive cached corpus listing. */
   listedPages: number;
-  /**
-   * The corpus's exact page count from gbrain's admin census, or null when
-   * the admin API did not answer.
-   */
   totalPages: number | null;
   namespaces: BrainNamespaceSummary[];
-  /**
-   * Pages written per UTC day over the trailing window, oldest first,
-   * zero-filled. Computed from the exhaustive corpus listing.
-   */
   activityByDay: Array<{ date: string; pages: number }>;
 };
 
 export type BrainSettings = {
   status: BrainStatus;
-  /** Why the status is not `connected`, in one sentence, or null. */
   statusDetail: string | null;
-  /** Effective Brain on/off state, as the Settings toggle should render it. */
   enabled: boolean;
-  /**
-   * True when `enabled` comes from the legacy activation signal (an explicit
-   * R_BRAIN_* provider key) rather than an explicit Settings choice.
-   */
   enabledFromLegacyKey: boolean;
   url: string | null;
   inferenceProvider: 'openrouter' | 'openai' | 'helper' | null;
-  /**
-   * Whether the serving key is the Brain's own (`R_BRAIN_*`) or the
-   * deployment's general provider key. The provider preference order can
-   * legitimately pick a general key even when a brain-specific one exists
-   * for the other provider, and the page must not claim otherwise.
-   */
   keySource: 'brain' | 'deployment' | null;
-  /**
-   * Recall health. `semantic`/`keyword-only` are measured from gbrain's own
-   * embedding counts; `unknown` means the admin census did not answer and
-   * the UI falls back to inferring from provider presence.
-   */
   recall: {
     mode: 'semantic' | 'keyword-only' | 'unknown';
     embeddedCount: number | null;
     chunkCount: number | null;
   };
-  /**
-   * Whether an embedding path exists at all (a dedicated embedder upstream
-   * or an embeddings-capable provider key). What the `unknown` recall mode
-   * falls back to: the helper model answers synthesis but cannot embed, so
-   * inference presence alone must not imply semantic recall.
-   */
   embeddingsAvailable: boolean;
   corpus: BrainCorpusSummary;
   sources: BrainSourceSummary[];
@@ -166,7 +120,6 @@ export type BrainSettings = {
   };
 };
 
-/** Days of page-writing activity summarized for the ingestion chart. */
 const ACTIVITY_WINDOW_DAYS = 30;
 
 function buildActivityByDay(
@@ -221,8 +174,6 @@ function summarizeCorpus(
 
   const namespaces = [...counts.entries()]
     .map(([id, pages]) => ({ id, label: brainNamespaceLabel(id), pages }))
-    // Largest first, with the catch-all bucket last however big it is: it is
-    // the least informative slice and should never lead the chart.
     .sort((left, right) => {
       if (left.id === BRAIN_OTHER_NAMESPACE_ID) return 1;
       if (right.id === BRAIN_OTHER_NAMESPACE_ID) return -1;
@@ -238,7 +189,6 @@ function summarizeCorpus(
   };
 }
 
-/** Exported for unit tests; the command below is its only runtime caller. */
 export function summarizeSources(input: {
   syncStates: Awaited<ReturnType<typeof listBrainSyncStates>>;
   itemCounts: Awaited<ReturnType<typeof countBrainCollectorItemsByCollector>>;
@@ -252,10 +202,6 @@ export function summarizeSources(input: {
   >();
 
   for (const state of input.syncStates) {
-    // Current-version rows only: rows a version bump superseded, and
-    // auxiliary rows sharing a source's leading segment (inventories,
-    // censuses), would otherwise inflate stream counts and report their own
-    // completion as the source's.
     const sourceId = resolveBrainSourceIdForCurrentCollector(state.collectorId);
 
     if (!sourceId) {
@@ -290,8 +236,6 @@ export function summarizeSources(input: {
         state.watermark && (!latest || state.watermark > latest)
           ? state.watermark
           : latest,
-      // The outbox records when a memory actually landed, which is fresher
-      // than the backfill checkpoint its sync-state row carries.
       source.id === 'task-memories' ? input.taskMemoriesLastProcessedAt : null,
     );
     const parents = states.filter((state) =>
@@ -300,10 +244,6 @@ export function summarizeSources(input: {
     const children = states.filter(
       (state) => !source.collectorIds.includes(state.collectorId),
     );
-    // A deep replay in progress is a parent row holding only a cursor.
-    // A row that also carries a watermark is a live stream whose cursor is a
-    // rolling checkpoint or mode-state (pull-request facts, member sweeps,
-    // the Notion incremental scan): steady ingestion, not history reading.
     const backfilling = parents.some(
       (state) =>
         state.backfillCursor && !state.backfillCompletedAt && !state.watermark,
@@ -319,9 +259,6 @@ export function summarizeSources(input: {
           continue;
         }
 
-        // Fan-out walks record their completed partitions in the cursor;
-        // counting rows with a completion timestamp instead would show 0
-        // forever, because partition rows never carry one.
         const read = parseBrainBackfillCompletedCount(parent.backfillCursor);
 
         if (read !== null && children.length > 0) {
@@ -363,13 +300,6 @@ export function summarizeSources(input: {
   });
 }
 
-/**
- * Whether Roomote holds usable Brain credentials, read without minting or
- * provisioning anything. Deliberately not `resolveBrainConnection` (which
- * registers OAuth clients headlessly on first use): the corpus read already
- * takes that path once per request, and this check runs strictly after it,
- * so it reads whatever state that attempt left behind rather than racing it.
- */
 async function hasBrainCredentials(): Promise<boolean> {
   if (Env.R_GBRAIN_AGENT_TOKEN) {
     return true;
@@ -390,17 +320,10 @@ export async function getBrainSettingsCommand(
 ): Promise<BrainSettings> {
   assertAdmin(auth);
 
-  // Activation is the Settings toggle, falling back to the legacy explicit
-  // brain-specific provider key. The gateway token and R_GBRAIN_URL exist as
-  // plumbing on deployments that never opted in, so neither can mean "the
-  // Brain is on".
   const enabledState = await resolveBrainEnabledState();
   const configured = enabledState.enabled;
   const url = Env.R_GBRAIN_URL ?? null;
 
-  // The rollups only describe a Brain that exists; on an unconfigured
-  // deployment they would scan real tables (the missing-memory check
-  // anti-joins task runs) just to be thrown away by the status card.
   const [
     inference,
     corpusSnapshot,
@@ -425,9 +348,6 @@ export async function getBrainSettingsCommand(
 
   corpus.totalPages = stats?.pageCount ?? null;
 
-  // Measured, not inferred: gbrain's own census says whether chunks are
-  // actually embedded. Chunks with zero embeddings is the keyword-only
-  // silent failure this page exists to catch.
   const recall: BrainSettings['recall'] =
     stats && (stats.chunkCount ?? 0) > 0
       ? {
@@ -437,9 +357,6 @@ export async function getBrainSettingsCommand(
         }
       : { mode: 'unknown', embeddedCount: null, chunkCount: null };
 
-  // Read only after (and only when) the corpus failed to answer: it decides
-  // between "credentials not provisioned yet" and "service down", and the
-  // corpus read above is the call that may have just provisioned them.
   const provisioned =
     configured && !corpus.reachable ? await hasBrainCredentials() : true;
 
@@ -479,9 +396,6 @@ export async function getBrainSettingsCommand(
       };
     }
 
-    // Synthesis rides the deployment's helper model in gateway mode, but
-    // semantic recall still needs embeddings: a provider key or a configured
-    // embeddings upstream.
     if (!inference && !Env.R_BRAIN_EMBEDDINGS_UPSTREAM_URL) {
       return {
         status: 'incomplete',
@@ -515,9 +429,6 @@ export async function getBrainSettingsCommand(
     enabled: enabledState.enabled,
     enabledFromLegacyKey: enabledState.enabled && enabledState.fromLegacyKey,
     url,
-    // Chat and expansion always have somewhere to go: without a
-    // Brain-specific provider key, the gateway answers them with the
-    // deployment's helper model.
     inferenceProvider: inference?.providerId ?? 'helper',
     embeddingsAvailable,
     keySource,
@@ -542,11 +453,6 @@ export async function getBrainSettingsCommand(
   };
 }
 
-/**
- * Turn the Brain on or off for the deployment. Writes the explicit Settings
- * choice, which from then on wins over the legacy R_BRAIN_* key fallback in
- * both directions.
- */
 export async function setMemoryEnabledCommand(
   auth: UserAuthSuccess,
   input: { enabled: boolean },
@@ -556,20 +462,12 @@ export async function setMemoryEnabledCommand(
   await setBrainEnabled(input.enabled);
 
   if (input.enabled) {
-    // Start the initial backfill now rather than waiting out the 15-minute
-    // collector and PR-sync schedules: a freshly enabled Memory should show
-    // content landing within moments, not ticks from now.
     void requestBrainBackfill('memory-enabled');
   }
 
   return { enabled: input.enabled };
 }
 
-/**
- * Enqueue a memory for every completed run that does not have one. Idempotent
- * by the outbox's unique(runId), so running it twice costs nothing; the
- * drainer distills the backlog newest-first.
- */
 export async function backfillBrainTaskMemoriesCommand(
   auth: UserAuthSuccess,
 ): Promise<{ queued: number }> {
@@ -615,7 +513,6 @@ function toListedPage(page: {
   };
 }
 
-/** Exported for focused command tests; the command below owns auth and I/O. */
 export function paginateBrainCorpus(
   snapshot: BrainCorpusSnapshot,
   input: {
@@ -650,11 +547,6 @@ export function paginateBrainCorpus(
   };
 }
 
-/**
- * One server-filtered page from the exhaustive cached corpus. The browser only
- * renders this bounded result, so searching a large Brain does not ship or
- * repeatedly filter the full listing on every keystroke.
- */
 export async function listBrainPagesCommand(
   auth: UserAuthSuccess,
   input: {
@@ -675,22 +567,13 @@ export async function listBrainPagesCommand(
   return { reachable: true, ...paginateBrainCorpus(snapshot, input) };
 }
 
-/**
- * How much of a page body the preview ships. A Brain page can be an entire
- * day of channel history; the dialog is a reading pane, not an export.
- */
 const PAGE_CONTENT_PREVIEW_LIMIT = 32_000;
 
 type BrainPageContent = {
   slug: string;
   title: string;
   updatedAt: Date | null;
-  /**
-   * The page body as the Brain stores it. Untrusted content distilled from
-   * tasks and integrations: the client renders it as plain text.
-   */
   content: string | null;
-  /** The body exceeded the preview bound and was cut. */
   contentTruncated: boolean;
 };
 

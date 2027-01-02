@@ -185,7 +185,6 @@ describe('person identity pages', () => {
   });
 
   it('normalizes only verified Notion person emails', () => {
-    // `email_verified` sits inside `person` on the documented user object.
     expect(
       parseNotionUser({
         object: 'user',

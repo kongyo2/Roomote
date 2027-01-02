@@ -491,7 +491,6 @@ describe('buildAcpRenderBlocks', () => {
     }
 
     expect(entries[0].items).toHaveLength(2);
-    // The tool_result is preferred over the paired tool_call.
     expect(entries[0].items.map((item) => item.msg.kind)).toEqual([
       'tool_result',
       'tool_result',
@@ -500,16 +499,11 @@ describe('buildAcpRenderBlocks', () => {
       'server.ts',
       'evaluator.ts',
     ]);
-    // Group identity stays anchored to the first message in the run, not the
-    // deduped representative, so the React key and hash anchor stay stable as
-    // results stream in.
     expect(entries[0].id).toBe('tool-1-call');
     expect(entries[0].ts).toBe(1);
   });
 
   it('keeps a stable group id and ts as results stream in', () => {
-    // Before either result arrives, fewer than two calls are complete so the
-    // run stays expanded as individual messages.
     const streamingEntries = buildAcpRenderBlocks([
       readFileToolCallMessage({
         id: 'tool-1-call',
@@ -530,8 +524,6 @@ describe('buildAcpRenderBlocks', () => {
       'message',
     ]);
 
-    // After the results arrive, the run collapses. The group id/ts must stay
-    // anchored to the first message in the consecutive run.
     const settledEntries = buildAcpRenderBlocks([
       readFileToolCallMessage({
         id: 'tool-1-call',
@@ -657,7 +649,6 @@ describe('buildAcpRenderBlocks', () => {
       throw new Error('Expected plain message entry');
     }
 
-    // The result is preferred over the in-progress tool_call.
     expect(entries[0].msg.kind).toBe('tool_result');
 
     if (entries[0].msg.kind !== 'tool_result') {
@@ -1439,8 +1430,6 @@ describe('buildAcpRenderBlocks', () => {
       throw new Error('Expected tool_call entry');
     }
 
-    // A spawn row rebuilt from persisted envelopes (no live activity) stays
-    // visible: a row that vanishes on refresh reads as a lost subagent.
     expect(entries[1].msg.data.title).toBe('Spawning subagent');
 
     expect(entries[2].msg.kind).toBe('tool_result');
@@ -1862,8 +1851,6 @@ describe('buildAcpRenderBlocks', () => {
       { displayMode: 'narration' },
     );
 
-    // Like send_task_message: a consequential receipt, never folded into an
-    // exploration group and never dropped by narration mode.
     expect(entries).toEqual([
       {
         kind: 'message',

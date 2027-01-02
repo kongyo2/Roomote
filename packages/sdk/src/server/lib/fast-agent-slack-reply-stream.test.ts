@@ -125,7 +125,6 @@ describe('createSlackFastReplyStream', () => {
     expect(onDelivered).toHaveBeenCalledOnce();
     expect(getPendingQuote()).toBeNull();
     expect(mocks.deliverVideos).not.toHaveBeenCalled();
-    // Finishing twice or aborting afterwards does nothing more.
     await expect(
       stream.finish({ purpose: 'closeout', message: 'again' }),
     ).resolves.toBeUndefined();

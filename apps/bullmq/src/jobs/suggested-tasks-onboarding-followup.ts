@@ -4,13 +4,6 @@ import { z } from 'zod';
 import { getBackgroundAgentSettingsForDeployment } from '@roomote/db/server';
 import { Env } from '@roomote/env';
 
-/**
- * Shared skeleton for the per-surface suggested-tasks onboarding follow-up
- * jobs: validate the payload, skip when the suggester automation is already
- * enabled, then hand delivery to the surface-specific sender. Invalid
- * payloads are logged and skipped instead of retried because they can never
- * become valid.
- */
 export async function runSuggestedTasksOnboardingFollowupJob<
   Schema extends z.ZodTypeAny,
 >({
@@ -41,11 +34,6 @@ export async function runSuggestedTasksOnboardingFollowupJob<
   await send(parsed.data);
 }
 
-/**
- * Deep link to the suggester section of Automations, matching across every
- * follow-up surface. Non-Slack surfaces tag the link with UTM parameters
- * because their messages have no other attribution channel.
- */
 export function buildSuggestedTasksSettingsUrl(utm?: {
   source: string;
   campaign: string;

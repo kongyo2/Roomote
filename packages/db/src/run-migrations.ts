@@ -1,15 +1,3 @@
-/**
- * Self-contained migration runner for the Docker runtime images, where pnpm,
- * drizzle-kit, and the workspace are unavailable. Bundled by the api
- * Dockerfile into /roomote/migrate/migrate.mjs next to a copy of the
- * drizzle/ migrations folder. Uses the same journal and
- * drizzle.__drizzle_migrations bookkeeping as `pnpm db:migrate`, so the two
- * runners are interchangeable against the same database.
- *
- * Connection drops during the run are retried a few times: drizzle applies
- * the batch in a single transaction, so a failed attempt leaves nothing
- * behind. See migration-retry.ts for why uncaught exceptions are handled.
- */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,9 +21,6 @@ const migrationsFolder =
   process.env.DRIZZLE_MIGRATIONS_FOLDER ??
   path.join(path.dirname(fileURLToPath(import.meta.url)), 'drizzle');
 
-// postgres.js can surface a dropped connection as an uncaughtException
-// (porsager/postgres#1208). Route it to the in-flight attempt so the retry
-// loop sees it; outside an attempt, fail loudly instead of with a bare stack.
 let rejectCurrentAttempt: ((error: unknown) => void) | null = null;
 
 process.on('uncaughtException', (error) => {

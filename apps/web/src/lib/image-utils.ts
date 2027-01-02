@@ -14,11 +14,11 @@ interface ProcessedImage {
 
 const MAX_IMAGE_SIZE = ROOMOTE_IMAGE_ATTACHMENT_MAX_BYTES;
 
-const MAX_ORIGINAL_IMAGE_SIZE = 50 * 1024 * 1024; // 50MB original file size limit.
+const MAX_ORIGINAL_IMAGE_SIZE = 50 * 1024 * 1024;
 
-const MAX_IMAGE_DIMENSION = 1920; // Max width/height in pixels.
+const MAX_IMAGE_DIMENSION = 1920;
 
-const COMPRESSION_QUALITY = 0.8; // JPEG compression quality (0.1 - 1.0).
+const COMPRESSION_QUALITY = 0.8;
 
 const SUPPORTED_IMAGE_TYPES = [
   'image/jpeg',
@@ -29,9 +29,6 @@ const SUPPORTED_IMAGE_TYPES = [
   'image/svg+xml',
 ];
 
-/**
- * Validates an image file (before processing/compression).
- */
 function validateImageFile(file: File): ImageValidationResult {
   if (!SUPPORTED_IMAGE_TYPES.includes(file.type)) {
     return {
@@ -50,9 +47,6 @@ function validateImageFile(file: File): ImageValidationResult {
   return { isValid: true };
 }
 
-/**
- * Resizes and compresses an image to fit within size constraints.
- */
 function resizeAndCompressImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -82,7 +76,6 @@ function resizeAndCompressImage(file: File): Promise<string> {
 
       ctx.drawImage(img, 0, 0, width, height);
 
-      // Convert to blob with compression.
       canvas.toBlob(
         (blob) => {
           if (!blob) {
@@ -90,9 +83,7 @@ function resizeAndCompressImage(file: File): Promise<string> {
             return;
           }
 
-          // Check if compressed size is still too large.
           if (blob.size > MAX_IMAGE_SIZE) {
-            // Try with lower quality.
             canvas.toBlob(
               (retryBlob) => {
                 if (!retryBlob) {
@@ -109,7 +100,6 @@ function resizeAndCompressImage(file: File): Promise<string> {
                   return;
                 }
 
-                // Convert blob to data URL.
                 const reader = new FileReader();
 
                 reader.onload = () => {
@@ -126,10 +116,9 @@ function resizeAndCompressImage(file: File): Promise<string> {
                 reader.readAsDataURL(retryBlob);
               },
               'image/jpeg',
-              0.5, // Lower quality for retry.
+              0.5,
             );
           } else {
-            // Convert blob to data URL.
             const reader = new FileReader();
 
             reader.onload = () => {
@@ -170,11 +159,7 @@ function resizeAndCompressImage(file: File): Promise<string> {
   });
 }
 
-/**
- * Converts a file to a base64 data URL (with automatic resizing/compression).
- */
 function fileToDataUrl(file: File): Promise<string> {
-  // For SVG files, don't compress as they're already optimized.
   if (file.type === 'image/svg+xml') {
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
@@ -195,13 +180,9 @@ function fileToDataUrl(file: File): Promise<string> {
     });
   }
 
-  // For other image types, use compression.
   return resizeAndCompressImage(file);
 }
 
-/**
- * Processes multiple image files and returns data URLs.
- */
 export async function processImageFiles(
   files: File[],
 ): Promise<ProcessedImage[]> {
@@ -233,9 +214,6 @@ export async function processImageFiles(
   return processedImages;
 }
 
-/**
- * Formats file size in human-readable format.
- */
 function formatFileSize(bytes: number): string {
   if (bytes === 0) {
     return '0 Bytes';

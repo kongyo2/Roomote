@@ -158,10 +158,6 @@ export function SourceControlConnection({
 
   const alreadyConnected = providerStatus?.connected === true;
 
-  // A non-owner can't install the GitHub App themselves; they request it and
-  // wait for an org owner to approve. Surface that pending state here too, so a
-  // user who returns to setup (rather than the OAuth callback) isn't dropped
-  // back onto a bare "Connect to GitHub" button that restarts the request.
   const githubPendingInstallations = useGitHubPendingInstallations({
     enabled: provider === 'github' && !alreadyConnected,
   });
@@ -187,11 +183,6 @@ export function SourceControlConnection({
     onContinue();
   }, [onContinue, queryClient, trpc]);
 
-  // The parent and `GitHubInstallRequestPending` share one pending-install
-  // query, so when polling flips `pending` to false the parent would unmount
-  // the child before its approval effect could advance the wizard. Latch that
-  // we saw a pending request and own the pending -> approved transition here so
-  // approval reliably continues instead of snapping back to "Connect to GitHub".
   const [sawInstallRequestPending, setSawInstallRequestPending] =
     useState(false);
   useEffect(() => {
@@ -226,9 +217,6 @@ export function SourceControlConnection({
     provider === 'ado' &&
     adoAuthMode === 'delegated' &&
     !adoLinkedAccount.data?.account;
-  // Scope the runtime-configured copy to the provider the user actually
-  // landed on. A different provider being configured by env vars must not make
-  // an unconfigured selected provider claim it is already configured.
   const lockedByRuntime = providerStatus?.configSatisfiedByRuntimeEnv === true;
   const providerLabel = providerStatus?.label ?? provider;
   const githubCopy = lockedByRuntime
@@ -280,12 +268,6 @@ export function SourceControlConnection({
   const oauthAutoSyncMarkerPresent =
     typeof window !== 'undefined' &&
     new URLSearchParams(window.location.search).get('sync') === '1';
-  // `configStepSatisfied` rather than `configSatisfied`: delegated Azure DevOps
-  // only satisfies the latter once `ADO_LINKED_ACCOUNT_ID` is saved, and saving
-  // it is what `handleSyncRepositories` does below. Requiring it here would
-  // strand the user on a manual "Sync repositories" button immediately after a
-  // successful Microsoft sign-in. `needsAdoMicrosoftConnection` still holds the
-  // auto-sync back until an account is actually linked.
   const shouldAutoSync =
     isSourceControlTokenBackedProvider(provider) &&
     providerStatus?.configStepSatisfied === true &&
@@ -316,8 +298,6 @@ export function SourceControlConnection({
           },
         });
       } catch {
-        // The save verifies the connection against Azure DevOps, so a failure
-        // here (already surfaced by onError) means the sync would fail too.
         return;
       }
     }

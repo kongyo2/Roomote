@@ -7,12 +7,6 @@ import type {
   TypeSafeNoulQuestion,
 } from './typesafe-judgment';
 
-/**
- * Judgment questions shared by production callers and the admin decision
- * tester, so the tester can show exactly what Roomote asks.
- */
-
-/** Asked by the Sessions board after visible Session activity settles. */
 export const SESSION_STATUS_OUTCOME_QUESTION: TypeSafeChoiceQuestion<SessionStatusJudgmentOutcome> =
   {
     type: 'choice',
@@ -34,7 +28,6 @@ export const SESSION_STATUS_JUDGMENT_QUESTIONS = {
   outcome: SESSION_STATUS_OUTCOME_QUESTION,
 };
 
-/** Asked by custom automation launch gating when launch criteria are present. */
 export const CUSTOM_AUTOMATION_LAUNCH_CRITERIA_QUESTION: TypeSafeNoulQuestion =
   {
     type: 'noul',
@@ -47,7 +40,6 @@ export const CUSTOM_AUTOMATION_LAUNCH_CRITERIA_QUESTION: TypeSafeNoulQuestion =
     },
   };
 
-/** Asked independently for each changed file and repository rule. */
 export const JUDGE_FILE_CRITERION_QUESTION: TypeSafeChoiceQuestion<JudgeOutcome> =
   {
     type: 'choice',
@@ -62,7 +54,6 @@ export const JUDGE_FILE_CRITERION_QUESTION: TypeSafeChoiceQuestion<JudgeOutcome>
     },
   };
 
-/** Asked by apps/api's unmentioned thread-reply routing. */
 export const REPLY_ADDRESSEE_QUESTION: TypeSafeChoiceQuestion<
   'roomote' | 'participant' | 'unclear'
 > = {
@@ -78,7 +69,6 @@ export const REPLY_ADDRESSEE_QUESTION: TypeSafeChoiceQuestion<
   },
 };
 
-/** Asked by the sdk's AgentMail inbound handling. */
 export const AGENTMAIL_AUTO_REPLY_QUESTION: TypeSafeNoulQuestion = {
   type: 'noul',
   instructions:

@@ -86,8 +86,6 @@ async function getActiveSlackInstallationTeamIds(): Promise<Set<string>> {
 }
 
 async function hasExistingAppUser(userId: string): Promise<boolean> {
-  // Removed (soft-deleted) users are not members; they only get back in the
-  // way any newcomer does — org membership or a usable invite.
   const [existingUser] = await db
     .select({ id: users.id })
     .from(users)
@@ -117,8 +115,6 @@ async function isUserInProviderOrg(userId: string): Promise<boolean> {
   const policy = await getDeploymentAccessPolicy();
 
   for (const account of accounts) {
-    // The Microsoft Entra provider is registered with a single tenant id, so
-    // completing OAuth already proves tenant membership.
     if (account.providerId === MICROSOFT_ENTRA_PROVIDER_ID) {
       return true;
     }
@@ -157,16 +153,6 @@ type SignInAccessDecision =
       inviteId?: string;
     };
 
-/**
- * Full access evaluation for a signed-in (or signing-in) auth user. Access is
- * granted to existing members, provider-organization members (the anchored
- * Slack workspace or the configured Microsoft tenant), holders of a usable
- * invite token, and — as the system invite — anyone presenting a valid
- * SETUP_TOKEN while initial deployment setup remains open (or, in local
- * development only, signing in while setup is open without one). The
- * R_ALLOWED_EMAILS env var stays an additional operator-owned
- * restriction on top.
- */
 export async function evaluateSignInAccess({
   userId,
   email,
@@ -182,12 +168,6 @@ export async function evaluateSignInAccess({
   const setupBootstrapOpen = await isSetupBootstrapOpen();
 
   if (setupBootstrapOpen && Env.SETUP_TOKEN && inviteToken) {
-    // The system invite: while initial setup is still open, a valid
-    // SETUP_TOKEN admits the deployment operator, even when an earlier
-    // aborted setup attempt already left an account behind. Only local
-    // development admits a sign-in without one, so an attacker cannot win
-    // the first-admin race on an exposed non-local deployment that has not
-    // configured SETUP_TOKEN. Once setup completes, this path closes.
     if (isSetupTokenValid(inviteToken ?? undefined)) {
       return { allowed: true, via: 'bootstrap' };
     }
@@ -229,15 +209,6 @@ export async function isSignInAllowedByAccessPolicy({
   return (await evaluateSignInAccess({ userId, email })).allowed;
 }
 
-/**
- * Whether the current visitor holds standing sign-up rights of their own: a
- * usable invite token from the invite cookie, or — while initial deployment
- * setup remains open — the system invite (a valid SETUP_TOKEN, or nothing in
- * local development). This is what the sign-in page uses to decide whether
- * to offer account creation at all; provider-organization membership (Slack
- * workspace / Microsoft tenant) is a separate admit path evaluated during
- * OAuth.
- */
 export async function canVisitorSignUp(): Promise<boolean> {
   const inviteToken = await getRequestInviteToken();
 
@@ -254,7 +225,6 @@ export async function canVisitorSignUp(): Promise<boolean> {
   return false;
 }
 
-/** The sign-in page may describe an invite, but must never expose its token. */
 export async function getRequestInviteSummary(): Promise<{
   role: UserRole;
 } | null> {
@@ -262,15 +232,6 @@ export async function getRequestInviteSummary(): Promise<{
   return invite ? { role: invite.role } : null;
 }
 
-/**
- * Early check for brand-new auth users, before any provider account row
- * exists (this also gates email/password sign-up). Admits when a usable
- * invite or the system invite is presented, or when the deployment is empty.
- * OAuth sign-ins from an org-scoped provider configuration are additionally
- * admitted here so the full org-membership check can run at session creation
- * once the provider account row exists — email/password sign-ups have no org
- * membership to defer to, so they strictly require an invite.
- */
 export async function isNewAuthUserEmailAllowed(
   email: string | null | undefined,
   { isCredentialSignUp = false }: { isCredentialSignUp?: boolean } = {},
@@ -297,12 +258,6 @@ export async function isNewAuthUserEmailAllowed(
   );
 }
 
-/**
- * Anchor the deployment's Slack workspace from the first signed-in user, so
- * later "anyone in your Slack workspace" checks compare against the founding
- * workspace rather than whichever workspace authorizes first. No-op when a
- * policy already exists.
- */
 export async function seedDeploymentAccessPolicyIfNeeded({
   userId,
 }: {
@@ -335,8 +290,6 @@ export async function seedDeploymentAccessPolicyIfNeeded({
       updatedAt: new Date(),
     })
     .where(
-      // The isNull guard keeps a concurrent first sign-in from overwriting
-      // an already-seeded policy.
       and(
         eq(deploymentSettings.id, DEFAULT_DEPLOYMENT_ID),
         isNull(deploymentSettings.accessPolicy),

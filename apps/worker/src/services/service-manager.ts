@@ -12,10 +12,6 @@ import { timedStep } from '../commands/setup/logging';
 import type { ServiceDefinition, ServiceContext } from './types';
 import { getServiceDefinition } from './service-definition';
 
-/**
- * ServiceManager - orchestrates installation and startup of services in sandbox
- * environments.
- */
 export class ServiceManager {
   constructor(
     readonly cwd: string,
@@ -24,12 +20,6 @@ export class ServiceManager {
     readonly verbose: boolean = false,
   ) {}
 
-  /**
-   * Start all specified services, installing them if needed.
-   *
-   * @param configs - Service configurations to start
-   * @param context - Optional context for services that require preview auth-proxy configuration
-   */
   async startServices(
     logger: StartupLogger,
     configs: ServiceConfig[],
@@ -52,7 +42,6 @@ export class ServiceManager {
 
     const setupExecutor = new CommandExecutor(this.cwd, this.env, this.verbose);
 
-    // Create the base data directory.
     await setupExecutor.execute({
       name: 'Create services data directory',
       run: `sudo mkdir -p ${this.dataDir} && sudo chown $(whoami) ${this.dataDir}`,
@@ -60,7 +49,6 @@ export class ServiceManager {
       continue_on_error: false,
     });
 
-    // Resolve all service configs up front.
     const resolved = supportedConfigs.map((config) => {
       const { name, port } = this.normalizeConfig(config);
       const definition = getServiceDefinition(name);
@@ -68,9 +56,6 @@ export class ServiceManager {
       return { name, definition, actualPort };
     });
 
-    // Install concurrently so service-specific preflight checks and
-    // non-package-manager setup can overlap. Definitions still serialize apt
-    // work internally via the shared package-manager lock helpers.
     await Promise.all(
       resolved.map(async ({ name, definition }) => {
         const executor = new CommandExecutor(this.cwd, this.env, this.verbose);
@@ -82,7 +67,6 @@ export class ServiceManager {
       }),
     );
 
-    // Start and health-check all services concurrently.
     return Promise.all(
       resolved.map(async ({ name, definition, actualPort }) => {
         try {
@@ -102,9 +86,6 @@ export class ServiceManager {
     );
   }
 
-  /**
-   * Start a single service.
-   */
   private async startService(
     name: ServiceName,
     definition: ServiceDefinition,
@@ -161,9 +142,6 @@ export class ServiceManager {
     };
   }
 
-  /**
-   * Wait for a service to become healthy.
-   */
   private async waitForHealthy(
     name: ServiceName,
     definition: ServiceDefinition,
@@ -189,9 +167,6 @@ export class ServiceManager {
     );
   }
 
-  /**
-   * Normalize a ServiceConfig to { name, port } format.
-   */
   private normalizeConfig(config: ServiceConfig): {
     name: ServiceName;
     port?: number;
@@ -203,16 +178,10 @@ export class ServiceManager {
     return { name: config.name, port: config.port };
   }
 
-  /**
-   * Sleep for the specified duration.
-   */
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  /**
-   * Get combined environment variables from all started services.
-   */
   static getEnvVars(services: ServiceInfo[]): Record<string, string> {
     const envVars: Record<string, string> = {};
 

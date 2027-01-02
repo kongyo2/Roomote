@@ -88,10 +88,6 @@ interface ExecuteTaskRunConfig<TJobContext extends PreparedTaskRunBase> {
   workspaceConfigFn: (jobContext: TJobContext) => Promise<WorkspaceConfig>;
   runFn: (params: {
     jobContext: TJobContext;
-    /**
-     * Snapshot of the dequeue-provided env vars taken before injectEnvVars
-     * adds runtime-internal entries. This is the operator-owned set.
-     */
     userEnvVars: Record<string, string | undefined>;
     workspace: WorkspaceConfig;
     workspacePath: string;
@@ -402,24 +398,13 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
         recordWorkerRuntimeEvent,
       });
 
-    // Snapshot user-specified DB env vars before injectEnvVars mutates the
-    // object with system-level entries.
     const userEnvVars = { ...envVars };
-    // Repo setup installs declared tools explicitly. Keep a later branch
-    // switch from triggering an implicit install through a mise shim.
     envVars.MISE_AUTO_INSTALL = 'false';
 
-    // Session-egress client configuration (proxy, PUBLIC CA bundle, and
-    // substitute tokens) is part of the runtime env so shells, the harness,
-    // and repo commands all see the same ordinary-client settings. It wins
-    // over deployment-provided proxy variables: with egress enforced outside
-    // the sandbox, any other proxy is unreachable anyway.
     if (!workerEnv.credentialEgressBootstrapRequired) {
       Object.assign(envVars, workerEnv.buildCredentialEgressClientEnv());
     }
 
-    // Worker config values are read once here so their captured values
-    // (auth keys, API URLs) can be reused throughout setup and runtime.
     const taskWorkspace = resolveTaskWorkspace(taskRun.payload);
 
     const environmentId =
@@ -551,9 +536,6 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       toolConfigWorkspaceRoot,
       guardedRepositoryNames,
     );
-    // Setup commands source ~/.roomote/env.sh through BASH_ENV, and it was
-    // written before the guard was known. Refresh it now so a deployment value
-    // for these keys cannot override the guard while setup runs.
     writeToolConfigShellGuard({
       MISE_IGNORED_CONFIG_PATHS: envVars.MISE_IGNORED_CONFIG_PATHS,
       MISE_AUTO_INSTALL: 'false',
@@ -686,9 +668,6 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       throw new Error('Setup did not return a workspace path');
     }
 
-    // Stamp setupCompletedAt immediately after setup() returns. Only-if-null
-    // semantics inside the stamp helper guarantee we capture the first
-    // transition even if the worker retries or replays this path.
     await sdk.taskRuns.stampMilestone({
       runId: taskRun.id,
       field: 'setupCompletedAt',
@@ -713,10 +692,6 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       });
     }
 
-    // setupCompletedAt only marks the blocking portion of setup; environment
-    // setup may keep running in the background. Track its real lifecycle so
-    // the UI can distinguish "setup still running" from "setup done" after
-    // the agent starts. The controller writes the terminal state on settle.
     if (workspace.type === 'environment') {
       try {
         if (backgroundEnvironmentSetupPromise) {
@@ -743,8 +718,6 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
     }
 
     if (guardedRepositoryNames.length > 0) {
-      // Environment variables added during setup take precedence over runtime
-      // variables. Reassert this guard in that final user-facing layer.
       const guardedEnv = workerEnv.buildUserFacingEnv();
       ignoreGuardedRepositories(
         guardedEnv,
@@ -756,7 +729,6 @@ export async function executeTaskRun<TPrepared extends PreparedTaskRunBase>({
       });
     }
 
-    // Environment setup may have added a user env override after bootstrap.
     workerEnv.addUserEnv({ MISE_AUTO_INSTALL: 'false' });
 
     const userFacingEnv = workerEnv.buildUserFacingEnv();

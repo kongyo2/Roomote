@@ -64,10 +64,6 @@ import { startBuiltInAutomationWebhooksQueue } from './built-in-automation-webho
 import { startSessionDoneWebhookDeliveryQueue } from './session-done-webhook-delivery-queue';
 import { installBullMqGracefulShutdown } from './graceful-shutdown';
 
-// Deployments roll every service at once while migrations run only ahead
-// of the api service. A boot that reads a column the pending migration adds
-// would crash-loop past the platform's restart budget and stay down after
-// the migration lands, so wait for the schema instead.
 try {
   const readiness = await waitForMigrations({
     database: db,
@@ -83,8 +79,6 @@ try {
   process.exit(1);
 }
 
-// Resolve auto-generated auth keypairs before any queue worker starts so
-// scheduled jobs that sign tokens observe the resolved keys.
 try {
   await bootstrapGeneratedAuthKeypairs();
   assertSecureBootBinding();
@@ -93,8 +87,6 @@ try {
   process.exit(1);
 }
 
-// Seed one automations row per known key so due-gating reads and the
-// tasks.initiator_automation FK always have rows to reference.
 try {
   await ensureAutomationRows();
 } catch (error) {
@@ -115,8 +107,6 @@ const discordGatewaySupervisor = startDiscordGatewaySupervisor(
     TRPC_URL: Env.TRPC_URL,
   },
   {
-    // A dead supervisor silently stops Discord ingestion while this process
-    // stays green; make sure it pages instead of only logging.
     onFatal: (error) =>
       captureBullMqMessage(
         `Discord gateway supervisor stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`,
@@ -322,21 +312,11 @@ serverAdapter.setBasePath('/admin/queues');
 
 const app = new Hono();
 
-// app.use(logger());
-
-// Gate the queue dashboard on a configured password, never on NODE_ENV: the
-// self-host stack runs this service as `NODE_ENV=development`, so a NODE_ENV
-// skip would serve Bull Board (write access to every queue) unauthenticated.
-// The operational `/admin/health` endpoint is exempted inside the middleware so
-// the `pnpm dev` doctor health probe (apps/dev/src/doctor.ts) and external
-// monitoring keep working without dashboard credentials.
 const adminDashboardAuth = resolveAdminDashboardAuth(
   resolveDashboardPassword(),
 );
 
 if (adminDashboardAuth.mode !== 'basic-auth') {
-  // Fail closed: refuse to expose the dashboard without a password. Queue
-  // workers keep running; only the /admin surface is disabled.
   console.warn(
     '⚠️ DASHBOARD_PASSWORD is not configured; the /admin queue dashboard is disabled.',
   );
@@ -474,9 +454,6 @@ app.route('/admin/queues', serverAdapter.registerPlugin());
 
 app.get('/', (c) => c.redirect('/admin/queues'));
 
-// A hung job loop looks healthy to Railway, to the Redis client, and to
-// /admin/health. The watchdog exits the process so the on-failure restart
-// policy recovers it; see liveness-watchdog.ts.
 const livenessWatchdog = startBullMqLivenessWatchdog({
   worker: schedulerWorker,
   redisStatus: () => redis.status,
@@ -488,8 +465,6 @@ const livenessWatchdog = startBullMqLivenessWatchdog({
     ),
 });
 
-// Resumed Fast turns execute inside this process, so shutdown drains and
-// aborts them before anything else closes; see graceful-shutdown.ts.
 installBullMqGracefulShutdown({
   fastAgentWorker: fastAgentParentEventWorker,
   closeRemaining: async () => {

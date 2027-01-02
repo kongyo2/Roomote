@@ -62,11 +62,6 @@ type ChannelPostInput = {
   imageArtifactIds?: string[];
 };
 
-/**
- * Surface-generic channel post. Slack targets get Slack channel-name
- * normalization; every other provider receives its opaque channel ID
- * unchanged for provider-specific authorization and delivery.
- */
 export async function handlePostToChannel(
   input: ChannelPostInput,
   artifactConfig: ArtifactConfig,
@@ -75,7 +70,6 @@ export async function handlePostToChannel(
   const provider =
     process.env.ROOMOTE_COMMUNICATION_PROVIDER?.trim().toLowerCase();
   if (provider === 'agentmail') {
-    // Email is inbound-initiated: tasks reply in the originating thread only.
     return errorResult(
       'Channel posts are not supported for email; email tasks are inbound-initiated. Reply in the originating email thread with send_chat_reply instead.',
     );

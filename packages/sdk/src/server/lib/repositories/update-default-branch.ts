@@ -18,22 +18,6 @@ import {
 
 import { isRunToken } from '../../trpc';
 
-/**
- * A run token may only report for repositories its own workspace references:
- * the single selected repository, a member of the selected set, any active
- * repository for all-repositories tasks, or a repository mapped into the
- * run's environment. Terminal runs refuse the token like every other
- * run-scoped surface.
- *
- * Name-based workspace shapes additionally bind to the payload's stamped
- * source-control provider and host when present, mirroring the provider
- * filter the worker itself applies when listing repositories — a run stamped
- * for one provider or self-managed host cannot report for a same-name
- * repository on another. A host-stamped run requires an equal row host —
- * legacy null-host rows are refused rather than risk crossing self-managed
- * instances; a stampless payload falls back to (provider, fullName),
- * matching the rest of the host-aware lookups.
- */
 async function runMayReportForRepository(
   runId: number,
   repository: {
@@ -139,9 +123,6 @@ export const updateRepositoryDefaultBranch = async (
     });
   }
 
-  // Workers report the branch they actually resolved from origin/HEAD so
-  // stale synced metadata self-heals without waiting for a manual
-  // installation resync. The `ne` guard keeps repeat reports no-ops.
   const updated = await db
     .update(repositories)
     .set({ defaultBranch: input.defaultBranch, updatedAt: new Date() })

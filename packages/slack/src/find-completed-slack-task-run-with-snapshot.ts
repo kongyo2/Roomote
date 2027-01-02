@@ -19,19 +19,6 @@ import {
   getSlackTrackedAliasTaskPredicate,
 } from './slack-task-run-workspace-scope';
 
-/**
- * Find the most recent completed/idle run for a Slack thread that has a
- * valid snapshot. Used to determine whether a follow-up message can resume
- * from a previous sandbox snapshot instead of starting fresh.
- *
- * Matches by the tasks.slackThreadTs channel binding, which is stable within
- * a single Slack thread (1:N thread-to-task; latest run wins).
- * Callers can add task and workspace scope when the originating action
- * provides those identities.
- *
- * Returns the run row needed to construct a SnapshotResume launch, or null
- * if no suitable run exists.
- */
 export async function findCompletedSlackTaskRunWithSnapshot(
   slackThreadTs: string,
   scope: SlackTaskRunLookupScope,

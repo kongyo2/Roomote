@@ -216,11 +216,6 @@ type TaskAnalyticsBaseRow = {
 
 const LATEST_RUN_LOOKUP_BATCH_SIZE = 5_000;
 
-/**
- * Only the latest run's environment is needed here. Loading whole run rows
- * (payload JSON for every run of every task) took hundreds of MB per request
- * on large deployments and exhausted the web heap.
- */
 async function getLatestRunEnvironmentIdsByTaskId(
   taskIds: string[],
 ): Promise<Map<string, string>> {
@@ -257,7 +252,6 @@ async function getTaskAnalyticsBaseRows(
 ): Promise<TaskAnalyticsBaseRow[]> {
   const cutoff = getTimeCutoff(timePeriod, now);
 
-  // Single-table read: creator, source, and repo are all columns on tasks.
   const taskResults = await db
     .select({
       id: tasks.id,

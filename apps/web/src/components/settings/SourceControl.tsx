@@ -531,10 +531,6 @@ const PR_ACTION_LABELS: Record<PrAction, string> = {
   push: 'Push branch only (no pull request)',
 };
 
-/**
- * Deployment-wide default for how repository-changing tasks deliver their
- * work, mirroring the task-run `prAction` setting.
- */
 function PrActionSetting({
   prActionQuery,
 }: {
@@ -1003,10 +999,6 @@ function isProviderConfigured(
     (candidate) => candidate.provider === provider,
   );
 
-  // configSatisfied covers required fields only: optional fields can be
-  // satisfied by unrelated deployment config (for example ADO_TENANT_ID
-  // falling back to R_MICROSOFT_TENANT_ID), which must not hide
-  // the provider's setup instructions.
   return providerStatus?.configSatisfied ?? false;
 }
 

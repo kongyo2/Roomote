@@ -12,9 +12,6 @@ describe('markExpectedSubprocessExitIfAlive', () => {
   });
 
   it('does not mark a subprocess that already exited on its own', () => {
-    // A crash surfaces as a disconnect first, and the disconnect cleanup then
-    // kills the (already dead) process. That teardown must not suppress the
-    // crash's death certificate.
     const crashed = { exitCode: 137, killed: false };
 
     expect(markExpectedSubprocessExitIfAlive(crashed)).toBe(false);

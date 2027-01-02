@@ -1,10 +1,3 @@
-/**
- * Lifecycle regression coverage for commit-triggered PR re-review follow-ups
- * (the hidden prompts activePrReviewFollowUpJob sends into an active review
- * run): a deliverable hidden follow-up must keep the task alive until the
- * re-review turn has run, and repeated follow-ups for the same run must
- * replace the queued prompt instead of stacking duplicate re-review turns.
- */
 import { TaskEventName, type TaskEvent } from '@roomote/types';
 
 import { HarnessManager } from '../../harness-manager';
@@ -215,9 +208,6 @@ describe('active PR review follow-up lifecycle', () => {
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // The bullmq job delivers the hidden follow-up while the review turn
-      // is in flight — the exact sendPrompt shape from
-      // apps/bullmq/src/jobs/active-pr-review-follow-up.ts.
       expect(
         manager.sendFollowUpPrompt({
           prompt: 'Re-review the PR head after new commits.',
@@ -231,8 +221,6 @@ describe('active PR review follow-up lifecycle', () => {
         expect(harness.getQueuedMessageSnapshots?.() ?? []).toHaveLength(1);
       });
 
-      // A second synchronize burst for the same run replaces the queued
-      // prompt instead of stacking a duplicate re-review turn.
       expect(
         manager.sendFollowUpPrompt({
           prompt: 'Re-review the PR head after even newer commits.',
@@ -250,8 +238,6 @@ describe('active PR review follow-up lifecycle', () => {
         );
       });
 
-      // The review turn finishes with the follow-up still queued: completion
-      // must be deferred, and the drain starts the re-review turn.
       await completeTurn(client, 'msg_1', 'Initial review pass done.');
 
       await vi.waitFor(() => {
@@ -264,8 +250,6 @@ describe('active PR review follow-up lifecycle', () => {
         'Re-review the PR head after even newer commits.',
       );
 
-      // Only once the re-review turn settles with an empty queue does the
-      // run finalize.
       await completeTurn(client, 'msg_2', 'Re-reviewed latest head.');
 
       await vi.waitFor(() => {

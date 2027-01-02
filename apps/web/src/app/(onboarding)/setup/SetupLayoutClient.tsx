@@ -66,9 +66,6 @@ export function SetupLayoutClient({ children }: { children: React.ReactNode }) {
   return (
     <SetupDocsContentProvider setContent={setDocsContent}>
       <div className="notranslate text-foreground relative min-h-viewport w-full overflow-hidden bg-sidebar md:h-viewport">
-        {/* Above the surface, which is opaque, and only while the left margin has
-            room for it: the open docs panel moves the content to the left. Smaller
-            and closer to the edge where that margin is narrow. */}
         <RoomoteWordmark
           className={cn(
             'pointer-events-none absolute top-8 left-6 z-10 hidden h-4',

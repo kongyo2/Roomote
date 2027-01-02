@@ -49,7 +49,6 @@ export async function setTaskPinnedCommand(
     return { success: true, pinned: false };
   }
 
-  // Pins stay per-user; ordinary tasks remain collaborative.
   const [task] = await db
     .select({ id: tasks.id })
     .from(tasks)

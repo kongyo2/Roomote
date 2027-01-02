@@ -319,7 +319,6 @@ describe('PR description prompt scope', () => {
     expect(implementSkill).toContain(
       "Let `fix-pr` own the post-push PR metadata refresh using its shared `pr-metadata-update-recipe` block and the `fix-pr` skill's `pr-writing-guide` section.",
     );
-    // Delivery skills own the writing guide; the parent must not duplicate it.
     expect(implementSkill).not.toContain('<pr-writing-guide>');
     expect(defaultWorkflow).not.toContain('<pr-writing-guide>');
     expect(implementSkill).not.toContain(

@@ -19,12 +19,7 @@ export class TeamsBotCredentialValidationError extends Error {
   constructor(
     readonly code: TeamsBotCredentialValidationCode,
     message: string,
-    /** Which configured value Microsoft blamed, when it is unambiguous. */
     readonly field: TeamsBotCredentialField | null = null,
-    /**
-     * Microsoft's own explanation, stripped of trace/correlation diagnostics
-     * and, when the field is identified, trimmed to its first sentence.
-     */
     readonly detail: string | null = null,
   ) {
     super(message);
@@ -34,23 +29,14 @@ export class TeamsBotCredentialValidationError extends Error {
 
 const DEFAULT_VALIDATION_TIMEOUT_MS = 8_000;
 
-/**
- * Entra failures specific enough to name a field for. Anything else falls back
- * to a generic rejection that still carries Microsoft's description.
- */
 const AADSTS_FAILURES: Record<
   number,
   { code: TeamsBotCredentialValidationCode; field: TeamsBotCredentialField }
 > = {
-  // Application with identifier '<app id>' was not found in the directory.
   700016: { code: 'invalid_app_id', field: 'app_id' },
-  // Invalid client secret provided (commonly the secret id, not its value).
   7000215: { code: 'invalid_app_password', field: 'app_password' },
-  // The provided client secret keys for app '<app id>' are expired.
   7000222: { code: 'expired_app_password', field: 'app_password' },
-  // Tenant '<tenant>' not found.
   90002: { code: 'invalid_tenant_id', field: 'tenant_id' },
-  // Specified tenant identifier is neither a valid DNS name nor an external domain.
   900023: { code: 'invalid_tenant_id', field: 'tenant_id' },
 };
 
@@ -111,12 +97,6 @@ function parseTokenErrorBody(responseBody: string | null): {
   return { error, description, codes };
 }
 
-/**
- * Entra descriptions append trace/correlation ids and a timestamp — sometimes
- * on later lines, sometimes inline on the same line. Keep the human-facing
- * message and drop the diagnostics tail; server logs still carry the full
- * response body when needed.
- */
 function trimEntraDetail(value: string | null): string | null {
   if (!value) {
     return null;
@@ -131,11 +111,6 @@ function trimEntraDetail(value: string | null): string | null {
   );
 }
 
-/**
- * When the field is identified, our own guidance carries the fix, so keep only
- * Entra's core fact ("AADSTSxxxxx: Tenant 'x' not found.") and drop its
- * generic advice sentences.
- */
 function firstSentence(value: string): string {
   return value.match(/^.*?[.!?](?=\s|$)/su)?.[0] ?? value;
 }
@@ -189,12 +164,6 @@ function isTimeout(error: unknown): boolean {
   );
 }
 
-/**
- * Proves a Teams bot credential set authenticates by running the same
- * client-credentials flow the bot uses at runtime. Throws a
- * {@link TeamsBotCredentialValidationError} describing which value Microsoft
- * rejected; resolves when the credentials are usable.
- */
 export async function validateTeamsBotCredentials(input: {
   appId: string | null | undefined;
   appPassword: string | null | undefined;

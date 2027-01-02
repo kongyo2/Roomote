@@ -78,7 +78,6 @@ describe('task run progress stream projection', () => {
       ]);
     }
 
-    // Exercise the same projection after a poll observes a changed row.
     await db
       .update(taskRuns)
       .set({ status: RunStatus.Pending })

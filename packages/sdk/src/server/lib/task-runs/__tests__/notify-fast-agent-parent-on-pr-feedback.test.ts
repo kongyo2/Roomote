@@ -293,8 +293,6 @@ describe('notifyFastAgentParentOnPrFeedback', () => {
   });
 
   it('still delivers when a different task is the reusable owner', async () => {
-    // The owner is not guaranteed to reach its own delivery path, so a
-    // non-owner must deliver rather than reporting success and dropping it.
     mocks.findReusableOwner.mockResolvedValue({
       taskId: 'newer-task',
       runId: 900,

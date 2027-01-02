@@ -76,8 +76,6 @@ export function getEnvironmentVerificationState(
     environment.config as EnvironmentWithMeta['config'] | undefined
   )?.environment_recipe;
 
-  // An unresolved recipe with an active verification task is still resolving
-  // package versions; ordinary environments without a task are Configured.
   if (
     recipe &&
     !recipe.resolution &&
@@ -87,9 +85,6 @@ export function getEnvironmentVerificationState(
     return 'configuring';
   }
 
-  // Only show "verifying" while the verification task actually has an active
-  // run. A stale task id from a crashed or unreported attempt falls back to
-  // "configured" instead of appearing stuck forever.
   if (environment.verificationTaskId && environment.verificationTaskActive) {
     return 'verifying';
   }

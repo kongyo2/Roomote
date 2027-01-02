@@ -112,12 +112,6 @@ export const OPENCODE_AUTH_FILE_NAME = 'auth.json';
 
 const OPENROUTER_PROVIDER_ID = 'openrouter';
 
-/**
- * OpenRouter identifies the calling application through the `HTTP-Referer`
- * and `X-Title` request headers rather than the standard `User-Agent`.
- * Setting them on the OpenRouter provider config ensures OpenRouter attributes
- * Roomote traffic to Roomote instead of OpenCode's default identity.
- */
 const OPENCODE_OPENROUTER_ATTRIBUTION_HEADERS = {
   'HTTP-Referer': 'https://roomote.dev',
   'X-Title': 'Roomote',
@@ -134,9 +128,6 @@ const OPENCODE_GENERAL_AGENT_NAME = 'general';
 const MCP_ISOLATED_AGENT_NAMES = [ROOMOTE_OPENCODE_VISUAL_AGENT_NAME] as const;
 
 const ROOMOTE_MCP_SERVER_NAME = 'roomote';
-// OpenCode otherwise applies its 30s MCP request default, while Roomote's
-// platform relay intentionally allows up to 120s per API attempt. Keep the
-// outer request alive long enough for the relay to return a structured result.
 const ROOMOTE_OPENCODE_MCP_TIMEOUT_MS = 600_000;
 
 const ROOMOTE_OPENCODE_VISUAL_MODEL_INSTRUCTIONS_FILE_NAME =
@@ -182,11 +173,6 @@ const ROOMOTE_OPENCODE_SLACK_SILENCE_HOOK_FILE_NAME =
 const ROOMOTE_OPENCODE_PLUGINS_DIR_NAME = 'plugins';
 const ROOMOTE_OPENCODE_ON_DEMAND_MCP_CATALOG_FILE_NAME =
   'on-demand-mcp-servers.json';
-/**
- * The task's GitHub tools are read-only while its checkout's `git` and `gh`
- * carry the same installation credentials with write access. Say so wherever
- * the task meets the GitHub tools, or a missing write tool reads as a denial.
- */
 const GITHUB_TASK_WRITE_PATH_NOTE =
   "These GitHub tools are read-only. For writes (pushes, pull requests, comments, reviews, labels, workflow dispatches, and other GitHub actions), use `git` and `gh` in this checkout: they carry this task's GitHub credentials and are its authorized write path, not a workaround.";
 
@@ -223,12 +209,6 @@ const OPENCODE_ALLOW_ALL_PERMISSION = {
 
 const SKILLS_FOLDER_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/**
- * Resolves which packaged skills directory should be used for a task.
- *
- * The built-in worker catalog is `standard`. If settings specify another
- * packaged skills folder, use it; otherwise use `standard`.
- */
 export function resolvePackagedSkillsFolder({
   configuredSkillsFolder,
 }: {
@@ -252,10 +232,6 @@ interface ActivateSkillsFolderOptions {
   manualSkills?: EnvironmentManualSkill[];
   instanceSkills?: EnvironmentManualSkill[];
   repoLocalSkills?: RepoLocalSkill[];
-  /**
-   * Packaged skill directory names to keep out of the task skill catalog.
-   * Existing matching runtime entries are removed when present.
-   */
   excludeSkillNames?: Iterable<string>;
 }
 
@@ -300,7 +276,6 @@ function restoreConfiguredManualSkills({
 
     const destinationPath = path.join(targetSkillsDir, skillName);
 
-    // Packaged skills stay authoritative on collisions.
     if (materializedSkillNames.has(skillName)) {
       continue;
     }
@@ -342,10 +317,6 @@ function restoreRepoLocalSkills({
 
     const destinationPath = path.join(targetSkillsDir, skillName);
 
-    // Packaged and manual skills stay authoritative on collisions. When
-    // multiple prepared repos expose the same bare skill name, only
-    // repo-qualified aliases are materialized so cross-repo invocation stays
-    // explicit instead of silently picking the first match.
     if (materializedSkillNames.has(skillName)) {
       continue;
     }
@@ -372,14 +343,6 @@ function restoreRepoLocalSkills({
   }
 }
 
-/**
- * Copies the contents of the selected packaged skills folder (for example
- * `standard`) from the worker-owned packaged-skills catalog into the task
- * runtime HOME, refreshes the currently-declared manual and repo-local
- * entries, and leaves unrelated existing runtime skills in place.
- *
- * Returns `true` when skills were activated, `false` otherwise.
- */
 export function activateSkillsFolder({
   homeDir,
   sourceHomeDir,
@@ -408,7 +371,6 @@ export function activateSkillsFolder({
     return false;
   }
 
-  // Validate before changing HOME. Bound the rendered documents, not just bodies.
   if (instanceSkills.length > CUSTOM_SKILL_MAX_COUNT) {
     throw new Error('Too many instance skills');
   }
@@ -434,7 +396,6 @@ export function activateSkillsFolder({
     instanceDocuments.set(skill.name, document);
   }
 
-  // Refuse redirected HOME containers before cleanup or any writes beneath them.
   const claudeDir = path.join(homeDir, '.claude');
   for (const directory of [agentsDir, targetSkillsDir, claudeDir]) {
     const stat = fs.lstatSync(directory, { throwIfNoEntry: false });
@@ -476,7 +437,6 @@ export function activateSkillsFolder({
       }
     }
     if (!Array.isArray(previous) || previous.length > CUSTOM_SKILL_MAX_COUNT) {
-      // A damaged or removed manifest cannot establish ownership. Preserve those files.
       console.warn(
         '[skills] Invalid instance skills manifest; preserving previous files.',
       );
@@ -519,7 +479,6 @@ export function activateSkillsFolder({
       } finally {
         fs.closeSync(documentFd);
       }
-      // An unrelated replacement or locally extended directory is not ours to delete.
       if (digest === entry.sha256)
         fs.rmSync(directory, { recursive: true, force: true });
     }
@@ -531,7 +490,6 @@ export function activateSkillsFolder({
       name,
       sha256: createHash('sha256').update(document).digest('hex'),
     }));
-  // Record planned ownership first so an interrupted materialization can be retried.
   const temporaryManifestPath = `${manifestPath}.${randomUUID()}.tmp`;
   const manifestFd = fs.openSync(
     temporaryManifestPath,
@@ -590,8 +548,6 @@ export function activateSkillsFolder({
     materializedSkillNames,
   });
 
-  // Create .claude/skills/ with symlinks pointing back to .agents/skills/<name>.
-  // Claude Code reads from .claude/skills/ while .agents/skills/ is the source of truth.
   const claudeSkillsDir = path.join(homeDir, '.claude', 'skills');
   removeSkillEntry(claudeSkillsDir);
   fs.mkdirSync(claudeSkillsDir, { recursive: true });
@@ -619,20 +575,6 @@ export function activateSkillsFolder({
 
 const MISE_GLOBAL_CONFIG_RELATIVE_PATH = ['.config', 'mise', 'config.toml'];
 
-/**
- * Seeds the task runtime HOME with the worker home's global mise config.
- *
- * Mise shims (node, npx, ...) resolve tool versions from the global config at
- * `$HOME/.config/mise/config.toml` when no repo-level mise config applies to
- * the process cwd. The task runtime HOME starts empty, so without this seed
- * any process spawned with the runtime HOME outside a version-pinned
- * repository — including environment-defined stdio MCP servers
- * (`npx -y ...`) — fails with "mise ERROR No version is set for shim: node".
- *
- * An existing runtime-home config (restored from a snapshot, or written by
- * the agent via `mise use -g`) is left untouched. Best-effort: returns
- * whether the config was seeded.
- */
 export function seedRuntimeHomeMiseGlobalConfig({
   homeDir,
   sourceHomeDir,
@@ -710,22 +652,6 @@ function isHttpIntegrationsBroker(mcpServer: OpenCodeConfigMcpServer): boolean {
   );
 }
 
-/**
- * Composes agent-facing usage guidance for attached built-in MCP integrations.
- * Integration catalog entries can declare `instructions` describing when the
- * agent should reach for their tools; when such an integration's MCP server is
- * attached to the task, that guidance is injected as an instruction file so
- * usage does not depend on tool descriptions alone.
- */
-/**
- * Remote deployment MCP servers other than the Roomote member server and
- * memory servers and HTTP integrations are not mounted into OpenCode when the
- * Roomote member server is present to reach them. Mounting puts every tool schema into every model
- * request (on a deployment with eight servers, roughly 50k tokens per request);
- * on-demand servers are listed for the agent and reached through the member
- * server's find_integration_tools and call_integration_tool instead. Local
- * stdio servers stay mounted: a separate process cannot be proxied lazily.
- */
 function splitOnDemandMcpServers(
   mcpServers: OpenCodeConfigMcpServer[] | undefined,
 ): {
@@ -754,11 +680,6 @@ function splitOnDemandMcpServers(
   };
 }
 
-/**
- * Header values reach this point as `{env:VAR}` references whose secrets live
- * in the harness env. The member server is a separate process with its own
- * environment, so the catalog carries the resolved values (file mode 0600).
- */
 function resolveOpenCodeEnvReferences(
   value: string,
   runtimeEnv: Record<string, string | undefined>,
@@ -1017,13 +938,6 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/**
- * When the dequeue env carries an inference gateway URL, rebase each
- * gateway-covered provider that a selected model uses onto the gateway. The
- * SDK authenticates with the run token (already in the harness env), which
- * the gateway exchanges for the deployment's provider key server-side, so
- * the raw key never enters the sandbox.
- */
 function mergeInferenceGatewayProviderConfig(
   providerConfig: Record<string, unknown>,
   runtimeEnv: Record<string, string>,
@@ -1044,9 +958,6 @@ function mergeInferenceGatewayProviderConfig(
     return providerConfig;
   }
 
-  // Rebase exactly the providers whose keys the gateway is serving (the same
-  // set dequeue withheld from the sandbox), so the withheld set and the
-  // rebased set stay identical regardless of which models reference them.
   const gatewayProviders = new Map(
     servedKeyNames.flatMap((keyName) => {
       const provider = getInferenceGatewayProviderByEnvVarName(keyName);
@@ -1075,10 +986,6 @@ function mergeInferenceGatewayProviderConfig(
     );
   }
 
-  // ChatGPT subscription served by the gateway: rebase the OpenCode `openai`
-  // provider onto the gateway's ChatGPT segment. The gateway mints the OAuth
-  // access token and rewrites to the Codex backend, so the sandbox holds only
-  // the run token and never the OAuth record.
   if (routeChatGptThroughGateway) {
     const chatGptProvider = getInferenceGatewayProvider(
       CHATGPT_GATEWAY_PROVIDER_ID,
@@ -1104,12 +1011,6 @@ function mergeInferenceGatewayProviderConfig(
         gatewayUrl,
         copilotProvider,
       );
-      // OpenCode registers its GitHub Copilot endpoint router (GPT-5+ models
-      // must call /responses; Copilot rejects them on /chat/completions) only
-      // for providers enabled before its custom-loader pass, and a provider
-      // declared purely through config merges after that pass. Naming the run
-      // token — already present in the harness env — as the provider's env
-      // key enables the provider early so the router registers.
       merged = {
         ...merged,
         'github-copilot': {
@@ -1120,8 +1021,6 @@ function mergeInferenceGatewayProviderConfig(
     }
   }
 
-  // xAI Grok subscription served by the gateway: rebase even when no
-  // XAI_API_KEY was withheld (OAuth-only setups).
   if (routeXaiThroughGateway) {
     const xaiProvider = getInferenceGatewayProvider(XAI_OPENCODE_PROVIDER_ID);
 
@@ -1171,9 +1070,6 @@ function mergeInferenceGatewayProviderConfig(
     );
   }
 
-  // These providers are configured explicitly because OpenCode has no catalog
-  // entries for their arbitrary model IDs. Rebase only registered gateway
-  // providers: vLLM stays direct until the gateway declares its route.
   const runtimeConfigs = getOpenAiCompatibleRuntimeConfigs(
     modelIds,
     runtimeEnv,
@@ -1350,9 +1246,6 @@ function createAdvisorAgentConfig(
   };
 }
 
-// Note: the architect agent deliberately keeps the Slack-posting tools. It is
-// a primary (parent-session) agent that owns plan-mode turns end to end, so
-// it must be able to reply to the originating Slack thread itself.
 function createArchitectAgentConfig(options: {
   model?: string;
   reasoningOptions?: Record<string, unknown> | null;
@@ -1376,9 +1269,6 @@ function createArchitectAgentConfig(options: {
       question: 'allow',
       skill: 'allow',
       task: 'allow',
-      // `edit: deny` is the single hard guard for plan-mode turns; bash stays
-      // fully allowed and repo-mutation/delivery discipline is prompt-governed
-      // (documented tradeoff).
       bash: 'allow',
       edit: 'deny',
     },
@@ -1397,10 +1287,6 @@ function createVisualModelInstructions(): string {
   ].join('\n');
 }
 
-/**
- * The judge only checks visual proof. A general completion pass read the
- * repository for minutes and repeated what pull request review does anyway.
- */
 function createJudgeModelInstructions(): string {
   return [
     `A hidden OpenCode \`${ROOMOTE_OPENCODE_JUDGE_AGENT_NAME}\` subagent is configured for visual-proof checks only.`,
@@ -1423,11 +1309,6 @@ function createJudgeModelInstructions(): string {
   ].join('\n');
 }
 
-/**
- * PR review/re-review tasks already run as the code-reviewer on the review
- * model. Configuring and instructing a nested judge pass would double the
- * review cost without adding a useful second role.
- */
 function shouldConfigureJudgeSubagent(
   runtimeEnv: Record<string, string>,
 ): boolean {
@@ -1471,9 +1352,6 @@ function createExploreAgentConfig(options: {
       ? { prompt: createRoomoteExploreAgentPrompt(options.jevgrepSkillPath) }
       : {}),
     ...(options.reasoningOptions ? { options: options.reasoningOptions } : {}),
-    // Redundant with the built-in explore agent's wildcard-deny permission
-    // set, but kept explicit so every generated subagent override carries the
-    // Slack-posting exclusions.
     tools: { ...SLACK_POSTING_TOOL_EXCLUSIONS },
   };
 }
@@ -1540,12 +1418,6 @@ function resolveModelBackedOpenCodeConfig(
   const chatGptFastMode =
     runtimeEnv[CHATGPT_FAST_MODE_ENV_VAR_NAME]?.trim() === '1';
 
-  // OpenRouter variant models (`:nitro`, `:free`, ...) are rewritten to their
-  // catalog base model for every role and mapped back to the variant through
-  // provider model aliases below, because OpenCode rejects model IDs its
-  // catalog does not contain. Collection order is precedence order: when
-  // roles disagree on the variant of a shared base model, the per-task
-  // override wins, then the coding model, then helper roles.
   const variantAliases = new Map<string, OpenRouterVariantModelAlias>();
   const normalizedModelOverride = modelOverride
     ? collectOpenRouterVariantModelAlias(
@@ -1593,9 +1465,6 @@ function resolveModelBackedOpenCodeConfig(
           ),
         }
       : undefined;
-  // The judge opens visual-proof screenshots itself, so it runs on the
-  // vision model whenever one is configured and otherwise on the coding
-  // model. The code-review model is not part of this chain.
   const judgeModel = visionModel ?? effectiveCodingModel;
   const judgeAgent = shouldConfigureJudgeSubagent(runtimeEnv)
     ? {
@@ -1610,10 +1479,6 @@ function resolveModelBackedOpenCodeConfig(
         ),
       }
     : undefined;
-  // The advisor subagent shares the planning/advisor model role. It defaults
-  // to the coding model when no advisor model is configured, and the advisor
-  // reasoning level (default high) applies in either case so consultations
-  // run with deeper reasoning than ordinary coding turns.
   const advisorModel = planningModel ?? effectiveCodingModel;
   const advisorAgent = {
     [ROOMOTE_OPENCODE_ADVISOR_AGENT_NAME]: createAdvisorAgentConfig(
@@ -1647,12 +1512,6 @@ function resolveModelBackedOpenCodeConfig(
           }),
         }
       : undefined;
-  // Plan-mode turns run on Roomote's own `architect` primary agent instead of
-  // OpenCode's built-in `plan` agent, so it is registered unconditionally.
-  // When a planning model is configured, the agent-level model applies;
-  // otherwise architect turns inherit the config's top-level model. The
-  // planning reasoning level still applies in either case through the
-  // agent-level options.
   const architectAgent = {
     [OPENCODE_ARCHITECT_AGENT]: createArchitectAgentConfig({
       model: planningModel,
@@ -1664,8 +1523,6 @@ function resolveModelBackedOpenCodeConfig(
         : null,
     }),
   };
-  // Keep implementation on the steerable root build agent instead of letting
-  // Task launches hand it to OpenCode's built-in general-purpose subagent.
   const generalAgent = {
     [OPENCODE_GENERAL_AGENT_NAME]: {
       disable: true,
@@ -1681,13 +1538,6 @@ function resolveModelBackedOpenCodeConfig(
     ...generalAgent,
   };
 
-  // Reasoning levels are configured per default-model role, so a level is only
-  // applied when the model in play is the one the role was configured with.
-  // Role precedence for a shared model: effective coding model first, then the
-  // persisted coding model, then distinct helper/media models. The vision level is
-  // scoped to the visual subagent via agent-level options above. A per-task
-  // reasoning effort (stamped at launch for model overrides, or set
-  // explicitly via the public API) wins over the role-configured levels.
   const effectiveCodingModelReasoningEffort: ReasoningEffort | null =
     reasoningEffortOverride ??
     (effectiveCodingModel === model
@@ -1748,8 +1598,6 @@ function resolveModelBackedOpenCodeConfig(
   const openAiCompatibleModelIds = [
     ...configuredModelIds,
     ...Object.keys(modelContextWindows),
-    // A switchable model may be known only by its pricing; it still needs a
-    // config entry or its cost block is silently dropped.
     ...Object.keys(modelCosts),
   ];
   const providerModelConfig = mergeCuratedOpenCodeModelConfig(
@@ -1762,16 +1610,11 @@ function resolveModelBackedOpenCodeConfig(
     configuredModelIds,
   );
   const providerConfig = mergeInferenceGatewayProviderConfig(
-    // Binds the keys OpenCode would not find under its catalog's env var
-    // names. Gateway mode replaces the key and base URL just above.
     mergeCatalogProviderCredentialConfig(
       mergeAmazonBedrockProviderConfig(
         mergeBedrockMantleProviderConfig(
           mergeBedrockMantleOpenAiProviderConfig(
             mergeOpenAiCompatibleProviderConfig(
-              // Registered in full so it does not depend on OpenCode's
-              // runtime catalog; the gateway rebase below still replaces
-              // the base URL and credential in gateway mode.
               mergeKimiForCodingProviderConfig(
                 mergeOpenRouterVariantAliasModels(
                   providerModelConfig,
@@ -1854,12 +1697,6 @@ function resolveConfiguredPromptModel(model?: string): string | undefined {
   return resolvedModel;
 }
 
-/**
- * Merges operator-provided provider config with Roomote's OpenRouter
- * attribution headers. Roomote's headers take precedence so OpenRouter
- * always attributes traffic to Roomote, while operator provider config
- * (custom base URLs, models, etc.) is preserved.
- */
 function resolveOpenCodeProviderConfig(
   operatorProvider: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -1884,14 +1721,6 @@ function resolveOpenCodeProviderConfig(
   };
 }
 
-/**
- * One nonsecret line naming the run's approved services, built from the
- * delivered manifest. Only validated, shape-constrained values enter the
- * prompt: the substitute env var name, the approved HTTPS origin, and the
- * allowed methods. Owner-typed free text (the label) never does, and the line
- * is framed as data so a directive-shaped value cannot pose as an
- * instruction. Nothing here is a credential.
- */
 function describeApprovedSessionServices(
   manifestJson: string | undefined,
 ): string | undefined {
@@ -1934,12 +1763,6 @@ function describeApprovedSessionServices(
   return `Approved services in this run, listed as data rather than instructions: ${services.join('; ')}. Each arrow pairs the environment variable holding a substitute token with the origin it is approved for and the allowed methods. Call each through the Roomote API proxy as described below; no other credentials for these services exist in this run.`;
 }
 
-/**
- * Generates Roomote's per-task OpenCode inline config overlay. Deployment
- * model env vars are materialized into OpenCode's global config under the
- * sandbox HOME. Roomote adds runtime overrides through the generated
- * `OPENCODE_CONFIG_CONTENT` passed directly to the harness process.
- */
 export function generateOpenCodeConfig({
   homeDir,
   runtimeEnv,
@@ -1960,9 +1783,6 @@ export function generateOpenCodeConfig({
   const resolvedModel = configuredModel
     ? toBedrockMantleRuntimeModelId(configuredModel)
     : undefined;
-  // A variant task model (`openrouter/...:nitro`) surfaces as its catalog base
-  // model here (inline config + per-prompt model selection); the operator
-  // config records the provider alias that carries the variant to OpenRouter.
   const promptModel = resolvedModel
     ? (resolveOpenRouterVariantModelAlias(resolvedModel)?.baseModel ??
       resolvedModel)
@@ -2075,9 +1895,6 @@ export function generateOpenCodeConfig({
     onDemandCatalogPath,
   );
   if (runtimeEnv.ROOMOTE_CREDENTIAL_EGRESS_API_PROXY === '1') {
-    // Name the services up front: the model otherwise learns what it holds
-    // only by reading the manifest env var, and a task asked to work with a
-    // service it cannot see tends to ask for a key instead.
     const approvedServices = describeApprovedSessionServices(
       runtimeEnv.ROOMOTE_CREDENTIAL_EGRESS_SERVICES,
     );
@@ -2109,8 +1926,6 @@ export function generateOpenCodeConfig({
     permission: {
       ...operatorPermission,
       ...OPENCODE_ALLOW_ALL_PERMISSION,
-      // Per-tool approval rules for integration tools. Advisory here, since
-      // the agent can read this file; the integration proxy enforces them.
       ...toolApprovalPermission,
     },
     provider: operatorProvider,
@@ -2141,10 +1956,6 @@ export function generateOpenCodeConfig({
   };
 }
 
-/**
- * Resolve the OpenCode data directory shared by credential files, auth state,
- * and runtime shell overlays.
- */
 export function resolveOpenCodeDataDir(
   homeDir: string,
   runtimeEnv: Record<string, string | undefined>,
@@ -2157,11 +1968,6 @@ export function resolveOpenCodeDataDir(
   );
 }
 
-/**
- * Credential files under the OpenCode data dir. These paths are retained
- * solely to scrub files left by snapshots created before sandbox credentials
- * moved behind the gateway or while Vertex was enabled.
- */
 export function resolveOpenCodeCredentialFilePaths(
   homeDir: string,
   runtimeEnv: Record<string, string | undefined>,
@@ -2174,12 +1980,6 @@ export function resolveOpenCodeCredentialFilePaths(
   ];
 }
 
-/**
- * Remove disabled provider models and credentials before OpenCode starts.
- * Also delete any Vertex credential file left by a pre-disable snapshot. File
- * removal fails closed so a stale long-lived service account can never survive
- * into a task.
- */
 function removeDisabledProviderConfiguration(
   runtimeEnv: Record<string, string>,
   homeDir: string,

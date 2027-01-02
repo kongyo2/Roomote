@@ -14,16 +14,10 @@ import {
   findNeverStartedRunsWithoutInstance,
 } from '../sleep-check';
 
-/**
- * Runs the real selection queries. A run whose worker never reported has no
- * `startedAt`, and every recovery path used to key on a column such a run
- * never sets, so it was selected by none of them. Mocks cannot show that.
- */
 describe('sleep check selection of runs whose worker never started (real database)', () => {
   const now = new Date();
   const minutesAgo = (minutes: number) =>
     new Date(now.getTime() - minutes * 60_000);
-  // Comfortably past the launch budget, and comfortably inside it.
   const overdue = minutesAgo(ORPHANED_AFTER_DEQUEUE_THRESHOLD_MS / 60_000 + 30);
   const recent = minutesAgo(1);
   const createdRunIds: number[] = [];
@@ -64,7 +58,6 @@ describe('sleep check selection of runs whose worker never started (real databas
       dequeuedAt: overdue,
       provisionReadyAt: overdue,
     });
-    // No `provisionReadyAt` either: measured from the dequeue instead.
     const neverProvisioned = await insertRun({ dequeuedAt: overdue });
     const stillLaunching = await insertRun({
       dequeuedAt: recent,
@@ -90,7 +83,6 @@ describe('sleep check selection of runs whose worker never started (real databas
   });
 
   it('leaves alone runs that other recovery owns or that are finished', async () => {
-    // Still `dequeued`: the controller's orphan scan re-runs these.
     const orphanScanOwned = await insertRun({
       status: RunStatus.Dequeued,
       dequeuedAt: overdue,
@@ -130,15 +122,12 @@ describe('sleep check selection of runs whose worker never started (real databas
     ]);
 
     expect(claims.filter(Boolean)).toHaveLength(1);
-    // Claimed, so the next sweep does not select it again...
     await expect(
       selectedIds(findNeverStartedRunsWithoutInstance),
     ).resolves.not.toContain(id);
   });
 
   it('takes over a claim whose sweep never finished', async () => {
-    // A process that died between claiming and settling must not leave the
-    // run stuck again: the claim is a lease.
     const abandonedWithoutInstance = await insertRun({
       machineId: null,
       dequeuedAt: overdue,
@@ -189,8 +178,6 @@ describe('sleep check selection of runs whose worker never started (real databas
     });
 
     it('is not claimed as instance-less once it is assigned an instance', async () => {
-      // Settling it on the no-instance path would fail the run and leave the
-      // newly assigned sandbox running.
       const { id, job } = await selectWithoutInstance();
       await change(id, { machineId: `sb-${randomUUID()}` });
 
@@ -205,8 +192,6 @@ describe('sleep check selection of runs whose worker never started (real databas
     });
 
     it('is not claimed when its instance is no longer the one the sweep saw', async () => {
-      // The recovery destroys the instance it was handed; a run relaunched
-      // onto another sandbox must not have that one destroyed or be failed.
       const replaced = await selectWithInstance();
       await change(replaced.id, { machineId: `sb-${randomUUID()}` });
       await expect(claimNeverStartedRun(replaced.job, now)).resolves.toBe(
@@ -264,8 +249,6 @@ describe('sleep check selection of runs whose worker never started (real databas
     expect(withoutInstance).not.toContain(waitingForCapacity);
     expect(withoutInstance).not.toContain(noInstanceStillLaunching);
     expect(withoutInstance).not.toContain(hasInstance);
-    // The instance-keyed recovery cannot reach it, which is why it needs its
-    // own path.
     await expect(
       selectedIds(findBootingRunsWithoutHeartbeat),
     ).resolves.not.toContain(noInstance);

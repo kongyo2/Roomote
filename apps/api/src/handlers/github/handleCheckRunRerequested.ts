@@ -36,9 +36,6 @@ export async function handleCheckRunRerequested(
   const installationId = installation?.id;
   const appSlug = (await resolveConfiguredGitHubAppSlug()).toLowerCase();
 
-  // GitHub authorizes who may request a check re-run. The webhook route has
-  // already verified the signature and installation; this gate additionally
-  // limits the action to this deployment's exact check identity.
   if (
     !installationId ||
     requestedCheck.name !== GITHUB_PR_REVIEW_CHECK_NAME ||

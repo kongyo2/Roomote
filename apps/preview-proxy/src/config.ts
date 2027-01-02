@@ -13,21 +13,11 @@ const envSchema = z.object({
     .default(
       'postgres://postgres:password@localhost:15432/roomote_development',
     ),
-  // Note: REDIS_URL is required and validated via @roomote/env
   SENTRY_DSN: z.string().optional(),
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'])
     .optional(),
-  /**
-   * When set, operate in "inner" mode for nested preview-proxy support.
-   * The suffix is stripped from incoming hostnames before parsing.
-   * Format: `{outerTaskId}-{outerPortSlug}` (e.g., `20imtw24sm6hv-preview`)
-   */
   PREVIEW_PROXY_SUBDOMAIN_SUFFIX: z.string().optional(),
-  /**
-   * Cookie name for preview auth. Default: 'preview_auth'.
-   * Inner preview-proxies use a different name to avoid conflicts with outer proxy.
-   */
   PREVIEW_AUTH_COOKIE_NAME: z.string().default('preview_auth'),
 });
 

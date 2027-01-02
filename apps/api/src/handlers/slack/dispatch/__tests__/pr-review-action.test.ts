@@ -286,7 +286,6 @@ describe('handleSlackPrReviewActionAuto', () => {
         text: expect.stringContaining('resolve future feedback'),
       }),
     );
-    // The message still resolves to the auto-handling note.
     expect(updateMessageMock).toHaveBeenCalled();
   });
 

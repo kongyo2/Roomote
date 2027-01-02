@@ -66,8 +66,6 @@ vi.mock('@roomote/telemetry/server', () => ({
 
 registerExclusiveAutomationSettingsDatabaseLock();
 
-// Keep the test hermetic: the command constructs a SlackNotifier whenever a
-// Slack installation exists and probes channel membership/names after saving.
 vi.mock('@roomote/slack', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/slack')>();
 
@@ -265,7 +263,6 @@ describe('updateBackgroundAgentSettingsCommand Discord destinations', () => {
     mockCanStartAgentMailConversationWithUser.mockClear();
     mockResolveRules.mockReset();
     mockCanStartAgentMailConversationWithUser.mockResolvedValue(true);
-    // Internal automation rows are referenced by other suites' task fixtures.
     await db
       .delete(automations)
       .where(inArray(automations.key, USER_FACING_AUTOMATION_KEYS));
@@ -1216,7 +1213,6 @@ describe('updateBackgroundAgentSettingsCommand Discord destinations', () => {
       channelId: 'D111',
       channelName: 'automation-reports',
     });
-    // The automation previously reported to a Slack channel.
     await upsertAutomation(db, {
       key: 'manager_stats',
       enabled: true,
@@ -1326,8 +1322,6 @@ describe('updateBackgroundAgentSettingsCommand Discord destinations', () => {
       channelId: 'D111',
       channelName: 'automation-reports',
     });
-    // A shared manager channel exists; it must not be materialized as an
-    // own Slack target for an automation that reports to Discord.
     await db.insert(deploymentSettings).values({
       id: 'default',
       managerSlackChannelId: 'C999MANAGER',
@@ -1531,8 +1525,6 @@ describe('updateBackgroundAgentSettingsCommand Discord destinations', () => {
       adminAuth,
       buildInput({
         savingAutomation: 'platformIssueAlerts',
-        // Server-side one-of backstop: when both somehow arrive, Discord
-        // wins and the Slack value is dropped.
         platformIssueSlackChannel: 'C123456NEW',
         platformIssueDiscordChannel: 'D111',
       }),
@@ -1766,7 +1758,6 @@ describe('updateBackgroundAgentSettingsCommand Discord destinations', () => {
       channelName: 'automation-reports',
     });
 
-    // A new client selects a Discord destination for platform issue alerts.
     const first = await updateBackgroundAgentSettingsCommand(
       adminAuth,
       buildInput({
@@ -1776,9 +1767,6 @@ describe('updateBackgroundAgentSettingsCommand Discord destinations', () => {
     );
     expect(first.success).toBe(true);
 
-    // An older client (deployed before the field existed) re-saves the same
-    // automation without ever sending platformIssueDiscordChannel. Omission
-    // must preserve the target, not clear it and disable the automation.
     const input = buildInput({ savingAutomation: 'platformIssueAlerts' });
     delete (input as unknown as Record<string, unknown>)
       .platformIssueDiscordChannel;
@@ -1814,10 +1802,6 @@ describe('updateBackgroundAgentSettingsCommand Discord destinations', () => {
     );
     expect(first.success).toBe(true);
 
-    // A pre-deploy client cannot send the Discord field, but choosing a
-    // Slack channel is an explicit destination choice: it must clear the
-    // Discord target rather than leaving both stored (a later current-client
-    // save would otherwise silently flip routing back to Discord).
     const input = buildInput({
       savingAutomation: 'platformIssueAlerts',
       platformIssueSlackChannel: 'C123456NEW',
@@ -1904,7 +1888,6 @@ async function getAutomationTargetsWithMetadata(key: BackgroundAutomationKey) {
 
 describe('updateBackgroundAgentSettingsCommand Discord channel auto-start', () => {
   beforeEach(async () => {
-    // Internal automation rows are referenced by other suites' task fixtures.
     await db
       .delete(automations)
       .where(inArray(automations.key, USER_FACING_AUTOMATION_KEYS));
@@ -2196,7 +2179,6 @@ describe('updateBackgroundAgentSettingsCommand Discord channel auto-start', () =
       buildInput({
         savingAutomation: 'channelAutoStart',
         channelAutoStartSlackChannels: [],
-        // channelAutoStartDiscordChannels deliberately omitted (legacy client)
       }),
     );
 

@@ -92,7 +92,6 @@ describe('startBullMqLivenessWatchdog', () => {
       vi.advanceTimersByTime(BULLMQ_WATCHDOG_STALE_MS + 10 * 60_000);
       expect(exitProcess).not.toHaveBeenCalled();
 
-      // Once Redis is back and the worker still does nothing, it exits.
       status = 'ready';
       vi.advanceTimersByTime(60_000);
       expect(exitProcess).toHaveBeenCalledWith(1);

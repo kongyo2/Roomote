@@ -195,7 +195,6 @@ describe('queued review check retargeting (real DB and check lifecycle)', () => 
         );
       }
 
-      // Duplicate delivery for the live head does not publish another check.
       await synchronize(heads[pushCount]!);
       expect(mocks.createCheck).toHaveBeenCalledTimes(pushCount);
       expect(mocks.enqueue).not.toHaveBeenCalled();
@@ -222,7 +221,6 @@ describe('queued review check retargeting (real DB and check lifecycle)', () => 
         },
       });
       mocks.updateCheck.mockClear();
-      // An earlier commit's delayed summary must not complete the new check.
       await completeSummary(task.id, heads[pushCount - 1]!);
       expect(mocks.updateCheck).not.toHaveBeenCalled();
       await completeSummary(task.id, heads[pushCount]!);
@@ -244,7 +242,6 @@ describe('queued review check retargeting (real DB and check lifecycle)', () => 
     async (status) => {
       const { task, run } = await fixture();
       mocks.createCheck.mockImplementationOnce(async () => {
-        // The pending-head transaction has committed before the GitHub call.
         const currentRun = await db.query.taskRuns.findFirst({
           where: eq(taskRuns.id, run.id),
         });

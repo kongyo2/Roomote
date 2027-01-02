@@ -52,29 +52,18 @@ import {
 
 const LOG_PREFIX = '[conflictScan]';
 
-/**
- * Providers the scan covers through the provider-neutral list/read primitive.
- * Gitea can report mergeability asynchronously. A scan skips an unknown
- * result and checks it again on the next scheduled pass. Bitbucket stays
- * unsupported because its API exposes neither a mergeability signal nor PR
- * labels for the automation's opt-in boundary.
- */
 const PROVIDER_NEUTRAL_SCAN_PROVIDERS = [
   'gitlab',
   'ado',
   'gitea',
 ] as const satisfies readonly SourceControlProvider[];
 
-/** Cap on open PRs fetched per non-GitHub repository in one scan pass. */
 const PROVIDER_NEUTRAL_SCAN_LIST_LIMIT = 200;
 
 interface ActiveInstallation {
   installationId: number;
 }
 
-/**
- * Find active GitHub installations.
- */
 async function findEligibleInstallations(): Promise<ActiveInstallation[]> {
   return db
     .select({
@@ -84,9 +73,6 @@ async function findEligibleInstallations(): Promise<ActiveInstallation[]> {
     .where(isNull(githubInstallations.suspendedAt));
 }
 
-/**
- * Get all active repositories for an installation.
- */
 async function getActiveRepos(
   installationId: number,
 ): Promise<Array<{ id: string; fullName: string; host: string | null }>> {
@@ -110,10 +96,6 @@ async function getActiveRepos(
   return repos;
 }
 
-/**
- * Get all active repositories on the providers the provider-neutral scan
- * covers, shaped for the source-control read primitive.
- */
 async function getActiveProviderNeutralRepos(): Promise<RepositoryRow[]> {
   return db
     .select({
@@ -136,16 +118,6 @@ async function getActiveProviderNeutralRepos(): Promise<RepositoryRow[]> {
     );
 }
 
-/**
- * Check if there's already an active (pending/running) conflict resolution
- * run for the given PR.
- *
- * When a non-null `host` is given, association rows recorded for a
- * different host do not suppress the launch: a same-name repository and PR
- * number on another self-managed instance is a different PR. Rows with a
- * NULL host (written before the host backfill) still suppress, mirroring
- * the legacy tolerance in resolveRepositoryRow.
- */
 async function hasActiveResolutionRun(
   repoFullName: string,
   prNumber: number,
@@ -176,19 +148,12 @@ async function hasActiveResolutionRun(
   return existing.length > 0;
 }
 
-/** Map conflict resolver frequency to minimum interval in milliseconds. */
 const CONFLICT_RESOLVER_INTERVAL_MS: Record<string, number> = {
   every_hour: 60 * 60 * 1000,
   every_6_hours: 6 * 60 * 60 * 1000,
   daily: 24 * 60 * 60 * 1000,
 };
 
-/**
- * Scan all eligible repos for PRs with merge conflicts.
- *
- * This serves as a backstop to the event-driven push handler, recovering
- * from missed webhooks or transient API failures.
- */
 export async function conflictScanJob(
   opts: AutomationRunOpts,
 ): Promise<AutomationJobResult> {
@@ -215,8 +180,6 @@ export async function conflictScanJob(
     return result;
   }
 
-  // Frequency gating: skip if last run was too recent for the configured
-  // frequency.
   if (
     !isExplicitRun &&
     intervalMs &&
@@ -298,7 +261,6 @@ export async function conflictScanJob(
         });
 
         for (const pr of prs) {
-          // Must have the opt-in label
           const hasLabel = pr.labels.some(
             (l) => l.name === conflictResolverLabel,
           );
@@ -307,7 +269,6 @@ export async function conflictScanJob(
             continue;
           }
 
-          // Must be within the lookback window
           const updatedAt = new Date(pr.updated_at);
 
           if (updatedAt < oldestAllowedUpdatedAt) {
@@ -323,7 +284,6 @@ export async function conflictScanJob(
           totalCandidates++;
           candidateCount++;
 
-          // Check mergeability
           const { data: prDetail } = await octokit.rest.pulls.get({
             owner,
             repo: repoName,
@@ -338,7 +298,6 @@ export async function conflictScanJob(
               `${LOG_PREFIX} PR ${repo.fullName}#${pr.number} has conflicts`,
             );
 
-            // Check for existing active resolution run (dedup guard)
             if (
               await hasActiveResolutionRun(repo.fullName, pr.number, 'github')
             ) {
@@ -504,10 +463,6 @@ export async function conflictScanJob(
     totalConflicting += providerCounts.conflictingCount;
   }
 
-  // Record one combined outcome covering both the GitHub and provider-neutral
-  // sections. Per-section recording let the later section overwrite the
-  // earlier one — including clearing a GitHub failure from lastError when the
-  // provider-neutral pass then succeeded or skipped.
   if (installations.length > 0 || providerNeutralRepos.length > 0) {
     const combinedStatus =
       result.errors.length > 0
@@ -533,12 +488,6 @@ export async function conflictScanJob(
   return result;
 }
 
-/**
- * Scan GitLab/Azure DevOps/Gitea repositories through the provider-neutral pull
- * request primitives. Conflict detection uses the list summaries' mergeable
- * signal (GitLab `has_conflicts`) and falls back to a single-PR detail read
- * when the list payload carries none (e.g. an ADO row missing mergeStatus).
- */
 async function scanProviderNeutralRepos({
   repos,
   conflictResolverLabel,
@@ -583,15 +532,10 @@ async function scanProviderNeutralRepos({
       });
 
       for (const pr of listResult.pullRequests) {
-        // Must have the opt-in label. A provider that does not report labels
-        // at all (null) cannot satisfy an opt-in label, same as an empty set.
         if (!pr.labels?.includes(conflictResolverLabel)) {
           continue;
         }
 
-        // Must be within the lookback window. Unlike the GitHub path (sorted
-        // by updated desc, so it can break), ADO lists carry no updatedAt and
-        // no update ordering, so filter each PR instead of breaking.
         if (pr.updatedAt && new Date(pr.updatedAt) < oldestAllowedUpdatedAt) {
           continue;
         }
@@ -602,9 +546,6 @@ async function scanProviderNeutralRepos({
 
         candidateCount++;
 
-        // Check mergeability: trust the list signal when present, otherwise
-        // fall back to a single-PR read (mirrors the GitHub per-candidate
-        // detail fetch and is bounded by the same candidate set).
         let mergeable = pr.mergeable;
 
         if (mergeable === null) {
@@ -625,9 +566,6 @@ async function scanProviderNeutralRepos({
           `${LOG_PREFIX} PR ${repo.fullName}#${pr.number} has conflicts`,
         );
 
-        // Check for existing active resolution run (dedup guard). The
-        // repo's host scopes both lookups so a same-name PR on another
-        // self-managed instance cannot suppress this one.
         if (
           await hasActiveResolutionRun(
             repo.fullName,
@@ -657,12 +595,6 @@ async function scanProviderNeutralRepos({
           continue;
         }
 
-        // The recent-commit idle guard needs the head commit timestamp and
-        // getCommitCommittedAt only provides that for GitHub. An unknown
-        // timestamp is treated as NOT recent (matching
-        // hasRecentGitHubBranchCommit's `!latestCommitAt → false`), so the
-        // guard is skipped and the PR proceeds.
-
         try {
           const launchResult = await enqueueTask({
             task: {
@@ -675,9 +607,6 @@ async function scanProviderNeutralRepos({
                 headRef: pr.sourceBranch,
                 baseRef: pr.targetBranch,
                 sourceControlProvider: provider,
-                // Pin repository resolution to this repo's host so
-                // same-name repositories on other hosts cannot be picked
-                // up. Legacy rows without a recorded host omit the field.
                 ...(repo.host ? { sourceControlHost: repo.host } : {}),
               },
             },
@@ -698,8 +627,6 @@ async function scanProviderNeutralRepos({
             trigger: taskTrigger,
             prLinkage: {
               provider,
-              // Host-scope the task association so later dedup lookups for
-              // a same-name PR on another host do not match this run.
               ...(repo.host ? { host: repo.host } : {}),
               repositoryId: repo.id,
               repository: repo.fullName,
@@ -717,8 +644,6 @@ async function scanProviderNeutralRepos({
           console.log(
             `${LOG_PREFIX} Launched conflict resolution task run ${launchResult.id} for ${repo.fullName}#${pr.number}`,
           );
-          // "Working on it" PR comments are GitHub-only today; other
-          // providers rely on the launched task itself for visibility.
         } catch (error) {
           console.error(
             `${LOG_PREFIX} Failed to enqueue resolution for ${repo.fullName}#${pr.number}:`,
@@ -750,10 +675,6 @@ async function scanProviderNeutralRepos({
   return { candidateCount, conflictingCount };
 }
 
-/**
- * Post a notification comment on a PR indicating merge conflicts were detected.
- * Used as a fallback when conflict-resolution work cannot be enqueued.
- */
 async function postNotificationComment(
   octokit: Awaited<ReturnType<typeof getInstallationOctokit>>,
   owner: string,

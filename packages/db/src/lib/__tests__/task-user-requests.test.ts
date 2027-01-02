@@ -161,7 +161,6 @@ describe('findLatestFastConversationUserRequest', () => {
     await insertMessage({ ts: 1_000, text: 'Look up ENG.', userId: owner });
     await insertMessage({ ts: 2_000, text: 'Close ENG-1.', userId: owner });
     await insertMessage({ ts: 3_000, text: 'Done.', role: 'assistant' });
-    // Someone else's later prompt is never the caller's request.
     await insertMessage({
       ts: 4_000,
       text: 'Delete the project.',

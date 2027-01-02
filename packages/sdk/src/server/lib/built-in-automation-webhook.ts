@@ -34,8 +34,6 @@ function getBuiltInAutomationWebhookQueue(): Queue<BuiltInAutomationWebhookJob> 
     {
       connection: getRedis(),
       defaultJobOptions: {
-        // The runner can launch work for one deployment before reporting an
-        // error for another, so retrying the whole webhook could duplicate it.
         attempts: 1,
         removeOnComplete: { age: 3_600, count: 1_000 },
         removeOnFail: { age: 24 * 3_600 },

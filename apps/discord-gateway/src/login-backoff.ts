@@ -5,11 +5,6 @@ type DiscordLoginBackoffState = {
   nextAttemptAt: number;
 };
 
-/**
- * A small per-token circuit breaker for Discord login failures. A changed
- * token gets one immediate attempt; repeated failures for the same token are
- * spaced out with a capped exponential delay.
- */
 export class DiscordLoginBackoff {
   private state: DiscordLoginBackoffState | null = null;
 

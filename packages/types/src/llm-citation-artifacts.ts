@@ -23,8 +23,6 @@ export function stripLlmCitationArtifacts(text: string): string {
     .replace(
       CITATION_SENTINEL_SPAN,
       (match, leadingWhitespace, trailingWhitespace, offset, input) => {
-        // Preserve the larger surrounding whitespace span so tabs, double-spaces,
-        // and trailing whitespace survive citation removal.
         if (offset === 0) {
           return '';
         }

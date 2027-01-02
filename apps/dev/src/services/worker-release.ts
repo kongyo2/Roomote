@@ -25,10 +25,6 @@ interface LocalWorkerReleaseBuildOptions {
 }
 
 export class WorkerReleaseService {
-  /**
-   * Builds a local worker release archive for sandbox development.
-   * Returns the absolute path to the archive.
-   */
   public static async build(options: ScriptOptions): Promise<string> {
     return this.buildLocalDevRelease({
       rootDir: path.resolve(process.cwd(), '../..'),
@@ -38,9 +34,6 @@ export class WorkerReleaseService {
     });
   }
 
-  /**
-   * Returns the default worker release archive path.
-   */
   public static getDefaultArchivePath(rootDir?: string): string {
     return getDefaultLocalWorkerReleaseArchivePath(rootDir);
   }

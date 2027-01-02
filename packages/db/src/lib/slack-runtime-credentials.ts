@@ -7,12 +7,6 @@ let cachedSigningSecret: {
   expiresAtMs: number;
 } | null = null;
 
-/**
- * Resolve the Slack signing secret the way operators configure it: the real
- * environment variable wins, and a value saved from the comms settings UI
- * (encrypted deployment env var) fills the gap. Cached briefly so the
- * webhook verification path does not hit the database on every event.
- */
 export async function resolveSlackSigningSecret(): Promise<string | null> {
   const fromEnv = process.env.R_SLACK_SIGNING_SECRET?.trim();
 
@@ -34,7 +28,6 @@ export async function resolveSlackSigningSecret(): Promise<string | null> {
   return value;
 }
 
-/** Drop the cached secret, e.g. right after the settings UI saves. */
 export function invalidateSlackSigningSecretCache(): void {
   cachedSigningSecret = null;
 }

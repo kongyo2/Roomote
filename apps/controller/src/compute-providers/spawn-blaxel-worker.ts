@@ -46,7 +46,6 @@ export async function spawnBlaxelWorker(
     localTarballPath?: string;
     deploymentSlug?: string;
     blaxelTags?: Record<string, string>;
-    /** Session-egress admission; omitted in unit paths that do not exercise it. */
     credentialEgress?: CredentialEgressLifecycle;
   },
 ): Promise<{ machineId: string; sandboxCmdId?: string }> {
@@ -241,8 +240,6 @@ export async function spawnBlaxelWorker(
     };
   } catch (error) {
     if (launchOptions.launchMode === 'task_standby') {
-      // This is the only copy of the task's mutable state. Preserve it for a
-      // controller retry instead of applying the fresh-launch cleanup rule.
       await computeClient
         .enterStandby?.({
           instanceId: machine.machineId,

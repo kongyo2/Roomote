@@ -39,10 +39,6 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// ---------------------------------------------------------------------------
-// Code samples
-// ---------------------------------------------------------------------------
-
 const TS_CODE = `import { useState, useCallback } from 'react';
 
 interface User {
@@ -180,10 +176,6 @@ const CSS_CODE = `.container {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
 }`;
 
-// ---------------------------------------------------------------------------
-// Basic Stories
-// ---------------------------------------------------------------------------
-
 export const TypeScript: Story = {
   render: () => (
     <CodeBlock code={TS_CODE} language="typescript" showLineNumbers>
@@ -276,10 +268,6 @@ export const CSS: Story = {
   ),
 };
 
-// ---------------------------------------------------------------------------
-// Variants
-// ---------------------------------------------------------------------------
-
 export const CollapsibleBlock: Story = {
   name: 'Collapsible (starts collapsed)',
   render: () => (
@@ -335,10 +323,6 @@ export const NoLineNumbers: Story = {
 export const NoHeader: Story = {
   render: () => <CodeBlock code={JSON_CODE} language="json" />,
 };
-
-// ---------------------------------------------------------------------------
-// Diff View
-// ---------------------------------------------------------------------------
 
 const DIFF_LINES: DiffLine[] = [
   { type: 'context', content: "import { useState } from 'react';" },
@@ -426,10 +410,6 @@ export const DiffView: Story = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Language Selector
-// ---------------------------------------------------------------------------
-
 export const WithLanguageSelector: Story = {
   render: () => (
     <CodeBlock code={TS_CODE} language="typescript" showLineNumbers>
@@ -461,10 +441,6 @@ export const WithLanguageSelector: Story = {
   ),
 };
 
-// ---------------------------------------------------------------------------
-// Long Code (scroll)
-// ---------------------------------------------------------------------------
-
 export const LongCode: Story = {
   name: 'Long Code (scrollable)',
   render: () => {
@@ -488,10 +464,6 @@ export const LongCode: Story = {
     );
   },
 };
-
-// ---------------------------------------------------------------------------
-// Terminal-style (collapsible + forceDark)
-// ---------------------------------------------------------------------------
 
 export const TerminalStyle: Story = {
   name: 'Terminal Style (collapsible + dark)',

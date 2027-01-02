@@ -29,10 +29,6 @@ function buildPipelineUrl(
   return `${base}/-/pipelines/${pipelineId}`;
 }
 
-/**
- * GitLab adapter: map Pipeline Hook payloads into FailedCiRun and hand off to
- * the provider-neutral CI failure triage launch core.
- */
 export async function handleGitLabPipeline(
   payload: GitLabPipelineWebhook,
 ): Promise<WebhookResponse> {

@@ -40,7 +40,6 @@ import { artifactMcpRouter } from './artifacts';
 
 export const mcp = new Hono<{ Variables: Variables }>();
 
-// integration keys are live; the operator flag controls only manifest integrations.
 mcp.route('/http-integrations', createHttpIntegrationsMcp());
 
 const requireCuratedIntegrations: MiddlewareHandler<{
@@ -58,9 +57,6 @@ for (const integration of MCP_INTEGRATIONS) {
   mcp.use(`/${integration.id}/*`, requireCuratedIntegrations);
 }
 
-// Deployment custom servers have their own kill switch, deliberately
-// independent of the curated-catalog flag: operators who disable the catalog
-// are the primary custom-server audience.
 const requireCustomMcp: MiddlewareHandler<{
   Variables: Variables;
 }> = async (c, next) => {
@@ -86,10 +82,6 @@ function registerNativeMcpRoute<E extends { Variables: Variables }>(
 
 registerNativeMcpRoute('/public-url-fetch', publicUrlFetchRoute);
 
-// Brain (deployment-hosted gbrain): a native-mode catalog
-// integration with a custom handler, like snowflake/grafana below. The
-// handler 404s per request unless the integration is enabled and a
-// connection (admin-entered or R_GBRAIN_* env) exists.
 mcp.route('/gbrain', createGbrainMcpProxy({ allowAuthTokens: true }));
 
 mcp.route('/asana', asanaMcp);
@@ -119,10 +111,6 @@ for (const integration of MCP_INTEGRATIONS.filter(
     `/${integration.id}`,
     createIntegrationMcpProxy(integration, {
       ...getIntegrationMcpProxyOptions(integration),
-      // Fast turns authenticate with the acting user's auth token. Credential
-      // resolution is actor-scoped either way: deployment-scoped integrations
-      // use the org-wide connection, and user-scoped integrations only ever
-      // resolve the token holder's own connection.
       allowAuthTokens: true,
     }),
   );

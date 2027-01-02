@@ -1,11 +1,3 @@
-/**
- * Build the provisional or canonical title for a task-owned communication
- * thread. Providers may impose a smaller limit at the call site.
- *
- * Source text is cleaned for title use: attachment summary noise and leftover
- * provider mention markup (for example unresolved Discord snowflakes) are
- * dropped so the title stays human-readable.
- */
 const ATTACHMENT_SUMMARY_LINE = /^(?:Image|Document|Attachment)\s*:\s+\S.*$/iu;
 
 const INLINE_ATTACHMENT_SUMMARY =

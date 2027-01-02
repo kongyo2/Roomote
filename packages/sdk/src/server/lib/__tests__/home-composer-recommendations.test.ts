@@ -174,8 +174,6 @@ describe('Home composer recommendations', () => {
       safeParse: (value: unknown) => { success: boolean };
     };
     expect(schema.safeParse({ suggestions }).success).toBe(true);
-    // Provider-facing validation stays structural; semantic limits are applied
-    // after generation so unsupported JSON Schema keywords never reach Luna.
     expect(
       schema.safeParse({
         suggestions: [suggestionAtLength(161)],

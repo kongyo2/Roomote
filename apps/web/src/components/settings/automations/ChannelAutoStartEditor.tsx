@@ -163,14 +163,10 @@ export function ChannelAutoStartEditor({
     );
   };
 
-  // Editing the channel invalidates any persisted channel ID, so drop it and
-  // force the server to resolve the new value on save.
   const changeRowChannel = (rowIndex: number, slackChannel: string) => {
     updateRow(rowIndex, { slackChannel, channelId: null });
   };
 
-  // Switching provider clears the channel identity: Slack rows resolve by
-  // name, Discord rows carry a catalog id — neither survives the switch.
   const changeRowProvider = (
     rowIndex: number,
     provider: ChannelAutoStartFormRow['provider'],

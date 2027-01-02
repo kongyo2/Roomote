@@ -7,7 +7,6 @@ export function judgementBinDir(homeDir: string) {
   return join(homeDir, '.roomote', 'judgement', 'bin');
 }
 
-/** Remove commands from a prior task before checking the current backend. */
 export function clearJudgementCommand(homeDir: string) {
   const roomote = join(homeDir, '.roomote');
   const stat = lstatSync(roomote, { throwIfNoEntry: false });
@@ -17,7 +16,6 @@ export function clearJudgementCommand(homeDir: string) {
   rmSync(join(roomote, 'judgement'), { recursive: true, force: true });
 }
 
-/** Use the bundled CLI and worker Node, without installing packages at startup. */
 export function installJudgementCommand(
   homeDir: string,
   env: NodeJS.ProcessEnv,

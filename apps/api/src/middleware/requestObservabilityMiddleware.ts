@@ -29,9 +29,6 @@ function resolveRequestMetricsRoute(
     return path;
   }
 
-  // -1 retrieves the last (innermost) matched route path from Hono's route
-  // stack, which gives us the most specific template for the request (e.g.
-  // "/:taskId/messages" rather than the outer wildcard "*").
   const matchedRoutePath = routePath(c, -1);
 
   if (

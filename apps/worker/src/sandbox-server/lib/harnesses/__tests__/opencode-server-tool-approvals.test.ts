@@ -60,7 +60,6 @@ describe('createTaskToolApprovalRelay', () => {
       'approved',
     ]);
     relay.handleAsk(ask);
-    // A repeated event for the same native request is one ask.
     relay.handleAsk(ask);
     await replied(client);
 
@@ -229,7 +228,6 @@ describe('createTaskToolApprovalRelay', () => {
         },
       },
       approvals: {
-        // An explicitly gated tool that collides with a listed one.
         tools: {
           linear_get_issue: { integrationId: 'linear', toolName: 'get.issue' },
         },
@@ -250,7 +248,6 @@ describe('createTaskToolApprovalRelay', () => {
       my_notes_list: { integrationId: 'my.notes', toolName: 'list' },
       a_x: { integrationId: 'a', toolName: 'x' },
     });
-    // Within a server, across servers, and against an explicit rule.
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('my_notes_run_query'),
     );

@@ -88,7 +88,6 @@ export async function maybePostSlackChannelWelcome(params: {
           defaultAutomationTarget,
           updatedAt: now,
         },
-        // A destination may have been chosen after the settings read.
         setWhere: and(
           isNull(deploymentSettings.managerSlackChannelId),
           isNull(deploymentSettings.managerDiscordChannelId),

@@ -359,8 +359,6 @@ describe('shouldRouteUnmentionedDiscordThreadReplyToAgent', () => {
 
   it('does not treat the oldest retained message as root when the real starter is absent', async () => {
     fetchThreadMessagesMock.mockResolvedValue([
-      // Truncated window: oldest retained message is not the thread starter
-      // (starter id === thread channel id is missing).
       humanHistory('150', USER_2, 'mid-thread chatter after truncation'),
       botHistory('200'),
     ]);

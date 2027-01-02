@@ -3,12 +3,6 @@ import { z } from 'zod';
 
 import { publicProcedure } from '../trpc';
 
-/**
- * Prioritize an existing queued message to be processed next, then interrupt
- * the current turn without moving the parent task into the stopped/idle
- * state. The existing auto-resume logic will pick up the reordered queue
- * after the turn exits.
- */
 export const steerQueuedMessage = publicProcedure
   .input(
     z.object({

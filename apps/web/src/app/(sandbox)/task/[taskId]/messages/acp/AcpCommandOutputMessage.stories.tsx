@@ -5,10 +5,6 @@ import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { AcpCommandOutputMessage } from './AcpCommandOutputMessage';
 import type { AcpToolResultUiMessage } from './types';
 
-// ---------------------------------------------------------------------------
-// Meta
-// ---------------------------------------------------------------------------
-
 const meta: Meta<typeof AcpCommandOutputMessage> = {
   title: 'Surfaces/Task Workspace/ACP/CommandOutputMessage',
   component: AcpCommandOutputMessage,
@@ -27,10 +23,6 @@ const meta: Meta<typeof AcpCommandOutputMessage> = {
 
 export default meta;
 type Story = StoryObj<typeof AcpCommandOutputMessage>;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 const toolResultMsg = (
   overrides: { command?: string; text?: string; exitCode?: number } = {},
@@ -162,10 +154,6 @@ Step 16/24 : EXPOSE 3000
 Successfully built c5d6e7f8a9b0
 Successfully tagged my-app:latest`;
 
-// ---------------------------------------------------------------------------
-// Short command variants
-// ---------------------------------------------------------------------------
-
 export const ShortCommandShortOutput: Story = {
   args: {
     msg: toolResultMsg({
@@ -201,10 +189,6 @@ export const ShortCommandLongOutput: Story = {
     status: 'completed',
   },
 };
-
-// ---------------------------------------------------------------------------
-// Medium command variants
-// ---------------------------------------------------------------------------
 
 export const MediumCommandShortOutput: Story = {
   args: {
@@ -242,10 +226,6 @@ export const MediumCommandLongOutput: Story = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Long command variants
-// ---------------------------------------------------------------------------
-
 export const LongCommandShortOutput: Story = {
   args: {
     msg: toolResultMsg({
@@ -282,10 +262,6 @@ export const LongCommandLongOutput: Story = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Spinner (in_progress) states
-// ---------------------------------------------------------------------------
-
 export const SpinnerShortCommand: Story = {
   args: {
     msg: toolResultMsg({ command: SHORT_COMMAND, text: '' }),
@@ -317,10 +293,6 @@ export const SpinnerWithPartialOutput: Story = {
     status: 'in_progress',
   },
 };
-
-// ---------------------------------------------------------------------------
-// Status variants
-// ---------------------------------------------------------------------------
 
 export const Failed: Story = {
   args: {

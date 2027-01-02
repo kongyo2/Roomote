@@ -339,7 +339,6 @@ describe('completeSetupCommand', () => {
   it('takes the setup session lock first when finishing early', async () => {
     await completeSetupCommand(buildAuth(), undefined, { finishEarly: true });
 
-    // Answering a setup card takes the first and the last one in this order.
     expect(advisoryLocks()).toEqual([
       'setup-session',
       'setup-complete',

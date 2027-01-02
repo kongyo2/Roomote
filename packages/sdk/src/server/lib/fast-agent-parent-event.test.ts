@@ -108,8 +108,6 @@ vi.mock('@roomote/redis', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/redis')>();
   return {
     ...actual,
-    // The sticky-footer lock and state live in Redis; these tests run without
-    // a server, so model lock ownership and atomic carrier writes in memory.
     getRedis: () => ({
       set: async (key: string, value: string, ...args: unknown[]) => {
         if (args.includes('NX') && mocks.redisStore.has(key)) return null;
@@ -1005,8 +1003,6 @@ describe('deliverFastAgentParentEvent', () => {
       mocks.releaseTurnLock,
     );
 
-    // The reaction resumes as a reaction, the platform event as a platform
-    // event; neither is read as a typed human message.
     expect(mocks.answerQuestion).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -2847,7 +2843,6 @@ describe('deliverFastAgentParentEvent', () => {
         channelId: 'C123',
         threadTs: '101.001',
       });
-      // Once binding succeeded, retry resolves the saved root and updates it instead of posting another.
       expect(mocks.postMessage).toHaveBeenCalledTimes(
         failure === 'binding' ? 2 : 1,
       );
@@ -3625,8 +3620,6 @@ describe('deliverFastAgentParentEvent', () => {
       event,
     });
 
-    // The adapter hands back the posted message so a later edit (a retry
-    // notice becoming the answer) can target it, also from a resumed run.
     await expect(
       mocks.answerQuestion.mock.results.at(-1)!.value,
     ).resolves.toEqual({ messageId: 'message-1' });
@@ -4815,9 +4808,6 @@ describe('deliverFastAgentParentEvent', () => {
     expect(mocks.postMessage.mock.calls[1]?.[0]?.client_msg_id).toBe(
       firstClientMessageId,
     );
-    // The adapter hands back the posted message so the turn (or a run the
-    // queue resumes) can edit it later, for example a retry notice that
-    // becomes the answer.
     await expect(
       mocks.answerQuestion.mock.results.at(-1)!.value,
     ).resolves.toEqual({ messageId: '101.001' });
@@ -5616,8 +5606,6 @@ describe('deliverFastAgentParentEvent', () => {
   });
 
   it('drops the reply and cancels the turn when the wakeup is cancelled mid-turn', async () => {
-    // Deliverable at the start of the turn, cancelled by the time the model
-    // wants to post.
     mocks.findWakeup
       .mockResolvedValueOnce({ status: 'active' })
       .mockResolvedValueOnce({ status: 'cancelled' });
@@ -5854,8 +5842,6 @@ describe('deliverFastAgentParentEvent', () => {
       conversationId: 'pull/42',
       replyTarget: { channelId: 'pull/42', threadId: '800' },
     });
-    // The pull request gets the answer in the review thread the mention
-    // came from; the reply sits under the mention, so it is not quoted.
     expect(mocks.postSourceControlComment).toHaveBeenCalledOnce();
     const comment = mocks.postSourceControlComment.mock.calls[0]?.[0] as {
       discussion: { number: number; reviewCommentId?: string };
@@ -5866,7 +5852,6 @@ describe('deliverFastAgentParentEvent', () => {
     );
     expect(comment.body).not.toContain('> Can you also update the changelog?');
     expect(comment.body).toContain('Done: the changelog now mentions the fix.');
-    // The Slack thread gets the same answer with attribution to the mention.
     const slackPosts = JSON.stringify(mocks.postMessage.mock.calls);
     expect(slackPosts).toContain(
       '**alice** on [acme/api#42](https://github.com/acme/api/pull/42#discussion_r900):',
@@ -5934,7 +5919,6 @@ describe('deliverFastAgentParentEvent', () => {
       mocks.releaseTurnLock,
     );
 
-    // The notice went to both surfaces...
     expect(mocks.postSourceControlComment).toHaveBeenCalledOnce();
     expect(
       (mocks.postSourceControlComment.mock.calls[0]?.[0] as { body: string })
@@ -5943,8 +5927,6 @@ describe('deliverFastAgentParentEvent', () => {
     expect(JSON.stringify(mocks.postMessage.mock.calls)).toContain(
       'Inference is being retried.',
     );
-    // ...and so did the replacement: the pull request comment is edited in
-    // place to the real answer instead of keeping the retry notice.
     expect(mocks.updateSourceControlComment).toHaveBeenCalledOnce();
     const update = mocks.updateSourceControlComment.mock.calls[0]?.[0] as {
       messageId: string;
@@ -5990,7 +5972,6 @@ describe('deliverFastAgentParentEvent', () => {
       },
     };
 
-    // First process: the retry notice is posted and its handle persisted.
     let persistedHandle: { messageId: string } | undefined;
     mocks.answerQuestion.mockImplementationOnce(
       async ({
@@ -6013,10 +5994,8 @@ describe('deliverFastAgentParentEvent', () => {
       mocks.releaseTurnLock,
     );
     expect(persistedHandle).toBeDefined();
-    // Both surfaces' ids travel in the one persisted message id.
     expect(persistedHandle?.messageId).toBe('101.001|scm:comment-1');
 
-    // Second process: a fresh wrapper receives only the persisted handle.
     mocks.answerQuestion.mockImplementationOnce(
       async ({
         adapter,
@@ -6037,8 +6016,6 @@ describe('deliverFastAgentParentEvent', () => {
       mocks.releaseTurnLock,
     );
 
-    // The pull request comment from the first process is edited, not
-    // duplicated, and Slack replaces its own message by its own ts.
     expect(mocks.postSourceControlComment).toHaveBeenCalledOnce();
     expect(mocks.updateSourceControlComment).toHaveBeenCalledOnce();
     expect(mocks.updateSourceControlComment.mock.calls[0]?.[0]).toEqual(
@@ -6122,9 +6099,6 @@ describe('deliverFastAgentParentEvent', () => {
       mocks.releaseTurnLock,
     );
 
-    // Linear cannot edit, so it receives the final reply as a new response,
-    // the same as it would without a routed target; the pull request comment
-    // is edited in place rather than duplicated.
     expect(mocks.linearEmitResponse).toHaveBeenCalledTimes(2);
     expect(mocks.linearEmitResponse.mock.calls[1]?.[1]).toContain(
       'Done from Linear.',

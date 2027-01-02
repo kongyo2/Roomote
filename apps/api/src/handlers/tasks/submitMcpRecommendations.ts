@@ -54,11 +54,6 @@ type McpRecommendationsPayload = TaskPayload<
   typeof TaskPayloadKind.McpRecommendations
 >;
 
-/**
- * POST /api/mcp/tasks/:taskId/mcp_recommendations
- *
- * Persist and post MCP recommendations tied to the active setup flow.
- */
 export async function submitMcpRecommendations(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

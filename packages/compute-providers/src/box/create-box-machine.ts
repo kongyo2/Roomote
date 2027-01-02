@@ -67,7 +67,6 @@ export type BoxLaunchOptions =
       sourceSnapshotId?: undefined;
     }
   | {
-      /** Fork a named snapshot (template box) into a fresh box. */
       launchMode: 'environment_snapshot' | 'task_snapshot';
       sourceSnapshotId: string;
       resumeHandle?: undefined;
@@ -87,9 +86,6 @@ export async function createBoxMachine(
     options.launchMode === 'task_snapshot'
       ? options.sourceSnapshotId
       : undefined;
-  // Fresh boxes need the full worker install; forks restore a template that
-  // already holds one but still get refreshed so the shipped worker matches
-  // the current runtime protocol. Standby resumes reuse the same box as-is.
   const release =
     options.launchMode !== 'task_standby'
       ? options.localTarballPath

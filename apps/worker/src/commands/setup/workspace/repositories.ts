@@ -60,14 +60,6 @@ async function discoverWorkspaceRepoLocalSkills({
   return await discoverRepoLocalSkills({ repoPaths, repoFullNamesByDir });
 }
 
-/**
- * Prepare workspace for a task run.
- * Supports empty, single-repository, scoped multi-repository, all-repositories,
- * and environment workspaces.
- *
- * @param preserveGitState - If true, skip git fetch/reset/clean/checkout operations.
- *   Used for resume scenarios where we want to preserve the snapshot's git state.
- */
 export async function initializeRepositories(
   logger: StartupLogger,
   {
@@ -122,9 +114,6 @@ export async function initializeRepositories(
     guardedRepositoryNames,
   };
 
-  // Git identity and the credential helper do not depend on any repository
-  // being prepared: a Blank slate agent that clones a repository by hand
-  // still needs an author to commit and a helper to push.
   await timedStep(logger, 'initializeRepositories: configure git', () =>
     workspaceManager.configure({ gitAuthorName, gitAuthorEmail }),
   );
@@ -132,7 +121,6 @@ export async function initializeRepositories(
   const indexOnDemandRepositories = async (
     preparedRepoPaths: Record<string, string> = {},
   ) => {
-    // Checkouts left by a previous run (snapshot resume) are kept as-is.
     const onDemandRepositories = await timedStep(
       logger,
       'initializeRepositories: list repositories',
@@ -191,11 +179,6 @@ export async function initializeRepositories(
 
   switch (workspace.type) {
     case 'no_repositories': {
-      // A Blank slate starts with nothing checked out. When the launch
-      // stamped a repository scope (the deployment has source control
-      // connected), the agent can still check repositories out on demand
-      // exactly like an all-repositories workspace; without a stamp the
-      // sandbox needs no source-control credentials at all.
       if (Object.keys(repositoryProviders ?? {}).length === 0) {
         return {
           workspacePath: workspaceRoot,
@@ -263,11 +246,6 @@ export async function initializeRepositories(
     }
 
     case 'all_repositories': {
-      // An all-repositories workspace exposes every active repository, which
-      // can be hundreds on a large installation. Cloning them all up front
-      // made setup take minutes and a single stalled clone could wedge the
-      // run, so the workspace root gets a manifest instead and the agent
-      // checks out the repositories it needs through `clone_repository`.
       return prepareOnDemandWorkspace();
     }
 

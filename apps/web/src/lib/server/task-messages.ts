@@ -32,13 +32,6 @@ import type {
 import { getUserDisplayName } from '@/lib/user-display-name';
 import { COMPOSER_SUGGESTION_HISTORY_LIMIT } from './composer-suggestion-history';
 
-/**
- * The newest persisted conversational history for composer suggestions,
- * reduced to the minimal shape the suggestion prompt is built from. Bounded
- * in SQL so long tasks never load their full transcript, filtered to
- * user/assistant events, and restricted to transcript-visible entries so
- * hidden continuation/setup prompts cannot influence the suggestion.
- */
 export async function getTaskSuggestableMessages(taskId: string): Promise<
   Array<{
     id: string;
@@ -224,8 +217,6 @@ function mapTaskMessageEnvelopeRows(
   }>,
 ): TaskMessageEnvelope[] {
   return rows.map((row) => {
-    // Sanitize at the read boundary: the DB stores full payloads,
-    // but we truncate oversized tool output before serving to clients.
     const sanitized = sanitizeEnvelopeFields(
       row.eventType,
       row.contentBlocks,

@@ -387,8 +387,6 @@ describe('MCP connection lifecycle telemetry', () => {
   });
 
   it('lets an environment-keyed Voice be switched off and on without a stored connection', async () => {
-    // Without an environment key, Voice behaves like any other
-    // deployment-scoped integration: enabling needs a stored connection.
     await expect(
       setDeploymentMcpEnabledCommand(adminAuth, {
         mcpId: 'voice',
@@ -398,7 +396,6 @@ describe('MCP connection lifecycle telemetry', () => {
 
     resolveModelProviderEnvValueMock.mockResolvedValue('sk-env-voice');
 
-    // The environment key stands in for the connection.
     await expect(
       setDeploymentMcpEnabledCommand(adminAuth, {
         mcpId: 'voice',
@@ -406,8 +403,6 @@ describe('MCP connection lifecycle telemetry', () => {
       }),
     ).resolves.toMatchObject({ mcpId: 'voice', enabled: true });
 
-    // A key the admin had saved earlier survives disabling: the deployment
-    // falls back to it if the environment key is ever removed.
     await db.insert(mcpConnections).values({
       userId: null,
       mcpId: 'voice',
@@ -433,7 +428,6 @@ describe('MCP connection lifecycle telemetry', () => {
       }),
     ).resolves.toMatchObject({ enabled: false });
 
-    // The card reads the switch from the connection query.
     await expect(getVoiceConnectionCommand(adminAuth)).resolves.toMatchObject({
       source: 'environment',
       enabled: false,

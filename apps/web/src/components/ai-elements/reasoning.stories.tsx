@@ -22,10 +22,6 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// ---------------------------------------------------------------------------
-// Sample reasoning text
-// ---------------------------------------------------------------------------
-
 const SHORT_REASONING = `The user wants to add a dark mode toggle. I should check the existing theme setup first.`;
 
 const MEDIUM_REASONING = `Let me analyze the request. The user wants to refactor the authentication module.
@@ -84,10 +80,6 @@ interface Notification {
 \`\`\`
 
 Let me begin with reading the existing database schema to understand the conventions used in this project.`;
-
-// ---------------------------------------------------------------------------
-// Stories
-// ---------------------------------------------------------------------------
 
 export const Streaming: Story = {
   render: () => (

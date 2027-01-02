@@ -65,11 +65,6 @@ function buildReviewerGateMissComment(): string {
   return `I saw the mention, but I could not start work on this pull request with the current ${PRODUCT_NAME} Bitbucket setup.`;
 }
 
-/**
- * Every @roomote comment on a pull request enters that pull request's Fast
- * Session. The Session reads the discussion, replies as a comment, and
- * delegates work on the source branch when the request needs a task.
- */
 export async function handleBitbucketComment(
   payload: BitbucketPullRequestCommentWebhook,
   eventName: string,
@@ -120,7 +115,6 @@ export async function handleBitbucketComment(
       actor: payload.actor,
       commentAuthor: payload.comment.user,
     },
-    // The PR web URL carries the instance host, matching repositories.host.
     webhookHost,
     ignoreAuthorPolicy: true,
     requireLinkedSenderAccount: true,

@@ -54,7 +54,6 @@ const GENERIC_TOOL_DATA_KEYS = [
   'command',
 ];
 
-/** Minimum completed/failed same-type tool invocations before collapsing. */
 const TOOL_GROUP_MIN_SETTLED = 2;
 
 export interface GroupedToolCallItem {
@@ -62,7 +61,6 @@ export interface GroupedToolCallItem {
   objectLabel: string;
   groupKey: string;
   displayKind: GroupedToolDisplayKind;
-  /** @deprecated Prefer displayKind; kept for exploration-item icons. */
   stepKind: ExplorationStepKind | null;
 }
 
@@ -265,14 +263,9 @@ function extractLabelFromToolData(
   return extractStringByKeys(argumentsRecord as Record<string, unknown>, keys);
 }
 
-/**
- * Stable identity for consecutive same-type collapsing. Different tools never
- * share a key, even when both are MCP exploration-style helpers.
- */
 function resolveToolGroupKey(
   msg: AcpToolCallUiMessage | AcpToolResultUiMessage,
 ): string | null {
-  // Subagent rows own nested child-session output and should stay standalone.
   if (isSubagentToolPayload(msg.data)) {
     return null;
   }
@@ -372,18 +365,6 @@ function buildGroupedToolItem(
   };
 }
 
-/**
- * Collapse the paired `tool_call` and `tool_result` messages for the same
- * invocation into a single group item so the collapsed summary counts each
- * invocation once instead of twice. The `tool_result` is preferred when both
- * are present because it carries the populated title and output; the
- * `tool_call` is kept as a fallback for in-progress invocations that have not
- * yet produced a result.
- *
- * Items with a `toolCallId` are matched globally by that id. Items without one
- * only merge a consecutive `tool_call` + `tool_result` pair that share the same
- * payload signature, so two legitimate repeated operations stay distinct.
- */
 function dedupeGroupItemsByToolCallId(
   items: GroupedToolCallItem[],
 ): GroupedToolCallItem[] {
@@ -438,7 +419,6 @@ function dedupeGroupItemsByToolCallId(
       signature !== null &&
       signature === extractPayloadSignature(next)
     ) {
-      // Prefer the settled result for a single unpaired call/result stream.
       result.push(next);
       index += 2;
       continue;
@@ -542,8 +522,6 @@ function isDuplicateInitialUserPrompt(
   );
 }
 
-// Check order matters: specific overrides (suppressed, plan) before general
-// visibility rules, so a suppressed plan is caught as "suppressed" not "plan".
 function resolveMessageRenderState(
   msg: AcpUiMessage,
   options: BuildAcpRenderBlocksOptions,
@@ -752,7 +730,6 @@ function buildAcpRenderBlocksInScope(
         continue;
       }
 
-      // Only collapse identical tool types consecutively.
       if (
         !nextState.groupKey ||
         nextState.groupKey !== runGroupKey ||
@@ -776,10 +753,6 @@ function buildAcpRenderBlocksInScope(
       isSettledToolMessage(item.msg),
     ).length;
 
-    // Keep individuals until the second same-type call has completed. Once the
-    // threshold is met, the whole consecutive same-type run collapses — including
-    // trailing in-progress invocations so later completions append into the same
-    // multi-call entry instead of spawning a new separate row.
     if (dedupedItems.length < 2 || settledCount < TOOL_GROUP_MIN_SETTLED) {
       for (const item of dedupedItems) {
         pushSingleMessage(item.msg);

@@ -1,5 +1,3 @@
-// pnpm --silent --filter @roomote/auth development:create-github-token [email]
-
 import { db, eq, users } from '@roomote/db/server';
 
 import { createGitHubToken } from '../src';

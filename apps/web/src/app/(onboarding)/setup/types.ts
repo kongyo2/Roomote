@@ -38,21 +38,11 @@ export function getSetupStepDefinition(step: SetupStep) {
   return SETUP_STEP_DEFINITION_MAP[step];
 }
 
-/**
- * Canonical setup URL for a full query string. The setup URL carries both the
- * active `step` and the provider params the docs panel renders from, so every
- * writer builds the complete query and formats it here.
- */
 export function getSetupPath(params: URLSearchParams): string {
   const query = params.toString();
   return query ? `/setup?${query}` : '/setup';
 }
 
-/**
- * The setup query without what the inference steps and the OpenRouter result
- * left in it, or null when there is nothing to remove. Results of other
- * connections stay, including their `reason`.
- */
 export function withoutInferenceSetupParams(
   current: URLSearchParams,
 ): URLSearchParams | null {

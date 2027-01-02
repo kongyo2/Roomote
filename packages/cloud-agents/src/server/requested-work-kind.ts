@@ -62,10 +62,6 @@ Confidence should be a number from 0 to 1 when you can estimate it.
 
 const REQUESTED_WORK_KIND_TIMEOUT_MS = 5_000;
 
-/**
- * Below this Choice confidence the judgment model's answer is discarded and
- * the helper model classifies instead. Starting value, not tuned.
- */
 const JUDGMENT_MIN_CONFIDENCE = 0.5;
 
 export const REQUESTED_WORK_KIND_QUESTION: TypeSafeChoiceQuestion<RequestedWorkKind> =
@@ -153,10 +149,6 @@ function getSystemDefaultRequestedWorkKindDecision(): RequestedWorkKindDecision 
   };
 }
 
-/**
- * Fast path through the optional judgment model. Returns `undefined` when it
- * is not configured, fails, or is not confident, so the helper model decides.
- */
 async function classifyWithJudgmentModel(
   prompt: string,
 ): Promise<RequestedWorkKindDecision | undefined> {

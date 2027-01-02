@@ -30,11 +30,6 @@ return redis.call('DEL', KEYS[1])
 export interface LatestSlackBotReply {
   ts: string;
   text: string;
-  /**
-   * True when the reply was posted outside the task's own agent session (for
-   * example a background PR review-feedback notification), so the session has
-   * no record of it and follow-up prompts must re-surface it explicitly.
-   */
   outOfBand?: boolean;
 }
 
@@ -70,10 +65,6 @@ export function hasSlackThreadReplyContext(job: {
 
 export type QueuedSlackMessage = Omit<QueuedCommunicationMessage, 'provider'>;
 
-/**
- * Queue a Slack message for delivery to an active task run.
- * Messages are stored in Redis and retrieved by the worker.
- */
 export async function queueSlackMessage(
   runId: number,
   message: QueuedSlackMessage,
@@ -102,17 +93,10 @@ export async function prependSlackMessages(
   );
 }
 
-/**
- * Check if there are pending messages for a task run without consuming them.
- */
 export async function hasQueuedMessages(runId: number): Promise<boolean> {
   return hasQueuedCommunicationMessages('slack', runId);
 }
 
-/**
- * Retrieve all queued Slack messages for a task run.
- * Messages are cleared after retrieval using an atomic transaction.
- */
 export async function getSlackMessages(
   runId: number,
 ): Promise<QueuedSlackMessage[]> {
@@ -124,10 +108,6 @@ export async function getSlackMessages(
   return messages;
 }
 
-/**
- * Metadata stored alongside the started-message TS so the worker can
- * rebuild the message (e.g. to add a Follow button) without re-querying.
- */
 export interface SlackStartedMessageData {
   ts: string;
   agentName: string;
@@ -140,10 +120,6 @@ export interface SlackStartedMessageData {
   warningText?: string;
 }
 
-/**
- * Store the Slack started-message data for a task run in Redis.
- * Uses a 24-hour TTL.
- */
 export async function setSlackStartedMessageTs(
   runId: number,
   ts: string,
@@ -164,14 +140,10 @@ export async function setSlackStartedMessageTs(
     const data: SlackStartedMessageData = { ts, ...metadata };
     await redis.set(key, JSON.stringify(data), 'EX', 86400);
   } else {
-    // Backwards-compatible: store just the TS string
     await redis.set(key, ts, 'EX', 86400);
   }
 }
 
-/**
- * Retrieve the Slack started-message timestamp for a task run from Redis.
- */
 export async function getSlackStartedMessageTs(
   runId: number,
 ): Promise<string | null> {
@@ -179,7 +151,6 @@ export async function getSlackStartedMessageTs(
   const key = `slack:started_message_ts:${runId}`;
   const raw = await redis.get(key);
   if (!raw) return null;
-  // Handle both old (plain TS string) and new (JSON) formats
   try {
     const data = JSON.parse(raw) as SlackStartedMessageData;
     return data.ts;
@@ -188,9 +159,6 @@ export async function getSlackStartedMessageTs(
   }
 }
 
-/**
- * Retrieve the full started-message data (TS + metadata) for a task run.
- */
 export async function getSlackStartedMessageData(
   runId: number,
 ): Promise<SlackStartedMessageData | null> {
@@ -201,7 +169,6 @@ export async function getSlackStartedMessageData(
   try {
     return JSON.parse(raw) as SlackStartedMessageData;
   } catch {
-    // Old format: just a TS string, no metadata
     return null;
   }
 }
@@ -263,12 +230,6 @@ function getSlackThreadExplicitMentionRequiredKey(
   return `slack:thread_explicit_mention_required:${channel}:${threadTs}`;
 }
 
-/**
- * Flags a thread as requiring an explicit @-mention for the next reply to
- * reach the agent (someone other than the conversation partner posted or was
- * mentioned since the bot's last message). The flag is cleared whenever the
- * bot posts a new reply in the thread, which reopens the no-mention window.
- */
 export async function markSlackThreadExplicitMentionRequired(
   channel: string,
   threadTs: string,
@@ -372,8 +333,6 @@ export async function setLatestSlackBotReply(
     SLACK_THREAD_DELIVERED_MESSAGE_TTL_SECONDS,
   );
 
-  // A new bot reply reopens the thread's no-mention window: replies directly
-  // after the bot's latest message route to the agent without an @-mention.
   await clearSlackThreadExplicitMentionRequired(channel, threadTs).catch(
     () => {},
   );
@@ -461,8 +420,6 @@ export async function getLatestUserMessage(
     return current;
   }
 
-  // Pending records created before provider-keyed quote IDs were introduced
-  // use the same Redis key. Upgrade one on read so deploys do not drop it.
   const redis = getRedis();
   const raw = await redis.get(getLatestUserMessageKey(runId));
   const legacy = parseLatestUserMessage(raw);

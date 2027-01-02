@@ -79,8 +79,6 @@ const MAX_DETAIL_MESSAGE_CHARS = 3_000;
 async function findEligibleDeployments(
   runtime: Awaited<ReturnType<typeof getAutomationRuntime>>,
 ): Promise<DeploymentContext[]> {
-  // Merged-PR data comes from the provider-neutral taskPullRequests table,
-  // so any active repository qualifies regardless of source-control provider.
   if (!(await hasAnyActiveRepository())) {
     return [];
   }
@@ -100,8 +98,6 @@ async function findEligibleDeployments(
     return rows;
   }
 
-  // No Slack: the deployment is still eligible when another comms provider
-  // can carry the announcer's reports.
   const connectedProviders = await listConnectedCommunicationProviders();
 
   return connectedProviders.length > 0

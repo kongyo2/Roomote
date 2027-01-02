@@ -43,8 +43,6 @@ import {
 
 import { CODE_THEMES, makeCommentsReadable } from './code-themes';
 
-// Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline.
-
 const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1;
 
 const isBold = (fontStyle: number | undefined) => fontStyle && fontStyle & 2;
@@ -52,7 +50,6 @@ const isBold = (fontStyle: number | undefined) => fontStyle && fontStyle & 2;
 const isUnderline = (fontStyle: number | undefined) =>
   fontStyle && fontStyle & 4;
 
-// Transform tokens to include pre-computed keys to avoid noArrayIndexKey lint.
 interface KeyedToken {
   token: ThemedToken;
   key: string;
@@ -72,7 +69,6 @@ const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
     })),
   }));
 
-// Token rendering component.
 const TokenSpan = ({ token }: { token: ThemedToken }) => (
   <span
     className="dark:bg-(--shiki-dark-bg)! dark:text-(--shiki-dark)!"
@@ -91,7 +87,6 @@ const TokenSpan = ({ token }: { token: ThemedToken }) => (
   </span>
 );
 
-// Line number styles using CSS counters.
 const LINE_NUMBER_CLASSES = cn(
   'block',
   'before:content-[counter(line)]',
@@ -105,7 +100,6 @@ const LINE_NUMBER_CLASSES = cn(
   'before:select-none',
 );
 
-// Line rendering component.
 const LineSpan = ({
   keyedLine,
   showLineNumbers,
@@ -129,42 +123,14 @@ type CodeBlockProps = HTMLAttributes<HTMLDivElement> & {
   language: BundledLanguage;
   showLineNumbers?: boolean;
   collapsible?: boolean;
-  /** Initial collapsed state when `collapsible` is true. @default collapsible */
   defaultCollapsed?: boolean;
   forceDark?: boolean;
-  /**
-   * Visual variant. `compact` removes the container background/border and
-   * reduces header & font chrome — intended for inline command output.
-   * @default 'default'
-   */
   variant?: CodeBlockVariant;
-  /**
-   * When false, the default CodeBlockContent is not rendered — useful when
-   * providing a custom body like CodeBlockDiffContent.
-   */
   renderContent?: boolean;
-  /**
-   * When true, shows a "Copy command" button in the header area.
-   * Copies the `command` string if provided, otherwise the `code`.
-   */
   showCommandCopy?: boolean;
-  /**
-   * When true, shows a "Copy output" button inside the expanded content area.
-   */
   showOutputCopy?: boolean;
-  /**
-   * Command string to display and copy. Used by showCommandCopy.
-   */
   command?: string;
-  /**
-   * When set, caps the content area height and enables vertical scrolling.
-   */
   maxHeight?: number | string;
-  /**
-   * When false, disables Shiki syntax highlighting and renders plain
-   * monochrome text. Useful for raw output or logs.
-   * @default true
-   */
   highlight?: boolean;
 };
 
@@ -184,7 +150,6 @@ interface CodeBlockContextType {
   toggleCollapsed: () => void;
 }
 
-// Context
 const CodeBlockContext = createContext<CodeBlockContextType>({
   code: '',
   collapsible: false,
@@ -194,16 +159,13 @@ const CodeBlockContext = createContext<CodeBlockContextType>({
   toggleCollapsed: () => {},
 });
 
-// Highlighter cache (singleton per language)
 const highlighterCache = new Map<
   string,
   Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
 >();
 
-// Token cache
 const tokensCache = new Map<string, TokenizedCode>();
 
-// Subscribers for async token updates
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
 
 const getTokensCacheKey = (code: string, language: BundledLanguage) => {
@@ -268,7 +230,6 @@ const trimTrailingEmptyLine = (lines: string[]) => {
   return lines;
 };
 
-// Create raw tokens for immediate display while highlighting loads.
 const createRawTokens = (code: string): TokenizedCode => {
   const lines = trimTrailingEmptyLine(code.split('\n'));
 
@@ -281,7 +242,6 @@ const createRawTokens = (code: string): TokenizedCode => {
   };
 };
 
-// Synchronous highlight with callback for async results.
 function highlightCode(
   code: string,
   language: BundledLanguage,
@@ -289,13 +249,11 @@ function highlightCode(
 ): TokenizedCode | null {
   const tokensCacheKey = getTokensCacheKey(code, language);
 
-  // Return cached result if available.
   const cached = tokensCache.get(tokensCacheKey);
   if (cached) {
     return cached;
   }
 
-  // Subscribe callback if provided.
   if (callback) {
     if (!subscribers.has(tokensCacheKey)) {
       subscribers.set(tokensCacheKey, new Set());
@@ -304,7 +262,6 @@ function highlightCode(
     subscribers.get(tokensCacheKey)?.add(callback);
   }
 
-  // Start highlighting in background.
   getHighlighter(language)
     .then((highlighter) => {
       const availableLangs = highlighter.getLoadedLanguages();
@@ -323,10 +280,8 @@ function highlightCode(
         bg: result.bg ?? 'transparent',
       };
 
-      // Cache the result.
       tokensCache.set(tokensCacheKey, tokenized);
 
-      // Notify all subscribers.
       const subs = subscribers.get(tokensCacheKey);
 
       if (subs) {
@@ -478,8 +433,6 @@ const CodeBlockHeaderContent = ({
       className={cn(
         'group/collapsible-icon-trigger flex gap-2 justify-between text-xs',
         isCompact ? 'p-0' : 'bg-muted/80 p-1 border-b text-muted-foreground',
-        // The container clips at its rounded corners; the focus outline has to
-        // follow them from the inside.
         collapsible && 'focus-inset cursor-pointer select-none',
         collapsible &&
           !isCompact &&
@@ -557,7 +510,6 @@ export const CodeBlockCommand = ({
   ...props
 }: HTMLAttributes<HTMLSpanElement> & {
   spinner?: boolean;
-  /** When false, skips Shiki and renders plain monochrome text. @default true */
   highlight?: boolean;
 }) => {
   const { variant } = useContext(CodeBlockContext);
@@ -653,13 +605,10 @@ const CodeBlockContent = ({
   code: string;
   language: BundledLanguage;
   showLineNumbers?: boolean;
-  /** When false, skips Shiki and renders plain monochrome text. @default true */
   highlight?: boolean;
 }) => {
-  // Memoized raw tokens for immediate display
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
 
-  // Try to get cached result synchronously, otherwise use raw tokens
   const [tokenized, setTokenized] = useState<TokenizedCode>(
     () => (highlight ? highlightCode(code, language) : null) ?? rawTokens,
   );
@@ -670,10 +619,8 @@ const CodeBlockContent = ({
       return;
     }
 
-    // Reset to raw tokens when code changes (shows current code, not stale tokens)
     setTokenized(highlightCode(code, language) ?? rawTokens);
 
-    // Subscribe to async highlighting result
     highlightCode(code, language, setTokenized);
   }, [code, language, rawTokens, highlight]);
 
@@ -721,8 +668,6 @@ export const CodeBlock = ({
       return;
     }
 
-    // If collapsible is enabled after first render, apply the configured
-    // default collapsed state without requiring a parent remount.
     if (!wasCollapsible) {
       setIsCollapsed(defaultCollapsed);
     }
@@ -795,9 +740,7 @@ export const CodeBlock = ({
 };
 
 type CodeBlockCopyButtonProps = Omit<ButtonAsButtonProps, 'children'> & {
-  /** Override the text to copy instead of reading from CodeBlock context. */
   text?: string;
-  /** When provided, wraps the button in a Tooltip with this label. */
   tooltip?: ReactNode;
   onCopy?: () => void;
 };
@@ -872,12 +815,6 @@ export const CodeBlockLanguageSelectorItem = (
   props: CodeBlockLanguageSelectorItemProps,
 ) => <SelectItem {...props} />;
 
-// --- Diff components ---
-
-/**
- * Title component for diff-style CodeBlock headers.
- * Shows a file-diff icon, file path, and addition/deletion stats.
- */
 export const CodeBlockDiff = ({
   path,
   additions,
@@ -897,9 +834,6 @@ export const CodeBlockDiff = ({
   </span>
 );
 
-/**
- * Diff line background class lookup.
- */
 const DIFF_LINE_BG: Record<DiffLine['type'], string> = {
   add: 'bg-green-500/10',
   remove: 'bg-red-500/10',
@@ -918,9 +852,6 @@ const DIFF_PREFIX_CHAR: Record<DiffLine['type'], string> = {
   context: ' ',
 };
 
-/**
- * DiffLineSpan renders a single highlighted diff line with prefix and background.
- */
 const DiffLineSpan = ({
   keyedLine,
   diffType,
@@ -948,10 +879,6 @@ const DiffLineSpan = ({
   </span>
 );
 
-/**
- * Body component that renders syntax-highlighted diff lines.
- * Each line gets a per-type background color and a +/- prefix.
- */
 export const CodeBlockDiffContent = ({
   lines,
   language,
@@ -959,7 +886,6 @@ export const CodeBlockDiffContent = ({
   lines: DiffLine[];
   language: BundledLanguage;
 }) => {
-  // Combine all line contents for shiki tokenization
   const code = lines.map((l) => l.content).join('\n');
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
 
@@ -980,13 +906,11 @@ export const CodeBlockDiffContent = ({
     [tokenized.bg, tokenized.fg],
   );
 
-  // Map each tokenized line back to its diff type
   const keyedLines = useMemo(
     () => addKeysToTokens(tokenized.tokens),
     [tokenized.tokens],
   );
 
-  // Trim trailing empty token line if present (shiki artifact)
   const effectiveLines = useMemo(() => {
     if (
       keyedLines.length > lines.length &&

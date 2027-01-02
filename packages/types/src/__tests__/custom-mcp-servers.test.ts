@@ -182,9 +182,6 @@ describe('validateCustomMcpHeaderName', () => {
     },
   );
 
-  // Authorization is allowed on purpose: static bearer API keys are the
-  // common auth scheme for remote MCP servers, headers are restricted to the
-  // static_headers mode, and the proxy never forwards the caller's run token.
   it.each([
     'x-api-key',
     'X-Custom-Token',

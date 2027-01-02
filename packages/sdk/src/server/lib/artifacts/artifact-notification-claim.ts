@@ -9,7 +9,6 @@ type ArtifactNotificationClaim =
   | { status: 'queued' | 'already_delivered' }
   | { status: 'in_progress'; retryAt: Date };
 
-/** One ownership protocol shared by publication, queue delivery and N-1 handlers. */
 export async function claimArtifactNotificationDelivery(
   tx: DbTx,
   runId: number,
@@ -33,8 +32,6 @@ export async function claimArtifactNotificationDelivery(
     });
     if (!run) return { status: 'already_delivered' };
     const marker = (run.result as Record<string, unknown> | null)?.[key];
-    // A legacy owner may release its marker between the declined claim and
-    // this read. Absence means unclaimed, never proof that delivery happened.
     if (marker == null) continue;
     if (marker === 'queued') return { status: 'queued' };
     const retryAt = getDeliveryClaimExpiry(marker);

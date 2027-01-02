@@ -2,7 +2,6 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { getMcpOAuthRedis as getRedis } from './client';
 
-// A new namespace intentionally excludes legacy, untracked authorizations.
 const PREFIX = 'mcp-remote-oauth:grants:v2:';
 const CODE_TTL = 300;
 const ACCESS_TTL = 3600;
@@ -57,8 +56,6 @@ export type McpOAuthGrantSummary = Pick<
   | 'status'
 >;
 
-// Every operation that can admit a credential and every revocation is one Redis
-// transaction. Never re-create a grant from a code/session read outside Lua.
 const COMMON = `
 local prefix = ARGV[1]
 local now = tonumber(ARGV[2])
@@ -169,9 +166,6 @@ function parseToken(token: string): string | null {
     : null;
 }
 
-// Existing sessions are self-describing; access JWTs are not. Destructively
-// adopt a live refresh family once, preserving its absolute remaining lifetime.
-// Listing and refresh use this same atomic operation, never SCAN or SQL.
 async function migrateLegacySession(
   sessionId: string,
   userId?: string,
@@ -199,7 +193,6 @@ async function migrateLegacySession(
     ...legacy,
     grantId: sessionId,
     clientName: safeClientName(client?.clientName),
-    // Legacy storage has no authorization/activity times. Do not invent them.
     authorizedAt: null,
     lastUsedAt: null,
     lastTokenAt: null,
@@ -267,7 +260,6 @@ export async function createMcpOAuthCode(
   const grant = {
     ...authorization,
     grantId: secret(),
-    // Client-supplied text is display-only; never return callback URLs/secrets.
     clientName: safeClientName(clientName),
     authorizedAt: now,
     expiresAt: now + CODE_TTL,
@@ -376,7 +368,6 @@ export async function isMcpOAuthGrantLive(identity: {
   clientId?: string;
   grantId?: string;
 }): Promise<boolean> {
-  // Legacy JWTs cannot be targeted safely. Clients must refresh or re-consent.
   if (!identity.clientId || !identity.grantId) return false;
   const result = await getRedis().eval(
     `${COMMON}
@@ -409,7 +400,6 @@ export async function listMcpOAuthGrants(
       if (id) await migrateLegacySession(id, userId);
     }),
   );
-  // One bounded atomic snapshot; expired/code-only grants use the same index.
   const rows = (await getRedis().eval(
     `${COMMON}
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
@@ -435,7 +425,6 @@ return rows`,
   return rows.map((row) => JSON.parse(row) as McpOAuthGrantSummary);
 }
 
-/** Authorization of the target user belongs to the authenticated caller. */
 export async function revokeMcpOAuthGrants(
   userId: string,
   grantId?: string,

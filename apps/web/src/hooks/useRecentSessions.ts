@@ -10,8 +10,6 @@ const MAX_RECENT = 20;
 
 type RecentEntry = { id: string; visitedAt: number };
 
-// An earlier build stored plain id strings under the same key; normalize so
-// legacy entries neither leak undefined ids nor evade the dedupe filter.
 function normalizeEntries(stored: unknown): RecentEntry[] {
   if (!Array.isArray(stored)) return [];
   return stored
@@ -25,11 +23,6 @@ function normalizeEntries(stored: unknown): RecentEntry[] {
     .filter((entry): entry is RecentEntry => entry !== null);
 }
 
-/**
- * Tracks recently visited session IDs in localStorage, mirroring
- * useRecentTasks. Storage is scoped per signed-in user so account switches do
- * not leak history.
- */
 export function useRecentSessions() {
   const { userId } = useAuthorizedUser();
   const [storedEntries, setEntries] = useLocalStorage<RecentEntry[]>(

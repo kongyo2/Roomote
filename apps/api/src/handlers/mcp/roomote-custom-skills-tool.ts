@@ -17,7 +17,6 @@ export function registerRoomoteCustomSkillsTool(
     [UPDATE_CUSTOM_SKILL_TOOL, 'PATCH'],
   ] as const) {
     const { name, ...config } = tool;
-    // A strict object makes the SDK strip unknown inputs before route validation.
     server.registerTool(
       name,
       {

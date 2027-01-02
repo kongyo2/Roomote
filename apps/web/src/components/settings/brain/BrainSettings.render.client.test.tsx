@@ -222,9 +222,6 @@ describe('BrainSettings', () => {
     expect(screen.getByText('OpenRouter')).toBeInTheDocument();
     expect(screen.getByText('Semantic + keyword')).toBeInTheDocument();
 
-    // The model Configuration section is gone: the synthesis model is the
-    // deployment helper model and the embedding pair is create-time — neither
-    // is a per-page setting worth displaying here.
     expect(screen.queryByText('Configuration')).not.toBeInTheDocument();
 
     expect(screen.getByText('Memory Stats')).toBeInTheDocument();
@@ -371,8 +368,6 @@ describe('BrainSettings', () => {
 
     render(<BrainSettings />);
 
-    // Measured keyword-only wins over the provider-presence inference, which
-    // would have said semantic here (an OpenRouter provider resolves).
     expect(screen.getByText('Keyword only')).toBeInTheDocument();
     expect(screen.queryByText('Semantic + keyword')).not.toBeInTheDocument();
   });
@@ -380,10 +375,7 @@ describe('BrainSettings', () => {
   it('omits source badges and disconnected sources', () => {
     render(<BrainSettings />);
 
-    // The stats legend and browser filter keep the Slack label; source cards
-    // have no namespace badge.
     expect(screen.getAllByText('Slack')).toHaveLength(2);
-    // Disconnected sources are omitted from the list entirely.
     expect(screen.queryByText('Notion')).not.toBeInTheDocument();
   });
 

@@ -49,19 +49,10 @@ export interface CreateE2bMachineOptions {
   e2bTemplateId: string;
   ports?: number[];
   namedPorts?: NamedPort[];
-  /**
-   * Optional proxy port mapping override. When omitted, proxy ports are generated.
-   */
   proxyPorts?: Record<string, number>;
   timeoutMs?: number;
   localTarballPath?: string;
-  /**
-   * Timeout for sandbox creation (includes cold template pulls).
-   */
   createInstanceTimeoutMs?: number;
-  /**
-   * Timeout for file writes + install script after the instance is running.
-   */
   bootstrapTimeoutMs?: number;
   tags?: Record<string, string>;
   signal?: AbortSignal;
@@ -114,9 +105,6 @@ export async function createE2bMachine(
   let tarball: Buffer | undefined;
   let version: string | undefined;
 
-  // A task snapshot owns repository and harness-session state, but its worker
-  // must speak the current API/runtime protocol (for example inference-gateway
-  // env markers). Refresh only the shipped worker directory after restore.
   if (localTarballPath) {
     const localRelease = loadLocalWorkerReleaseWithVersion(localTarballPath);
     tarball = localRelease.archive;
@@ -318,8 +306,6 @@ export async function createE2bMachine(
     throw new Error('Failed to create E2B instance');
   }
 
-  // Start the bootstrap timeout only after instance creation succeeds, so cold
-  // template pulls don't eat into the bootstrap budget.
   const bootstrapSignal =
     bootstrapTimeoutMs != null
       ? AbortSignal.timeout(bootstrapTimeoutMs)
@@ -402,9 +388,6 @@ export async function createE2bMachine(
       ...(tarball
         ? {
             env: {
-              // Fresh E2B boots stage the worker release under the shared
-              // sandbox files directory so the install script can reuse the
-              // same default path as Vercel sandbox.
               WORKER_RELEASE_ARCHIVE_PATH: WORKER_TARBALL_PATH,
             },
           }

@@ -130,7 +130,6 @@ type SlackUsersListResponse = {
   };
 };
 
-/** Status values accepted by a Slack `task_card` block. */
 export type SlackTaskStreamStatus =
   | 'pending'
   | 'in_progress'
@@ -147,7 +146,6 @@ const MAX_SLACK_CONVERSATIONS_REPLIES_CACHE_ENTRIES = 32;
 const MAX_SLACK_UPDATE_RETRIES = 2;
 const SLACK_UPDATE_RETRY_DELAY_MS = 250;
 const MAX_SLACK_UPDATE_RATE_LIMIT_WAIT_MS = 5_000;
-/** Slack's top-level text fallback is limited to 40,000 characters. */
 export const SLACK_MESSAGE_TEXT_MAX_CHARS = 40_000;
 const SLACK_TEXT_TRUNCATION_MARKER = '[…truncated…]';
 const SLACK_TEXT_HEAD_CHARS = 20_000;
@@ -204,10 +202,6 @@ const SLACK_UPDATE_TRANSIENT_ERRORS = new Set([
 const SUGGESTION_REACTION_START_NOTICE_REGEX =
   /\n\n(?:Started by <@[^>\s]+>(?: via :thumbsup:)?\.|Accepted by <@[^>\s]+>)\s*$/;
 const MAX_OLDEST_BOUNDED_CHANNEL_HISTORY_PAGES = 25;
-// Slack only returns thread roots whose own timestamp falls inside the
-// requested window, so replies posted inside the window on older threads would
-// otherwise be missed. Scan this many pages of history before `oldest` for
-// roots whose latest reply lands in the window.
 const MAX_STALE_THREAD_ROOT_LOOKBACK_PAGES = 5;
 
 function stripSuggestionReactionStartNotice(text: string): string {
@@ -296,7 +290,6 @@ function normalizeOutboundMessage<T extends object & SlackMessage>(
 }
 
 type SlackChannelInfoContext = {
-  /** Log prefix, kept per public method so log lines stay recognizable. */
   name: string;
   transportFailureLabel: string;
 };
@@ -489,7 +482,6 @@ export class SlackNotifier {
         return null;
       }
     };
-    // A budgeted read cannot join an identity request with a longer lifetime.
     if (deadlineAt !== undefined) return loadIdentity();
     if (!this.ownBotIdentityPromise) {
       this.ownBotIdentityPromise = loadIdentity();
@@ -504,12 +496,10 @@ export class SlackNotifier {
     return ownBotIdentity;
   }
 
-  /** Non-secret routing identity for durable, control-plane message refresh. */
   async getWorkspaceId(): Promise<string | null> {
     return (await this.getOwnBotIdentity())?.teamId ?? null;
   }
 
-  /** Authenticated workspace identity for resolving links without stored domain metadata. */
   async getWorkspaceIdentity(): Promise<{
     teamId: string;
     teamDomain: string;
@@ -599,10 +589,6 @@ export class SlackNotifier {
     }));
   }
 
-  /**
-   * Lists public channels visible to the bot, returning id + name pairs.
-   * Paginates automatically through the full list.
-   */
   public async listPublicChannels(): Promise<
     Array<{
       id: string;
@@ -614,10 +600,6 @@ export class SlackNotifier {
     return this.getChannelDiscovery().listPublicChannels();
   }
 
-  /**
-   * Lists public and private channels visible to the bot, returning id + name
-   * pairs. Paginates automatically through the full list.
-   */
   public async listAccessibleChannels(): Promise<
     Array<{
       id: string;
@@ -629,21 +611,10 @@ export class SlackNotifier {
     return this.getChannelDiscovery().listAccessibleChannels();
   }
 
-  /**
-   * Resolves a channel input into a Slack channel ID.
-   *
-   * - If input is already a channel ID, returns it unchanged.
-   * - If input starts with '#', resolves by channel name via conversations.list.
-   * - Returns null when the channel cannot be resolved.
-   */
   public async resolveChannelId(input: string): Promise<string | null> {
     return this.getChannelDiscovery().resolveChannelId(input);
   }
 
-  /**
-   * Fetches the `conversations.info` projection for a channel once, going
-   * through the caller-supplied cache when there is one.
-   */
   private async getChannelInfo(
     channelId: string,
     context: SlackChannelInfoContext,
@@ -728,13 +699,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Returns whether the Slack app is a member of the given channel.
-   *
-   * - `true` when the app is already in the channel
-   * - `false` when Slack reports the app is not in the channel
-   * - `null` when the membership state could not be determined
-   */
   public async isAppInChannel(channelId: string): Promise<boolean | null> {
     const trimmed = channelId.trim();
 
@@ -754,13 +718,6 @@ export class SlackNotifier {
     return info.notFound ? false : info.isMember;
   }
 
-  /**
-   * Returns whether the given channel is public.
-   *
-   * - `true` when Slack confirms the channel is public
-   * - `false` when Slack confirms the channel is private
-   * - `null` when the channel visibility could not be determined
-   */
   public async isPublicChannel(channelId: string): Promise<boolean | null> {
     const trimmed = channelId.trim();
 
@@ -780,9 +737,6 @@ export class SlackNotifier {
     return !info.isPrivate;
   }
 
-  /**
-   * Returns the human-readable Slack channel name for a channel ID.
-   */
   public async getChannelName(channelId: string): Promise<string | null> {
     const trimmed = channelId.trim();
 
@@ -857,13 +811,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Returns whether the given Slack user is a member of the provided channel.
-   *
-   * - `true` when the user appears in the channel member list
-   * - `false` when Slack confirms the user is not a member or the app cannot access the channel
-   * - `null` when membership could not be determined
-   */
   public async isUserInChannel({
     channelId,
     userId,
@@ -946,9 +893,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Fetches the Slack workspace timezone (for scheduler timezone alignment).
-   */
   public async getWorkspaceTimezone(): Promise<string | null> {
     try {
       const response = await slackFetch(buildSlackApiUrl('team.info'), {
@@ -988,9 +932,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Fetches a rough count of active human members in the Slack workspace.
-   */
   public async getWorkspaceMemberCount(): Promise<number | null> {
     try {
       let cursor: string | undefined;
@@ -1034,11 +975,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Opens or retrieves a direct message channel with a Slack user.
-   * Returns the channel ID or null on failure. Requires the app to have
-   * the `im:write` scope when calling conversations.open.
-   */
   public async openConversation(userId: string): Promise<string | null> {
     try {
       const response = await slackFetch(
@@ -1082,7 +1018,6 @@ export class SlackNotifier {
     }
   }
 
-  /** Returns the Slack user in a one-to-one DM, or null for other channels. */
   public async getDirectMessageUserId(
     channelId: string,
   ): Promise<string | null> {
@@ -1161,12 +1096,6 @@ export class SlackNotifier {
     return (await this.postMessageDetailed(message)).ts;
   }
 
-  /**
-   * Like postMessage, but preserves why a post produced no timestamp: the
-   * Slack API error code, a transport failure, or a skipped reply into a
-   * deleted thread. Callers that report failures to an agent or decide
-   * retryability must use this instead of inferring from a missing ts.
-   */
   public async postMessageDetailed(
     message: SlackMessage,
   ): Promise<SlackPostMessageResult> {
@@ -1375,16 +1304,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Fetches a single message by its timestamp and returns its blocks.
-   * Uses conversations.replies to find thread replies (the started message
-   * is always posted as a thread reply with thread_ts).
-   */
-  /**
-   * Message streaming (`chat.startStream` / `appendStream` / `stopStream`):
-   * one reply that renders as it is written. Every method reports failure
-   * instead of throwing so a caller can fall back to a normal post.
-   */
   public async startMessageStream(params: {
     channel: string;
     threadTs: string;
@@ -1467,7 +1386,6 @@ export class SlackNotifier {
     channel: string;
     messageTs: string;
     threadTs: string;
-    /** Distinguish an unavailable API from a confirmed missing carrier. */
     throwOnUnavailable?: boolean;
   }): Promise<unknown[] | null> {
     try {
@@ -1507,8 +1425,6 @@ export class SlackNotifier {
         return null;
       }
 
-      // conversations.replies always includes the thread parent as the first
-      // message, so we must find the target reply by its timestamp.
       const targetMsg = result.messages.find((m) => m.ts === messageTs);
 
       if (!targetMsg) {
@@ -1528,11 +1444,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Fetches message metadata for a single message timestamp in a channel.
-   * Uses conversations.history with include_all_metadata to retrieve hidden
-   * app metadata (when present).
-   */
   public async getMessageMetadata({
     channel,
     messageTs,
@@ -1655,11 +1566,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Fetches a single Slack message by timestamp.
-   * Tries channel history first, then falls back to thread replies so summon
-   * reactions can resolve both top-level messages and threaded replies.
-   */
   public async getMessage({
     channel,
     messageTs,
@@ -1875,20 +1781,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Unfurls one or more task URLs in a Slack message using Slack Work Objects.
-   *
-   * Wraps Slack's chat.unfurl API via the WebClient instance, allowing rich
-   * previews to be attached to an existing message in a channel. The unfurls
-   * payload maps task URLs to their corresponding WorkObjectUnfurl payloads.
-   *
-   * @param params - Unfurl configuration
-   * @param params.channel - The channel ID where the original message exists
-   * @param params.messageTs - The timestamp of the message to unfurl
-   * @param params.unfurls - Map of URLs to their WorkObjectUnfurl payloads
-   * @param params.metadata - Optional Work Object metadata to send via the
-   *   Slack `metadata` parameter, enabling true Work Objects registration.
-   */
   public async unfurlTaskUrl(params: {
     channel: string;
     messageTs: string;
@@ -1906,8 +1798,6 @@ export class SlackNotifier {
         channel,
         ts: messageTs,
         unfurls,
-        // Pass through Work Objects metadata when provided so Slack can
-        // register and render proper Work Object entities for the task URLs.
         ...(metadata ? { metadata } : {}),
       });
 
@@ -1919,17 +1809,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Updates a Work Object entity in Slack's flexpane.
-   *
-   * This method is called in response to an `entity_details_requested` event
-   * when a user clicks on a Work Object to view more details. It updates the
-   * entity with fresh data from the task.
-   *
-   * @param params - Update configuration
-   * @param params.entityId - The ID of the entity to update
-   * @param params.entityPayload - The updated entity payload with fields
-   */
   public async updateEntity(params: {
     triggerId: string;
     metadata: WorkObjectMetadataEntity;
@@ -2001,14 +1880,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Adds a reaction emoji to a Slack message.
-   *
-   * @param channel - The channel ID where the message exists
-   * @param timestamp - The message timestamp to add reaction to
-   * @param name - The emoji name without colons (e.g., 'eyes', 'thumbsup')
-   * @returns True if reaction was added successfully, false otherwise
-   */
   public async addReaction({
     channel,
     timestamp,
@@ -2063,14 +1934,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Removes a reaction emoji from a Slack message.
-   *
-   * @param channel - The channel ID where the message exists
-   * @param timestamp - The message timestamp to remove reaction from
-   * @param name - The emoji name without colons (e.g., 'eyes', 'thumbsup')
-   * @returns True if reaction was removed successfully, false otherwise
-   */
   public async removeReaction({
     channel,
     timestamp,
@@ -2122,10 +1985,6 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Downloads and converts Slack files to base64 strings.
-   */
-
   public async processSlackFiles(files: SlackFile[]): Promise<string[]> {
     const imageFiles = files.filter(isSlackImageFile);
 
@@ -2161,8 +2020,6 @@ export class SlackNotifier {
             Authorization: `Bearer ${this.token}`,
           },
         },
-        // File bodies stream, so they get the download ceiling rather than the
-        // short API-call ceiling.
         { timeoutMs: SLACK_DOWNLOAD_TIMEOUT_MS },
       );
 
@@ -2185,21 +2042,12 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Fetches user information from Slack API for multiple users efficiently.
-   * Uses the users.info API endpoint for each user.
-   * Prefers display_name, falls back to real_name, then to user ID.
-   *
-   * @param userIds - Array of Slack user IDs to fetch information for
-   * @returns Map of user IDs to display names
-   */
   private async getUsersInfo(
     userIds: string[],
     deadlineAt?: number,
   ): Promise<Map<string, string>> {
     const usernameMap = new Map<string, string>();
 
-    // Fetch user info for each unique user ID
     const uniqueUserIds = [...new Set(userIds)];
 
     await Promise.all(
@@ -2236,7 +2084,6 @@ export class SlackNotifier {
             return;
           }
 
-          // Prefer display_name, fall back to real_name
           const displayName =
             result.user.profile.display_name ||
             result.user.profile.real_name ||
@@ -2260,14 +2107,6 @@ export class SlackNotifier {
     return usernameMap.get(userId) ?? null;
   }
 
-  /**
-   * Fetches messages in a Slack thread for providing context.
-   * Uses the conversations.replies API with Slack's default limit of 1000 messages.
-   *
-   * @param channel - The channel ID where the thread exists
-   * @param threadTs - The thread timestamp (thread_ts) to fetch messages from
-   * @returns Array of thread messages in chronological order, or empty array on error
-   */
   public async fetchThreadMessages({
     channel,
     threadTs,
@@ -2350,9 +2189,6 @@ export class SlackNotifier {
       | 'getMessage',
     deadlineAt?: number,
   ): Promise<SlackApiThreadResponse | null> {
-    // Full thread snapshots tolerate a short cache. Existence/identity checks
-    // must see current state, and block reads protect read-modify-write callers
-    // (including a second read under a lock) from overwriting newer content.
     const cacheable = context === 'fetchThreadMessages';
     const freshRead = context === 'fetchMessageBlocks';
     const generation = this.threadResponseGeneration;
@@ -2361,7 +2197,6 @@ export class SlackNotifier {
       context === 'fetchMessageBlocks'
         ? 1
         : MAX_SLACK_CONVERSATIONS_REPLIES_RATE_LIMIT_RETRIES;
-    // Budgeted reads must never join an unbudgeted request/retry sleep.
     const requestKey = `${cacheKey}:retries=${maxRateLimitRetries}:deadline=${deadlineAt ?? 'none'}`;
     const getCachedResponse = (): SlackApiThreadResponse | null => {
       if (!cacheable) return null;
@@ -2543,11 +2378,6 @@ export class SlackNotifier {
     return result;
   }
 
-  /**
-   * Fetches every message visible in a Slack channel, optionally narrowed to a
-   * time window. Thread replies are expanded and included alongside top-level
-   * channel messages.
-   */
   public async fetchChannelMessages(params: {
     channel: string;
     oldest?: string;
@@ -2556,13 +2386,6 @@ export class SlackNotifier {
     return (await this.fetchChannelMessagesWithinBudget(params)).messages;
   }
 
-  /**
-   * Like `fetchChannelMessages`, but stops issuing Slack requests once
-   * `deadlineAt` (epoch ms) passes and returns what it has, marked incomplete.
-   * Busy channels with many threads, or Slack tiers that allow one history
-   * request per minute, can otherwise outlast the caller's timeout and return
-   * nothing at all.
-   */
   public async fetchChannelMessagesWithinBudget({
     channel,
     oldest,
@@ -2574,14 +2397,11 @@ export class SlackNotifier {
     oldest?: string;
     latest?: string;
     deadlineAt?: number;
-    /** Root pagination bound; replies retain the original latest bound. */
     historyLatest?: string;
   }): Promise<{
     messages: SlackChannelMessage[];
     incomplete?: {
-      /** Oldest top-level message fetched when history paging stopped early. */
       historyStoppedAtTs?: string;
-      /** Threads whose replies in the window were not fetched. */
       unexpandedThreadCount?: number;
       staleRootDiscoveryIncomplete?: boolean;
       historyIncomplete?: boolean;
@@ -2637,8 +2457,6 @@ export class SlackNotifier {
         cursor = result.response_metadata?.next_cursor || undefined;
 
         if (cursor && pastDeadline() && historyMessages.length > 0) {
-          // History pages arrive newest first, so the oldest part of the
-          // window is what remains unread.
           historyStoppedAtTs = historyMessages.reduce(
             (oldestSeen, message) =>
               Number.parseFloat(message.ts) < Number.parseFloat(oldestSeen)
@@ -2678,9 +2496,6 @@ export class SlackNotifier {
         !pastDeadline() &&
         !historyStoppedAtTs
       ) {
-        // Best effort: the bounded read above is the primary result. Some
-        // Slack tiers only allow one history request per minute, so a failed
-        // lookback must not turn an otherwise successful read into an error.
         try {
           let lookbackCursor: string | undefined;
           let lookbackPageCount = 0;
@@ -2794,15 +2609,7 @@ export class SlackNotifier {
     }
   }
 
-  /**
-   * Replaces Slack user ID mentions (e.g., <@U123456>) with actual user display names.
-   * Useful for making messages more readable by showing "@John Doe" instead of "<@U123456>".
-   *
-   * @param text - The text containing Slack user mentions
-   * @returns Text with user IDs replaced by display names (e.g., "@John Doe")
-   */
   public async replaceMentionsWithNames(text: string): Promise<string> {
-    // Extract all user IDs from mentions in the format <@USER_ID>
     const mentionPattern = /<@([A-Z0-9]+)>/g;
     const matches = [...text.matchAll(mentionPattern)];
 
@@ -2810,7 +2617,6 @@ export class SlackNotifier {
       return text;
     }
 
-    // Get unique user IDs from all mentions (filter out any undefined values)
     const userIds = [
       ...new Set(
         matches.map((match) => match[1]).filter((id): id is string => !!id),
@@ -2818,7 +2624,6 @@ export class SlackNotifier {
     ];
     const usernameMap = await this.getUserDisplayNames(userIds);
 
-    // Replace each mention with the user's display name
     let result = text;
     for (const match of matches) {
       const userId = match[1];
@@ -2827,20 +2632,13 @@ export class SlackNotifier {
       const username = usernameMap.get(userId);
 
       if (username) {
-        // Replace <@USER_ID> with @UserName
         result = result.replace(match[0], `@${username}`);
       }
-      // If username not found, leave the original mention format
     }
 
     return result;
   }
 
-  /**
-   * Resolves Slack user IDs to display names. The installation's own bot
-   * user resolves from stored metadata without a Slack API call; every other
-   * ID goes through `users.info`. IDs that cannot be resolved are omitted.
-   */
   public async getUserDisplayNames(
     userIds: string[],
   ): Promise<Map<string, string>> {
@@ -2867,14 +2665,6 @@ export class SlackNotifier {
     return usernameMap;
   }
 
-  /**
-   * Normalizes inbound Slack text for internal model/web consumption.
-   * - Expands user mentions to readable names unless `preserveMentions` is
-   *   set, in which case raw `<@U…>` tokens stay in the text so the stored
-   *   message matches what the sender typed and the web transcript can
-   *   render them as linked mentions.
-   * - Converts Slack mrkdwn links to standard markdown/plain URLs.
-   */
   public async normalizeIncomingText(
     text: string,
     options: { preserveMentions?: boolean } = {},

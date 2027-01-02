@@ -89,7 +89,6 @@ async function renderButton(
   );
   const view = render(ui(props));
   await waitFor(() => expect(mocks.loadStatus).toHaveBeenCalled());
-  // Let the status query settle.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });

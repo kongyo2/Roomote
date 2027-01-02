@@ -19,31 +19,15 @@ import { getFollowUpWorkflowPhase } from '../../run-task/workflow-phase';
 const sendPromptInputSchema = z
   .object({
     prompt: z.string().optional(),
-    /** Original user text before trusted platform context is prepended. */
     quoteText: z.string().optional(),
     taskTool: taskToolDispatchPayloadSchema.optional(),
     images: z.array(z.string()).optional(),
-    /** Where this prompt originated from (e.g., 'web', 'slack'). */
     source: z.string().optional(),
     clientMessageId: z.string().optional(),
-    /** Display name of the sending user (for real-time avatar display). */
     userName: z.string().optional(),
-    /** Avatar URL of the sending user (for real-time avatar display). */
     userImageUrl: z.string().optional(),
-    /**
-     * Steer the prompt into an in-flight turn instead of leaving it queued
-     * until the turn ends. Matches the delivery semantics of provider
-     * follow-ups (Slack, Teams, Telegram), which always steer.
-     */
     autoSteerWhenQueued: z.boolean().optional(),
-    /** Keep this prompt queued until the current turn finishes. */
     queueOnly: z.boolean().optional(),
-    /**
-     * Hide this prompt from the user-facing transcript. For platform-injected
-     * machinery (e.g. spawned-task settle notifications) that the agent must
-     * see but the user should not. Callers hold a run-scoped token, so this
-     * is not reachable from arbitrary clients.
-     */
     visibleInTranscript: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
@@ -82,20 +66,10 @@ const sendPromptInputSchema = z
     }
   });
 
-/**
- * Send a prompt/message to the running task.
- *
- * If the HarnessManager is in `waiting_for_prompt` phase with no existing task
- * (first prompt in a Session job), this starts a new task using the stored
- * base configuration. Otherwise it sends the message to the existing task
- * via the harness — the runtime handles starting a new task internally.
- */
 export const sendPrompt = publicProcedure
   .input(sendPromptInputSchema)
   .mutation(async ({ input, ctx }) => {
     const userId =
-      // Deployment-principal run tokens have a null userId; treat them as no
-      // acting user rather than fabricating one.
       ctx.auth && 'userId' in ctx.auth
         ? (ctx.auth.userId ?? undefined)
         : undefined;

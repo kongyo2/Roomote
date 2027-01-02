@@ -129,8 +129,6 @@ function createInsertChain() {
 }
 
 describe('compute commands', () => {
-  // These vars can leak in from the sandbox environment; clear them so the
-  // command behavior (runtime env locks a field) is deterministic per test.
   const MANAGED_COMPUTE_ENV_VARS = [
     'MODAL_TOKEN_ID',
     'MODAL_TOKEN_SECRET',
@@ -248,8 +246,6 @@ describe('compute commands', () => {
       expect(values.map((entry) => entry.name)).not.toContain(
         'E2B_TEMPLATE_ID',
       );
-      // Manual form template/snapshot overrides are ignored; provisioning still
-      // runs when a registry-qualified worker image is available.
     });
 
     it('persists valid Docker standby retention settings', async () => {
@@ -336,8 +332,6 @@ describe('compute commands', () => {
     });
 
     it('clears a saved optional non-secret field when the operator empties it', async () => {
-      // Saved-only path: runtime MODAL_REGIONS would lock the field and
-      // skip delete. MANAGED_COMPUTE_ENV_VARS already clears it per-test.
       delete process.env.MODAL_REGIONS;
       mockGetPersistedEnvironmentVariableNames.mockResolvedValue([
         'MODAL_TOKEN_ID',

@@ -56,8 +56,6 @@ export class BlaxelClient implements ComputeProviderClient {
     if (!config.workspace) throw new Error('Blaxel requires a workspace');
     if (!config.image) throw new Error('Blaxel requires an image');
 
-    // The SDK exposes process-wide settings. A controller has one configured
-    // Blaxel workspace, so initialize it from Roomote's resolved provider config.
     settings.setConfig({ apiKey: config.apiKey, workspace: config.workspace });
   }
 
@@ -160,8 +158,6 @@ export class BlaxelClient implements ComputeProviderClient {
       );
       return { instanceId: name, status: 'running', domains };
     } catch (error) {
-      // Idempotently-created sandboxes are retained for the controller's next
-      // attempt. Their TTL still bounds orphan lifetime if the task is canceled.
       if (!isIdempotent) {
         await this.cleanupSandboxAfterFailure(
           name,
@@ -223,8 +219,6 @@ export class BlaxelClient implements ComputeProviderClient {
           description: `stopping worker ${input.commandId} in Blaxel sandbox ${input.instanceId}`,
         });
       } catch (error) {
-        // The worker may have completed between the scheduler deciding to put
-        // the sandbox on standby and the stop request reaching Blaxel.
         if (!isNotFound(error)) throw error;
       }
     }
@@ -293,9 +287,6 @@ export class BlaxelClient implements ComputeProviderClient {
             env: input.env,
             workingDir: input.cwd,
             waitForCompletion: !input.detached,
-            // Disable Blaxel's default provider-side timeout. Callers bound
-            // synchronous execution through their AbortSignal, while detached
-            // worker processes remain alive until Roomote tears down the sandbox.
             timeout: 0,
             ...(input.detached ? { keepAlive: true } : {}),
             ...(input.onOutput
@@ -451,8 +442,6 @@ export class BlaxelClient implements ComputeProviderClient {
           raceWithAbort({
             promise: sandbox.previews.createIfNotExists({
               metadata: { name: previewName },
-              // The child preview follows the parent sandbox lifecycle. Giving
-              // it a shorter TTL forces destructive refreshes after standby.
               spec: { port, public: true },
             }),
             signal,

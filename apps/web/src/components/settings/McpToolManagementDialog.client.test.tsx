@@ -98,7 +98,6 @@ describe('McpToolManagementDialog tool approvals', () => {
     state.setModesCalls = [];
     state.annotated = false;
     state.policiesUpdating = false;
-    // Radix Select scrolls the highlighted option into view; jsdom lacks it.
     Element.prototype.scrollIntoView = vi.fn();
   });
 
@@ -119,14 +118,11 @@ describe('McpToolManagementDialog tool approvals', () => {
       expect(
         search.getByRole('button', { name: 'Always allow' }),
       ).toHaveAttribute('aria-pressed', 'true');
-      // Auto is experimental: without it the group row offers no Auto.
       expect(
         within(
           screen.getByRole('group', { name: 'Approval mode for all tools' }),
         ).queryByRole('button', { name: 'Auto' }),
       ).toBeNull();
-      // The old enable checkboxes and their Save footer are gone: Disable
-      // replaces them.
       expect(screen.queryByRole('checkbox')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     } finally {
@@ -159,7 +155,6 @@ describe('McpToolManagementDialog tool approvals', () => {
     state.autoEnabled = true;
     state.policiesQueryEnabled = undefined;
     renderDialog({ open: false, isAdmin: true });
-    // A closed dialog never mounts the tool list, so the query hook never runs.
     expect(state.policiesQueryEnabled).not.toBe(true);
     state.policiesQueryEnabled = undefined;
     renderDialog({ open: true, isAdmin: false });
@@ -181,7 +176,6 @@ describe('McpToolManagementDialog tool approvals', () => {
         name: 'Approval mode for web_search_exa',
       }),
     );
-    // Auto, the default, is nothing pressed, and it is not a button of its own.
     expect(
       search.getAllByRole('button').map((button) => button.textContent),
     ).toEqual(['', '', '']);
@@ -201,7 +195,6 @@ describe('McpToolManagementDialog tool approvals', () => {
     expect(state.setModeCalls).toEqual([
       { integrationId: 'exa', toolName: 'web_search_exa', mode: 'ask' },
     ]);
-    // Clicking the selected choice again returns the tool to Auto.
     fireEvent.click(
       within(
         screen.getByRole('group', {
@@ -242,7 +235,6 @@ describe('McpToolManagementDialog tool approvals', () => {
       { integrationId: 'exa', toolName: 'web_fetch_exa', mode: 'reject' },
     ];
     renderDialog();
-    // No heading to collapse when the server classifies nothing.
     expect(
       screen.queryByRole('button', { expanded: true }),
     ).not.toBeInTheDocument();
@@ -266,7 +258,6 @@ describe('McpToolManagementDialog tool approvals', () => {
         mode: 'reject',
       },
     ]);
-    // The page has no Auto choice: Auto is a session's mode, not a tool's.
     expect(group.queryByRole('button', { name: 'Auto' })).toBeNull();
   });
 
@@ -333,8 +324,6 @@ describe('McpToolManagementDialog tool approvals', () => {
         name: 'Approval mode for web_search_exa',
       }),
     );
-    // The dialog focuses its first button on open, which opens that button's
-    // tooltip; focusing the one under test moves the tooltip to it.
     fireEvent.focus(search.getByRole('button', { name: 'Always ask' }));
     expect(
       await screen.findByRole('tooltip', { name: 'Always ask' }),

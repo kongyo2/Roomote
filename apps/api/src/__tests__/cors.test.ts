@@ -8,8 +8,6 @@ const { mockEnv } = vi.hoisted(() => ({
 
 vi.mock('@roomote/env', () => ({ Env: mockEnv }));
 
-// The allowlist is resolved once at module load, so reload the module after
-// setting the configured URLs to exercise different deployments.
 async function loadResolver() {
   vi.resetModules();
   return (await import('../cors')).resolveApiCorsOrigin;

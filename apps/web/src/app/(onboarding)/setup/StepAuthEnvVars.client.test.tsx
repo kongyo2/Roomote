@@ -410,7 +410,6 @@ describe('StepAuthEnvVars', () => {
     expect(
       screen.getByLabelText('App configuration token'),
     ).toBeInTheDocument();
-    // The create action stays disabled until a token is entered.
     expect(
       screen.getByRole('button', { name: /create slack app/i }),
     ).toBeDisabled();
@@ -465,7 +464,6 @@ describe('StepAuthEnvVars', () => {
       configToken: 'xoxe.xoxp-config-token',
     });
 
-    // The first useMutation registered by the component is createSlackApp.
     await act(async () => {
       await recordedOptions[0]?.onSuccess?.({
         success: true,
@@ -589,7 +587,6 @@ describe('StepAuthEnvVars', () => {
       />,
     );
 
-    // Saved Slack skips the_config-token create intro and shows the credentials form.
     expect(
       screen.getByText(/Credentials for the Slack app Roomote uses/i),
     ).toBeInTheDocument();
@@ -605,9 +602,6 @@ describe('StepAuthEnvVars', () => {
       screen.queryByRole('link', { name: /create slack app/i }),
     ).not.toBeInTheDocument();
 
-    // The intro is what "owns" the Slack action buttons, so once it is hidden
-    // the step itself must still render an action button — otherwise the user
-    // is stranded on a page with no way to continue.
     expect(
       screen.getByRole('button', { name: /continue/i }),
     ).toBeInTheDocument();

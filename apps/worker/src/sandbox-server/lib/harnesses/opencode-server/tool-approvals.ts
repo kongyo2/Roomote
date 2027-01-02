@@ -27,12 +27,6 @@ interface TaskToolApprovalAsk {
   callId?: string;
 }
 
-/**
- * The native approval rules for this run, or undefined when the lookup
- * failed.
- * Best effort: the integration proxy refuses a gated call without an
- * approval whatever the agent's own configuration says.
- */
 export async function fetchTaskToolApprovals(logger: {
   warn: (message: string) => void;
 }): Promise<TaskIntegrationToolApprovals | undefined> {
@@ -49,15 +43,6 @@ export async function fetchTaskToolApprovals(logger: {
   }
 }
 
-/**
- * Relays the agent's native `permission.asked` for a gated integration tool
- * to the Session owner and answers it with their decision. The task's Session
- * records the approval and shows the card; approving only lets the agent make
- * the call, and the integration proxy then claims that approval for the exact
- * arguments, so the relay never has to be trusted. Every failure rejects the
- * ask, so a turn is never left paused on a call nobody can resume.
- */
-/** OpenCode's sanitization of one half of a `<server>_<tool>` key. */
 const sanitizeNativeKeyPart = (value: string) =>
   value.replace(/[^a-zA-Z0-9_-]/g, '_');
 
@@ -80,17 +65,6 @@ async function listServerToolNames(server: {
   }
 }
 
-/**
- * Which real tool each native key an ask may name stands for. Auto mode
- * gates a whole server with `<server>_*`, so an ask names only the flattened
- * key, and a flattened key is lossy: `run.query` and `run_query` both ask as
- * `run_query`, and so do `a`/`b_c` and `a_b`/`c`. Each Auto-gated server's
- * own tool list is the only way back to the real name, which the approval
- * is recorded and claimed under. A key that more than one (server, tool)
- * pair produces, across servers and the explicitly gated tools alike, is
- * left out, so an ask for it is refused rather than recorded under the wrong
- * tool; a server that cannot be listed is left out the same way.
- */
 export async function resolveTaskToolsForAsks(input: {
   mcpServers: Record<string, unknown>;
   approvals: Pick<TaskIntegrationToolApprovals, 'tools' | 'autoServers'>;
@@ -158,16 +132,13 @@ export async function resolveTaskToolsForAsks(input: {
 }
 
 export function createTaskToolApprovalRelay(options: {
-  /** Every native key an ask may name, with the real tool behind it. */
   tools: TaskIntegrationToolApprovals['tools'];
   client: Pick<OpenCodeServerClient, 'message' | 'replyPermission'>;
   logger: { warn: (message: string) => void };
   signal: AbortSignal;
-  /** What the user last asked for, shown to Auto mode's decision model. */
   getUserRequest?: () => string | undefined;
   api?: TaskToolApprovalApi;
   pollMs?: number;
-  /** Pending asks keep a quiet turn from looking stalled. */
   onPendingCountChange?: (pending: number) => void;
 }) {
   const api = options.api ?? sdk.toolApprovals;
@@ -268,7 +239,6 @@ export function createTaskToolApprovalRelay(options: {
     }
   };
 
-  /** Fire-and-forget from the event loop; the pause is the intended state. */
   const handleAsk = (ask: TaskToolApprovalAsk): void => {
     if (handled.has(ask.requestId)) return;
     handled.add(ask.requestId);

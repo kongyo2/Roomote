@@ -12,9 +12,6 @@ import { submitAutomationWorkItemsBodySchema } from './automation-work-items/sch
 import { isAutomationWorkItemSource } from './automation-work-items/source.js';
 import type { SuggestedTasksPayload } from './automation-work-items/types.js';
 
-/**
- * POST /api/mcp/tasks/:taskId/automation_work_items
- */
 export async function submitAutomationWorkItems(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -66,7 +63,6 @@ export async function submitAutomationWorkItems(
       return c.json({ error: 'Task not found' }, 404);
     }
 
-    // Initiator stamp catches the new StandardTask CI path (no suggestionSource).
     if (task?.initiatorAutomation === 'ci_failure_triage') {
       return c.json(
         {
@@ -84,8 +80,6 @@ export async function submitAutomationWorkItems(
     const payload = run.payload as SuggestedTasksPayload;
     const automationSource = payload.suggestionSource;
 
-    // The task's immutable initiator stamp is the source of truth for which
-    // automation launched this scan; the payload source must match it.
     if (
       !isAutomationWorkItemSource(automationSource) ||
       automationSource !== task?.initiatorAutomation

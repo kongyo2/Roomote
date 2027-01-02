@@ -78,12 +78,6 @@ export type MockSlackState = {
   team: MockSlackTeam;
   acceptedBotTokens?: string[];
   botUserId?: string;
-  /**
-   * The `B…` bot ID stamped on bot-authored messages. Real Slack uses a bot
-   * ID from a different ID space than the bot's `bot_user_id`, so the mock
-   * must keep these distinct — code that compares `message.bot_id` against
-   * the installation's `botUserId` would pass here but fail in production.
-   */
   botId?: string;
   channels: MockSlackChannel[];
   users: MockSlackUser[];
@@ -94,20 +88,10 @@ export type MockSlackState = {
     status: string;
     title?: string;
   }>;
-  /**
-   * Bearer tokens accepted by app-config endpoints (`apps.manifest.create`).
-   * Slack app configuration tokens live in a different token space than bot
-   * tokens, so they get their own allowlist. Undefined accepts any token,
-   * mirroring `acceptedBotTokens`.
-   */
   acceptedConfigTokens?: string[];
-  /** Credential overrides returned by `apps.manifest.create`. */
   manifestCredentials?: MockSlackManifestCredentials;
-  /** Apps created through `apps.manifest.create`, oldest first. */
   createdManifests?: MockSlackCreatedManifest[];
-  /** Manifest replacements applied through `apps.manifest.update`. */
   updatedManifests?: MockSlackCreatedManifest[];
-  /** Controls whether manifest updates report that OAuth approval is needed. */
   manifestPermissionsUpdated?: boolean;
 };
 
@@ -479,8 +463,6 @@ export class MockSlackServer {
       return;
     }
 
-    // App-config endpoints authenticate with configuration tokens instead of
-    // bot tokens, so they skip the bot check and validate in their handler.
     if (
       !url.pathname.startsWith('/api/apps.manifest.') &&
       !this.isAuthorized(request)
@@ -666,7 +648,6 @@ export class MockSlackServer {
       }
 
       case 'POST apps.manifest.create': {
-        // Real Slack reports Web API failures as HTTP 200 with `ok: false`.
         if (!this.isConfigTokenAuthorized(request)) {
           json(response, 200, { ok: false, error: 'invalid_auth' });
           return;
@@ -833,7 +814,6 @@ export class MockSlackServer {
       }
 
       case 'POST apps.manifest.delete': {
-        // Real Slack reports Web API failures as HTTP 200 with `ok: false`.
         if (!this.isConfigTokenAuthorized(request)) {
           json(response, 200, { ok: false, error: 'invalid_auth' });
           return;
@@ -925,7 +905,6 @@ export class MockSlackServer {
           },
           ephemeral: false,
         });
-        // Slack starts (or resumes) the thread's agent session with each stream.
         const threadTs = String(jsonBody.thread_ts ?? '');
         const sessions = (this.state.agentSessions ??= []);
         const session = sessions.find(
@@ -968,7 +947,6 @@ export class MockSlackServer {
               entry.channel === channel && entry.threadTs === message.thread_ts,
           );
           if (session) {
-            // Finishing a message clears Working unless the caller opts to keep it.
             session.status = String(jsonBody.session_status ?? 'active');
           }
         }
@@ -1108,8 +1086,6 @@ export class MockSlackServer {
       case 'POST assistant.threads.setStatus':
       case 'POST assistant.threads.setTitle':
       case 'POST assistant.threads.setSuggestedPrompts': {
-        // Assistant thread presentation calls are accepted and ignored so the
-        // session activity adapter does not retry a 404 for minutes.
         json(response, 200, { ok: true });
         return;
       }
@@ -1213,9 +1189,6 @@ export class MockSlackServer {
 
       default:
         if (method === 'POST' && /^[a-z]+\.[a-zA-Z.]+$/.test(path)) {
-          // Slack answers an unknown Web API method with HTTP 200 and
-          // ok:false, which the WebClient surfaces immediately; a 404 would
-          // make it retry with backoff for minutes and hold turn locks.
           json(response, 200, { ok: false, error: 'unknown_method' });
           return;
         }

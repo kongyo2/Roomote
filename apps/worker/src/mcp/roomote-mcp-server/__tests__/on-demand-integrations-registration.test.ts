@@ -65,10 +65,6 @@ describe('roomote MCP on-demand integration tool registration', () => {
           }
         | undefined;
 
-      // The member server makes optional fields nullable, which would turn
-      // `args` into `anyOf [object, null]`; gpt-5.x models then send null on
-      // every call. A recursive value schema would serialize to `$ref`s that
-      // downstream schema rewrites leave dangling. Neither may come back.
       expect(callTool?.inputSchema.required).toContain('args');
       expect(argsSchema?.type).toBe('object');
       expect(argsSchema?.anyOf).toBeUndefined();

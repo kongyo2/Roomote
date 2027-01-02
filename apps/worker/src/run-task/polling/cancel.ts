@@ -3,7 +3,6 @@ import { sdk } from '@roomote/sdk/client';
 import type { ListenerOptions } from '../types';
 import { runPollingSdkCall } from './poll-error-context';
 
-/** Interval (ms) between polling the database to check if a job has been canceled. */
 const CANCEL_CHECK_INTERVAL_MS = 10_000;
 
 export function createCancelInterval({

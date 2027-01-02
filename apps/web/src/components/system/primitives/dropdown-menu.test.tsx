@@ -47,7 +47,6 @@ describe('DropdownMenuItem', () => {
         'data-[variant=destructive]:focus:*:[svg]:text-destructive-foreground!',
         'data-[variant=destructive]:focus:[--focus-ring:currentColor]',
       );
-      // A dark: text colour would win over the focused one on the crimson fill.
       expect(item?.className).not.toMatch(/(^|\s)dark:/);
     },
   );

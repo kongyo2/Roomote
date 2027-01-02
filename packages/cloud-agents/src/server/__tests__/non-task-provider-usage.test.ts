@@ -174,7 +174,6 @@ describe('resolveOpenCodeSmallModel', () => {
       },
     });
     sessionAbortMock.mockResolvedValue({ data: true, error: undefined });
-    // Every prompt watches the event stream; by default it carries nothing.
     eventSubscribeMock.mockImplementation(async () => ({
       stream: (async function* () {})(),
     }));
@@ -530,8 +529,6 @@ describe('resolveOpenCodeSmallModel', () => {
             delta: 'here ',
           },
         };
-        // A reasoning part streams deltas under the same field name; it was
-        // never announced as a text part, so it is not reply text.
         yield {
           type: 'message.part.delta',
           properties: {
@@ -542,7 +539,6 @@ describe('resolveOpenCodeSmallModel', () => {
             delta: '**Thinking about the request**',
           },
         };
-        // The user prompt's own text part is not assistant reply text.
         yield {
           type: 'message.part.updated' as const,
           properties: {
@@ -556,7 +552,6 @@ describe('resolveOpenCodeSmallModel', () => {
             },
           },
         };
-        // Other sessions and non-text fields are not assistant reply text.
         yield {
           type: 'message.part.delta',
           properties: {
@@ -662,8 +657,6 @@ describe('resolveOpenCodeSmallModel', () => {
       ),
     ).resolves.toBe('native tool turn complete');
 
-    // Boundary whitespace is preserved verbatim: deltas are appended to
-    // the previous text without any trimming.
     expect(onAssistantTextUpdated.mock.calls.map(([text]) => text)).toEqual([
       {
         messageId: 'assistant-message-1',
@@ -780,7 +773,6 @@ describe('resolveOpenCodeSmallModel', () => {
       permission: 'workspace_pay_invoice',
       tool: { messageID: `message-${id}`, callID: `call-${id}` },
     });
-    // An ask raised while no stream was open is only in the pending list.
     const permissionListMock = vi.fn(async () => ({
       data: [ask('ask-in-gap')],
       error: undefined,
@@ -798,8 +790,6 @@ describe('resolveOpenCodeSmallModel', () => {
         prompt: sessionPromptMock,
       },
     });
-    // A tool-configuration refresh disposes the instance just before the
-    // prompt, and that disposal closes the stream the prompt just opened.
     eventSubscribeMock
       .mockResolvedValueOnce({
         stream: (async function* () {
@@ -811,7 +801,6 @@ describe('resolveOpenCodeSmallModel', () => {
       })
       .mockImplementationOnce(async (_query, { signal }) => ({
         stream: (async function* () {
-          // The reopened stream repeats the listed ask and adds a new one.
           yield {
             type: 'permission.asked' as const,
             properties: ask('ask-in-gap'),
@@ -877,7 +866,6 @@ describe('resolveOpenCodeSmallModel', () => {
       { directory: '/tmp/roomote-fast-native-test' },
       { signal: expect.any(AbortSignal) },
     );
-    // Each ask reaches the approval bridge exactly once.
     expect(relayedAskIds).toEqual(['ask-in-gap', 'ask-live']);
     expect(onPermissionAsked).toHaveBeenCalledWith(
       {
@@ -914,8 +902,6 @@ describe('resolveOpenCodeSmallModel', () => {
         error: undefined,
       };
     });
-    // OpenCode answers every connect with success, even when the attempt
-    // leaves the server failed; only the status read tells them apart.
     const mcpConnectMock = vi.fn(async ({ name }: { name: string }) => {
       calls.push(`connect:${name}`);
       reconnectAttempted = true;
@@ -974,7 +960,6 @@ describe('resolveOpenCodeSmallModel', () => {
       { directory: '/tmp/roomote-fast-native-test' },
       { signal: expect.any(AbortSignal) },
     );
-    // Only failed servers are retried, and the prompt waits for the retries.
     expect(calls).toHaveLength(5);
     expect(calls[0]).toBe('status');
     expect(calls.slice(1, 3)).toEqual(
@@ -1091,7 +1076,6 @@ describe('resolveOpenCodeSmallModel', () => {
           })(),
         })
         .mockImplementationOnce(async (_query, { signal }) => ({
-          // The reopened stream stays open and quiet until the prompt ends.
           stream: (async function* () {
             yield { type: 'server.connected' as const, properties: {} };
             await new Promise((resolve) =>
@@ -1120,7 +1104,6 @@ describe('resolveOpenCodeSmallModel', () => {
         },
       );
 
-    // The new instance is still settling: one failed read, then the ask.
     disposedThenOpen();
     permissionListMock
       .mockResolvedValueOnce({ data: undefined, error: { name: 'Busy' } })
@@ -1148,8 +1131,6 @@ describe('resolveOpenCodeSmallModel', () => {
     expect(permissionListMock).toHaveBeenCalledTimes(2);
     expect(onPermissionAsked).toHaveBeenCalledOnce();
 
-    // The pending asks cannot be read at all: the prompt fails instead of
-    // waiting on an ask nobody will answer.
     disposedThenOpen();
     permissionListMock.mockReset();
     permissionListMock.mockRejectedValue(new Error('instance unavailable'));
@@ -1159,7 +1140,6 @@ describe('resolveOpenCodeSmallModel', () => {
     expect(permissionListMock).toHaveBeenCalledTimes(4);
     expect(unanswered).not.toHaveBeenCalled();
 
-    // The event stream itself cannot be reopened: the prompt fails too.
     eventSubscribeMock
       .mockResolvedValueOnce({
         stream: (async function* () {
@@ -2509,15 +2489,10 @@ describe('resolveOpenCodeSmallModel', () => {
       baseUrl: 'http://127.0.0.1:4096',
       fetch: expect.any(Function),
     });
-    // Sessions are locked down: an empty scratch directory (never the
-    // service's own working directory) and a deny-all permission ruleset.
     expect(sessionCreateMock).toHaveBeenCalledWith(
       {
         directory: expect.stringContaining('roomote-non-task-'),
         title: `Roomote ${NON_TASK_INFERENCE_SURFACES.routerTaskRouting}`,
-        // Enumerated denials, never a `*` wildcard: a wildcard also strips
-        // the internal structured-output mechanism `format: json_schema`
-        // relies on.
         permission: expect.arrayContaining([
           { permission: 'edit', pattern: '*', action: 'deny' },
           { permission: 'bash', pattern: '*', action: 'deny' },
@@ -2536,10 +2511,6 @@ describe('resolveOpenCodeSmallModel', () => {
     expect(sessionPermissions.every((rule) => rule.permission !== '*')).toBe(
       true,
     );
-    // The per-prompt tool filter is the fail-closed layer for tools the
-    // enumerated denials cannot name (MCP/plugin tools on external servers):
-    // everything off, with OpenCode's internal StructuredOutput tool as the
-    // only exception so `format: json_schema` keeps working.
     const promptTools = sessionPromptMock.mock.calls[0]?.[0]?.tools as Record<
       string,
       boolean
@@ -2642,8 +2613,6 @@ describe('resolveOpenCodeSmallModel', () => {
         prompt: 'Answer.',
       }),
     ).rejects.toThrow(
-      // The resolved provider/model id rides in the message so a router
-      // fallback log names the model without a database lookup.
       'OpenCode structured prompt failed (model openrouter/z-ai/glm-5.2): StructuredOutputError: failed to satisfy schema',
     );
   });
@@ -2872,8 +2841,6 @@ describe('resolveOpenCodeSmallModel', () => {
       generateTrackedNonTaskObject,
       NON_TASK_INFERENCE_SURFACES,
     } = await import('../non-task-provider-usage.js');
-    // Helper calls such as routing and titles pass no retry or UI callbacks,
-    // and must still fail fast instead of sitting through OpenCode's backoff.
     const error = await generateTrackedNonTaskObject({
       surface: NON_TASK_INFERENCE_SURFACES.routerTaskRouting,
       modelRole: 'primary',
@@ -2915,8 +2882,6 @@ describe('resolveOpenCodeSmallModel', () => {
       mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
         R_MODEL: 'openai/gpt-5.6-sol',
       });
-      // OpenCode retries these as rate limits; its status carries only the
-      // provider message, with no status code or body.
       eventSubscribeMock.mockResolvedValue({
         stream: (async function* () {
           yield {
@@ -2957,7 +2922,6 @@ describe('resolveOpenCodeSmallModel', () => {
         reason: 'insufficient_credits',
         retryable: false,
       });
-      // OpenCode's own backoff loop is cancelled, not left running.
       expect(sessionAbortMock).toHaveBeenCalledWith(
         {
           sessionID: 'session-1',
@@ -3054,8 +3018,6 @@ describe('resolveOpenCodeSmallModel', () => {
     const { classifyNonTaskInferenceError } =
       await import('../non-task-provider-usage.js');
 
-    // Exhausted credits must not earn the generic provider rejection's
-    // fresh-session retry, nor the rate limit's backoff.
     expect(classifyNonTaskInferenceError(providerError)).toEqual({
       message:
         'The inference provider account does not have enough credits or quota.',
@@ -3353,7 +3315,6 @@ describe('resolveOpenCodeSmallModel', () => {
   );
 
   it.each([
-    // While OpenCode retries, its status carries only the provider's words.
     new Error('The provider failed (500).'),
     new Error('Service Unavailable'),
     new Error('Provider is overloaded'),
@@ -3508,7 +3469,6 @@ describe('resolveOpenCodeSmallModel', () => {
         signal: expect.any(AbortSignal),
       }),
     );
-    // Plain-text calls never send a structured-output format.
     expect(sessionPromptMock.mock.calls[0]?.[0]).not.toHaveProperty('format');
   });
 
@@ -3557,9 +3517,6 @@ describe('resolveOpenCodeSmallModel', () => {
     };
     mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
       R_MODEL: 'openrouter/z-ai/glm-5.2',
-      // The dashboard saves Mantle GPT helper models under `bedrock-mantle/`;
-      // the runtime provider that actually serves them (and that the helper
-      // server's config registers) is `bedrock-mantle-openai`.
       R_SMALL_MODEL: 'bedrock-mantle/openai.gpt-5.6-luna',
     });
     sessionPromptMock.mockResolvedValue({
@@ -3593,8 +3550,6 @@ describe('resolveOpenCodeSmallModel', () => {
     process.env = {
       ...originalEnv,
     };
-    // The deployment's role models do not include the explicit model — its
-    // provider registration must come from the explicit model itself.
     mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
       R_MODEL: 'openrouter/z-ai/glm-5.2',
       AWS_REGION: 'us-east-1',
@@ -4099,7 +4054,6 @@ describe('resolveOpenCodeSmallModel', () => {
       sessionPromptMock.mock.calls.map(
         ([request]) => `${request.model.providerID}/${request.model.modelID}`,
       );
-    // Only explicitly named models are resolved with their own environment.
     const resolvedFallbacks = () =>
       mockResolveEffectiveModelRuntimeEnv.mock.calls.flatMap(([input]) =>
         input?.runtimeEnv
@@ -4386,7 +4340,6 @@ describe('resolveOpenCodeSmallModel', () => {
           },
           error: undefined,
         });
-      // The reasoning level the helper server was configured with per model.
       const configuredEffort = (modelId: string) => {
         const server = spawnMock.mock.calls
           .filter((call) => call[2]?.env?.R_MODEL === modelId)
@@ -5035,10 +4988,6 @@ describe('resolveOpenCodeSmallModel', () => {
   });
 
   it('tries the Audio and video model when the provider catalog does not list it yet', async () => {
-    // A newly released media model has no models.dev entry, so the provider
-    // catalog carries no modality metadata for it at all. Missing metadata is
-    // not proof the model rejects audio: the transcription call should try it
-    // instead of telling the user no configured model supports audio input.
     process.env = { ...originalEnv };
     mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
       R_MODEL: 'openrouter/openai/gpt-5.6-terra',
@@ -5096,11 +5045,6 @@ describe('resolveOpenCodeSmallModel', () => {
   });
 
   it('tries a custom OpenAI-compatible media model with defaulted modality metadata', async () => {
-    // Models served through an OpenAI-compatible provider (the Roomote
-    // inference gateway, LiteLLM, Ollama, named custom providers) are
-    // registered in OpenCode with defaulted text-only capabilities, so the
-    // catalog reports audio:false even when the underlying model accepts
-    // audio. That defaulted metadata must not block transcription.
     process.env = { ...originalEnv };
     mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
       R_MODEL: 'roomote/openai/gpt-5.6-terra',
@@ -5164,9 +5108,6 @@ describe('resolveOpenCodeSmallModel', () => {
   });
 
   it('rejects fallback candidates the catalog marks as not producing text', async () => {
-    // A model whose catalog entry reports audio input but no text output
-    // breaks the helper's modality-in/text-out contract; unknown-metadata
-    // fallback must not select it and must keep the unsupported-model result.
     process.env = { ...originalEnv };
     mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
       R_MODEL: 'openrouter/acme/audio-only-1',
@@ -5212,9 +5153,6 @@ describe('resolveOpenCodeSmallModel', () => {
   });
 
   it('rejects a custom-provider model explicitly marked as not producing text', async () => {
-    // The custom-provider exception covers defaulted input metadata only. An
-    // explicit `output.text: false` declaration on an OpenAI-compatible
-    // provider is user config and must exclude the candidate as well.
     process.env = { ...originalEnv };
     mockResolveEffectiveModelRuntimeEnv.mockResolvedValue({
       R_MODEL: 'roomote/acme/audio-speaker-1',
@@ -5330,8 +5268,6 @@ describe('resolveOpenCodeSmallModel', () => {
             models: {
               'custom-model': {
                 capabilities: {
-                  // OpenCode normalizes omitted custom-provider modalities to
-                  // false, so this is unknown rather than an explicit denial.
                   input: { text: true, image: false },
                   output: { text: true },
                 },
@@ -5571,8 +5507,6 @@ describe('resolveOpenCodeSmallModel', () => {
     });
 
     expect(result.object.answer).toBe('ok');
-    // The explicit model is resolved as the primary role so its provider's
-    // Settings-stored credential is included even when no role model uses it.
     expect(mockResolveEffectiveModelRuntimeEnv).toHaveBeenCalledWith({
       runtimeEnv: expect.objectContaining({
         R_MODEL: 'openrouter/z-ai/glm-5.2',
@@ -5612,8 +5546,6 @@ describe('resolveOpenCodeSmallModel', () => {
       success: true,
       model: 'anthropic/claude-sonnet-5',
     });
-    // Validation must not use the configured server, whose process may have
-    // entirely different credentials from the candidate being checked.
     expect(spawnMock).toHaveBeenCalledTimes(1);
     expect(spawnMock.mock.calls[0]?.[2]?.env).toMatchObject({
       ANTHROPIC_API_KEY: 'candidate-key',
@@ -5635,8 +5567,6 @@ describe('resolveOpenCodeSmallModel', () => {
   it('reports exhausted credits from validation without waiting out OpenCode retries', async () => {
     process.env = { ...originalEnv };
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    // OpenCode retries the provider's usage-limit 429 itself; its status is
-    // the only signal before the prompt would settle or the deadline fire.
     eventSubscribeMock.mockResolvedValue({
       stream: (async function* () {
         yield {
@@ -5661,7 +5591,6 @@ describe('resolveOpenCodeSmallModel', () => {
       const result = await validateNonTaskInference({
         model: 'openai/gpt-5.6-sol',
         runtimeEnv: { OPENAI_API_KEY: 'candidate-key' },
-        // Without the retry-status check this would end as a timeout.
         timeoutMs: 2_000,
       });
 
@@ -5710,16 +5639,12 @@ describe('resolveOpenCodeSmallModel', () => {
           await import('../non-task-provider-usage.js');
         const result = await validateNonTaskInference({
           model: 'openrouter/openai/gpt-5.6-terra',
-          // The provider error above echoes this submitted key back, the
-          // way real 401 responses can.
           runtimeEnv: { OPENROUTER_API_KEY: 'sk-secret-that-must-not-leak' },
         });
 
         expect(result).toMatchObject({ success: false, reason, retryable });
         expect(result.success || result.message).not.toContain('sk-secret');
         expect(result.success || result.message).not.toContain(providerError);
-        // The server-side log keeps provider detail but must redact the
-        // candidate credential the provider echoed.
         expect(warnSpy.mock.calls.flat().join(' ')).not.toContain('sk-secret');
       } finally {
         warnSpy.mockRestore();
@@ -5748,7 +5673,6 @@ describe('resolveOpenCodeSmallModel', () => {
       const result = await validateNonTaskInference({
         model: 'openai/gpt-5.6-luna',
         runtimeEnv: {
-          // A short flag value must not break up a token before it matches.
           R_CHATGPT_FAST_MODE: '1',
           OPENCODE_AUTH_CONTENT: JSON.stringify({
             openai: {
@@ -5773,10 +5697,6 @@ describe('resolveOpenCodeSmallModel', () => {
     }
   });
 
-  // Real provider rejections arrive as structured `{name, data: {message,
-  // statusCode, responseBody}}` assistant errors whose wording varies too
-  // much for keyword matching — Anthropic says "API key is invalid.",
-  // Bedrock Mantle says "Invalid bearer token". The status code decides.
   it.each([
     {
       providerMessage: 'API key is invalid.',
@@ -5808,8 +5728,6 @@ describe('resolveOpenCodeSmallModel', () => {
       reason: 'timeout',
       retryable: true,
     },
-    // Other structured 4xx responses are client errors that resending the
-    // same request cannot recover, so retry loops must not absorb them.
     {
       providerMessage: 'prompt is too long',
       statusCode: 400,
@@ -5822,7 +5740,6 @@ describe('resolveOpenCodeSmallModel', () => {
       reason: 'provider_error',
       retryable: false,
     },
-    // Server-side failures stay retryable.
     {
       providerMessage: 'overloaded',
       statusCode: 529,
@@ -5908,10 +5825,6 @@ describe('non-task OpenCode image packaging', () => {
     );
     expect(workerDockerfile).toContain('"opencode-ai@${OPENCODE_CLI_VERSION}"');
 
-    // Non-task inference (routing, summaries, automation planning) starts a
-    // managed OpenCode SDK server in-process, so control-plane services that
-    // execute those workflows carry the CLI too — at the same pinned version
-    // the SDK expects — but only via the shared inference base stage.
     expect(getOpenCodeCliVersionArg(appDockerfile)).toBe(
       DEFAULT_OPENCODE_CLI_VERSION,
     );

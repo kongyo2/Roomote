@@ -105,8 +105,6 @@ import { resolveRequestedWorkKindDecision } from './requested-work-kind';
 import { withAutomationScanReplyPolicy } from './automation-scan-chat-policy';
 
 enum TaskRunQueueKeys {
-  // Keep the v2 layout during the debounce rollout. Old and new producers and
-  // controllers must see the same entries while they coexist.
   Queue = 'queue:cloud-jobs:v2',
   Entries = 'queue:cloud-jobs:v2:entries',
   EntryScopes = 'queue:cloud-jobs:v2:entry-scopes',
@@ -115,7 +113,6 @@ enum TaskRunQueueKeys {
 
 const SNAPSHOT_RESUME_ADVISORY_LOCK_NAMESPACE = 0x52534d45;
 
-/** True when the error (or any of its causes) is a Postgres deadlock (40P01). */
 function isPostgresDeadlockError(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 5 && current; depth += 1) {
@@ -160,8 +157,6 @@ export function resolveFreshTaskComputeProvider(
   taskType?: TaskPayloadKind,
   cloudEnabled = isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED),
 ): ComputeProvider | Promise<ComputeProvider> {
-  // Managed deployments own the sandbox lifecycle, so fresh work must not
-  // escape to a previously configured bring-your-own provider.
   if (cloudEnabled && taskType !== TaskPayloadKind.SnapshotEnvironment) {
     return typeof fallback === 'function'
       ? Promise.resolve('roomote')
@@ -175,11 +170,9 @@ export function resolveFreshTaskComputeProvider(
 export function shouldCaptureTaskCreatedEvent(
   taskType: TaskPayloadKind,
 ): boolean {
-  // Environment snapshots are maintenance work, not product task activity.
   return taskType !== TaskPayloadKind.SnapshotEnvironment;
 }
 
-/** Activation counts only fresh, human-initiated product tasks. */
 export function shouldCaptureActivationTaskCreatedEvent(input: {
   taskType: TaskPayloadKind;
   workflow: TaskWorkflow;
@@ -198,7 +191,6 @@ export function shouldCaptureActivationTaskCreatedEvent(input: {
   );
 }
 
-// Removes one run's queue entry and, when it still owns it, the scope pointer.
 const REMOVE_ENTRY_SCRIPT = `
 local entryId = ARGV[1]
 local entryScope = redis.call('HGET', KEYS[4], entryId)
@@ -309,10 +301,6 @@ end
 return 0
 `;
 
-// BLPOP cannot atomically combine queue removal with the scope-lock claim in
-// ATOMIC_DEQUEUE_SCRIPT. Polling trades four idle EVAL calls per controller
-// per second for a bounded 250ms wake-up delay; a future dedicated wake-up
-// connection can remove that tradeoff without weakening claim atomicity.
 const DEQUEUE_POLL_INTERVAL_MS = 250;
 
 const taskRunQueueEntrySchema = z.object({
@@ -320,8 +308,6 @@ const taskRunQueueEntrySchema = z.object({
   scope: z.string(),
   availableAt: z.number().int().nonnegative().optional(),
   preserveExisting: z.boolean().optional(),
-  // Enqueue-time only: first-wins may replace the scope pointer when it
-  // still names this verified-stale id. Never persisted with the entry.
   replaceStaleId: z.number().optional(),
 });
 
@@ -365,9 +351,6 @@ async function cancelTaskRunBeforeQueue(
       return false;
     }
 
-    // Derive the task state from all its runs. Enqueue-failure cancels bypass
-    // finishRun entirely, so this transaction must either commit both state
-    // changes or surface the cancellation failure to the producer.
     await syncTaskStateFromRuns(tx, taskRun.taskId);
     return true;
   });
@@ -654,13 +637,11 @@ export class TaskRunQueue {
     return null;
   }
 
-  /** The run id the scope currently points at, if any. */
   public async getScopeEntryId(scope: string): Promise<number | null> {
     const id = await this.redis.hget(TaskRunQueueKeys.Scopes, scope);
     return id ? Number(id) : null;
   }
 
-  /** Drops a run's queue entry and the scope pointer it still owns. */
   public async removeEntry(id: number): Promise<boolean> {
     const result = await this.redis.eval(
       REMOVE_ENTRY_SCRIPT,
@@ -868,17 +849,6 @@ async function findHistoricalEnvironmentForRepo({
   return best?.id;
 }
 
-/**
- * Finds the best-matching environment for a given repository.
- *
- * Disambiguation strategy for PR review and conflict-resolution workflows:
- * 1. Prefer exact lineage from a delegated task that created the PR
- * 2. Otherwise prefer the environment with the most historical delegated-task jobs
- * 3. Fall back to environments where the repo is primary (first-listed)
- * 4. Among remaining ties, prefer fewer repositories (most specific)
- *
- * @returns The environment ID if found, undefined otherwise
- */
 export async function findEnvironmentForRepo(
   repoFullName: string,
   prNumber?: number,
@@ -917,7 +887,6 @@ export async function findEnvironmentForRepo(
     }
   }
 
-  // Sort: primary matches first, then fewest repos
   matches.sort((a, b) => {
     if (a.isPrimary !== b.isPrimary) {
       return a.isPrimary ? -1 : 1;
@@ -930,67 +899,25 @@ export async function findEnvironmentForRepo(
 }
 
 export interface EnqueueTaskOptions {
-  /**
-   * Optional explicit launch-class override used to resolve runtime keepalive
-   * policy. When omitted, automation-initiated launches derive the
-   * 'automation' class from the initiator and everything else falls back to
-   * the payload-kind inference.
-   */
   launchClass?: RunLaunchClass;
-  /**
-   * Leave `actingUserId` unset until a real follow-up sender can be resolved
-   * (Slack channel auto-start path).
-   */
   skipInitialActingUser?: boolean;
-  /**
-   * Persist the run without pushing it onto the controller Redis queue.
-   * Intended for direct-run jobs that are claimed by an explicitly invoked
-   * worker command inside an already-running sandbox.
-   */
   enqueue?: boolean;
-  /**
-   * Initial persisted status for the new run. Defaults to `pending`, matching
-   * normal queue-driven launches.
-   */
   initialStatus?: RunStatus.Pending | RunStatus.Dequeued;
-  /** Optional pre-runtime phase shown while a persisted run is intentionally deferred. */
   initialTaskPhase?: TaskPhase;
-  /** Optional actionable error attached to an intentionally deferred run. */
   initialError?: string | null;
-  /**
-   * Avoid best-effort LLM title generation for short-lived synthetic jobs.
-   */
   skipEarlyTitleGeneration?: boolean;
-  /**
-   * Best-effort surface callback after the canonical early LLM title is
-   * generated. The task title is persisted before this callback runs.
-   */
   onEarlyTitleGenerated?: (input: {
     taskRun: TaskRun;
     title: string;
   }) => Promise<void> | void;
-  /**
-   * Runs inside the run-creation transaction after the new run row is
-   * inserted and before the transaction commits.
-   */
   afterCreateInTransaction?: (
     tx: DatabaseTransaction,
     taskRun: TaskRun,
   ) => Promise<void>;
-  /**
-   * Runs after the run row is created but before it is pushed onto the
-   * controller queue. If this throws, the run is canceled and never queued.
-   */
   beforeEnqueue?: (taskRun: TaskRun) => Promise<void>;
-  /** Delay controller admission while keeping the pending run visible. */
   queueAvailableAt?: number;
 }
 
-/**
- * Channel bindings stamped onto the tasks row at creation. Callers derive
- * these from the surface context they already hold (webhook/message
- * metadata); enqueue never sniffs them out of the payload.
- */
 export type TaskChannelBindings = {
   slackChannelId?: string | null;
   slackThreadTs?: string | null;
@@ -1002,17 +929,8 @@ export type TaskChannelBindings = {
 export async function persistEarlyGeneratedTaskTitle(input: {
   taskId: string;
   generatedTitle: string;
-  /**
-   * When false, store the generated title but leave checkpoint 0 open so the
-   * first-message transcript path can retry surface sync (Discord/Telegram
-   * rename). Surfaces pass false when their onEarlyTitleGenerated callback
-   * failed after the title was produced.
-   */
   lockFirstMessageCheckpoint?: boolean;
 }): Promise<boolean> {
-  // Do not advance the checkpoint on fallback titles. Checkpoint 1 is the
-  // first-message refresh gate; locking it without a real title prevents the
-  // transcript path from producing a nicer title on the opening user prompt.
   if (isFallbackTaskTitle(input.generatedTitle)) {
     return false;
   }
@@ -1036,15 +954,9 @@ export async function persistEarlyGeneratedTaskTitle(input: {
   return Boolean(updatedTask);
 }
 
-/**
- * PR linkage persisted as a task_pull_requests row inside the create
- * transaction. Required for 'pr_review' and 'pr_conflict_resolve' launches;
- * callers have all of this from the triggering webhook.
- */
 export type TaskPrLinkage = {
   provider: SourceControlProvider;
   host?: string | null;
-  /** Optional FK to the provider-scoped `repositories` row when known. */
   repositoryId?: string | null;
   repository: string;
   prNumber: number;
@@ -1063,16 +975,9 @@ type FreshTask = Exclude<
   { type: typeof TaskPayloadKind.SnapshotResume }
 >;
 
-/**
- * A fresh launch normally creates a tasks row (initiator stamp,
- * classification, commit-author block, channel bindings) plus its first run.
- * `existingTaskId` attaches another fresh run to an existing durable task.
- */
 export type FreshTaskLaunch = {
   task: FreshTask;
-  /** Reuse the durable task identity for a later PR review run. */
   existingTaskId?: string;
-  /** Explicit user-facing title. Locked against all LLM title generation. */
   title?: string;
   initiator: TaskInitiator;
   workflow: TaskWorkflow;
@@ -1081,19 +986,12 @@ export type FreshTaskLaunch = {
   visibility?: TaskVisibility;
   privacy?: 'shared' | 'private';
   channels?: TaskChannelBindings;
-  /** Required when workflow is 'pr_review' or 'pr_conflict_resolve'. */
   prLinkage?: TaskPrLinkage;
   actingUserId?: never;
 };
 
-/**
- * A resume attaches a new run (kind 'resume') to the source run's existing
- * task. It never creates a task, never re-attributes, and must not carry
- * initiator/classification fields.
- */
 export type ResumeTaskLaunch = {
   task: SnapshotResumeTask;
-  /** The resuming human; null/omitted for automation-driven resumes. */
   actingUserId?: string | null;
   initiator?: never;
   workflow?: never;
@@ -1139,11 +1037,6 @@ export function resolvePrReviewQueuePolicy({
     : {};
 }
 
-/**
- * Computes the Redis queue scope for a fresh launch. PR review launches share
- * a `${repository}:${prNumber}` scope so a newer review of the same PR
- * supersedes a queued one; everything else gets a unique scope.
- */
 export function resolveQueueScope(params: {
   workflow: TaskWorkflow;
   payloadKind: TaskPayloadKind;
@@ -1165,9 +1058,6 @@ function getRunLockScope(taskRun: TaskRun): string | null {
     return taskRun.queueScope;
   }
 
-  // Compatibility for rows created before queue_scope was introduced. PR
-  // scopes were deterministic; unique scopes were not and cannot be safely
-  // reconstructed after the fact.
   if (PR_SCOPED_PAYLOAD_KINDS.has(taskRun.payloadKind)) {
     const payload = taskRun.payload as { repo?: string; prNumber?: number };
 
@@ -1238,11 +1128,6 @@ type EnvironmentContext = {
   initialPaths: Record<string, string> | undefined;
 };
 
-/**
- * Resolves the environment referenced by the payload, defaulting the payload
- * port to the environment's primary port and collecting per-port initial
- * paths. Mutates `task.payload.port` like the launch flow always has.
- */
 async function resolveEnvironmentContext(
   task: TaskSpec,
 ): Promise<EnvironmentContext> {
@@ -1339,11 +1224,6 @@ async function pushRunOntoQueue(params: {
     };
     let evictedEntries = await queue.enqueue(entry);
 
-    // First-wins enqueues hand the incoming run back when the scope already
-    // points at a queued run. That pointer can be stale: orphan recovery may
-    // have started the run from the database while its Redis entry stayed
-    // behind. Defer only to a run that is still waiting; otherwise drop the
-    // stale entry and queue the incoming run normally.
     if (evictedEntries.some((evicted) => evicted.id === taskRun.id)) {
       const existingId = await queue.getScopeEntryId(scope);
       const existingRun =
@@ -1370,8 +1250,6 @@ async function pushRunOntoQueue(params: {
         return;
       }
 
-      // Replace atomically, and only while the scope still names the stale
-      // id: a run queued in the meantime keeps first-wins precedence.
       evictedEntries = await queue.enqueue({
         ...entry,
         ...(existingId !== null ? { replaceStaleId: existingId } : {}),
@@ -1454,11 +1332,6 @@ async function pushRunOntoQueue(params: {
   }
 }
 
-/**
- * Places an already-persisted pending run onto the controller queue. This is
- * used when an external readiness gate (such as first-time hosted compute
- * provisioning) releases a run that was created with `enqueue: false`.
- */
 export async function queuePersistedTaskRun(taskRun: TaskRun): Promise<void> {
   await assertDeploymentIsActive();
 
@@ -1507,7 +1380,6 @@ async function inheritSourceCommunicationMetadata(
 
   const payload = task.payload as Record<string, unknown>;
 
-  // A launch that carries its own live context stays a live chat turn.
   if (payload.communicationProvider != null) return;
 
   populateCommunicationMetadata(payload, {
@@ -1516,13 +1388,10 @@ async function inheritSourceCommunicationMetadata(
     threadId: sourceRun.task?.slackThreadTs,
   });
 
-  // Slack parents keep their coordinates in task columns rather than
-  // provider-neutral payload fields, so the provider needs stamping here.
   if (payload.communicationProvider == null && sourceRun.task?.slackChannelId) {
     payload.communicationProvider = 'slack';
   }
 
-  // Only flag payloads that actually gained coordinates from the parent.
   if (payload.communicationProvider != null) {
     payload.communicationContextInherited = true;
   }
@@ -1567,8 +1436,6 @@ async function enqueueFreshLaunch(
     );
   }
 
-  // Child launches inherit the provider-neutral origin coordinates so the
-  // agent can see where the parent conversation started.
   await inheritSourceCommunicationMetadata(task);
 
   if (PR_LINKAGE_REQUIRED_WORKFLOWS.has(workflow) && !input.prLinkage) {
@@ -1577,9 +1444,6 @@ async function enqueueFreshLaunch(
     );
   }
 
-  // Auto-resolve environment for PR tasks when no environmentId is set.
-  // This allows PR review/follow-up jobs to benefit from project configuration
-  // (setup commands, env vars, services, task instructions).
   const PR_TASK_TYPES = new Set<TaskPayloadKind>([
     TaskPayloadKind.GithubPrReview,
     TaskPayloadKind.GithubPrReviewSync,
@@ -1676,8 +1540,6 @@ async function enqueueFreshLaunch(
 
   const initiatorColumns = resolveInitiatorColumns(initiator);
 
-  // tasks.initiator_automation references automations.key; make sure the
-  // seeded rows exist before stamping an automation initiator.
   if (initiator.kind === 'automation') {
     await ensureAutomationRowsOnce();
   }
@@ -1698,15 +1560,10 @@ async function enqueueFreshLaunch(
   const launchIdempotencyKey =
     taskWithHarnessOverrides.payload.launchIdempotencyKey;
 
-  // Fresh runs are persisted atomically with either a new task or the existing
-  // durable task they continue.
   const runPersistTransaction = () =>
     db.transaction(async (tx) => {
       let replayedCanceledLaunch = false;
       if (fastAgentSessionId) {
-        // Parallel launch_task calls from one Fast turn write the same
-        // session and conversation rows; serializing per parent conversation
-        // prevents lock-order deadlocks (40P01) between them.
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`fast-parent-launch:${fastAgentSessionId}`}, 0))`,
         );
@@ -2044,9 +1901,6 @@ async function enqueueFreshLaunch(
           initialPaths,
           payload: taskWithHarnessOverrides.payload,
           keepaliveMs,
-          // Launching-run lineage for platform-spawned tasks. Without this on
-          // the run row, notify-source-run-on-settle has no pointer back to
-          // the parent run.
           sourceRunId: taskWithHarnessOverrides.sourceRunId ?? null,
         })
         .returning();
@@ -2078,8 +1932,6 @@ async function enqueueFreshLaunch(
     if (!isPostgresDeadlockError(error)) {
       throw error;
     }
-    // The aborted transaction persisted nothing, so one retry is safe and
-    // absorbs any remaining lock-order conflict with an unrelated writer.
     console.warn(
       `[task-run-queue] Retrying task persistence after a deadlock: ${
         error instanceof Error ? error.message : String(error)
@@ -2117,8 +1969,6 @@ async function enqueueFreshLaunch(
   }
 
   if (shouldCaptureTaskCreatedEvent(taskRun.payloadKind)) {
-    // Anonymous analytics (no-op unless enabled): task creation with
-    // non-identifying routing facts only.
     void captureEvent('task_created', {
       ...(linkedUserId ? { userId: linkedUserId } : {}),
       properties: {
@@ -2165,9 +2015,6 @@ async function enqueueFreshLaunch(
     options,
   });
 
-  // Fire-and-forget: generate an LLM title from the initial prompt during
-  // startup so the user sees a meaningful title before the worker records
-  // the first envelope. Titles live on tasks only.
   if (
     !options.skipEarlyTitleGeneration &&
     !reusedTask &&
@@ -2186,10 +2033,6 @@ async function enqueueFreshLaunch(
           return;
         }
 
-        // Persist the title before any surface callback so Discord/Telegram
-        // concurrent re-reads see the canonical value. When a surface callback
-        // is present, leave checkpoint 0 open until rename succeeds — otherwise
-        // a failed rename permanently skips the first-message retry path.
         const hasSurfaceCallback = Boolean(options.onEarlyTitleGenerated);
         const persistedGeneratedTitle = await persistEarlyGeneratedTaskTitle({
           taskId: taskRun.taskId,
@@ -2209,8 +2052,6 @@ async function enqueueFreshLaunch(
             taskRun,
             title: generatedTitle,
           });
-          // Rename landed (or was a no-op surface). Lock checkpoint 1 so the
-          // first-message path does not spend another LLM title call.
           const lockedCheckpoint = await persistEarlyGeneratedTaskTitle({
             taskId: taskRun.taskId,
             generatedTitle,
@@ -2220,9 +2061,6 @@ async function enqueueFreshLaunch(
             return;
           }
 
-          // A concurrent first-message refresh (or user edit) already advanced
-          // past checkpoint 0. The callback above may have applied this older
-          // early title last — re-read canonical title and re-apply if needed.
           const [latestTask] = await db
             .select({
               title: tasks.title,
@@ -2264,11 +2102,6 @@ async function enqueueFreshLaunch(
   return taskRun;
 }
 
-/**
- * Payload kinds that can be re-enqueued on the same task after a terminal start
- * failure (for example Modal spend limit during sandbox create).
- * Snapshot resumes keep their dedicated retry path.
- */
 const RELAUNCHABLE_FAILED_START_PAYLOAD_KINDS: ReadonlySet<TaskPayloadKind> =
   new Set([
     TaskPayloadKind.StandardTask,
@@ -2279,21 +2112,11 @@ const RELAUNCHABLE_FAILED_START_PAYLOAD_KINDS: ReadonlySet<TaskPayloadKind> =
     TaskPayloadKind.McpRecommendations,
   ]);
 
-/**
- * Whether the run's transcript holds anything the agent produced.
- *
- * Provider kickoff/start rows (for example Slack "started") are written
- * before provisioning and must not block restart after a failed start;
- * anything else means the run did work a relaunch would redo.
- */
 type FailedStartRunCandidate = Pick<
   TaskRun,
   'id' | 'status' | 'payloadKind' | 'payload'
 >;
 
-/**
- * Resolve failed-start retry eligibility in one query for task summary lists.
- */
 export async function getRetryableFailedStartRunIds(
   sourceRuns: FailedStartRunCandidate[],
 ): Promise<Set<number>> {
@@ -2328,13 +2151,6 @@ export async function getRetryableFailedStartRunIds(
   );
 }
 
-/**
- * Whether `enqueueTaskRelaunch` would accept this run, so a caller can offer
- * the control only where it works. Deriving it here rather than
- * re-implementing the rules in the UI is what keeps the button and the
- * command from disagreeing — a client-side approximation previously either
- * offered a retry that always errored, or hid one that would have worked.
- */
 export async function canRetryFailedStart(
   sourceRun: FailedStartRunCandidate,
 ): Promise<boolean> {
@@ -2374,11 +2190,6 @@ export async function countFailedStartRetries(taskId: string): Promise<number> {
   return Math.max(0, freshRunCount - 1);
 }
 
-/**
- * Canonical failed-start retry admission. Automatic and parent-requested
- * retries share one bounded budget; explicit user retries remain available
- * after that budget is exhausted.
- */
 export async function retryFailedTaskStart(input: {
   sourceRun: TaskRun;
   actingUserId: string | null;
@@ -2445,13 +2256,6 @@ function reconstructFreshTaskFromFailedRun(sourceRun: TaskRun): FreshTask {
     ...(sourceRun.payload as Record<string, unknown>),
   };
 
-  // Launch-dedupe keys belong to the original run: Discord source events via
-  // task_runs_discord_source_event_unique and launch idempotency keys (every
-  // Fast-launched task) via task_runs_launch_idempotency_key_unique, both
-  // scoped to uncanceled rows. A failed-start relaunch creates another
-  // uncanceled run on the same task and must not re-claim either, or Postgres
-  // rejects the insert with 23505 and the UI surfaces a raw Failed query /
-  // stuck Booting state.
   delete payload.communicationSourceEventId;
   delete payload.launchIdempotencyKey;
 
@@ -2467,9 +2271,6 @@ async function stampWorkspaceSourceControlProviders(
   payload: FreshTask['payload'],
   workspace: ReturnType<typeof resolveTaskWorkspace>,
 ): Promise<void> {
-  // Workspace selection controls initial checkout and tooling. The provider
-  // map instead records every active deployment repository the run may check
-  // out later through its normally authorized source-control credentials.
   const initialScopeWorkspace =
     workspace.type === 'no_repositories'
       ? ({ type: 'all_repositories' } as const)
@@ -2501,8 +2302,6 @@ async function stampWorkspaceSourceControlProviders(
       ? new Set(initialScopeWorkspace.repositories).size
       : undefined;
 
-  // Preserve the existing fail-closed validation for the repositories that
-  // setup must prepare before widening the map to optional checkouts.
   if (requiresCompleteCoverage) {
     payload.repositoryProviders = initialRepositoryProviders;
   }
@@ -2548,11 +2347,6 @@ async function stampWorkspaceSourceControlProviders(
   }
 }
 
-/**
- * Re-enqueues a failed first-start run on the same task (new run row, same task
- * id). Used when environment creation fails before the session can start and the
- * user retries after fixing provider capacity or configuration.
- */
 export async function enqueueTaskRelaunch(
   input: {
     sourceRunId: number;
@@ -2650,14 +2444,10 @@ export async function enqueueTaskRelaunch(
   );
 
   const { taskRun, created } = await db.transaction(async (tx) => {
-    // Serialize concurrent retries on the same task so two retries cannot both
-    // observe an empty active-run set and insert separate pending runs.
     await tx.execute(
       sql`SELECT id FROM tasks WHERE id = ${existingTask.id} FOR UPDATE`,
     );
 
-    // Only a retry that is still in flight answers a repeated request. One
-    // that was canceled or failed must not stand in for the new attempt.
     const existingRetry = await tx.query.taskRuns.findFirst({
       where: and(
         eq(taskRuns.taskId, existingTask.id),
@@ -2759,13 +2549,6 @@ export async function enqueueTaskRelaunch(
   return taskRun;
 }
 
-/**
- * Resume runs execute in the source run's repositories, but resume entry
- * points rebuild the payload from scratch and may not copy the source-control
- * stamps forward. Without them, workspace preparation and token minting fall
- * back to the GitHub default and non-GitHub resumes fail with
- * "Repository not found".
- */
 function inheritSnapshotResumeSourceControlStamps(
   payload: SnapshotResumeTask['payload'],
   sourcePayload: unknown,
@@ -2870,8 +2653,6 @@ function inheritSnapshotResumeCommunicationContext(
     !Array.isArray(sourcePayload) &&
     (sourcePayload as Record<string, unknown>).liveTaskStream === true
   ) {
-    // The provider-native live message belongs to the task; every resumed run
-    // must keep updating it.
     payload.liveTaskStream = true;
   }
 }
@@ -2944,9 +2725,6 @@ async function enqueueSnapshotResume(
   const sourceRunHarnessModelOverrides =
     sourceRunPayloadModelState?.harnessModelOverrides;
 
-  // Per-role model overrides ride the same inheritance: every resume
-  // re-stamps them onto its own payload, so reading the immediate source run
-  // is enough to carry them through arbitrarily long resume chains.
   if (
     !task.payload.modelRoleOverrides &&
     sourceRunPayloadModelState?.modelRoleOverrides
@@ -2955,11 +2733,6 @@ async function enqueueSnapshotResume(
       sourceRunPayloadModelState.modelRoleOverrides;
   }
 
-  // An explicit coding reasoning level inherits centrally too. Entry points
-  // that build richer resume prompts already copy it via
-  // restoreSnapshotResumeVisiblePromptFields, but resumes that skip that
-  // helper would otherwise keep the model override while
-  // applyOverrideTaskReasoningEffort re-stamps the deployment default level.
   if (
     !task.payload.reasoningEffort &&
     isReasoningEffort(sourceRunPayloadModelState?.reasoningEffort)
@@ -2970,8 +2743,6 @@ async function enqueueSnapshotResume(
   let sourceTaskType = sourceRun.payloadKind;
   let parentRunId = sourceRun.sourceRunId;
 
-  // Snapshot resumes point to the immediately preceding resume, so follow the
-  // chain until reaching the original run whose role selected the model.
   while (
     sourceTaskType === TaskPayloadKind.SnapshotResume &&
     parentRunId !== null
@@ -2985,7 +2756,6 @@ async function enqueueSnapshotResume(
       break;
     }
 
-    // Older resume rows may lack established source-control stamps.
     inheritSnapshotResumeSourceControlStamps(task.payload, parentRun.payload);
 
     sourceTaskType = parentRun.payloadKind;
@@ -3093,12 +2863,8 @@ async function enqueueSnapshotResume(
         await options.afterCreateInTransaction(tx, insertedRun);
       }
 
-      // Resuming continues a pass-level safety stop; the request ceiling holds.
       await releaseAgentSafetyStopForResume(tx, sourceRun.taskId);
 
-      // The new resume run is non-terminal (pending/dequeued), so re-derive the
-      // task state: a task that had gone terminal on a prior attempt flips back
-      // to 'active' now that another attempt is queued.
       await syncTaskStateFromRuns(tx, sourceRun.taskId);
 
       return insertedRun;
@@ -3183,10 +2949,6 @@ export async function dequeueTaskRun(): Promise<number | null> {
   return entry ? entry.id : null;
 }
 
-/**
- * Drops a run's leftover queue entry once it is started outside the queue
- * (orphan recovery), so its scope pointer cannot make later runs defer to it.
- */
 export function removeTaskRunQueueEntry(taskRun: TaskRun): Promise<boolean> {
   return TaskRunQueue.getInstance().removeEntry(taskRun.id);
 }

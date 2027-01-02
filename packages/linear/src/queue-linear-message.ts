@@ -3,25 +3,12 @@ import { getRedis } from '@roomote/redis';
 import type { AgentSessionEventPayload, LinearSessionMessage } from './types';
 
 const LINEAR_MESSAGE_QUEUE_PREFIX = 'linear:messages:';
-const LINEAR_MESSAGE_QUEUE_TTL = 60 * 60; // 1 hour TTL for queued messages
+const LINEAR_MESSAGE_QUEUE_TTL = 60 * 60;
 
-/**
- * Escape newline and carriage return characters to prevent log injection attacks.
- * This sanitizes untrusted input before including it in log messages.
- */
 function escapeForLog(value: string): string {
   return value.replace(/[\r\n]/g, '\\n');
 }
 
-/**
- * Queue a Linear session message for processing by an active task run.
- *
- * This is used when a follow-up message arrives for a session that
- * already has an active task run running. The run will poll for new messages.
- *
- * Note: Uses runId as the key (matching getLinearMessages) to ensure
- * the worker can retrieve messages by run ID.
- */
 export async function queueLinearMessage(
   runId: number,
   sessionId: string,
@@ -40,10 +27,8 @@ export async function queueLinearMessage(
   const redis = getRedis();
   const key = `${LINEAR_MESSAGE_QUEUE_PREFIX}${runId}`;
 
-  // Push the message to the list
   await redis.rpush(key, JSON.stringify(message));
 
-  // Set TTL to prevent orphaned messages
   await redis.expire(key, LINEAR_MESSAGE_QUEUE_TTL);
 
   console.log(
@@ -77,10 +62,6 @@ export async function prependLinearMessages(
   );
 }
 
-/**
- * Clear all queued messages for a Linear task run.
- * Used when a run is completed or cancelled.
- */
 export async function clearLinearMessageQueue(runId: number): Promise<void> {
   const redis = getRedis();
   const key = `${LINEAR_MESSAGE_QUEUE_PREFIX}${runId}`;

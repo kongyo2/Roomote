@@ -108,14 +108,8 @@ type DiscordFastAgentSource =
 export async function processDiscordFastAgentMessage(
   input: {
     question: string;
-    /** Base64 image data URLs attached to the current message. */
     images?: string[];
-    /** Extracted text of non-image attachments on the current message. */
     attachmentTexts?: string[];
-    /**
-     * Surface context the model should read with this message, for example
-     * the instructions configured for an auto-respond channel.
-     */
     agentContext?: string;
     sender: DiscordUser;
     senderUserId: string;
@@ -127,22 +121,13 @@ export async function processDiscordFastAgentMessage(
     conversationId: string;
     originSessionId?: string;
     createAnchoredThread?: boolean;
-    /** Real Discord message used for replies and anchored threads. */
     anchorMessageId?: string;
     interaction?: DiscordInteractionReplyContext;
     activeTasks?: { taskId: string }[];
     directedAtRoomote?: boolean;
-    /**
-     * The judgment model found this unmentioned message addressed to Roomote:
-     * answer it, but a sign-off or an explicit ask may still end silently.
-     */
     addressedToRoomote?: boolean;
     peerConversationsEnabled?: boolean;
-    /** Attribution for tasks Fast delegates from this turn; automation-identity
-     * turns pass their automation initiator so delegated work keeps automation
-     * provenance instead of appearing installer-initiated. */
     delegatedTaskInitiator?: TaskInitiator;
-    /** Visibility comes from the entry surface, not the delegated task initiator. */
     visibleInTranscript?: boolean;
     onAccepted?: (abort: () => Promise<void>) => void;
     onRejected?: () => void;
@@ -271,8 +256,6 @@ export async function processDiscordFastAgentMessage(
             Boolean(entry.user) &&
             entry.user !== input.sender.id,
         ));
-    // Resolved ahead of the turn so replies can carry the session footer;
-    // the service's own getOrCreate finds this same row.
     const session = await getOrCreateFastAgentSession({
       userId: input.senderUserId,
       conversation,
@@ -328,8 +311,6 @@ export async function processDiscordFastAgentMessage(
     }
     const activeTurnLock = releaseFastAgentLock;
     wakeFastAgentParentEventsOnTurnRelease(activeTurnLock, session.id);
-    // Durable admission: the turn is persisted under this process's claim
-    // before it runs, so an interruption hands it to the queue.
     durableTurn ??= await persistFastAgentInlineHumanTurn({
       parent: { sessionId: session.id, conversation },
       event: humanFollowUpEvent,
@@ -444,8 +425,6 @@ export async function processDiscordFastAgentMessage(
       ...(durableTurnForResume
         ? { durableAdmission: { eventId: durableTurnForResume.id } }
         : {}),
-      // A redelivered event whose earlier inline attempt never settled
-      // resumes that attempt instead of repeating its recorded actions.
       ...(durableTurnForResume?.resumed
         ? { resumedAfterInterruption: true }
         : {}),
@@ -493,9 +472,6 @@ export async function processDiscordFastAgentMessage(
           parentSessionId,
           postKickoff,
         }) => {
-          // Sentinels route without an environment lookup: the blank-slate
-          // sentinel is the repo itself, and the all-repositories sentinel
-          // or no target means every active repository.
           const workspace =
             environmentId === NO_REPOSITORIES
               ? {
@@ -610,9 +586,6 @@ export async function processDiscordFastAgentMessage(
           const footerStateThreadId =
             conversation.replyTarget.threadId ?? 'root';
 
-          // The carrier check, edit, and record write must share the footer
-          // lock, or a concurrent reply can relocate the footer in between
-          // and this replacement would re-mark the old message as carrier.
           const replaced = await withThreadReplyFooterLock({
             lockKey: `discord:thread_reply_footer_lock:${footerChannelId}:${footerStateThreadId}`,
             fn: async (assertLock, lock) => {
@@ -640,9 +613,6 @@ export async function processDiscordFastAgentMessage(
                     : placeholder,
                 });
                 if (isFooterCarrier) {
-                  // The relocation that follows rewrites this message to its
-                  // stored footerless text; keep that text current so the
-                  // edit does not resurrect the pre-retry notice.
                   await rememberThreadReplyFooterAfterEdit({
                     provider: 'discord',
                     channelId: footerChannelId,
@@ -700,8 +670,6 @@ export async function processDiscordFastAgentMessage(
           });
 
           if (!replaced) {
-            // The oversized replacement posts as a new message; the sticky
-            // post takes the lock itself, so it runs outside ours.
             const posted = await postFastReplyWithFooter(text, replyImages);
             didSendVisibleResponse = true;
             return { messageId: posted.messageId };
@@ -732,7 +700,6 @@ export function startDiscordFastAgentResponse(
       }),
     onError: (error) => {
       if (error instanceof FastAgentDurableRetryScheduledError) {
-        // Not a failure: the queue re-runs this turn at the scheduled time.
         console.info(
           `[Discord] Fast turn parked for a durable retry: ${error.message}`,
         );

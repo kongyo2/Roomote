@@ -24,9 +24,6 @@ export async function resolveDiscordGatewayCredentials(): Promise<DiscordGateway
   let botToken = environmentToken;
 
   if (!botToken) {
-    // The server export is the credential boundary shared with API/web. Keep
-    // the import tolerant during rolling deploys where the gateway image can
-    // be newer than the database package loaded by another control-plane app.
     const dbServer = (await import('@roomote/db/server')) as unknown as {
       resolveDiscordRuntimeCredentials?: DiscordCredentialsResolver;
     };
@@ -53,10 +50,6 @@ export async function resolveDiscordGatewayCredentials(): Promise<DiscordGateway
   };
 }
 
-/**
- * Resolve the dedicated gateway↔API transport secret: live process.env first,
- * then the embedded env snapshot, then the deployment vault.
- */
 export async function resolveDiscordGatewayApiSecret(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string | null> {

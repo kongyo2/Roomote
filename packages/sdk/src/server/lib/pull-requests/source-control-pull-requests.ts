@@ -95,8 +95,6 @@ export const sourceControlPullRequestMutationInputSchema = z.object({
   action: z.literal('create_or_update_pull_request'),
   repositoryFullName: z.string().trim().min(1),
   sourceBranch: z.string().trim().min(1),
-  // Optional so agents can refresh an existing pull request without
-  // re-stating the base; creating a new pull request still requires it.
   targetBranch: z.string().trim().min(1).optional(),
   title: z.string().trim().min(1),
   body: z.string(),
@@ -118,10 +116,6 @@ export type SourceControlPullRequestMutationResult = {
   number: number;
   url: string;
   title: string;
-  /**
-   * The effective base branch: the input targetBranch when given, otherwise
-   * the existing pull request's base ref it defaulted to.
-   */
   targetBranch: string;
   draft: boolean;
   warnings: string[];
@@ -166,11 +160,6 @@ function resolveTargetBranchForUpdate(
   return targetBranch;
 }
 
-/**
- * Without a targetBranch filter, "the existing pull request for this source
- * branch" is ambiguous when the branch has open pull requests against
- * multiple bases; refusing beats silently updating an arbitrary one.
- */
 function assertUnambiguousExistingPullRequest(
   input: SourceControlPullRequestMutationInput,
   existingTargetRefs: Array<string | undefined>,
@@ -259,10 +248,6 @@ async function resolveExplicitPrAttribution({
             ),
     })),
   );
-  // Automation-started tasks with no human participants, acting user, or
-  // durable owner have nobody to attribute to. Rejecting every selector there
-  // leaves the agent no way forward (the error can't even list choices), so
-  // fall back to the default attribution instead of blocking PR delivery.
   if (candidates.length === 0) {
     return liveAttribution;
   }
@@ -349,9 +334,6 @@ export async function createOrUpdateSourceControlPullRequestForTaskRun({
   const prAction = await resolveEffectivePrAction(taskRun);
   const createDraft = prAction !== 'create';
 
-  // PR provenance mentions are injected into the agent prompt at task start.
-  // Normalize them again at write time so setting changes and late app-slug
-  // resolution are reflected in the final PR body.
   const [configuredGitHubAppSlug, roomoteMentionEnabled] = await Promise.all([
     resolveConfiguredGitHubAppSlugIfConfigured(),
     getDeploymentGitHubRoomoteMentionEnabled(),
@@ -508,8 +490,6 @@ export async function createOrUpdateSourceControlPullRequestForTaskRun({
         : input.body,
     };
 
-  // PR attribution is provenance. Assignment continues to follow the live
-  // actor independently, and commit authorship is prepared before this call.
   const liveGitHubAttribution =
     provider === 'github' ? liveAttribution : undefined;
   const liveGitHubAssigneePlan = liveGitHubAttribution
@@ -577,9 +557,6 @@ export async function createOrUpdateSourceControlPullRequestForTaskRun({
     repository,
   });
 
-  // Durably admit the open event before returning so a very fast completion
-  // cannot overtake it in the parent conversation. Parent delivery then runs
-  // asynchronously without coupling this mutation to the parent turn lock.
   await notifyFastAgentParentOnPullRequestOpened({
     run: taskRun,
     ...(input.body.trim()
@@ -608,8 +585,6 @@ async function resolveLiveGitHubAssigneePlan({
   assignees: string[];
   attribution: ResolvedTaskCommitAuthor;
 }): Promise<{ assignees: string[]; staleLaunchAssignee?: string }> {
-  // Delivery prompts may still contain the launch owner's assignee. Remove
-  // that stale value, then add only the current linked participant.
   const launchAssignee = (
     await resolveLaunchTaskCommitAuthor(db, taskRun.taskId)
   ).prAssigneeLogin;
@@ -627,15 +602,6 @@ async function resolveLiveGitHubAssigneePlan({
   };
 }
 
-/**
- * Draft state is deployment policy, not agent choice. The effective PR
- * delivery action comes from the task run payload when a launch stamped one
- * (per-task override), falling back to the deployment-wide Source Control
- * setting. Only `prAction === 'create'` opens ready-for-review pull
- * requests; `draft` and `push` both open drafts when a pull request is
- * created at all. Updates never change an existing pull request's draft
- * state.
- */
 async function resolveEffectivePrAction(taskRun: TaskRun): Promise<PrAction> {
   const payloadPrAction = getPayloadRecord(taskRun.payload).prAction;
 
@@ -646,15 +612,6 @@ async function resolveEffectivePrAction(taskRun: TaskRun): Promise<PrAction> {
   return getDeploymentPrAction();
 }
 
-/**
- * Record the task <-> pull request association at mutation time. The gh CLI
- * delivery path used to create this association by parsing `gh pr create`
- * tool output from the transcript; the server-side mutation path knows the
- * pull request authoritatively for every provider, so it persists the
- * association directly. The provider mutation is idempotent, so an
- * association failure must reject the operation and make the whole mutation
- * visibly retriable instead of reporting an unowned pull request as complete.
- */
 async function persistSourceControlPullRequestAssociation({
   taskRun,
   result,
@@ -756,13 +713,6 @@ async function createOrUpdateGitHubPullRequest({
   if (pullRequest) {
     action = 'updated';
     targetBranch = resolveTargetBranchForUpdate(input, pullRequest.base?.ref);
-    // An update never sends base: an explicit targetBranch already scoped
-    // the lookup to that base, and an omitted one means "keep the existing
-    // base". Retargeting an open pull request is not something this tool
-    // does; an explicit targetBranch with no matching pull request opens a
-    // new one against that base instead.
-    // GitHub draft transitions use separate GraphQL mutations. Keep this REST
-    // request metadata-only so neither draft nor ready PRs change state here.
     const { data } = await octokit.rest.pulls.update({
       owner,
       repo,
@@ -855,10 +805,6 @@ async function createOrUpdateGitHubPullRequest({
   };
 }
 
-/**
- * Labels and assignees are separate GitHub requests made after the pull
- * request is saved, so their failure must not discard the saved result.
- */
 async function applyGitHubPullRequestMetadata(
   warnings: string[],
   description: string,
@@ -879,10 +825,6 @@ async function applyGitHubPullRequestMetadata(
   }
 }
 
-/**
- * Only GitHub's own answer is safe to return. Errors without a response come
- * from the transport and can name internal hosts.
- */
 function describeGitHubRejection(error: unknown): string {
   const response = (
     error as {
@@ -1292,7 +1234,6 @@ async function createOrUpdateAdoPullRequest({
         stripAdoBranchRef(existing.targetRefName),
       )
     : requireTargetBranchForCreate(input);
-  // PATCH omits isDraft so an update never changes the existing draft state.
   const common = {
     title: input.title,
     description: input.body,

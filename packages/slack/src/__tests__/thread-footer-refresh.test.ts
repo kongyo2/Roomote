@@ -418,7 +418,6 @@ describe('Slack lifecycle footer refresh', () => {
       threadTs: 'T',
     });
     await ready;
-    // Resolution holds no lock, so the reply is never delayed by it.
     await postSlackThreadMessageWithFooterText({
       slack: provider,
       channel: 'C',
@@ -428,7 +427,7 @@ describe('Slack lifecycle footer refresh', () => {
       footerText: 'running',
     });
     expect(provider.postMessage).toHaveBeenCalledTimes(1);
-    provider.updateMessage.mockClear(); // The reply's own footer strip of 'old'.
+    provider.updateMessage.mockClear();
     release();
     expect(await refresh).toBe('active');
     expect(mocks.current).toBe('new');

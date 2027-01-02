@@ -51,8 +51,6 @@ async function resolveLaunchingSourceRun(
     if (!sourceRun) return null;
     if (sourceRun.taskId !== run.taskId) return sourceRun;
 
-    // Same-task fresh links are failed-start relaunches. Resume links have a
-    // different meaning and must never notify their own task as a parent.
     if (current.kind !== 'fresh') return null;
     current = sourceRun;
   }
@@ -101,22 +99,6 @@ function buildSettleNotificationPrompt(input: {
   return lines.join('\n');
 }
 
-/**
- * Deliver a spawned task's settle outcome into the session of the run that
- * launched it.
- *
- * Opt-in at launch time (`notifyOnSettle`) persists
- * `notifySourceRunOnSettle` on the spawned task's payload and stamps
- * `sourceRunId` with the launching run. When a run of the spawned task
- * settles, this injects a prompt into the launching run's sandbox — waking
- * it if it went idle — so a parent workflow (e.g. environment-setup waiting
- * on its verification task) consumes the outcome deterministically instead
- * of polling and potentially sleeping through it.
- *
- * Fire-and-forget: failures are logged and recorded as run events, never
- * thrown, and delivery happens at most once per spawned run (guarded via the
- * run's `result` JSON).
- */
 export async function notifySourceRunOnSettle(
   run: TaskRun,
   status: SettledStatus,
@@ -140,11 +122,6 @@ export async function notifySourceRunOnSettle(
       return;
     }
 
-    // Atomically claim delivery before sending: a conditional JSONB update
-    // that only succeeds while the marker is absent, so concurrent
-    // finalizations (e.g. idle racing a later completed) cannot both send.
-    // A claim whose send then fails is not retried — at-most-once — and the
-    // failure is recorded as a run event below.
     const claimed = await db
       .update(taskRuns)
       .set({
@@ -175,15 +152,12 @@ export async function notifySourceRunOnSettle(
 
     await withSandboxServerRpcClient({
       runId: sourceRun.id,
-      // Deployment-service-principal token: this is a platform notification
-      // with no human actor, so the receiving turn keeps its current actor.
       userId: null,
       sandboxServerUrl: sourceRun.sandboxServerUrl,
       call: (client) =>
         client.commands.sendPrompt.mutate({
           prompt,
           source: 'task-settled',
-          // Platform machinery: the agent must see it, the user should not.
           visibleInTranscript: false,
         }),
     });

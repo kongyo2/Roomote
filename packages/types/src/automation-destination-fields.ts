@@ -3,15 +3,6 @@ import type {
   BackgroundAutomationTargetKind,
 } from './background-agents';
 
-/**
- * Shared form/API destination field pairs for automations that expose a
- * one-of Slack-or-Discord destination picker on the Automations settings page.
- *
- * `automations.targets` remains the canonical store; these descriptors drive
- * flattened settings projection, form dirty/save maps, channel resolution, and
- * upsert target management so each new automation is a registry entry rather
- * than another hand-rolled field quartet.
- */
 export type AutomationDestinationAutomationId =
   | 'managerStats'
   | 'providerUsageLimit'
@@ -28,38 +19,15 @@ export type AutomationDestinationAutomationId =
 export type AutomationDestinationDescriptor = {
   automationId: AutomationDestinationAutomationId;
   automationKey: BackgroundAutomationKey;
-  /** Form + settings-update API field for the Slack destination display/input. */
   slackField: `${string}SlackChannel`;
-  /** Form + settings-update API field for the Discord destination. */
   discordField: `${string}DiscordChannel`;
-  /** Form + settings-update API field for the Email destination identity. */
   emailField: `${string}EmailIdentityId`;
-  /** Flattened BackgroundAgentSettings key for the resolved Slack channel id. */
   slackSettingsKey: `${string}SlackChannelId`;
-  /** Flattened BackgroundAgentSettings key for the Discord channel id. */
   discordSettingsKey: `${string}DiscordChannelId`;
-  /** Flattened BackgroundAgentSettings key for the selected Email identity. */
   emailSettingsKey: `${string}EmailIdentityId`;
-  /** Flattened BackgroundAgentSettings key for the Email recipient user. */
   emailUserSettingsKey: `${string}EmailUserId`;
-  /**
-   * Soft-read Slack id includes the shared manager-channel fallback. When
-   * keep-persisting an automation that already has a Discord destination,
-   * drop that fallback Slack id so it is not written back as an own target
-   * that would override Discord.
-   */
   slackSettingsIncludesManagerFallback: boolean;
-  /**
-   * Discord form field is optional on the API for deploy compatibility: an
-   * older client that never sends it must preserve the persisted Discord
-   * target unless it explicitly selected a Slack channel (a destination
-   * choice that must clear Discord).
-   */
   optionalDiscordInput: boolean;
-  /**
-   * Target kinds managed on save for this destination picker. Combined with
-   * only the selected provider's channel, this clears the other provider.
-   */
   managedTargetKinds: readonly BackgroundAutomationTargetKind[];
 };
 

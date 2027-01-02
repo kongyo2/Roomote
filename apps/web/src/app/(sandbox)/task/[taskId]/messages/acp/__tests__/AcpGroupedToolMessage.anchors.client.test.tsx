@@ -26,7 +26,6 @@ vi.mock('@/components/ai-elements', () => ({
       {object ? ` ${object}` : ''}
     </div>
   ),
-  // Simulate collapsed mode where ToolContent children are not mounted.
   ToolContent: () => <div data-testid="collapsed-tool-content" />,
   ToolInput: ({ input }: { input: unknown }) => (
     <pre>{JSON.stringify(input)}</pre>
@@ -142,9 +141,6 @@ function buildGroup(): GroupedToolCallRenderBlock {
 
 describe('AcpGroupedToolMessage anchors', () => {
   it('keeps per-item anchors mounted even when tool content is collapsed', () => {
-    // The compact grouped layout renders anchors as standalone hidden divs
-    // (no collapsed ToolContent container anymore); scroll targets must stay
-    // in the DOM while per-item detail stays unmounted.
     render(<AcpGroupedToolMessage group={buildGroup()} />);
 
     expect(document.getElementById('msg-101')).toBeTruthy();
@@ -154,7 +150,6 @@ describe('AcpGroupedToolMessage anchors', () => {
       'true',
     );
 
-    // Subheadings only mount with expanded tool detail.
     expect(screen.queryByText('file_b.txt')).toBeNull();
     expect(screen.queryByText('file_c.txt')).toBeNull();
   });

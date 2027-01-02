@@ -33,42 +33,26 @@ import { handleWebSocketUpgrade } from './handlers/websocket';
 import { handleAuthCallback } from './handlers/auth-callback';
 import { handleResumeStatusRequest } from './handlers/resume-status';
 
-/**
- * Pre-computed set of URL slugs for system-managed ports. The preview widget
- * should not be injected into these ports because they serve internal runtime
- * content or preserve legacy URL classifications.
- */
 const SYSTEM_PORT_SLUGS = new Set([...SYSTEM_PORT_NAMES].map(portNameToSlug));
 
-/**
- * Check if a set-cookie header is setting the preview_auth cookie.
- * Used to filter cookies from sandbox responses to prevent session fixation.
- *
- * NOTE: This filtering may be removed in the future when preview-proxy
- * is no longer solely responsible for auth cookie management.
- */
 function isPreviewAuthSetCookie(setCookieValue: string): boolean {
   const cookieName = setCookieValue.split('=')[0]?.trim().toLowerCase();
   return cookieName === config.PREVIEW_AUTH_COOKIE_NAME.toLowerCase();
 }
 
-// Create the proxy instance
 const proxy = createProxy();
 
-// Handle proxy errors (both HTTP and WebSocket)
 proxy.on('error', (err, req, res) => {
   const host = req.headers.host || 'unknown';
   logger.error({ err, host: escapeForLog(host) }, 'Proxy error');
 
   if (res && 'writeHead' in res) {
-    // HTTP response
     const httpRes = res as http.ServerResponse;
     if (!httpRes.headersSent) {
       httpRes.writeHead(502);
       httpRes.end('Bad Gateway');
     }
   } else if (res && typeof (res as Socket).destroy === 'function') {
-    // WebSocket socket - must be properly destroyed to avoid 1006 errors
     const socket = res as Socket;
     if (!socket.destroyed) {
       socket.destroy();
@@ -76,11 +60,7 @@ proxy.on('error', (err, req, res) => {
   }
 });
 
-// Filter preview_auth set-cookie headers from sandbox responses.
-// This prevents sandboxes from overwriting the auth cookie (session fixation).
-// NOTE: This handler may be removed when other parties handle cookie filtering.
 proxy.on('proxyRes', (proxyRes, req, res) => {
-  // Populate upstream status code on the access log context
   const ctx = (req as http.IncomingMessage & { __accessLog?: AccessLogContext })
     .__accessLog;
   if (ctx) {
@@ -107,9 +87,6 @@ proxy.on('proxyRes', (proxyRes, req, res) => {
     proxyRes.headers['x-roomote-request-id'] = roomoteRequestId;
   }
 
-  // Strip iframe-blocking headers only for actual iframe requests.
-  // Sec-Fetch-Dest is browser-enforced; non-browser clients that spoof it
-  // still need valid auth to access preview content.
   if (req.headers['sec-fetch-dest'] === 'iframe') {
     delete proxyRes.headers['x-frame-options'];
 
@@ -126,10 +103,6 @@ proxy.on('proxyRes', (proxyRes, req, res) => {
     }
   }
 
-  // selfHandleResponse is enabled, so we must write the response ourselves.
-  // Inject the overlay script into HTML responses; pass everything else through.
-  // Skip injection for system ports since the preview widget is only relevant
-  // for normal user previews, not internal runtime or legacy URL surfaces.
   const serverRes = res as http.ServerResponse;
   const host = req.headers.host || '';
   const parsed = parseHostForConfig(
@@ -149,7 +122,6 @@ proxy.on('proxyRes', (proxyRes, req, res) => {
   }
 });
 
-// Create the HTTP server
 export const server = http.createServer(async (req, res) => {
   const host = req.headers.host;
   const correlation = resolveRequestCorrelation(req);
@@ -236,7 +208,6 @@ export const server = http.createServer(async (req, res) => {
   });
 });
 
-// Handle WebSocket upgrades
 server.on('upgrade', (req, socket, head) => {
   const correlation = resolveRequestCorrelation(req);
 
@@ -287,8 +258,6 @@ logger.info(
 );
 
 async function start() {
-  // Resolve auto-generated auth keypairs before accepting traffic so
-  // preview-token verification observes the resolved keys.
   const { bootstrapGeneratedAuthKeypairs } = await import('@roomote/db/server');
   await bootstrapGeneratedAuthKeypairs();
   assertSecureBootBinding();
@@ -303,5 +272,4 @@ start().catch((error) => {
   process.exit(1);
 });
 
-// Export for testing
 export { proxy };

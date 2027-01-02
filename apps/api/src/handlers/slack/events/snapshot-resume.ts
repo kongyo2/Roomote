@@ -235,8 +235,6 @@ export async function processSnapshotResume(
         ttlSeconds: 30,
         poll: { intervalMs: 500, maxAttempts: 10 },
         onAcquired: async () => {
-          // Resumes never create tasks and never re-attribute; the Slack
-          // follow-up sender becomes the new run's acting user.
           const resumeLaunch = await enqueueTask(
             {
               task: {
@@ -283,7 +281,6 @@ export async function processSnapshotResume(
     });
     await queueSlackMessage(resumeRunId, queuedSlackMessage);
     await clearLatestUserMessage(resumeRunId);
-    // A typed reply supersedes any pending PR review offers in the thread.
     retireSlackPrReviewOffersBestEffort({
       slack,
       slackTeamId,

@@ -345,8 +345,6 @@ describe('Automations selection helpers', () => {
     const currentFormState: FormState = {
       ...baseFormState,
       channelAutoStartChannels: [
-        // Hydrated from the server: a channel the user is not editing. Its name
-        // may no longer resolve (archived/renamed), but its id still does.
         {
           provider: 'slack' as const,
           channelId: 'C0DEEP',
@@ -411,8 +409,6 @@ describe('Automations selection helpers', () => {
         launchCriteria: null,
       },
     ]);
-    // Always present (only legacy clients omit the field, which the API reads
-    // as "preserve persisted Discord rows").
     expect(saveInput.channelAutoStartDiscordChannels).toEqual([
       {
         channelId: '400000000000000001',

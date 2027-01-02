@@ -45,8 +45,6 @@ export function createClickhouseService(): ServiceDefinition {
     },
 
     async start(executor, _port) {
-      // Set the default user password to match .env.test (CLICKHOUSE_PASSWORD=password).
-      // The installer creates a random password, which we need to override.
       await executor.execute({
         name: 'Configure ClickHouse',
         run: `sudo bash -c 'echo "<clickhouse><http_port>${CONFIG.httpPort}</http_port><tcp_port>${CONFIG.defaultPort}</tcp_port><profiles><default></default></profiles><users><default><password>password</password></default></users></clickhouse>" > config.xml'`,
@@ -69,16 +67,8 @@ export function createClickhouseService(): ServiceDefinition {
         continue_on_error: true,
       });
 
-      // Start ClickHouse directly as root (bypassing the start script that
-      // uses sudo -u clickhouse).
-      // The standard `sudo clickhouse start` fails in Docker containers due to
-      // PAM issues.
-      // Note: We run in foreground with nohup and redirect output since the
-      // --daemon flag doesn't work well in this container environment.
-      // Using bash -c to ensure the redirect happens under sudo.
       await executor.execute({
         name: 'Start ClickHouse',
-        // run: `sudo ./clickhouse server`,
         run: `sudo bash -c 'nohup ./clickhouse server -C config.xml > server.log 2>&1 &'`,
         cwd: installDir,
         timeout: 60,
@@ -108,9 +98,6 @@ export function createClickhouseService(): ServiceDefinition {
     },
 
     getConnectionInfo(port) {
-      // Use HTTP port for CLICKHOUSE_URL since many clients (including test
-      // suites) expect the HTTP interface.
-      // The native TCP port is also provided as CLICKHOUSE_TCP_PORT.
       return {
         connectionString: `http://localhost:${httpPort}`,
         envVars: {

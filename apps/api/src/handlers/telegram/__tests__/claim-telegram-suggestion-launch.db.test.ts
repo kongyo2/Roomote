@@ -1,12 +1,3 @@
-// pnpm --filter @roomote/api test telegram/__tests__/claim-telegram-suggestion-launch.db.test.ts
-//
-// Real-DB coverage for the reaction/button launch CAS on work_items. The
-// launch claim moved from agent_suggestion_messages to work_items in the Stage
-// 4 merge: a suggestion_card tracked_messages row points at a work_items row,
-// and claiming a launch flips that row open -> launching exactly once (with a
-// 10-minute stale-claim recovery window). claimTelegramSuggestionLaunch runs
-// the same CAS the Slack reaction launcher uses.
-
 import {
   db,
   eq,
@@ -109,8 +100,6 @@ describe('claimTelegramSuggestionLaunch (work_items launch CAS)', () => {
 
     expect(row?.status).toBe('launching');
     expect(row?.launchClaimedAt).toBeInstanceOf(Date);
-    // The returned claim carries the row's launchClaimedAt — the caller's
-    // fencing token for finalize/release.
     expect(claimed?.launchClaimedAt.getTime()).toBe(
       row?.launchClaimedAt?.getTime(),
     );
@@ -198,9 +187,6 @@ describe('claimTelegramSuggestionLaunch (work_items launch CAS)', () => {
   });
 
   it('recovers a stale claim older than the 10-minute window', async () => {
-    // A launcher that crashed after claiming leaves the item in `launching`
-    // with a stale launchClaimedAt. The shared CAS reclaims it (this is the
-    // stale-recovery case that used to be dead code).
     const staleClaimedAt = new Date(Date.now() - 11 * 60 * 1000);
     const workItemId = await seedSuggestionWorkItem({
       status: 'launching',
@@ -217,7 +203,6 @@ describe('claimTelegramSuggestionLaunch (work_items launch CAS)', () => {
   });
 
   it('does not claim when the tracked card belongs to another chat', async () => {
-    // The card was posted to a different chat, so this chat cannot claim it.
     const workItemId = await seedSuggestionWorkItem({
       channelId: `other-chat-${Date.now()}`,
     });
@@ -229,7 +214,6 @@ describe('claimTelegramSuggestionLaunch (work_items launch CAS)', () => {
 
     expect(claimed).toBeNull();
 
-    // The work item is untouched (still open) since the scope check failed.
     const [row] = await db
       .select({ status: workItems.status })
       .from(workItems)

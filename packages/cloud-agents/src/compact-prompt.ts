@@ -1,7 +1,3 @@
-/**
- * Model-neutral context checkpoint for resumed Roomote tasks.
- * Preserves operational state and the exact next-step instruction reload set.
- */
 export const ROOMOTE_COMPACT_PROMPT = `You are performing a CONTEXT CHECKPOINT COMPACTION. Create a concise operational handoff for another model to resume the task, not a chronological reconstruction of the conversation.
 
 Keep information that changes what the next model should do. Deduplicate repeated facts and omit obsolete history, routine tool output, and code that can be reread from files. Prefer exact paths, symbols, commands, and artifact references over copied source; retain a small snippet or exact error only when necessary to continue safely. Do not impose a fixed length budget or discard unresolved obligations for brevity.

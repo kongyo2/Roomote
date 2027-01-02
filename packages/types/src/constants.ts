@@ -1,48 +1,24 @@
-/**
- * Product name constants.
- *
- * Use these instead of hard-coding the product name so a future rename
- * only requires changing these values.
- */
 export const PRODUCT_NAME = 'Roomote';
 export const PRODUCT_NAME_ROUTER = `${PRODUCT_NAME} Router`;
-/** Stable repository/package identity, even if the product brand changes. */
 export const ROOMOTE_REPOSITORY_NAME = 'Roomote';
-/**
- * GitHub repository this distribution is built, released, and supported from.
- * Upstream is RooCodeInc/Roomote. A fork also has its own identity in the
- * repository expressions in .github/workflows/ and in the default repository and
- * image namespace in deploy/.
- */
 export const DISTRIBUTION_GITHUB_REPOSITORY = 'kongyo2/Roomote';
 
 export const TASK_TIMEOUT_MS = 60 * 60 * 1_000;
 
-/** Default time (ms) to keep the container alive after a task finishes, allowing follow-up interactions. */
 export const DEFAULT_KEEPALIVE_MS = 30 * 60 * 1_000;
 
-/** Default keepalive used for local development to reduce accidental idle sleep while keeping a bounded window. */
 export const DEFAULT_KEEPALIVE_DEV_MS = 30 * 60 * 1_000;
 
-/** Default delegated-task keepalive for production-like environments. */
 export const DEFAULT_DELEGATED_KEEPALIVE_MS = 30 * 60 * 1_000;
 
-/** Default automation-task keepalive after completion, leaving a short follow-up window. */
 export const DEFAULT_AUTOMATION_KEEPALIVE_MS = 60 * 1_000;
 
-/** Default maintenance-task keepalive after completion, leaving a follow-up window long enough to absorb fixer or reviewer follow-ups before sleeping. */
 export const DEFAULT_MAINTENANCE_KEEPALIVE_MS = 5 * 60 * 1_000;
 
 export const ALL_REPOSITORIES = '__all_repositories__';
 export const NO_REPOSITORIES = '__no_repositories__';
-/** Custom-automation environment selector sentinel for a runless Fast turn. */
 export const FAST_EXECUTION = '__fast__';
 
-/**
- * Whether a Fast launch target is one of the routing sentinels rather than
- * an environment id. A sentinel must never reach the environments table:
- * Postgres rejects it as a malformed uuid and the launch fails.
- */
 export function isFastAgentLaunchTargetSentinel(
   environmentId: string | null | undefined,
 ): boolean {
@@ -53,14 +29,6 @@ export function isFastAgentLaunchTargetSentinel(
   );
 }
 
-/**
- * Maps a Fast launch target onto the task payload's workspace fields. The
- * blank-slate sentinel becomes the repo itself (nothing checked out, any
- * active repository fetched on demand); the all-repositories sentinel or a
- * missing target keeps `fallbackRepo`; only a real environment id is carried
- * through as `environmentId`. Every surface that launches from a Fast
- * Session goes through this so the sentinels are handled in one place.
- */
 export function resolveFastAgentLaunchWorkspace(
   environmentId: string | null | undefined,
   fallbackRepo: string = ALL_REPOSITORIES,
@@ -75,17 +43,10 @@ export function resolveFastAgentLaunchWorkspace(
 }
 export const HAS_PULL_REQUEST_FILTER_VALUE = '__has_pr__';
 
-/**
- * Proactive PR Conflict Resolution constants
- */
-
-/** Label that opts a PR into automatic conflict resolution. */
 export const AUTO_RESOLVE_CONFLICTS_LABEL = 'roomote:auto-resolve-conflicts';
 
-/** Only consider PRs updated within this many days for conflict scanning. */
 export const DEFAULT_CONFLICT_SCAN_LOOKBACK_DAYS = 7;
 
-/** Allowed age caps for automatic PR conflict resolution. */
 export const CONFLICT_RESOLUTION_MAX_PR_AGE_DAYS_OPTIONS = [
   1, 3, 7, 14,
 ] as const;
@@ -93,7 +54,6 @@ export const CONFLICT_RESOLUTION_MAX_PR_AGE_DAYS_OPTIONS = [
 export type ConflictResolverMaxPrAgeDays =
   (typeof CONFLICT_RESOLUTION_MAX_PR_AGE_DAYS_OPTIONS)[number];
 
-/** Skip automatic conflict resolution for PRs opened longer ago than this. */
 export const DEFAULT_CONFLICT_RESOLUTION_MAX_PR_AGE_DAYS: ConflictResolverMaxPrAgeDays = 7;
 
 export function isConflictResolverMaxPrAgeDays(
@@ -104,22 +64,17 @@ export function isConflictResolverMaxPrAgeDays(
   ).includes(value);
 }
 
-/** HTML comment marker embedded in PR comments for conflict resolution. */
 export const CONFLICT_RESOLUTION_COMMENT_MARKER =
   '<!-- roomote-conflict-resolution -->';
 
-/** Minutes between mergeability re-checks when GitHub reports unknown. */
 export const MERGEABILITY_RETRY_INTERVAL_MINUTES = 15;
 
-/** Maximum number of mergeability poll attempts before giving up. */
 export const MERGEABILITY_MAX_ATTEMPTS = 8;
 
-/** Derive the GitHub bot login from the app slug (e.g. `"roomote"` → `"roomote[bot]"`). */
 export function getGitHubAppBotLogin(slug: string): string {
   return `${slug}[bot]`;
 }
 
-/** Derive the user-facing mention handle from the configured app slug. */
 export function getGitHubAppMention(slug: string): string {
   return `@${slug}`;
 }
@@ -180,12 +135,9 @@ export function formatPrBodyAttribution(
   provenance: string,
   instruction: string,
 ): string {
-  // Leading with an entity keeps the marker inline. A comment immediately
-  // after the blockquote marker starts a raw HTML block in CommonMark/GFM.
   return `> ${PR_BODY_ATTRIBUTION_INLINE_PREFIX}${PR_BODY_ATTRIBUTION_START_MARKER}${provenance}${PR_BODY_ATTRIBUTION_END_MARKER} ${instruction}`;
 }
 
-/** Replace leading Roomote provenance blocks while keeping the authored body. */
 export function prependPrBodyAttribution(body: string, line: string): string {
   let content = body.trimStart();
   while (content) {
@@ -214,14 +166,6 @@ export function preservePrBodyAttribution(
   return `${body.slice(0, current.start)}${existingBody.slice(existing.start, existing.end)}${body.slice(current.end)}`;
 }
 
-/**
- * Rewrite follow-up app mentions in the Roomote PR-body attribution line to
- * the deployment's current follow-up handle: the configured GitHub App slug,
- * or the shorter `@roomote` alias when that setting is enabled.
- *
- * Only the marker-containing line is rewritten; other body text that happens
- * to mention `@roomote` is left unchanged.
- */
 export function normalizePrBodyAttributionAppMention(
   body: string,
   githubAppSlug: string,
@@ -255,10 +199,6 @@ export function normalizePrBodyAttributionAppMention(
   return `${body.slice(0, markers.lineStart)}${rewrittenLine}${body.slice(markers.lineEnd)}`;
 }
 
-/**
- * Rewrite only the server-owned provenance text between attribution markers.
- * Unmarked bodies are deliberately left alone.
- */
 export function rewritePrBodyAttribution(
   body: string,
   displayName: string | null,
@@ -276,12 +216,6 @@ export function rewritePrBodyAttribution(
   return `${body.slice(0, markers.start)}${provenance}${body.slice(markers.end)}`;
 }
 
-/**
- * Match exact bot/`app/` logins for the configured GitHub App slug.
- *
- * Runtime call sites that need the deployment's effective slug should prefer
- * `@roomote/github` wrappers such as `Schemas.isRoomoteGitHubLogin`.
- */
 export function matchesRoomoteGitHubLogin(
   login: string,
   githubAppSlug?: string | null,

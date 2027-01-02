@@ -1,8 +1,3 @@
-/**
- * Read a small JSON request body with a byte cap and a wall-clock budget, so a
- * slow or oversized client cannot hold a route open. Returns a status code on
- * failure instead of throwing; the caller decides how to answer.
- */
 export async function readBoundedJsonBody(
   request: Request,
   options: { maxBytes: number; timeoutMs: number },

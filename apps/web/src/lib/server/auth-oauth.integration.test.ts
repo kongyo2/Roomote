@@ -292,7 +292,6 @@ it.each([false, true])(
     const user = await existingUser('slack');
     const started = await start('slack');
     const response = await finish('slack', started, post);
-    // Core turns form_post into a same-origin GET before completing the flow.
     const completed =
       post && response.headers.get('location')?.includes('/callback/')
         ? await handleAuthRequest(
@@ -522,7 +521,6 @@ it.each([
     expect(signup.status).toBe(200);
     const userId = (await signup.json()).user.id as string;
     userIds.push(userId);
-    // Isolate provider-claim parsing from the independent local-email guard.
     await db
       .update(authUsers)
       .set({ emailVerified: true })

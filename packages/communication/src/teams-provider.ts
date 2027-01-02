@@ -22,14 +22,7 @@ import { TeamsGraphClient, type TeamsGraphMessage } from './teams-graph-client';
 export type TeamsCommunicationProviderOptions =
   TeamsBotFrameworkClientOptions & {
     serviceUrl?: string;
-    /**
-     * Returns a delegated Microsoft Graph access token for history reads,
-     * typically minted from the acting user's linked Entra refresh token.
-     * When absent, thread/channel history reads report an unsupported
-     * operation.
-     */
     graphTokenProvider?: () => Promise<string>;
-    /** Graph base URL override for tests. */
     graphBaseUrl?: string;
   };
 
@@ -123,12 +116,6 @@ function toPromptImageDataUrl(input: {
     : null;
 }
 
-/**
- * Teams has no validated outbound card renderer here, so generic message
- * buttons degrade to trailing links: markdown links for markdown messages,
- * `label: url` lines otherwise. Callback buttons have no Teams handler and
- * are dropped.
- */
 function appendTeamsButtonLinks(
   input: CommunicationPostMessageInput,
 ): string | undefined {
@@ -467,12 +454,6 @@ export class TeamsCommunicationProvider implements CommunicationProviderAdapter 
     return images;
   }
 
-  /**
-   * Fetches the raw Graph messages for a Teams thread (channel thread when a
-   * teamId is provided, otherwise the whole group/personal chat), sorted
-   * oldest first. Exposes author identity and mention data that the mapped
-   * `CommunicationMessage` shape drops.
-   */
   async fetchThreadGraphMessages(input: {
     channelId: string;
     messageId: string;
@@ -484,9 +465,6 @@ export class TeamsCommunicationProvider implements CommunicationProviderAdapter 
     let graphMessages: TeamsGraphMessage[];
     let threadId = input.messageId;
 
-    // Channel threads require the Bot Framework team id to resolve the Graph
-    // team; group and personal chats share id formats with channels (both use
-    // `19:...@thread.v2`), so teamId presence is the reliable discriminator.
     if (input.teamId) {
       const teamGroupId = await this.resolveTeamGroupId({
         operation: 'fetchThreadMessages',
@@ -790,10 +768,10 @@ const TEAMS_REACTION_EMOJI_BY_NAME: Record<string, string> = {
 function stripBoundaryColons(value: string): string {
   let start = 0;
   let end = value.length;
-  while (start < end && value.charCodeAt(start) === 58 /* : */) {
+  while (start < end && value.charCodeAt(start) === 58) {
     start += 1;
   }
-  while (end > start && value.charCodeAt(end - 1) === 58 /* : */) {
+  while (end > start && value.charCodeAt(end - 1) === 58) {
     end -= 1;
   }
   return start === 0 && end === value.length ? value : value.slice(start, end);
@@ -825,10 +803,6 @@ export type TeamsCommunicationProviderExtraOptions = Pick<
   'graphTokenProvider' | 'serviceUrl' | 'graphBaseUrl'
 >;
 
-/**
- * Builds a `TeamsCommunicationProvider` from Teams bot env configuration, or
- * returns `null` when the required bot credentials are not configured.
- */
 export function createTeamsCommunicationProviderFromEnv(
   env: TeamsBotEnvConfig,
   extraOptions?: TeamsCommunicationProviderExtraOptions,

@@ -89,24 +89,6 @@ export function toMcpToolResult<T extends Record<string, unknown>>(payload: T) {
   };
 }
 
-/**
- * Resolve the effective user for downstream MCP credential lookup.
- *
- * Run tokens are authorized by their run binding (runId); integration
- * MCPs execute as the most recent human who launched or replied to the task.
- * That live actor is stored on `task_runs.actingUserId` rather than inferred
- * from `task_messages`, because transcript persistence is async and may lag
- * behind the turn that is about to make MCP calls. Automation runs without a
- * live actor fall back to the trusted human owner on their canonical Session.
- * The token's own userId is mint-time attribution and deliberately plays no
- * role here.
- *
- * Since this column selects whose credentials MCP calls run as, it is written
- * only by trusted server-side actors (web steer, follow-up delivery). Job
- * tokens cannot reassign it — `taskRuns.update` strips `actingUserId` from
- * run-token input — so a compromised sandbox cannot steer MCP calls to
- * another user's connections.
- */
 export async function resolveActingUserId(
   auth: McpAuthContext,
 ): Promise<string> {
@@ -142,9 +124,6 @@ export async function resolveActingUserId(
   const actingUserId = taskRun.actingUserId ?? ownerUserId;
 
   if (!hasRealTaskRunUser(actingUserId)) {
-    // Deployment-service-principal jobs have no human actor. Callers that
-    // support deployment-scoped connections should use
-    // resolveActingUserIdOrNull instead of failing here.
     throw new McpProxyError(
       403,
       'This MCP requires a human actor on the task; the job is running as the deployment service principal',
@@ -154,11 +133,6 @@ export async function resolveActingUserId(
   return actingUserId;
 }
 
-/**
- * Like resolveActingUserId, but returns null for deployment-service-principal
- * jobs so callers can fall back to a deployment-scoped MCP connection instead
- * of rejecting the request.
- */
 export async function resolveActingUserIdOrNull(
   auth: McpAuthContext,
 ): Promise<string | null> {
@@ -185,11 +159,6 @@ export async function resolveActingUserIdOrNull(
   return taskRun.actingUserId ?? null;
 }
 
-/**
- * Resolve the live actor or durable task owner for operations that explicitly
- * create follow-on task or Session work. Admin mutation routes must keep using
- * resolveActingUserIdOrNull so automation ownership does not grant authority.
- */
 export async function resolveTaskOrSessionUserIdOrNull(
   auth: McpAuthContext,
 ): Promise<string | null> {
@@ -221,7 +190,6 @@ export async function resolveTaskOrSessionUserIdOrNull(
   return ownerUserId ?? null;
 }
 
-/** The task a run token was minted for; null for any other caller. */
 export async function resolveRunTokenTaskId(
   auth: McpAuthContext,
 ): Promise<string | null> {
@@ -233,14 +201,6 @@ export async function resolveRunTokenTaskId(
   return taskRun?.taskId ?? null;
 }
 
-/**
- * Validates that the run token's run still exists and remains active. No
- * principal equality check: the run-scoped token IS the authorization (only
- * that run's sandbox holds it). The token's userId is mint-time attribution while
- * `task_runs.actingUserId` is current-steering attribution — web steer and
- * follow-up delivery mutate the acting user mid-run, so the two legitimately
- * diverge and must not be compared for authorization.
- */
 async function verifyTaskRunTokenTargetExists(
   auth: RunTokenContext,
 ): Promise<Response | null> {
@@ -332,8 +292,6 @@ export function buildProxyResponseHeaders(upstreamHeaders: Headers): Headers {
 
   const excludedHeaders = new Set([
     'connection',
-    // Node fetch transparently decodes compressed upstream bodies, so forwarding
-    // this header makes downstream clients try to decode the plain body again.
     'content-encoding',
     'content-length',
     'keep-alive',
@@ -368,39 +326,18 @@ function isJsonResponse(contentType: string | null): boolean {
 }
 
 interface ResolvedCredentials {
-  /** `null` for upstreams that take no Authorization header. */
   authHeader: string | null;
   extraHeaders?: Record<string, string>;
-  /** Bound the native operation, including streamed response consumption. */
   timeoutMs?: number;
   maxResponseBodyBytes?: number;
-  /**
-   * Per-request allowlist override. `null` explicitly removes a static
-   * allowlist, while `undefined` keeps the proxy's configured default.
-   */
   allowedToolNames?: readonly string[] | null;
   disabledToolNames?: readonly string[] | null;
-  /**
-   * The id this integration's per-tool approval policies are keyed on (the
-   * built-in integration id, or a custom server's name). Set it to have the
-   * proxy enforce those policies; see `tool-approval-enforcement.ts`.
-   */
   toolApprovalIntegrationId?: string;
-  /** The one policy layer governing a custom server; unset takes both. */
   toolApprovalPolicyScope?: 'deployment' | 'personal';
-  /**
-   * Per-request upstream URL. Required when the proxy was constructed without
-   * a static `upstream` (custom servers resolve theirs from the database).
-   */
   upstream?: string;
 }
 
 export interface McpAuthContext {
-  /**
-   * Token principal. `null` means the request is authenticated as the
-   * deployment service principal (a task run with no human owner); it is
-   * always a real user id for `auth` tokens.
-   */
   userId: string | null;
   tokenType: 'run' | 'auth';
   runId?: number;
@@ -408,7 +345,6 @@ export interface McpAuthContext {
 
 interface McpProxyConfig {
   name: string;
-  /** Static upstream URL; omit when resolveCredentials returns one. */
   upstream?: string;
   resolveCredentials: (
     auth: McpAuthContext,
@@ -419,27 +355,11 @@ interface McpProxyConfig {
   allowAuthTokens?: boolean;
   validateTaskRunToken?: (auth: RunTokenContext) => Promise<Response | null>;
   allowedToolNames?: readonly string[];
-  /**
-   * The upstream answers every request on its own, with no MCP session.
-   * Session ids are neither forwarded nor returned, so nothing upstream is
-   * ever tied to the credential of an earlier request. For a proxy that
-   * chooses credentials per request (for example, a GitHub installation
-   * based on the target repository), a session would bind the first
-   * credential and reject a later request routed through another one.
-   */
   statelessUpstream?: boolean;
   stripToolSchemaPatterns?: boolean;
   timeoutMs?: number;
-  /**
-   * Enable SSRF guarding for operator-controlled upstreams: URL and DNS
-   * answers are vetted (with connect pinned to the vetted addresses), and
-   * upstream redirects are refused rather than followed — following one
-   * would re-send the injected Authorization header to a server-chosen URL.
-   */
   guardUpstreamEgress?: { allowedPrivateCidrs?: string };
-  /** Reject request bodies larger than this many bytes (413). */
   maxRequestBodyBytes?: number;
-  /** Server-owned request normalization, after authorization and tool approval. */
   transformRequest?: (input: {
     auth: McpAuthContext;
     request: unknown;
@@ -489,12 +409,6 @@ export function getToolCallName(request: unknown): string | null {
   return typeof name === 'string' ? name : null;
 }
 
-/**
- * Resend's MCP uses Zod's email schema, which serializes to a JSON Schema
- * `pattern` containing regex lookarounds. Azure OpenAI rejects `pattern` in
- * tool schemas, while Resend still validates the actual tool call upstream.
- * Strip only the model-facing keyword at this proxy boundary.
- */
 function stripToolSchemaPatterns(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(stripToolSchemaPatterns);
@@ -523,12 +437,6 @@ const NULLABLE_ARRAY_SCHEMA_KEYS = new Set([
   'writeOnly',
 ]);
 
-/**
- * OpenCode's Gemini schema conversion splits `type: ["array", "null"]`
- * into `anyOf` branches but leaves `items` on the wrapper. Gemini then rejects
- * the array branch because it has no item schema. Rewrite only that simple,
- * semantics-preserving shape and leave more complex schemas untouched.
- */
 function normalizeNullableArraySchema(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return value;
@@ -638,12 +546,6 @@ function filterToolsListPayload(
   };
 }
 
-/**
- * Parse a single SSE event chunk and return the JSON-RPC response it carries
- * when that response matches the request `id` (and holds a `result`/`error`).
- * `notifications/progress` frames carry no `id` and are skipped. Returns `null`
- * when the event is not the matching response.
- */
 function parseSseEventJsonRpcResponse(
   eventChunk: string,
   expectedId: JsonRpcRequestId,
@@ -685,20 +587,6 @@ function parseSseEventJsonRpcResponse(
   return hasResponsePayload && idMatches ? parsed : null;
 }
 
-/**
- * Read an SSE-framed MCP reply incrementally and resolve with the JSON-RPC
- * response whose `id` matches the request as soon as that frame arrives —
- * without waiting for the stream to close.
- *
- * Streamable HTTP MCP servers may answer a POST request with
- * `content-type: text/event-stream`, delivering the JSON-RPC response as one
- * `data:` frame (optionally preceded by `notifications/progress` frames). The
- * spec allows the server to keep that SSE connection open after the response
- * to emit further messages, so waiting for closure could hang the caller. This
- * returns the matching response frame the moment it is seen and cancels the
- * reader. Returns `null` if the stream ends before a matching response frame
- * appears.
- */
 async function readMatchingSseJsonRpcResponse(
   body: ReadableStream<Uint8Array>,
   expectedId: JsonRpcRequestId,
@@ -736,8 +624,6 @@ async function readMatchingSseJsonRpcResponse(
       }
     }
   } finally {
-    // Fire-and-forget: awaiting cancel() on a teed branch can block until the
-    // other branch drains, which would defeat the early return.
     reader.cancel().catch(() => {
       // Ignore cancel failures on an already-settled reader.
     });
@@ -751,16 +637,6 @@ class RequestBodyTooLargeError extends Error {
   }
 }
 
-/**
- * Read a request body as text without ever buffering more than `maxBytes`.
- *
- * `Content-Length` is checked first so an oversized request is rejected
- * before a single chunk is read, but it is only a hint: chunked bodies omit
- * it and a hostile client can understate it. The streamed read is therefore
- * the real bound — it aborts as soon as the accumulated size crosses the
- * limit, so an unbounded body can never be materialized (nor re-serialized)
- * in memory.
- */
 async function readBoundedRequestText(
   request: Request,
   maxBytes: number,
@@ -827,8 +703,6 @@ export function createMcpProxy(config: McpProxyConfig) {
     return headers;
   };
 
-  // Guarded dispatchers pin connections to DNS answers vetted against the
-  // private-range blocklist; constructed once per proxy, shared by requests.
   const guardedLongLivedDispatcher = guardUpstreamEgress
     ? new Agent({
         bodyTimeout: 0,
@@ -929,9 +803,6 @@ export function createMcpProxy(config: McpProxyConfig) {
           parsedBody = await c.req.json();
           upstreamBody = JSON.stringify(parsedBody);
         } else {
-          // Capped upstreams (custom servers) must be bounded *before* the
-          // body is buffered or parsed, so forward the vetted text as-is
-          // rather than re-serializing it.
           upstreamBody = await readBoundedRequestText(
             c.req.raw,
             maxRequestBodyBytes,
@@ -1003,9 +874,6 @@ export function createMcpProxy(config: McpProxyConfig) {
       );
     }
 
-    // A rejected tool is hidden and refused exactly like a disabled one; only
-    // the refusal message differs. A tool that needs approval stays listed,
-    // and each call to it must claim the Session owner's approval below.
     let toolApprovals: ProxyToolApprovals = {
       blocks: new Map(),
       shadowDefaultTools: false,
@@ -1021,7 +889,6 @@ export function createMcpProxy(config: McpProxyConfig) {
           requestHeaders: c.req.raw.headers,
         });
       } catch (error) {
-        // Fail closed: an unreadable policy must not let a gated tool run.
         console.error(
           formatSingleLineLog(`${logPrefix} Failed to resolve tool approvals`, {
             requestId,
@@ -1170,7 +1037,6 @@ export function createMcpProxy(config: McpProxyConfig) {
             args: callArguments,
           });
         } catch (error) {
-          // Fail closed: an unreadable approval is not an approval.
           console.error(
             formatSingleLineLog(`${logPrefix} Failed to claim tool approval`, {
               requestId,
@@ -1180,7 +1046,6 @@ export function createMcpProxy(config: McpProxyConfig) {
           );
         }
         if (!approved) {
-          // Nothing to claim: the task's agent did not ask first. Ask for it.
           let decision: Awaited<ReturnType<typeof decideUnaskedTaskToolCall>>;
           try {
             decision = await decideUnaskedTaskToolCall({
@@ -1198,7 +1063,6 @@ export function createMcpProxy(config: McpProxyConfig) {
               signal: c.req.raw.signal,
             });
           } catch (error) {
-            // Fail closed: a decision that could not be made is not one.
             console.error(
               formatSingleLineLog(`${logPrefix} Failed to ask for approval`, {
                 requestId,
@@ -1270,9 +1134,6 @@ export function createMcpProxy(config: McpProxyConfig) {
         headers: proxyHeaders,
         body: upstreamBody,
         signal,
-        // Operator-controlled upstreams must not have their redirects
-        // followed: a 302 would re-send the injected Authorization header to
-        // a server-chosen URL, bypassing the egress guard.
         ...(guardUpstreamEgress ? { redirect: 'manual' as const } : {}),
       };
 
@@ -1336,7 +1197,6 @@ export function createMcpProxy(config: McpProxyConfig) {
           const finish = () => {
             settled = true;
             signal.removeEventListener('abort', abort);
-            // Cancellation must not wait for a stalled upstream to settle.
             void reader.cancel().catch(() => {});
           };
           const body = new ReadableStream<Uint8Array>(
@@ -1459,18 +1319,6 @@ export function createMcpProxy(config: McpProxyConfig) {
         });
       }
 
-      // Some Streamable HTTP MCP servers (e.g. X) answer a POST request with an
-      // SSE stream that carries the single JSON-RPC response as one `data:`
-      // frame. Not every MCP client consumes an SSE-framed reply to a POST —
-      // OpenCode, for one, hangs until its request timeout and cancels the call
-      // even though the upstream already returned the result in milliseconds.
-      // Normalize such single-response SSE replies to a plain JSON body (the
-      // same shape tools/list replies are re-serialized into above) so every
-      // client can read them. The reply is read incrementally and returned the
-      // moment the id-matched response frame arrives, so a server that keeps
-      // the SSE connection open after responding does not stall the proxy.
-      // Requests without an id are notifications with no response, and streams
-      // that end without a matching response fall through to the raw stream.
       const sseResponseBody =
         method === 'POST' &&
         upstreamResponse.ok &&
@@ -1489,8 +1337,6 @@ export function createMcpProxy(config: McpProxyConfig) {
             getJsonRpcRequestId(parsedBody),
           );
           if (response) {
-            // The raw upstream body is no longer needed; cancel it to release
-            // the upstream connection instead of leaving it open.
             upstreamResponse.body?.cancel().catch(() => {});
 
             const headers = buildResponseHeaders(upstreamResponse.headers);
@@ -1503,7 +1349,6 @@ export function createMcpProxy(config: McpProxyConfig) {
           }
         } catch (error) {
           if (credentials.maxResponseBodyBytes !== undefined) throw error;
-          // Fall through to streaming the raw upstream response.
         }
         if (credentials.maxResponseBodyBytes !== undefined)
           throw new Error(

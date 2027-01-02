@@ -110,7 +110,6 @@ describe('environment verification state', () => {
 
   it('rejects a stale verification task id so a newer attempt cannot be overwritten', async () => {
     const environment = await createUnverifiedEnvironment();
-    // A newer attempt is registered.
     await beginEnvironmentVerification(db, {
       environmentId: environment.id,
       verificationTaskId: 'task-new',
@@ -225,8 +224,6 @@ describe('environment verification state', () => {
       where: eq(environments.id, environment.id),
     });
 
-    // Verification is reset, but the calling task is registered atomically
-    // rather than left null.
     expect(updated?.isVerified).toBe(false);
     expect(updated?.verifiedAt).toBeNull();
     expect(updated?.verificationError).toBeNull();
@@ -267,8 +264,6 @@ describe('environment verification state', () => {
   it('acquires the retry advisory lock and runs the mutation against the real database', async () => {
     const environment = await createUnverifiedEnvironment();
 
-    // Exercises the real pg_advisory_xact_lock SQL so a wrong function name
-    // (e.g. n_xact_lock) would fail here instead of only in production.
     const result = await withEnvironmentVerificationRetryLock(
       environment.id,
       async (tx) => {

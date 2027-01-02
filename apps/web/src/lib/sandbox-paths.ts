@@ -9,19 +9,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/**
- * Removes sandbox clone-path prefixes from display strings so users only see
- * repo-relative roots (e.g. Roomote/apps/web/...).
- */
 export function sanitizeSandboxPathString(value: string): string {
   return value.includes(SANDBOX_REPO_PATH_PREFIX)
     ? value.split(SANDBOX_REPO_PATH_PREFIX).join('')
     : value;
 }
 
-/**
- * Deeply sanitizes nested values that may contain sandbox file paths.
- */
 export function sanitizeSandboxPathsForDisplay<T>(value: T): T {
   if (typeof value === 'string') {
     return sanitizeSandboxPathString(value) as T;

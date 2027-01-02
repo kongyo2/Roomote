@@ -61,7 +61,6 @@ import {
 } from '@/lib/server/artifact-signature';
 import { deleteArtifactsBatch } from '@/lib/server/s3-client';
 
-// Keep polled session payloads stable for the raw route's one-hour cache lifetime.
 const ARTIFACT_SIGNATURE_CACHE_WINDOW_SECONDS = 60 * 60;
 const TASK_STOP_WAIT_MS = 15_000;
 const TASK_STOP_POLL_MS = 100;
@@ -86,12 +85,6 @@ function canManageSession(
     : auth.isAdmin || session.ownerUserId === auth.userId;
 }
 
-/**
- * Take the conversation's turn lock, stopping the response that holds it once
- * `graceMs` has passed. A queued follow-up can win the lock when the stopped
- * turn releases it, so later owners are stopped too, within a bound. Returns
- * null if the conversation stays busy.
- */
 async function stopResponseAndAcquireTurnLock({
   conversation,
   graceMs,
@@ -436,8 +429,6 @@ export async function deleteSessionCommand(
               ),
             ),
           );
-        // Rows that changed version or arrived during object deletion remain
-        // visible to the final recheck and are deleted on the next loop.
         deletion = { ...deletion, artifacts: [] };
       }
 
@@ -573,10 +564,6 @@ export async function deleteSessionCommand(
         }
         await tx.delete(sessions).where(eq(sessions.id, session.id));
         if (session.fastConversationId) {
-          // An email whose response is parked for a retry, or was resumed by
-          // the event queue, is still pending in the email drain. The rows
-          // that mark it as started go away with the conversation, so settle
-          // it here or the drain would answer it again in a new session.
           await tx
             .update(agentmailInboundTurns)
             .set({ state: 'consumed', consumedAt: now, retryAt: null })
@@ -660,8 +647,6 @@ export async function markSessionReadCommand(
     });
   }
 
-  // No explicit cursor: resolve the latest external event server-side so
-  // clients can mark a session read without fetching its timeline.
   const latest = await getLatestExternalSessionEvent(auth, input.sessionId);
   if (!latest) return null;
   return advanceSessionReadCursor(db, {
@@ -684,10 +669,6 @@ export async function getSessionByIdCommand(
       currentEpochSeconds() / ARTIFACT_SIGNATURE_CACHE_WINDOW_SECONDS,
     ) * ARTIFACT_SIGNATURE_CACHE_WINDOW_SECONDS;
 
-  // Session access was already established by getSessionById's scope check,
-  // and getSessionTasks inner-joins live tasks only — the previous per-task
-  // access resolution had no additional predicate and cost ~5 queries per
-  // task on the workspace's polling path.
   const hydrateArtifact = <T extends { id: string; contentType: string }>(
     artifact: T,
   ) => {
@@ -735,8 +716,6 @@ export async function archiveSessionCommand(
         message: 'Session is unavailable. Please try archiving again.',
       });
     }
-    // Serialize with reply delivery, without holding a DB transaction over I/O.
-    // The grace period lets a reply that is about to finish still land.
     releaseTurnLock = await stopResponseAndAcquireTurnLock({
       conversation: record.conversation,
       graceMs: 2_000,
@@ -765,7 +744,6 @@ export async function archiveSessionCommand(
         });
       }
       if (archived.fastConversationId) {
-        // An archived session must not wake itself up later.
         await cancelSessionWakeupsForConversation(
           archived.fastConversationId,
         ).catch((error) => {

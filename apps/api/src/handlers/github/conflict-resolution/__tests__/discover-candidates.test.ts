@@ -41,7 +41,7 @@ describe('discoverCandidates', () => {
       },
       {
         number: 2,
-        draft: true, // draft — should still be included
+        draft: true,
         labels: [{ name: AUTO_RESOLVE_CONFLICTS_LABEL }],
         created_at: now.toISOString(),
         updated_at: now.toISOString(),
@@ -61,7 +61,7 @@ describe('discoverCandidates', () => {
       {
         number: 3,
         draft: false,
-        labels: [], // no label — should be skipped
+        labels: [],
         created_at: now.toISOString(),
         updated_at: now.toISOString(),
         title: 'PR 3',
@@ -92,7 +92,7 @@ describe('discoverCandidates', () => {
 
   it('skips PRs outside the lookback window', async () => {
     const oldDate = new Date();
-    oldDate.setDate(oldDate.getDate() - 10); // 10 days ago, beyond the 7-day window
+    oldDate.setDate(oldDate.getDate() - 10);
 
     mockPaginate.mockResolvedValue([
       {

@@ -5,10 +5,6 @@ import { RunStatus, TaskPayloadKind } from '@roomote/types';
 
 import { isDockerContainerStillNeeded } from '../sleep-check';
 
-/**
- * A resumed run works in the container of the run it resumed, so a finished
- * run's container can belong to standby retention or to another live run.
- */
 describe('Docker containers of finished runs that are still needed (real database)', () => {
   const createdRunIds: number[] = [];
 
@@ -47,7 +43,6 @@ describe('Docker containers of finished runs that are still needed (real databas
     expect(await isDockerContainerStillNeeded(failedResume, 'stopped')).toBe(
       true,
     );
-    // Standby retention owns stopped containers only.
     expect(await isDockerContainerStillNeeded(failedResume, 'running')).toBe(
       false,
     );

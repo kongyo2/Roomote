@@ -63,7 +63,6 @@ describe('PersonalIntegrations', () => {
     expect(table).toHaveTextContent('deepwiki');
     expect(table).toHaveTextContent('Acme analytics');
     expect(screen.queryByText('No personal integrations yet.')).toBeNull();
-    // One section, so one of each dialog set, mounted once.
     expect(screen.getByText('mcp dialogs')).toBeInTheDocument();
     expect(screen.getByText('key dialogs')).toBeInTheDocument();
   });

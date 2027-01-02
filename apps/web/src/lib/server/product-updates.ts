@@ -4,12 +4,10 @@ const REQUEST_TIMEOUT_MS = 5_000;
 
 type ProductUpdatesSource = 'setup' | 'onboarding';
 
-/** Whether this deployment can deliver product-update subscriptions. */
 export function areProductUpdatesAvailable(): boolean {
   return Boolean(Env.R_PING_BASE_URL) && Env.APP_ENV === 'production';
 }
 
-/** Sends opt-in subscriptions separately from anonymous telemetry. */
 export async function subscribeToProductUpdates(
   email: string | null,
   source: ProductUpdatesSource,

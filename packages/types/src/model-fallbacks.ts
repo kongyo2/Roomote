@@ -22,15 +22,9 @@ export type ModelFallbackEntry = {
 
 export type ModelFallbackConfig = {
   enabled: boolean;
-  /** Ordered fallbacks per role. A role without fallbacks is omitted. */
   roles: Partial<Record<TaskModelRole, ModelFallbackEntry[]>>;
 };
 
-/**
- * Persisted form of `ModelFallbackConfig`. The first fallback stays inline so
- * that the previous release, which ignores `next`, can read it after a
- * rollback.
- */
 export type StoredModelFallbackConfig = {
   enabled: boolean;
   roles: Partial<
@@ -69,7 +63,6 @@ function resolveFallbackModelId(raw: unknown): string | null {
     : null;
 }
 
-/** Normalizes an ordered fallback list and drops entries that cannot be used. */
 export function normalizeModelFallbackEntries(
   raw: unknown[],
 ): ModelFallbackEntry[] {
@@ -100,7 +93,6 @@ function listRawFallbackEntries(raw: unknown): unknown[] {
   return [raw, ...(Array.isArray(next) ? next : [])];
 }
 
-/** Reads the persisted form, a list per role, or a single entry per role. */
 export function normalizeModelFallbackConfig(
   raw: unknown,
 ): ModelFallbackConfig {
@@ -131,7 +123,6 @@ export function serializeModelFallbackConfig(
   return { enabled: config.enabled, roles };
 }
 
-/** Encodes a fallback list for a role's `fallbackChainEnvVar`. */
 export function serializeModelFallbackChain(
   entries: readonly ModelFallbackEntry[],
 ): string {
@@ -153,11 +144,6 @@ function parseModelFallbackChain(value: string | undefined): unknown[] {
   }
 }
 
-/**
- * Reads a role's ordered fallbacks from its runtime environment. The fallback
- * model and reasoning variables describe the whole list when the chain
- * variable is missing or unusable.
- */
 export function readModelFallbackChain(
   env: ModelFallbackEnv,
   role: TaskModelRole,
@@ -181,17 +167,12 @@ export function readModelFallbackChain(
   ];
 }
 
-/**
- * Picks the fallback to try after `activeModelId`: the entries that follow it,
- * then the ones before it. A model outside the list starts at the first entry.
- */
 export function resolveNextModelFallback(
   chain: readonly ModelFallbackEntry[],
   activeModelId: string,
   excluded: Iterable<string>,
 ): ModelFallbackEntry | null {
   const unavailable = new Set(excluded).add(activeModelId);
-  // `findIndex` returns -1 for a model outside the list, so this is the head.
   const start = chain.findIndex((entry) => entry.modelId === activeModelId) + 1;
   return (
     [...chain.slice(start), ...chain.slice(0, start)].find(
@@ -200,21 +181,15 @@ export function resolveNextModelFallback(
   );
 }
 
-/** Names the models a request used, or returns '' when it used only one. */
 export function formatTriedModelsText(modelIds: Iterable<string>): string {
   const distinct = [...new Set(modelIds)];
   return distinct.length > 1 ? `Models tried: ${distinct.join(', ')}.` : '';
 }
 
-/** Removes the sentence added by `formatTriedModelsText`. */
 export function stripTriedModelsText(text: string): string {
   return text.replace(/\s*Models tried: [^\n]*\.(?=\n|$)/u, '');
 }
 
-/**
- * Removes models of disabled providers from every role's environment variables
- * in place. The next usable fallback takes the place of a removed one.
- */
 export function scrubDisabledModelsFromRoleEnv(env: ModelFallbackEnv): void {
   for (const role of TASK_MODEL_ROLES) {
     const {
@@ -323,13 +298,9 @@ const REQUEST_BOUND_ERROR_NAMES = new Set([
   'messageabortederror',
 ]);
 
-// OpenCode 1.18.30 wraps model lookup failures as UnknownError and puts the
-// original typed error only in data.message. Match that wire shape narrowly;
-// stack text and mid-message mentions are not classification signals.
 const WRAPPED_MODEL_NOT_FOUND_MESSAGE =
   /^(?:ProviderModelNotFoundError: )?Model not found: \S/u;
 
-/** True for a failed model lookup that OpenCode reports as an UnknownError. */
 export function isWrappedModelNotFoundError(error: unknown): boolean {
   const record = asRecord(error);
   return (
@@ -340,10 +311,6 @@ export function isWrappedModelNotFoundError(error: unknown): boolean {
   );
 }
 
-/**
- * True when the request itself, its context, or a stop ended the prompt. The
- * model is not at fault then, and another one is no remedy.
- */
 export function isRequestBoundInferenceError(error: unknown): boolean {
   return (
     isAgentSafetyStop(error) ||

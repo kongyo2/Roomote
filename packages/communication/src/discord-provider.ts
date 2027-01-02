@@ -18,7 +18,6 @@ const DEFAULT_DISCORD_TIMEOUT_MS = 10_000;
 const DEFAULT_DISCORD_MAX_RETRIES = 2;
 const DISCORD_RETRY_BASE_DELAY_MS = 250;
 
-/** Discord accepts string nonces up to an unsigned 64-bit integer. */
 export function buildDiscordMessageNonce(
   idempotencyKey: string,
   partIndex = 0,
@@ -221,11 +220,6 @@ export class DiscordApiError extends Error {
   }
 }
 
-/**
- * Discord did not return an HTTP response, so callers cannot infer delivery
- * semantics from a status code. Keep this distinct from application errors so
- * durable inbound processors can retain the event until Discord is reachable.
- */
 export class DiscordApiTransportError extends Error {
   readonly method: string;
   readonly path: string;
@@ -257,9 +251,6 @@ function defaultNonceFactory(): string {
 }
 
 function normalizeRoute(method: string, path: string): string {
-  // Discord buckets most endpoints by route template plus the major resource
-  // (channel/guild/webhook id). Preserve that first id while normalizing the
-  // remaining snowflakes so requests learn the same bucket.
   const parts = path.split('/');
   let keptMajorId = false;
   const normalized = parts.map((part, index) => {
@@ -309,7 +300,6 @@ function chunkDiscordPlainMessage(text: string, limit: number): string[] {
   return chunks;
 }
 
-/** Keep each sent message's fenced sections independently renderable. */
 function chunkDiscordFencedMessage(text: string, limit: number): string[] {
   const chunks: string[] = [];
   let current = '';
@@ -375,9 +365,6 @@ function chunkDiscordFencedMessage(text: string, limit: number): string[] {
     const nextOpen: Fence | null = closing ? null : (opening ?? open);
     const suffixLength = nextOpen ? nextOpen.marker.length + 1 : 0;
 
-    // An unusually long delimiter/language cannot be wrapped safely. Keep
-    // the original plain splitting behavior rather than emitting oversized
-    // messages or manufacturing an invalid fence.
     if (
       (opening && line.length + suffixLength >= limit) ||
       (closing && line.length + open!.opening.length + 1 > limit)
@@ -402,8 +389,6 @@ function chunkDiscordFencedMessage(text: string, limit: number): string[] {
         line.length + firstBodyLength + suffixLength <= limit &&
         current.length + line.length + firstBodyLength + suffixLength > limit
       ) {
-        // Keep blank code lines with the first row, without an empty fenced
-        // message after preceding prose.
         flush();
       }
       if (current.length + line.length + suffixLength > limit) flush();
@@ -448,8 +433,6 @@ function chunkDiscordFencedMessage(text: string, limit: number): string[] {
         remaining[take] === '\r' &&
         remaining[take + 1] === '\n'
       ) {
-        // The whole CRLF pair cannot fit in the single reserved newline
-        // slot. Move content with it to the next chunk instead.
         take -= 1;
       }
       if (
@@ -465,14 +448,9 @@ function chunkDiscordFencedMessage(text: string, limit: number): string[] {
         remaining[take] === '\n' &&
         current.length + take + 1 + open.marker.length <= limit
       ) {
-        // A line break at the boundary saves the synthetic newline before
-        // the closing marker. Take it with this chunk, including any CR.
         take += 1;
       }
       if (take <= 0) {
-        // Backing off before CRLF can exhaust a partly filled chunk. Flush
-        // and retry under a fresh fence; only fall back if even that has no
-        // room to advance.
         if (
           open &&
           current !== `${open.opening}\n` &&
@@ -541,16 +519,12 @@ function buildDiscordComponents(
 }
 
 function discordExclusiveAfterCursor(inclusiveOldestId: string): string {
-  // Discord's `after` cursor is exclusive of the given id. Subtract one so an
-  // inclusive oldest bound can still return that boundary message.
   const value = BigInt(inclusiveOldestId);
   if (value <= 0n) return '0';
   return (value - 1n).toString();
 }
 
 function discordExclusiveBeforeCursor(inclusiveLatestId: string): string {
-  // Discord's `before` cursor is exclusive of the given id. Add one so an
-  // inclusive latest bound can still return that boundary message.
   return (BigInt(inclusiveLatestId) + 1n).toString();
 }
 
@@ -633,22 +607,10 @@ const DISCORD_CHANNEL_TYPE_PUBLIC_THREAD = 11;
 const DISCORD_CHANNEL_TYPE_ANNOUNCEMENT_THREAD = 10;
 const DISCORD_CHANNEL_TYPE_ANNOUNCEMENT = 5;
 const DISCORD_CHANNEL_TYPES_FORUM = new Set([15, 16]);
-/**
- * SUPPRESS_EMBEDS. Discord unfurls every link it finds into a preview card,
- * which turns a task link into a Roomote marketing embed under the message.
- * Slack posts with `unfurl_links: false`; this is the same intent.
- *
- * Only ever set while creating a message, and only when that message sends no
- * embeds of its own — the flag hides deliberate embeds too. Editing `flags`
- * rewrites the whole bitfield, which on an edit would hide the embeds Discord
- * retains from the original, and on an interaction response would rewrite the
- * flags of a deferral that may be EPHEMERAL.
- */
 const DISCORD_MESSAGE_FLAG_SUPPRESS_EMBEDS = 1 << 2;
 const DISCORD_ERROR_CODE_UNKNOWN_MESSAGE = 10008;
 const DISCORD_ERROR_CODE_MESSAGE_ALREADY_HAS_THREAD = 160004;
 
-/** True when a Discord API error means the referenced message no longer exists. */
 export function isDiscordUnknownMessageError(error: unknown): boolean {
   return (
     error instanceof DiscordApiError &&
@@ -673,12 +635,8 @@ function selectAutomaticForumTag(
   options?: { canUseModeratedTags?: boolean },
 ): DiscordForumTag | null {
   if (!tags?.length) return null;
-  // Anyone who can create a post can apply an unmoderated tag. Prefer one so
-  // automatic task threads do not depend on MANAGE_THREADS.
   const unmoderated = tags.find((tag) => !tag.moderated);
   if (unmoderated) return unmoderated;
-  // Moderated tags require MANAGE_THREADS; only fall back to them when the bot
-  // is known to have that permission.
   if (options?.canUseModeratedTags) return tags[0]!;
   return null;
 }
@@ -786,8 +744,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
         'POST',
         `/channels/${destinationId}/messages`,
         body,
-        // A stable Discord nonce with enforce_nonce makes retrying this send
-        // safe: Discord returns the existing recent message for that nonce.
         { retryNetworkErrors: true, retryServerErrors: true },
       );
       firstMessage ??= message;
@@ -813,7 +769,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     text: string;
     buttons?: CommunicationMessageButton[][];
     images?: Array<{ url: string; altText: string }>;
-    /** Footer-only edits must not clear interactive controls on the carrier. */
     preserveButtons?: boolean;
   }): Promise<void> {
     if (input.text.length > DISCORD_MAX_MESSAGE_LENGTH) {
@@ -874,8 +829,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
         type: input.type ?? DISCORD_CHANNEL_TYPE_PUBLIC_THREAD,
         auto_archive_duration: input.autoArchiveDuration ?? 1440,
       },
-      // A timed-out thread creation may already have succeeded and has no
-      // nonce-level idempotency, so never retry ambiguous network/5xx errors.
       { retryNetworkErrors: false, retryServerErrors: false },
     );
     return {
@@ -886,13 +839,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     };
   }
 
-  /**
-   * Starts a thread on an existing channel message — Discord's analog of a
-   * Slack threaded reply. The created thread's id equals the source message
-   * id, and because a message can only ever have one thread, a duplicate
-   * creation (including an ambiguous retry) recovers the existing thread
-   * instead of failing.
-   */
   async createThreadFromMessage(input: {
     channelId: string;
     messageId: string;
@@ -908,8 +854,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
           name: input.name.slice(0, 100),
           auto_archive_duration: input.autoArchiveDuration ?? 1440,
         },
-        // Retries are safe here: a creation that already succeeded surfaces
-        // as MESSAGE_ALREADY_HAS_THREAD and is recovered below.
         { retryNetworkErrors: true, retryServerErrors: true },
       );
     } catch (error) {
@@ -984,8 +928,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
             : { flags: DISCORD_MESSAGE_FLAG_SUPPRESS_EMBEDS }),
         },
       },
-      // The message nonce does not make the containing thread creation
-      // idempotent, so only an explicit 429 is retried by the request layer.
       { retryNetworkErrors: false, retryServerErrors: false },
     );
     return {
@@ -997,11 +939,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     };
   }
 
-  /**
-   * Creates the Discord-side task-thread container without requiring the
-   * caller to wait for a separate public-thread starter message. Forum posts
-   * are atomic in Discord, so their starter message is created here too.
-   */
   async reserveTaskThread(input: {
     channelId: string;
     name: string;
@@ -1045,8 +982,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
       return this.createForumPost({
         channelId: input.channelId,
         name: input.name,
-        // Forum creation accepts exactly one starter message. Keep the full
-        // request in the task payload while fitting the visible starter.
         text: truncateDiscordMessage(input.initialText),
         ...(automaticTag ? { appliedTagIds: [automaticTag.id] } : {}),
         ...(input.buttons ? { buttons: input.buttons } : {}),
@@ -1063,14 +998,11 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     return thread;
   }
 
-  /** Completes a reserved public task thread with its starter message. */
   async completeTaskThread(input: {
     thread: DiscordTaskThread;
     initialText: string;
     buttons?: CommunicationMessageButton[][];
   }): Promise<DiscordTaskThread> {
-    // Forum creation includes its starter atomically. It is also safe to call
-    // this again after a public-thread starter has already been persisted.
     if (input.thread.kind === 'forum_post' || input.thread.messageId) {
       return input.thread;
     }
@@ -1139,15 +1071,11 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
       };
     }
 
-    // Prefer the nested thread channel when the linked message is a thread
-    // starter on a parent channel.
     const historyChannelId = targetMessage.threadId ?? input.channelId;
     const query = new URLSearchParams({
       limit: '100',
       around: input.messageId,
     });
-    // Discord's `around` is only valid for the channel that owns the message id.
-    // When we hop into an attached thread, use blessed recent history instead.
     if (historyChannelId !== input.channelId) {
       query.delete('around');
     }
@@ -1165,7 +1093,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     if (historyChannelId === input.channelId) {
       byId.set(targetMessage.id, targetMessage);
     } else {
-      // Keep the starter in context when it lives on the parent channel.
       byId.set(targetMessage.id, {
         ...targetMessage,
         threadId: historyChannelId,
@@ -1197,11 +1124,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     };
   }
 
-  /**
-   * Fetches one message by id. A message-anchored thread's starter message
-   * shares the thread's id but lives in the parent channel, so it never
-   * appears in the thread's own message listing and must be read here.
-   */
   async fetchMessage(input: {
     channelId: string;
     messageId: string;
@@ -1221,8 +1143,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     latest?: string;
   }): Promise<CommunicationChannelMessagesResult> {
     const query = new URLSearchParams({ limit: '100' });
-    // Discord after/before exclude the cursor message. Expand cursors by one
-    // snowflake so oldest/latest stay inclusive, then filter client-side.
     if (input.oldest) {
       query.set('after', discordExclusiveAfterCursor(input.oldest));
     }
@@ -1286,11 +1206,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     return { provider: 'discord', ...input };
   }
 
-  /**
-   * Shows the bot as typing in the channel or thread for ~10 seconds (or
-   * until the bot's next message lands). Callers that deliver slowly should
-   * re-trigger on a heartbeat.
-   */
   async triggerTyping(input: {
     channelId: string;
     threadId?: string;
@@ -1303,7 +1218,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     );
   }
 
-  /** Acknowledge a Gateway-delivered interaction within Discord's 3s window. */
   async deferInteraction(input: {
     interactionId: string;
     interactionToken: string;
@@ -1325,7 +1239,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     );
   }
 
-  /** Complete a deferred interaction by editing its original response. */
   async editInteractionResponse(input: {
     applicationId: string;
     interactionToken: string;
@@ -1570,10 +1483,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     );
   }
 
-  /**
-   * Returns channels visible to @everyone that the selected guild member can
-   * also read. One guild snapshot avoids per-channel permission API calls.
-   */
   async listPublicReadableGuildChannels(input: {
     guildId: string;
     userId: string;
@@ -1634,10 +1543,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     return this.normalizeChannel(channel);
   }
 
-  /**
-   * Returns whether `userId` is a member of `guildId`.
-   * `null` means membership could not be verified (transient Discord failures).
-   */
   async isUserInGuild(input: {
     guildId: string;
     userId: string;
@@ -1659,11 +1564,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     }
   }
 
-  /**
-   * Returns whether a guild member can access a specific channel, optionally
-   * requiring message-send permission for write operations. `null` means the
-   * membership or permission state could not be verified.
-   */
   async canUserAccessChannel(input: {
     guildId: string;
     channelId: string;
@@ -1685,7 +1585,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     }
   }
 
-  /** Returns whether the guild's @everyone role can view the channel. */
   async isChannelPublic(input: {
     guildId: string;
     channelId: string;
@@ -1725,10 +1624,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     }
   }
 
-  /**
-   * Returns cached destination ids that are both public and visible to a user,
-   * using one member, roles, and guild-channels snapshot for the whole guild.
-   */
   async listPublicAccessibleChannelIds(input: {
     guildId: string;
     userId: string;
@@ -1807,8 +1702,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     guildId: string;
     channelId: string;
   }): Promise<DiscordChannelPermissionDiagnostics> {
-    // The guild-members endpoint takes a real user id — Discord rejects the
-    // literal `@me` there with 400 Invalid Form Body (unlike /users/@me).
     const bot = await this.getBotInfo();
     const { channel, value } = await this.resolveEffectiveChannelPermissions({
       ...input,
@@ -1847,7 +1740,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
         canUseModeratedTags: false,
       }),
     );
-    // Moderated-only required-tag forums need MANAGE_THREADS to apply a tag.
     if (
       requiresTag &&
       (normalizedChannel.availableTags?.length ?? 0) > 0 &&
@@ -1858,8 +1750,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
     const missingPermissions = requiredPermissions.filter(
       (name) => !permissions[name],
     );
-    // Mark unsupported only when Discord requires a tag and the channel exposes
-    // none at all. Moderated-only forums stay permission-gated via manage_threads.
     const requiredTagUnavailable =
       requiresTag && (normalizedChannel.availableTags?.length ?? 0) === 0;
     return {
@@ -2166,11 +2056,6 @@ export class DiscordCommunicationProvider implements CommunicationProviderAdapte
   }
 }
 
-/**
- * Map Slack-style reaction names used by the agent tooling onto Discord
- * unicode emoji. Discord's reaction API expects encoded unicode (or custom
- * emoji names), not Slack `:eyes:`-style aliases.
- */
 const DISCORD_REACTION_EMOJI_BY_NAME: Record<string, string> = {
   eyes: '👀',
   thumbsup: '👍',

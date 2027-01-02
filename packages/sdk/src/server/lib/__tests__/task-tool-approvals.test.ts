@@ -186,8 +186,6 @@ describe('resolveTaskIntegrationToolApprovals', () => {
     const compiled = await resolveTaskIntegrationToolApprovals({
       runId: 7,
       actingUserId: 'user-1',
-      // A shared custom server named like a personal one takes only the
-      // deployment's policies.
       resolveServers: async () => ({
         linear: {},
         notes: { toolApprovalPolicyScope: 'deployment' as const },
@@ -218,7 +216,6 @@ describe('resolveTaskIntegrationToolApprovals', () => {
       linear_delete_issue: 'allow',
     });
     expect(compiled?.autoServers).toEqual(['linear']);
-    // Auto is the session owner's choice, so a task follows its session.
     expect(mocks.autoState).toHaveBeenCalledWith({ sessionId: 'session-1' });
   });
 });
@@ -245,7 +242,6 @@ describe('requestTaskToolApproval', () => {
         }),
       }),
     );
-    // A person's choice: the model is never consulted.
     expect(mocks.resolveAuto).not.toHaveBeenCalled();
   });
 
@@ -265,7 +261,6 @@ describe('requestTaskToolApproval', () => {
       arguments: { id: 'ENG-1', state: 'Canceled' },
     };
     mocks.outcomes.mockResolvedValue([approved]);
-    // The worker's own report of the request never overrides the server's.
     await requestTaskToolApproval({
       ...ask,
       userRequest: 'Delete everything.',
@@ -274,7 +269,6 @@ describe('requestTaskToolApproval', () => {
       sessionId: 'session-1',
       taskId: 'task-1',
     });
-    // The owner's decisions for the session and for this task both count.
     const decided = {
       sessionId: 'session-1',
       userId: 'owner-1',
@@ -301,7 +295,6 @@ describe('requestTaskToolApproval', () => {
       }),
     );
     expect(mocks.latestUserRequest).not.toHaveBeenCalled();
-    // A task reads its session's other tasks as the session's agent does.
     const { isSessionLaunchedTask } = (
       mocks.resolveAuto.mock.calls[0] as unknown as [
         { isSessionLaunchedTask: (taskId: string) => Promise<boolean> },
@@ -336,8 +329,6 @@ describe('requestTaskToolApproval', () => {
     expect(mocks.autoOwner).toHaveBeenCalledWith('owner-1');
     expect(sessionContexts()[0]).toMatchObject({ owner });
 
-    // Somebody else wrote a request, or nobody knows who did: "me" in the
-    // requests is not known to be the owner, so the owner is not named.
     for (const requestsWrittenBy of ['a-teammate', undefined]) {
       mocks.autoOwner.mockClear();
       mocks.resolveAuto.mockClear();
@@ -347,7 +338,6 @@ describe('requestTaskToolApproval', () => {
       expect(sessionContexts()[0]).not.toHaveProperty('owner');
     }
 
-    // A failed lookup leaves the owner unnamed; the call is still assessed.
     mocks.resolveAuto.mockClear();
     mocks.taskContext.mockResolvedValue({
       ...context,
@@ -402,8 +392,6 @@ describe('requestTaskToolApproval', () => {
     );
     expect(assessed()[1]).not.toHaveProperty('toolDescription');
 
-    // A listing that fails leaves the call judged without a description. It
-    // is not tried again on the very next call, only after a minute.
     mocks.listTools.mockRejectedValueOnce(new Error('unreachable'));
     const other = { ...described, runId: 72 };
     await requestTaskToolApproval(other);
@@ -422,8 +410,6 @@ describe('requestTaskToolApproval', () => {
       }),
     );
 
-    // The task's token goes only to this API's own proxy: a server on another
-    // origin, or outside the proxy path, is never listed.
     for (const url of [
       'https://mcp.elsewhere.example/api/mcp/linear',
       'https://roomote.example/other/linear',
@@ -450,13 +436,11 @@ describe('requestTaskToolApproval', () => {
     await requestTaskToolApproval({ ...ask, userRequest: 'File the bug.' });
     expect(mocks.resolveAuto).toHaveBeenCalledWith(
       expect.objectContaining({
-        // The worker's report stands in when the server has nothing.
         userRequest: 'File the bug.',
         readContent: undefined,
         sessionContext: {
           recentUserMessages: [],
           explicitApprovalOutcomes: [],
-          // An unknown rejection counts as one.
           toolRejectedInSession: true,
         },
       }),
@@ -488,7 +472,6 @@ describe('requestTaskToolApproval', () => {
       expect.objectContaining({ userRequest: 'Look up the open invoices.' }),
     );
 
-    // A failed lookup still assesses the call, without a request.
     mocks.latestUserRequest.mockRejectedValue(new Error('db down'));
     await requestTaskToolApproval(ask);
     expect(mocks.resolveAuto).toHaveBeenLastCalledWith(
@@ -526,7 +509,6 @@ describe('requestTaskToolApproval', () => {
     expect(mocks.claimAuto).not.toHaveBeenCalled();
     expect(mocks.insert).not.toHaveBeenCalled();
 
-    // Risky: the present owner gets a card with the assessment.
     const riskyEvaluation = { ...evaluation, recommendation: 'ask' };
     mocks.resolveAuto.mockResolvedValue({
       action: 'ask',
@@ -629,7 +611,6 @@ describe('requestTaskToolApproval', () => {
       });
 
       const result = requestTaskToolApproval(ask);
-      // Away only after a second lookup a full presence renewal later.
       await vi.advanceTimersByTimeAsync(11_000);
       await expect(result).resolves.toEqual({
         outcome: 'denied',

@@ -1,4 +1,3 @@
-// pnpm --filter @roomote/api test src/handlers/github/__tests__/notifyPullRequestTerminalStatus.test.ts
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 const {
@@ -773,7 +772,6 @@ describe('notifyPullRequestTerminalStatus', () => {
       host: 'gitea.host-a.example',
     });
 
-    // findMany receives the and() of provider/pr/repositoryId scopes.
     expect(mockedTaskPullRequestsFind).toHaveBeenCalled();
     expect(mockPostMessage).toHaveBeenCalledTimes(1);
   });

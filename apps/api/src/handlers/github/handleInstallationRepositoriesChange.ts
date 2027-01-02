@@ -7,14 +7,6 @@ interface InstallationRepositoriesChangePayload {
   installation?: { id?: number } | null;
 }
 
-/**
- * Resync an installation's repository list when its accessible repositories
- * change on GitHub: `installation_repositories.added/removed` (selected-repos
- * installs) and `repository.created/deleted/renamed` (all-repos installs emit
- * these instead). A full resync is used rather than a narrow upsert because
- * these payloads omit fields the `repositories` row needs (default branch,
- * clone URL), and `syncRepositories` already handles upsert + deactivation.
- */
 export async function handleInstallationRepositoriesChange(
   payload: InstallationRepositoriesChangePayload,
 ): Promise<WebhookResponse> {

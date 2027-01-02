@@ -21,11 +21,6 @@ function getCanonicalSetupReceipt(
   return typeof kind === 'string' ? (receipt as SetupReceiptPayload) : null;
 }
 
-/**
- * Returns true only when a canonical receipt explicitly represents the same
- * request-user-input action. Presets are presentation hints, not an
- * association: responses without a linked receipt must remain visible.
- */
 export function isRequestUserInputResponseRepresentedByCanonicalReceipt(
   response: AcpRequestUserInputResponsePayload,
   messages: readonly SetupReceiptMessage[],

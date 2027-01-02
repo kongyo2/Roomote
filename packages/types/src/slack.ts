@@ -59,7 +59,6 @@ export type SlackBlock =
 
 export const DEFAULT_SLACK_ACK_EMOJI = 'eyes';
 export const DEFAULT_SLACK_COMPLETION_EMOJI = 'white_check_mark';
-/** Origin-message reaction when a Slack task is cancelled via the Cancel button. */
 export const DEFAULT_SLACK_CANCEL_EMOJI = 'x';
 
 export function buildSlackThreadPermalink(params: {
@@ -133,10 +132,6 @@ function parseSlackLink(raw: string): {
   }
 }
 
-/**
- * Parse the two Slack message-link shapes Roomote receives from routing:
- * workspace/app archive permalinks and app client thread links.
- */
 export function parseSlackMessagePermalink(raw: string): {
   teamId: string | null;
   teamDomain: string | null;
@@ -190,7 +185,6 @@ export function parseSlackMessagePermalink(raw: string): {
   return null;
 }
 
-/** Parse Slack archive and app-client channel links without requiring a message. */
 export function parseSlackChannelPermalink(raw: string): {
   teamId: string | null;
   teamDomain: string | null;
@@ -218,12 +212,6 @@ export function parseSlackChannelPermalink(raw: string): {
   return null;
 }
 
-/**
- * Slack-native inline references that can appear in raw message text.
- * Roomote persists inbound Slack text verbatim so the model sees exactly
- * what the sender typed; the web transcript uses these tokens to render
- * readable, linked equivalents without rewriting the stored text.
- */
 export type SlackMessageToken =
   | { type: 'text'; text: string }
   | { type: 'user'; userId: string; label: string | null }
@@ -232,18 +220,9 @@ export type SlackMessageToken =
   | { type: 'broadcast'; name: string }
   | { type: 'link'; url: string; label: string | null };
 
-/** Upper bound on Slack user IDs resolved in one `slack.resolveUsers` call. */
 export const SLACK_RESOLVE_USERS_MAX_IDS = 50;
-/**
- * Upper bound on Slack channel IDs resolved in one `slack.resolveUsers` call.
- * Channel names come from `conversations.info`, one call per cold ID, so this
- * stays small to keep a single transcript message well under Slack's quota.
- */
 export const SLACK_RESOLVE_CHANNELS_MAX_IDS = 10;
 
-// Each pattern is anchored and applied only to the bounded text between one
-// `<` and the next `>`, so parsing stays linear in the message length even
-// for sender-controlled text full of unterminated `<@U0|` fragments.
 const SLACK_USER_REFERENCE_PATTERN = /^@([UW][A-Z0-9]+)(?:\|([^|]*))?$/;
 const SLACK_CHANNEL_REFERENCE_PATTERN = /^#([CDG][A-Z0-9]+)(?:\|([^|]*))?$/;
 const SLACK_USERGROUP_REFERENCE_PATTERN =
@@ -294,8 +273,6 @@ function parseSlackReference(inner: string): SlackMessageToken | null {
   if (link?.[1]) {
     const url = link[1];
     const label = link[2]?.trim() ?? '';
-    // Slack repeats the url (or the address behind `mailto:`) as the label
-    // when the sender typed a bare link; that adds nothing, so drop it.
     const redundantLabels = new Set([url, url.replace(/^mailto:/, '')]);
     return {
       type: 'link',
@@ -307,16 +284,6 @@ function parseSlackReference(inner: string): SlackMessageToken | null {
   return null;
 }
 
-/**
- * Splits raw Slack message text into plain-text runs and Slack references
- * (`<@U123>`, `<@U123|name>`, `<#C123|general>`, `<!subteam^S123|@team>`,
- * `<!here>`, `<https://example.com|label>`). Text without references comes
- * back as a single text token.
- *
- * Single forward scan: a `<` opens a candidate, the candidate ends at the
- * next `>`, and another `<` before that restarts the candidate there, so no
- * character is examined more than a constant number of times.
- */
 export function parseSlackMessageTokens(text: string): SlackMessageToken[] {
   const tokens: SlackMessageToken[] = [];
   let textStart = 0;
@@ -364,7 +331,6 @@ export function parseSlackMessageTokens(text: string): SlackMessageToken[] {
   return tokens;
 }
 
-/** Unique Slack user IDs referenced by `<@U…>` tokens, in first-seen order. */
 export function extractSlackUserMentionIds(text: string): string[] {
   const userIds = new Set<string>();
   for (const token of parseSlackMessageTokens(text)) {
@@ -375,7 +341,6 @@ export function extractSlackUserMentionIds(text: string): string[] {
   return [...userIds];
 }
 
-/** Unique Slack channel IDs referenced by `<#C…>` tokens, in first-seen order. */
 export function extractSlackChannelMentionIds(text: string): string[] {
   const channelIds = new Set<string>();
   for (const token of parseSlackMessageTokens(text)) {
@@ -386,11 +351,6 @@ export function extractSlackChannelMentionIds(text: string): string[] {
   return [...channelIds];
 }
 
-/**
- * Link to a Slack channel. Prefers the workspace web URL when the domain is
- * known and falls back to Slack's app redirect when only the team ID is
- * available.
- */
 export function buildSlackChannelUrl(params: {
   slackChannelId: string;
   slackTeamId?: string | null;
@@ -414,11 +374,6 @@ export function buildSlackChannelUrl(params: {
   return null;
 }
 
-/**
- * Link to a Slack member profile. Prefers the workspace web URL when the
- * workspace domain is known and falls back to the `slack://` deep link that
- * the desktop app handles when only the team ID is available.
- */
 export function buildSlackUserProfileUrl(params: {
   slackUserId: string;
   slackTeamId?: string | null;

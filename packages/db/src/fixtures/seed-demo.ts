@@ -8,12 +8,6 @@ interface ScriptOptions {
   force?: boolean;
 }
 
-/**
- * Detects whether the current process is running inside a Roomote task
- * sandbox. `ROOMOTE_SANDBOX_SERVER_HOST` is injected into every sandbox's
- * setup-command and detached-command environment, while `ROOMOTE_TASK_ID` is
- * present in task harness shells.
- */
 function isInsideRoomoteSandbox(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(
     env.ROOMOTE_SANDBOX_SERVER_HOST?.trim() || env.ROOMOTE_TASK_ID?.trim(),

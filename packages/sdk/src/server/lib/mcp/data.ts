@@ -1,10 +1,3 @@
-/**
- * MCP data access layer.
- *
- * All database operations for MCP connections, OAuth tokens, and state
- * live here. Pure OAuth protocol logic (discovery, PKCE, token exchange)
- * lives in ./oauth.ts with no DB dependencies.
- */
 import {
   and,
   eq,
@@ -27,7 +20,6 @@ import {
   MCP_INTEGRATIONS,
 } from '@roomote/types';
 
-// Minimum base64 length for an AES-256-GCM encrypted value (salt+iv+tag = 64 bytes → 88 base64 chars)
 const MIN_ENCRYPTED_LENGTH = 88;
 
 function isEncrypted(value: string): boolean {
@@ -36,16 +28,13 @@ function isEncrypted(value: string): boolean {
   );
 }
 
-/**
- * Store OAuth state for PKCE flow with the provided state ID
- */
 export async function storeOAuthStateWithId(
   state: string,
   connectionId: string,
   codeVerifier: string,
   replayToken?: string,
 ): Promise<void> {
-  const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+  const expiresAt = Date.now() + 10 * 60 * 1000;
 
   await db.insert(oauthState).values({
     id: state,
@@ -56,11 +45,6 @@ export async function storeOAuthStateWithId(
   });
 }
 
-/**
- * Get and consume OAuth state atomically.
- * Uses DELETE ... RETURNING to prevent TOCTOU races where two concurrent
- * requests could both consume the same state record.
- */
 export async function consumeOAuthState(state: string): Promise<{
   connectionId: string;
   codeVerifier: string;
@@ -75,12 +59,10 @@ export async function consumeOAuthState(state: string): Promise<{
     return null;
   }
 
-  // Check if expired (record is already deleted, so just reject it)
   if (record.expiresAt < Date.now()) {
     return null;
   }
 
-  // Decrypt code verifier; gracefully handle existing plaintext values
   const rawVerifier = record.codeVerifier;
   if (!rawVerifier) {
     return null;
@@ -182,9 +164,6 @@ export async function updateMcpOauthReplay(
   return record ?? null;
 }
 
-/**
- * Store OAuth tokens on a connection
- */
 export async function storeTokens(
   connectionId: string,
   tokens: OAuthTokens,
@@ -207,9 +186,6 @@ export async function storeTokens(
     .where(eq(mcpConnections.id, connectionId));
 }
 
-/**
- * Get stored tokens for a connection
- */
 async function getStoredOAuthState(connectionId: string) {
   const connection = await db.query.mcpConnections.findFirst({
     where: eq(mcpConnections.id, connectionId),
@@ -233,10 +209,7 @@ async function getStoredOAuthState(connectionId: string) {
     if (remainingMs > 0) {
       result.expires_in = Math.floor(remainingMs / 1000);
     }
-    // When remainingMs <= 0, expires_in is omitted → caller treats as expired
   } else {
-    // No expiration set by OAuth server — token does not expire.
-    // Use -1 sentinel to distinguish from "expired" (omitted expires_in).
     result.expires_in = -1;
   }
 
@@ -247,9 +220,6 @@ async function getStoredOAuthState(connectionId: string) {
   return { tokens: result, connection };
 }
 
-/**
- * Check if a connection has valid OAuth tokens
- */
 export async function hasValidOAuthTokens(
   connectionId: string,
 ): Promise<boolean> {
@@ -261,19 +231,13 @@ export async function hasValidOAuthTokens(
     return false;
   }
 
-  // If no expiration or not expired, tokens are valid
   if (!connection.tokenExpiresAt || connection.tokenExpiresAt > new Date()) {
     return true;
   }
 
-  // Tokens expired - check if we have refresh token
   return !!connection.refreshToken;
 }
 
-/**
- * Store client information for dynamic registration
- * Also stores the redirect_uri used during registration for future validation
- */
 export async function storeClientInformation(
   connectionId: string,
   clientInfo: OAuthClientInformation,
@@ -311,9 +275,6 @@ export async function storeClientInformation(
     .where(eq(mcpConnections.id, connectionId));
 }
 
-/**
- * Update the auth status of a connection
- */
 export async function updateAuthStatus(
   connectionId: string,
   authStatus: 'pending' | 'authenticated' | 'error',
@@ -332,12 +293,6 @@ export async function updateAuthStatus(
     .where(eq(mcpConnections.id, connectionId));
 }
 
-/**
- * Get stored client information.
- * When `expectedRedirectUri` is set and the stored oauth_client registration
- * was recorded against a different callback, return undefined so callers can
- * re-register or re-store for the current public callback origin.
- */
 export async function getClientInformation(
   connectionId: string,
   options?: {
@@ -381,14 +336,6 @@ export async function getClientInformation(
   return undefined;
 }
 
-/**
- * Get a valid access token for an MCP connection, refreshing if needed.
- * Returns undefined if no tokens are available.
- *
- * This function bridges the data layer and the OAuth protocol layer:
- * it reads stored tokens, checks expiration, and delegates to the
- * protocol functions for refresh when needed.
- */
 export async function getValidAccessToken(
   connectionId: string,
   mcpUrl: string,
@@ -405,10 +352,6 @@ export async function getValidAccessToken(
 
   let accessToken = storedTokens.access_token;
 
-  // Stored tokens use:
-  //   expires_in > 0  → seconds remaining
-  //   expires_in = -1 → no expiration (token never expires, skip refresh)
-  //   expires_in omitted → already expired, must refresh
   const noExpiration = storedTokens.expires_in === -1;
   const tokenExpired = !noExpiration && !storedTokens.expires_in;
   const expiresAt =
@@ -438,8 +381,6 @@ export async function getValidAccessToken(
           let oauthOptions: import('./oauth').OAuthRequestOptions | undefined;
 
           if (customTarget) {
-            // Custom servers refresh against the pinned metadata through the
-            // SSRF-guarded fetch; never against a catalog match by URL.
             const metadata = await ensureCustomMcpServerMetadata(
               customTarget,
               signal,
@@ -482,7 +423,6 @@ export async function getValidAccessToken(
             storedTokens.refresh_token,
             oauthOptions,
           );
-          // Preserve existing refresh token if server didn't issue a new one (RFC 6749 §6)
           if (!newTokens.refresh_token) {
             newTokens.refresh_token = storedTokens.refresh_token;
           }
@@ -494,13 +434,7 @@ export async function getValidAccessToken(
 
         console.error(`[getValidAccessToken] Token refresh failed:`, message);
 
-        // A definitive rejection means the grant is dead. Surface the
-        // reconnect state instead of silently retrying with a stale token.
-        // Transient failures (5xx, network) still fall through below.
         if (isDefinitiveOAuthRejection(error)) {
-          // Compare the original stored ciphertexts, not freshly encrypted
-          // plaintext: a concurrent refresh or reconnect may have replaced
-          // either token while this request was in flight.
           const rejected = await db
             .update(mcpConnections)
             .set({ authStatus: 'error', updatedAt: new Date() })
@@ -515,8 +449,6 @@ export async function getValidAccessToken(
             .returning({ id: mcpConnections.id });
 
           if (rejected.length === 0) {
-            // A newer writer won. Reuse its valid token without another
-            // refresh request or overwriting its authentication state.
             const current = await getStoredOAuthState(connectionId);
             if (
               current &&
@@ -529,10 +461,8 @@ export async function getValidAccessToken(
 
           return undefined;
         }
-        // Fall through — try with existing (potentially expired) token
       }
     } else {
-      // Token is expired and there's no refresh token available.
       return undefined;
     }
   }

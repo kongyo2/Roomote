@@ -17,11 +17,6 @@ import {
   RETIRED_SNAPSHOT_REBUILD_WINDOW_MS,
 } from '../rebuild-retired-snapshots';
 
-/**
- * Runs the real candidate query. Which environments it returns depends on the
- * rows an edit and a rebuild actually leave behind (a retired row stays, a
- * claim adds a live one), and mocks cannot show that.
- */
 describe('retired snapshot rebuild candidates (real database)', () => {
   const provider = 'modal' as const;
   const now = new Date();
@@ -86,7 +81,6 @@ describe('retired snapshot rebuild candidates (real database)', () => {
     await addSnapshot(retired, 'ready');
     await retireSnapshots(retired, settled);
 
-    // Same retirement, but the environment was edited a moment ago.
     const stillBeingEdited = await createEnvironment(ago(30_000));
     await addSnapshot(stillBeingEdited, 'ready');
     await retireSnapshots(stillBeingEdited, ago(30_000));
@@ -141,7 +135,6 @@ describe('retired snapshot rebuild candidates (real database)', () => {
     expect(claim).not.toBeNull();
     expect(await candidateIds()).not.toContain(environmentId);
 
-    // A later edit retires the rebuilt (or still pending) row too.
     await retireSnapshots(environmentId, settled);
     expect(await candidateIds()).toContain(environmentId);
   });

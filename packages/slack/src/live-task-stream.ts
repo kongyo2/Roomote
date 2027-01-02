@@ -6,7 +6,6 @@ const SLACK_LIVE_TASK_STREAM_TTL_SECONDS = 7 * 24 * 60 * 60;
 const SLACK_LIVE_TASK_TITLE_MAX_LENGTH = 160;
 
 export interface SlackLiveTaskStreamData {
-  /** Workspace that owns the card; every update must use this team's bot token. */
   teamId: string;
   channel: string;
   messageTs: string;
@@ -17,10 +16,6 @@ export interface SlackLiveTaskStreamData {
   taskUrl?: string;
 }
 
-// Keyed by task id: runs are replaced on snapshot resume, but the card in the
-// Slack thread belongs to the task for its whole lifetime. The record is never
-// deleted on settle (a follow-up run re-opens the same card); it expires with
-// the TTL.
 function getSlackLiveTaskStreamKey(taskId: string): string {
   return `slack:live_task_stream:task:${taskId}`;
 }

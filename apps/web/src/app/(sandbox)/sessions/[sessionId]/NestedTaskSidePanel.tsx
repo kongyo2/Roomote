@@ -49,7 +49,6 @@ import { WakeTaskInput } from '../../task/[taskId]/WakeTaskInput';
 
 function NestedTaskInputTray({ children }: { children: ReactNode }) {
   return (
-    // The stack renders nothing while a task boots: no empty frame then.
     <div className="composer-frame empty:hidden mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[58rem] shrink-0">
       {children}
     </div>

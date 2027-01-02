@@ -58,8 +58,6 @@ vi.mock('@roomote/sdk/client', () => ({
   },
 }));
 
-// The on-demand manifest is written to the workspace root, which the real
-// resolver derives from the compute runtime. Point it at a temp dir per test.
 vi.mock('../workspace/shared', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../workspace/shared')>();
 
@@ -406,8 +404,6 @@ describe('initializeRepositories', () => {
       repoLocalSkills: [],
       usesSharedWorkspaceRoot: true,
     });
-    // A hand-cloned repository still needs an author to commit and the
-    // credential helper to push.
     expect(configureSpy).toHaveBeenCalledWith({
       gitAuthorName: 'Roomote',
       gitAuthorEmail: 'roomote@roomote.dev',

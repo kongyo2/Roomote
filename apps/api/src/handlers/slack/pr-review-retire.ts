@@ -60,10 +60,6 @@ async function claimAndRetireSlackPrReviewOffers({
   return claimed;
 }
 
-/**
- * Claims pending review offers before a Fast turn so the completed child task
- * remains available as the target of an affirmative typed reply.
- */
 export async function resolveFastAgentReplyTasks({
   activeTaskId,
   ...context
@@ -91,13 +87,6 @@ export async function resolveFastAgentReplyTasks({
   return [...new Set(taskIds)].map((taskId) => ({ taskId }));
 }
 
-/**
- * Retires any pending PR review offers bound to a Slack thread because a
- * typed reply superseded them: the person chose their own response, so the
- * buttons must die. Claims the offers atomically (later clicks report
- * "already handled") and rewrites each posted message without its buttons.
- * Fire-and-forget: retirement must never block or fail message delivery.
- */
 export function retireSlackPrReviewOffersBestEffort({
   ...context
 }: SlackPrReviewReplyContext): void {

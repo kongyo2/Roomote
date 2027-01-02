@@ -8,15 +8,6 @@ import { getCommunicationProviderFromTaskPayload } from '@roomote/types';
 
 import { renderTelegramLiveTaskStream } from '../telegram-live-task-stream';
 
-/**
- * Render a run's provider-native live task surface on the worker's behalf.
- * The legacy name remains for worker/API compatibility. Surface pointers live
- * in control-plane Redis and provider credentials never leave the control
- * plane: sandboxed workers only send the state they want shown.
- *
- * The card title tracks the task's generated title once one exists (the
- * launcher only had the raw prompt when it posted the card).
- */
 export async function renderSlackLiveTaskCardForRun(
   runId: number,
   input: {

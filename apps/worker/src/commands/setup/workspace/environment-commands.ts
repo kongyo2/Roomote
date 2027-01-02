@@ -12,9 +12,7 @@ interface SetupOrganizationEnvironmentOptions {
   userEnvVars?: Record<string, string>;
   preparedWorkspace?: PrepareWorkspaceResult;
   continueRepositoryCommandFailures?: boolean;
-  /** Mirrors per-command progress to `<workspace>/.roomote/setup-status.json`. */
   setupStatusWriter?: EnvironmentSetupStatusWriter;
-  /** Records one durable task-run phase event per repository command. */
   recordPhase?: PhaseRecorder;
 }
 
@@ -78,8 +76,6 @@ export async function executeOrganizationEnvironmentRepositoryCommands(
   const warnings: EnvironmentSetupWarning[] = [];
 
   if (!repoPaths) {
-    // Nothing to execute, but the status file must still reach a terminal
-    // state — a reader should never see `running` forever.
     setupStatusWriter?.finalize();
     return warnings;
   }
@@ -102,7 +98,6 @@ export async function executeOrganizationEnvironmentRepositoryCommands(
           if (recordPhase) {
             const endedAtMs = Date.now();
 
-            // Best-effort durable audit trail; must not affect setup outcome.
             void Promise.resolve(
               recordPhase({
                 label: `environmentRepositoryCommand: ${repository} ${result.command.name}`,

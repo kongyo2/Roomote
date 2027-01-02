@@ -114,14 +114,6 @@ import {
 
 const ARTIFACT_SIGNATURE_CACHE_WINDOW_SECONDS = 60 * 60;
 
-/**
- * Persist the session's model settings when the caller sent an explicit
- * choice, and return the effective settings for this turn. An omitted field
- * falls back to what the session already stores, so the choice sticks across
- * replies and reloads. `manualChoice` says that a person picked the model. It
- * is then saved even when it equals `stored`, because a fallback can move the
- * session between the read of `stored` and this write.
- */
 async function resolveSessionModelSettings(
   sessionId: string,
   input: {
@@ -155,8 +147,6 @@ async function resolveSessionModelSettings(
     });
   }
 
-  // An explicit null is a reset: it must yield undefined for this turn too,
-  // not fall back to the stored override the update just cleared.
   return {
     model:
       (input.model === undefined ? stored.model : input.model) ?? undefined,
@@ -185,34 +175,16 @@ type WebFastAgentTurnInput = {
   turnSource?: FastAgentTurnSource;
   platformEventKind?: FastAgentPlatformEventKind;
   platformEventVisibility?: FastAgentPlatformEventVisibility;
-  /** ISO time of the administrator's submission this platform turn answers. */
   userActionAt?: string;
-  /** Deterministic turn ID override. Canonical event IDs derive from it, so a
-   * fixed value lets a turn be claimed idempotently across retries. */
   currentMessageId?: string;
-  /** Fast conversation id for durable admission of a human turn. Platform
-   * turns (kickoffs, artifact builds) omit it and stay non-replayable. */
   durableSessionId?: string;
-  /** Skip the turn if this exact canonical event row already exists when the
-   * turn acquires its lock. This is the atomic claim for the setup kickoff:
-   * concurrent submits can both pass the pre-schedule check, but the first
-   * kickoff persists its prompt row under the turn lock, so the re-check
-   * under the same lock is race-free — and unlike a transcript-emptiness
-   * probe it is not fooled by an early human reply in the new session. */
   skipIfEventExists?: {
     conversationId: string;
     eventId: string;
   };
-  /** Skip an idempotent platform turn only after it has a durable terminal
-   * response. The synthetic prompt is deliberately not a completion marker:
-   * it is persisted before inference and must remain retryable after failure.
-   * An error closeout is a completion: the user resumes from it, so a
-   * later setup update does not rerun the same failing inference. */
   skipIfTurnCompleted?: { conversationId: string; turnId: string };
   setupSnapshot?: string;
   setupSession?: boolean;
-  /** Spoken on a voice call: Fast returns its result to the voice instead
-   * of writing a chat reply. */
   voiceMode?: boolean;
   setupContext?: FastAgentSetupTurnContext;
   adapterExtensions?: Partial<FastAgentTurnAdapter>;
@@ -244,13 +216,6 @@ async function hasCompletedWebFastAgentTurn(input: {
   return Boolean(completion);
 }
 
-/**
- * Tell the user about a setup turn the parent-event queue gave up on without
- * saying so: a row discarded before the queue posted this notice itself, or
- * one whose notice failed to post. Turns that were delivered, superseded, or
- * stopped need no notice, and neither does a conversation that has moved on
- * since. The caller holds the turn lock.
- */
 async function reportAbandonedSetupTurn(input: {
   conversationId: string;
   turnId: string;
@@ -263,7 +228,6 @@ async function reportAbandonedSetupTurn(input: {
         eq(fastAgentParentEvents.conversationId, input.conversationId),
         sql`${fastAgentParentEvents.event} ->> 'currentMessageId' = ${input.turnId}`,
         isNotNull(fastAgentParentEvents.discardedAt),
-        // Written by getAbandonReason in the parent-event queue.
         like(fastAgentParentEvents.lastError, 'Gave up after %'),
       ),
     )
@@ -293,10 +257,6 @@ async function reportAbandonedSetupTurn(input: {
   });
 }
 
-/**
- * Retire an admitted setup turn that must not run because the administrator
- * left guided setup, so the queue does not resume it either.
- */
 async function discardClosedSetupTurn(eventRowId: string): Promise<void> {
   const now = new Date();
   await db
@@ -315,14 +275,6 @@ async function discardClosedSetupTurn(eventRowId: string): Promise<void> {
     );
 }
 
-/**
- * Run one web-initiated Fast turn after the caller's response is ready. The
- * transcript view picks up canonical rows as the turn persists them. The Redis
- * turn lock serializes turns per conversation, so queued replies simply wait
- * their turn. The delivery's adapter routes agent replies to the conversation's
- * home surface (Slack/Discord threads for sessions that live there; the
- * canonical transcript alone for web).
- */
 async function runWebFastAgentTurn({
   userId,
   delivery,
@@ -369,9 +321,6 @@ async function runWebFastAgentTurn({
       return;
     }
 
-    // Deletion holds this same lock, so a turn that waited behind it sees the
-    // outcome here. Running anyway would create a new conversation under the
-    // same identity, without the deleted one's privacy.
     if (
       durableSessionId &&
       !(await db.query.fastAgentConversations.findFirst({
@@ -418,10 +367,6 @@ async function runWebFastAgentTurn({
     }
 
     const turnMessageId = currentMessageId ?? `web-${randomUUID()}`;
-    // Durable admission: a web turn is persisted under this process's claim
-    // before it runs, so an interruption hands it to the queue. Platform
-    // events ride the same row with their framing recorded. Setup context is
-    // serializable, so its trusted adapter can be rebuilt by queue recovery.
     const admission =
       !preAdmitted?.durable &&
       durableSessionId &&
@@ -460,8 +405,6 @@ async function runWebFastAgentTurn({
           })
         : null;
     if (admission?.status === 'settled') {
-      // Delivered, superseded, or given up on by the queue: status polling
-      // must not run the same turn again.
       console.log(
         `[Fast Web] Skipping settled turn for ${conversation.conversationId}: turn ${turnMessageId} must not run again.`,
       );
@@ -474,8 +417,6 @@ async function runWebFastAgentTurn({
       return;
     }
     const durableTurn = preAdmitted?.durable ?? admission?.turn ?? null;
-    // Checked after admission: leaving guided setup stores the choice before
-    // it looks for pending turns, so one side always sees the other.
     const setupEvent = { turnSource, platformEventKind, userActionAt };
     if (durableSessionId && isSetupOwnedEvent(setupEvent)) {
       const closedAt = await getSetupTurnsClosedAt(durableSessionId).catch(
@@ -488,13 +429,9 @@ async function runWebFastAgentTurn({
       );
       if (closedAt === undefined) {
         if (durableTurn) {
-          // The queue makes the same check. Without the claim, releasing the
-          // turn lock wakes it for this row at once.
           await releaseFastAgentDurableTurnClaim(durableTurn.id);
           return;
         }
-        // Nothing can run this turn later. Only setup turns can be closed, so
-        // an answer in an ordinary session still runs here.
         if (setupSession) return;
       } else if (isClosedSetupEvent(setupEvent, closedAt)) {
         if (durableTurn) await discardClosedSetupTurn(durableTurn.id);
@@ -522,9 +459,6 @@ async function runWebFastAgentTurn({
       currentMessageId: turnMessageId,
       signal: release.signal,
       ...(durableTurn ? { durableAdmission: { eventId: durableTurn.id } } : {}),
-      // A row admission found still pending is an interrupted earlier
-      // attempt (a kickoff re-scheduled after a restart); run it as a
-      // resumption so recorded actions are not repeated.
       ...(durableTurn?.resumed ? { resumedAfterInterruption: true } : {}),
       model,
       reasoningEffort,
@@ -593,7 +527,6 @@ async function runWebFastAgentTurn({
     });
   } catch (error) {
     if (error instanceof FastAgentDurableRetryScheduledError) {
-      // Not a failure: the queue re-runs this turn at the scheduled time.
       console.info(
         `[Fast Web] Turn parked for a durable retry for ${conversation.conversationId}: ${error.message}`,
       );
@@ -615,8 +548,6 @@ async function runWebFastAgentTurn({
 }
 
 export function scheduleWebFastAgentTurn(input: WebFastAgentTurnInput): void {
-  // Keep the server invocation alive after tRPC returns the session to the UI.
-  // A detached promise can be suspended between a retry notice and its timer.
   after(() => runWebFastAgentTurn(input));
 }
 export async function startFastSessionCommand(
@@ -648,15 +579,12 @@ export async function startFastSessionCommand(
     if (!(await isAutoToolApprovalsExperimentEnabled(auth))) {
       throw new Error('Auto tool approvals are not enabled.');
     }
-    // The same rule as choosing Auto mid-session: without something to
-    // assess calls with, the first tool call would only pause the session.
     if (!(await canAssessAutoToolApprovals())) {
       throw new Error('Auto isn’t available yet.');
     }
   }
   if (input.pinnedLaunch) {
     if (input.autoToolApprovals) {
-      // The task would start before Auto could be turned on for its session.
       throw new Error(
         'Auto cannot be turned on when starting a pinned environment task.',
       );
@@ -695,8 +623,6 @@ export async function startFastSessionCommand(
     false,
   );
   const unifiedSession = await ensureSessionForFastConversation(db, session.id);
-  // Before the first turn, so its tool calls are already assessed. The
-  // owner asked for the check; without it the turn must not run.
   if (
     input.autoToolApprovals &&
     !(await setIntegrationToolAutoForSession({
@@ -714,8 +640,6 @@ export async function startFastSessionCommand(
   const kickoffPromptEventId = kickoffTurnId
     ? `${kickoffTurnId}:user`
     : undefined;
-  // A voice call with nothing pre-typed opens an empty Session; the first
-  // thing the person says arrives as an ordinary reply once the call is up.
   const hasKickoffContent = Boolean(
     input.text.trim() || input.images?.length || input.attachmentTexts?.length,
   );
@@ -779,7 +703,6 @@ export async function startFastSessionCommand(
       model: settings.model,
       reasoningEffort: settings.reasoningEffort,
       durableSessionId: session.id,
-      // A call opened with typed text: its first reply belongs to the voice.
       ...(input.voiceCall ? { voiceMode: true } : {}),
       ...(kickoffTurnId && kickoffPromptEventId
         ? {
@@ -800,14 +723,6 @@ export async function startFastSessionCommand(
   };
 }
 
-/**
- * Creates (or reuses) the first-run setup session and schedules its kickoff
- * as a trusted setup platform event instead of a human message. The
- * deterministic conversationId makes creation idempotent per launch batch. A
- * kickoff is scheduled on creation, and again on reuse while the transcript
- * is still empty: creation can commit while a later failure (or a process
- * crash) loses the kickoff, and an empty transcript means it never ran.
- */
 export async function startSetupFastSessionCommand(
   auth: UserAuthSuccess,
   input: {
@@ -827,9 +742,6 @@ export async function startSetupFastSessionCommand(
     conversation,
   });
 
-  // The kickoff turn runs under a deterministic turn ID. Only a durable
-  // terminal response completes it; a prompt row left by failed inference is
-  // intentionally retried.
   const kickoffTurnId = `setup-kickoff:${session.id}`;
 
   let scheduleKickoff = session.created;
@@ -841,9 +753,6 @@ export async function startSetupFastSessionCommand(
   }
 
   if (scheduleKickoff) {
-    // Fixed, human-authored-style title: marking it user-edited keeps the
-    // LLM title refresh from renaming the setup session later. Best-effort:
-    // a failed rename must never cost the kickoff and the starter launches.
     const titleEditedByUserAt = new Date();
     try {
       await Promise.all([
@@ -925,7 +834,6 @@ export async function getFastSessionTasksCommand(
   }));
 }
 
-/** Client-facing Fast transcript load: canonical rows plus paging state. */
 export async function getFastSessionMessagesCommand(
   auth: UserAuthSuccess,
   sessionId: string,
@@ -1025,8 +933,6 @@ export async function replyToFastSessionCommand(
       currentMessageId: clientMessageId,
       webFollowUp: true,
     }),
-    // A page can repeat the model it loaded with every reply, so only a
-    // different one is a choice.
     resolveSessionModelSettings(
       session.id,
       input,
@@ -1086,8 +992,6 @@ export async function replyToFastSessionCommand(
         question: input.text,
         images: input.images,
         attachmentTexts: input.attachmentTexts,
-        // No model here: the turn reads the stored one under its lock, which
-        // includes a fallback switch that landed after this request's read.
         ...(senderDisplayName ? { senderDisplayName } : {}),
         currentMessageId: clientMessageId,
         durableSessionId: session.id,
@@ -1105,11 +1009,6 @@ export async function replyToFastSessionCommand(
   };
 }
 
-/**
- * Withdraw the caller's own follow-up while it still waits in the Session
- * queue. `not_queued` means delivery already started or the message is no
- * longer pending, so there is nothing left to withdraw.
- */
 export async function deleteFastSessionQueuedMessageCommand(
   auth: UserAuthSuccess,
   input: { sessionId: string; clientMessageId: string },
@@ -1151,7 +1050,6 @@ export async function stopFastSessionCommand(
   };
 }
 
-/** Stop the active predecessor, then wake the oldest queued web follow-up. */
 export async function steerFastSessionQueuedMessageCommand(
   auth: UserAuthSuccess,
   input: { sessionId: string; clientMessageId: string },
@@ -1240,7 +1138,6 @@ export async function handleFastSessionPrReviewActionCommand(
   });
 }
 
-/** Whether only another administrator may continue this setup conversation. */
 async function isSetupSessionOfAnotherAdmin(
   auth: UserAuthSuccess,
   fastConversationId: string,
@@ -1310,9 +1207,6 @@ export async function resolveFastSessionCapabilityOfferCommand(
   }
   const now = new Date();
   const userActionAt = now.toISOString();
-  // A page that shows a card from before the administrator left guided setup
-  // completes it by itself once the capability is ready. Record that without
-  // starting a turn; only starter work is always completed by a click.
   const canCompleteByItself =
     input.resolution === 'completed' && input.capability !== 'starter_work';
   const closedAt = canCompleteByItself
@@ -1320,8 +1214,6 @@ export async function resolveFastSessionCapabilityOfferCommand(
     : null;
   const answersLeftBehindCard =
     closedAt !== null && offer.ts < Date.parse(closedAt);
-  // Only the owner's completion can continue setup, so leave the card pending
-  // for their page. An error would make this page retry without end.
   if (
     canCompleteByItself &&
     !answersLeftBehindCard &&
@@ -1440,16 +1332,11 @@ export async function resolveFastSessionCapabilityOfferCommand(
   if (advancedInitialSetup || sandboxReadyDuringSetup) {
     const { reconcileSetupPlatformEvents } =
       await import('../setup/setup-session');
-    // Provisioning can end long after the sandbox was configured, so a ready
-    // sandbox is what starts the selected starter work. Without an action
-    // time this only happens while guided setup is in progress.
     await reconcileSetupPlatformEvents(
       auth,
       advancedInitialSetup ? { userActionAt } : {},
     ).catch((error) => {
       if (!sandboxReadyDuringSetup) throw error;
-      // The response is saved, so a retry would not get here again: the card
-      // must still be answered. Continue setup starts the starter work.
       console.error(
         `[Fast Web] Failed to continue setup after the sandbox became ready: ${formatErrorForLog(error)}`,
       );
@@ -1497,14 +1384,6 @@ export async function resolveFastSessionCapabilityOfferCommand(
   return { success: true };
 }
 
-/**
- * Submit an authenticated structured response to a session's pending
- * `request_user_input` request. The response is persisted as a canonical
- * transcript event, duplicate or already-resolved submissions are rejected,
- * and the same Fast conversation resumes automatically with a hidden
- * normalized answer payload while the visible transcript keeps only the
- * structured response event.
- */
 export async function submitFastSessionUserInputCommand(
   auth: UserAuthSuccess,
   input: {
@@ -1539,7 +1418,6 @@ export async function submitFastSessionUserInputCommand(
     resolveSetupSessionTurnContext,
     submitSetupSessionUserInputCommand,
   } = await import('../setup/setup-session');
-  // Check setup ownership before persisting input; rebuild its snapshot after the write.
   const setupContext = await resolveSetupSessionTurnContext(auth, session.id);
 
   const [request] = await db
@@ -1588,8 +1466,6 @@ export async function submitFastSessionUserInputCommand(
     parsedAnswers,
   );
   const resolution = input.resolution ?? 'submitted';
-  // Starter work is optional: an explicitly empty submitted response means the
-  // administrator will begin the conversation in their own words.
   const skippedOptionalStarterTasks =
     requestPayload.preset === 'setup_starter_tasks' &&
     resolution === 'submitted' &&
@@ -1605,7 +1481,6 @@ export async function submitFastSessionUserInputCommand(
   if (validationError && !skippedOptionalStarterTasks) {
     throw new Error(validationError);
   }
-  // Submitting a saved answer again replays it with its original time.
   let userActionAt = (
     existingResponse ? new Date(existingResponse.ts) : submittedAt
   ).toISOString();
@@ -1775,9 +1650,6 @@ export async function submitFastSessionUserInputCommand(
       responseResolution = winningPayload.resolution;
     }
   }
-  // A retry may be the first process that survives long enough to register
-  // `after()`. Re-admit the deterministic turn on every accepted submission;
-  // the durable event key and terminal-output check collapse contenders.
   await scheduleResponseTurn(responseAnswers, responseResolution);
 
   return { success: true };

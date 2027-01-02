@@ -20,7 +20,6 @@ import {
   buildFastAgentDeliveryClaimPredicate,
 } from './fast-agent-delivery-claim';
 
-/** Own the shared claim and retry lifecycle for a Fast parent PR event. */
 export async function deliverFastAgentParentPrEvent(params: {
   run: { id: number; taskId: string };
   deliveryKey: string;
@@ -35,7 +34,6 @@ export async function deliverFastAgentParentPrEvent(params: {
     >;
     feedbackId: string;
   };
-  /** Canonical destination delivery already owns the external side effect. */
   canonicalDeliveryOwned?: boolean;
 }): Promise<boolean | void> {
   if (params.canonicalDeliveryOwned) {
@@ -57,9 +55,6 @@ export async function deliverFastAgentParentPrEvent(params: {
       return;
     }
     if (claimResult.status === 'no_conversation') {
-      // The conversation row is the dedupe scope. Without it there is nothing
-      // to deduplicate against, so fall through to the task-scoped claim
-      // rather than silently dropping the event.
       console.warn(
         `[${params.logPrefix}] No Fast conversation row for ${params.conversationClaim.conversation.surface}:${params.conversationClaim.conversation.workspaceId}:${params.conversationClaim.conversation.conversationId}; falling back to the task-scoped delivery claim.`,
       );
@@ -68,9 +63,6 @@ export async function deliverFastAgentParentPrEvent(params: {
     }
   }
 
-  // Keep one claim row per task so a resume between two delivery paths cannot
-  // make the same Fast event look new. Prefer a row that already owns this key
-  // for compatibility with claims written before task-scoped delivery.
   const claimRun = await db.query.taskRuns.findFirst({
     where: eq(taskRuns.taskId, params.run.taskId),
     orderBy: [
@@ -95,9 +87,6 @@ export async function deliverFastAgentParentPrEvent(params: {
       .where(eq(taskRuns.id, claimRun.id));
   };
 
-  // A held conversation claim is already the single arbiter for this identity,
-  // so it must not be double-gated on the task-scoped claim predicate. Stamp
-  // the run row on success anyway so the delivery stays visible on the task.
   if (conversationClaim) {
     const claim = conversationClaim;
     await deliverClaimedFastAgentParentPrEvent({

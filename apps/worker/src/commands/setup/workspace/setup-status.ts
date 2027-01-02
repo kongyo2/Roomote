@@ -1,14 +1,3 @@
-/**
- * Workspace-visible environment setup status.
- *
- * The worker maintains `<workspace>/.roomote/setup-status.json` while
- * repository setup commands run so the coding agent (and anything else in the
- * sandbox) has an observable source of truth for whether setup has finished —
- * especially when setup runs in the background after the agent has already
- * started. Per-command stdout/stderr is mirrored to
- * `<workspace>/.roomote/setup-logs/<repository>/<command>.log`.
- */
-
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -37,7 +26,6 @@ export interface EnvironmentSetupCommandStatus {
   exitCode?: number;
   durationMs?: number;
   error?: string;
-  /** Workspace-relative path to the command's captured output. */
   logFile?: string;
   startedAt?: string;
   finishedAt?: string;
@@ -45,9 +33,7 @@ export interface EnvironmentSetupCommandStatus {
 
 export interface EnvironmentSetupRepositoryBaseline {
   repository: string;
-  /** Workspace-relative repository path. */
   path: string;
-  /** Secret-safe `git status --porcelain=v1` entries present before setup. */
   changes: string[];
 }
 
@@ -64,7 +50,6 @@ export interface EnvironmentSetupStatus {
   finishedAt?: string;
   commands: EnvironmentSetupCommandStatus[];
   warnings: string[];
-  /** Working-tree state captured before repository setup commands begin. */
   repositoryBaselines?: EnvironmentSetupRepositoryBaseline[];
 }
 
@@ -100,19 +85,9 @@ function readGitStatus(repositoryPath: string): string[] | null {
   }
 }
 
-/**
- * Maintains the setup status file and per-command logs for one task run.
- *
- * All writes are synchronous and atomic (write to a temp file, then rename)
- * so a reader in the sandbox never observes a torn JSON document.
- */
 export class EnvironmentSetupStatusWriter {
   private readonly statusPath: string;
   private readonly logsDir: string;
-  // Duplicate command names are valid in the environment schema, so each
-  // (repository, name) key maps to every matching entry in plan order.
-  // Commands execute sequentially per repository, so lifecycle callbacks
-  // always target the earliest entry still in the expected state.
   private readonly commandIndex = new Map<string, number[]>();
   private readonly accumulatedWarnings: string[] = [];
   private status: EnvironmentSetupStatus;
@@ -129,11 +104,6 @@ export class EnvironmentSetupStatusWriter {
     };
   }
 
-  /**
-   * Record the full command plan (every repository command, in execution
-   * order) and write the initial `running` status file. Call this before the
-   * agent can start so a missing file never means "setup is in progress".
-   */
   initialize(
     repositories: EnvironmentRepositoryConfig[],
     repoPaths?: Record<string, string>,
@@ -175,11 +145,6 @@ export class EnvironmentSetupStatusWriter {
     this.write();
   }
 
-  /**
-   * Record warnings from other environment setup steps (e.g. Docker project
-   * startup) so the overall state reflects them even though they are not
-   * repository commands.
-   */
   addWarnings(messages: string[]): void {
     if (messages.length === 0) {
       return;
@@ -240,8 +205,6 @@ export class EnvironmentSetupStatusWriter {
     const { entry, occurrence } = found;
 
     if (result.command.detached) {
-      // Detached commands return immediately and keep running under PM2;
-      // their output goes to the command's own logfile.
       entry.state = result.success ? 'started_detached' : 'failed';
 
       if (result.command.logfile) {
@@ -266,10 +229,6 @@ export class EnvironmentSetupStatusWriter {
     this.write();
   }
 
-  /**
-   * Mark setup as finished. The overall state is derived from per-command
-   * results unless an unexpected error forced a hard failure.
-   */
   finalize(options: { warnings?: string[]; error?: string } = {}): void {
     const warnings = [...this.accumulatedWarnings, ...(options.warnings ?? [])];
     const hasFailedCommand = this.status.commands.some(
@@ -277,9 +236,6 @@ export class EnvironmentSetupStatusWriter {
     );
 
     if (options.error) {
-      // A command that was mid-flight when setup aborted did fail; commands
-      // that never started stay `pending` — the overall `failed` state plus
-      // the recorded error tell the rest of the story.
       for (const command of this.status.commands) {
         if (command.state === 'running') {
           command.state = 'failed';
@@ -299,11 +255,6 @@ export class EnvironmentSetupStatusWriter {
     this.write();
   }
 
-  /**
-   * Locate the earliest entry for `(repository, commandName)` whose state is
-   * one of `states`. `occurrence` is the entry's position among same-named
-   * commands, used to keep duplicate commands' log files distinct.
-   */
   private findCommand(
     repository: string,
     commandName: string,
@@ -533,10 +484,6 @@ function parseEnvironmentSetupStatus(
   return status;
 }
 
-/**
- * Read and parse `.roomote/setup-status.json` from a workspace. Returns
- * `null` when the file is missing or unreadable/invalid.
- */
 export function readEnvironmentSetupStatus(
   workspacePath: string,
 ): EnvironmentSetupStatus | null {

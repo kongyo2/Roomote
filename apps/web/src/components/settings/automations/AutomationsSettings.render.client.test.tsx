@@ -554,7 +554,6 @@ vi.mock('@tanstack/react-query', () => ({
       (Array.isArray(queryOptions.queryKey) &&
         queryOptions.queryKey.includes('environments'))
     ) {
-      // environments.list and any leftover channel list keys
       if (queryOptions.queryKey?.[0] === 'environments') {
         return { isPending: false, data: state.environments };
       }
@@ -1597,7 +1596,6 @@ describe('AutomationsSettings', () => {
       }),
     );
 
-    // Pickers without an explicit value show the standard destination.
     fireEvent.click(
       within(
         screen.getByRole('dialog', { name: 'Triage Sentry Issues' }),
@@ -2764,8 +2762,6 @@ describe('AutomationsSettings', () => {
   });
 
   it('humanizes custom schedules and shows the last run when available', async () => {
-    // The next-run label adds the year outside the current one, so pin "now".
-    // Only Date is faked to leave the timers behind findByText running.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-10T12:00:00Z'));
 

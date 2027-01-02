@@ -134,15 +134,6 @@ function hasLaunchCriteriaFields(value: unknown): boolean {
   );
 }
 
-/**
- * Whether the error (or anything in its cause chain — drizzle wraps the
- * driver error in a DrizzleQueryError) is the Postgres unique violation for
- * the custom automation name index specifically. Both signals are required:
- * a 23505 on some other constraint is not a duplicate name and must rethrow
- * to the logged 500 path instead of being mislabeled. The two signals may
- * live on different levels of the cause chain (wrapper message vs. driver
- * error fields), so they are accumulated across the walk.
- */
 function isDuplicateNameViolation(error: unknown): boolean {
   let sawUniqueViolationCode = false;
   let sawNameUniqueIndex = false;
@@ -181,15 +172,6 @@ function isDuplicateNameViolation(error: unknown): boolean {
   return false;
 }
 
-/**
- * Expected validation failures thrown as plain Errors by
- * `createCustomAutomation` / `updateCustomAutomation` (packages/db),
- * `buildTarget`, and schedule validation (packages/sdk). These are safe to
- * echo to the authorized MCP client so the calling agent can self-correct;
- * the web tRPC surface already shows the same messages to users. Anything
- * not matched here is rethrown so the app-level onError handler logs it and
- * returns a generic 500.
- */
 const VALIDATION_ERROR_PATTERNS: RegExp[] = [
   /^Name is required\.$/,
   /^Name must be at most \d+ characters\.$/,
@@ -218,11 +200,6 @@ const VALIDATION_ERROR_PATTERNS: RegExp[] = [
   /^Choose a valid IANA timezone\.$/,
 ];
 
-/**
- * Translate an expected validation failure into a 400 response with the
- * message, or return null when the error is not a known validation failure
- * (callers rethrow those so onError logs them as unexpected 500s).
- */
 function knownErrorResponse(
   c: Pick<Context, 'json'>,
   error: unknown,
@@ -276,8 +253,6 @@ function buildTarget(
     if (!input.targetChannelId) {
       throw new Error('Choose an account Email identity.');
     }
-    // Email keeps the direct-message shape (externalRef = owner) and pins the
-    // selected identity in metadata.
     return {
       provider: 'email',
       targetKind: getAutomationTargetKind('email', 'direct_message'),
@@ -453,9 +428,6 @@ customAutomationsRouter.get('/models', async (c) =>
   c.json(await getDeploymentTaskModelOptions()),
 );
 
-// Identities belong to the automation owner (runs execute as the creator),
-// so an admin editing someone else's automation passes its id to list the
-// owner's identities rather than their own.
 customAutomationsRouter.get('/destinations', async (c) => {
   const automationId = c.req.query('automationId');
   let ownerUserId = actorId(c);
@@ -662,8 +634,6 @@ customAutomationsRouter.patch('/:id', async (c) => {
       existingTarget.provider === 'email'
         ? existingTarget.provider
         : undefined);
-    // Email is direct-message only, so an omitted mode never falls back to
-    // 'channel' the way a provider switch does for chat providers.
     const targetMode =
       parsed.data.targetMode ??
       (targetProvider === 'email' ||
@@ -671,8 +641,6 @@ customAutomationsRouter.patch('/:id', async (c) => {
         isBackgroundAutomationUserTargetKind(existingTarget.targetKind))
         ? 'direct_message'
         : 'channel');
-    // The "channel id" carried over from the stored target: the channel ref
-    // for channel destinations, the pinned identity for email.
     const targetChannelId =
       parsed.data.targetChannelId ??
       (providerChanged
@@ -687,9 +655,6 @@ customAutomationsRouter.patch('/:id', async (c) => {
       parsed.data.targetProvider !== undefined ||
       parsed.data.targetMode !== undefined ||
       parsed.data.targetChannelId !== undefined;
-    // Destination validation runs once, on the effective destination, and
-    // only when the request touches it: a stale destination must not block
-    // unrelated edits such as disabling or renaming the automation.
     if (!clearTarget && destinationChanged && targetProvider) {
       if (targetMode === 'channel' && !targetChannelId) {
         throw new Error(
@@ -721,9 +686,7 @@ customAutomationsRouter.patch('/:id', async (c) => {
       resultPriority: parsed.data.resultPriority ?? existing.resultPriority,
       scheduleMode: schedule.scheduleMode,
       cronExpression: schedule.cronExpression,
-      // Explicit null clears the override; omitted keeps the existing value.
       model,
-      // Explicit null clears the override; omitted keeps the existing value.
       reasoningEffort,
       environmentId:
         parsed.data.environmentId ??

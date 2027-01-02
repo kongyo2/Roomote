@@ -4,12 +4,10 @@ import {
   evaluateLocalRepositoryJudgement,
 } from './judgement-local';
 
-// The host supplies inference; command parsing, fixtures, and reports belong to Judgement.
 void runCli(process.argv.slice(2), {
   check: checkLocalRepositoryJudgement,
   evaluate: evaluateLocalRepositoryJudgement,
 })
-  // The deployment settings resolver opens database pools; this CLI is one-shot.
   .then((code) => process.exit(code))
   .catch((error: unknown) => {
     if (error instanceof Error && error.name === 'AbortError') {

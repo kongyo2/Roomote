@@ -31,8 +31,6 @@ export function getWorkerComputeProviderLabel(
     case 'box':
     case 'azure':
       return provider;
-    // Roomote Cloud workers run inside Modal sandboxes, so worker-side
-    // runtime handling (cgroup layout, usage polling) must match Modal.
     case 'roomote':
       return 'modal';
     default: {

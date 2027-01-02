@@ -6,22 +6,8 @@ import {
   setConfiguredGitHubAppSlugCache,
 } from './app-slug';
 
-// Non-empty values are cached briefly to avoid a decrypting DB read on every
-// webhook delivery; misses are not cached so a slug saved by the /setup
-// manifest flow is picked up immediately (same policy as the webhook secret
-// resolution in the api webhook route).
 const CONFIGURED_APP_SLUG_CACHE_TTL_MS = 60_000;
 
-/**
- * Resolves the deployment's configured GitHub App slug through the deployment
- * env layer (process env, then the encrypted environment_variables table) and
- * caches it for the synchronous identity helpers (`isRoomoteGitHubLogin`,
- * mention detection). Identity-sensitive paths await this before classifying
- * logins so a deployment whose app was created through the /setup flow — and
- * therefore has no slug in the process environment — still recognizes its own
- * bot. Falls back to the last cached or process-env value when the database
- * is unavailable.
- */
 export async function resolveConfiguredGitHubAppSlug(): Promise<string> {
   const cache = getConfiguredGitHubAppSlugCache();
 
@@ -47,16 +33,6 @@ export async function resolveConfiguredGitHubAppSlug(): Promise<string> {
   return getEffectiveGitHubAppSlug();
 }
 
-/**
- * Like {@link resolveConfiguredGitHubAppSlug}, but returns only a slug that is
- * actually configured in process env or the deployment env table. Returns
- * `null` when nothing is configured or resolution fails cold, so callers do
- * not confuse the schema default `'roomote'` with a real deployment setting.
- *
- * Prefer this when rewriting user-visible attribution text: a missing config
- * should leave the agent-supplied body alone instead of downgrading a correct
- * custom-slug mention to `@roomote`.
- */
 export async function resolveConfiguredGitHubAppSlugIfConfigured(): Promise<
   string | null
 > {

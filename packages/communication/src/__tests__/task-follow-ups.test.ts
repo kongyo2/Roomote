@@ -69,8 +69,6 @@ describe('task follow-up queue', () => {
     });
     const [entry] = await peekTaskFollowUps(RUN_ID);
 
-    // Peeking alone does not consume: undelivered prompts keep later
-    // follow-ups queued behind them.
     expect(await hasQueuedTaskFollowUps(RUN_ID)).toBe(true);
 
     await removeTaskFollowUp(RUN_ID, entry!.raw);

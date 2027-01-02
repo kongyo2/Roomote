@@ -296,8 +296,6 @@ export const taskRunsRouter = router({
   findFirstById: runScoped(z.number(), (id) => id).query(({ input }) =>
     findTaskRun(input),
   ),
-  // Narrow snapshot for worker polling loops; avoids fetching large columns
-  // (payload, prompt, result) every few seconds per active sandbox.
   findRuntimeStateById: runScoped(z.number(), (id) => id).query(({ input }) =>
     findTaskRunRuntimeState(input),
   ),
@@ -307,25 +305,6 @@ export const taskRunsRouter = router({
       status: z.nativeEnum(RunStatus).optional(),
       taskPhase: z.string().nullish(),
       sleepAt: z.date().nullish(),
-      // `taskId` is intentionally NOT writable here. This mutation is
-      // reachable with a run-scoped run token (held by the sandbox runtime),
-      // and a run's task binding is what attribution, visibility, and PR
-      // linkage hang off of. Letting the sandbox re-point its run at a
-      // different task would corrupt run->task integrity; runs are bound to a
-      // task at enqueue time and never re-parented. No worker code path sends
-      // this field.
-      // `actingUserId` is intentionally NOT writable here either. This
-      // mutation is reachable with a run-scoped run token, which the sandbox
-      // runtime holds. `task_runs.actingUserId` feeds actor-scoped credential
-      // resolution (resolveActorScopedUserContext -> userApiKeys /
-      // mcpConnections), so letting a run token set it would be a confused
-      // deputy: a compromised sandbox could point the run at an arbitrary
-      // user and read that user's decrypted keys / connections. Acting-user
-      // reassignment is reserved for trusted server-side writers (web steer
-      // in apps/web sandbox-session, pre-delivery sync in
-      // apps/api sendMessageToTask and the webhook queue sites), which write
-      // task_runs directly. Both fields sent by a run-token caller are
-      // stripped by this schema.
       result: z.record(z.string(), z.unknown()).optional(),
     }),
     'id',
@@ -433,8 +412,6 @@ export const taskRunsRouter = router({
     }),
     'runId',
   ).mutation(({ ctx, input }) => {
-    // Deployment-principal run tokens carry no human user; leave the
-    // attribution unset so the envelope persists without a user id.
     const userId =
       'userId' in ctx.auth ? (ctx.auth.userId ?? undefined) : undefined;
 
@@ -624,9 +601,6 @@ export const taskRunsRouter = router({
   getMessageSources: runScoped(z.object({ runId: z.number() }), 'runId').query(
     ({ input }) => getMessageSources(input.runId),
   ),
-  // Run-token only: the card is a worker-driven surface, and letting any
-  // authenticated caller rewrite a card by run id would let them put
-  // arbitrary text on another task's card.
   renderSlackLiveTaskCard: runScoped(
     z.object({
       runId: z.number(),
@@ -779,8 +753,6 @@ export const taskRunsRouter = router({
   ).mutation(async ({ input }) =>
     queueCommunicationMessage(input.provider, input.runId, input.message),
   ),
-  // Sandboxed workers have no Redis access, so they drain API-queued task
-  // follow-ups through these procedures instead of reading the list directly.
   peekTaskFollowUps: runTokenOnlyScoped(
     z.object({ runId: z.number() }),
     'runId',
@@ -922,8 +894,6 @@ export const taskRunsRouter = router({
       evidence: input.evidence,
     });
   }),
-  // N-1 compatibility for workers that were already running when the
-  // coding-task-facing tool was renamed to report_to_parent_session.
   relayFastAgentChildChatReply: runScoped(
     parentSessionReportSchema,
     'runId',
@@ -1075,8 +1045,6 @@ export const taskRunsRouter = router({
     const existing = conversationId
       ? await getPendingCommunicationRequestUserInput(provider, conversationId)
       : null;
-    // Reuse any pending prompt for this run so mid-flight question enrichment
-    // edits one message instead of posting a second shell.
     const existingForRequest =
       existing &&
       existing.runId === input.runId &&
@@ -1104,7 +1072,6 @@ export const taskRunsRouter = router({
     }),
     'runId',
   ).mutation(async ({ input }) => {
-    // Alias: same implementation resolve provider from the task payload.
     const taskRun = await findTaskRun(input.runId);
     if (!taskRun) {
       throw new TRPCError({
@@ -1195,10 +1162,6 @@ export const taskRunsRouter = router({
       { requestId: input.requestId, runId: input.runId },
     ),
   ),
-  /**
-   * Worker onStart hook: drop the Discord intake 👀 reaction once the runtime
-   * is live (Slack parity). Soft/no-op for non-Discord runs.
-   */
   clearCommunicationAckReaction: runScoped(
     z.object({
       runId: z.number(),
@@ -1281,7 +1244,6 @@ export const taskRunsRouter = router({
     }
   }),
 
-  // Retained for workers from the previous release.
   evaluateJudgeFileCriteria: runTokenOnlyScoped(
     judgeFileCriteriaInputSchema,
     'runId',
@@ -1302,8 +1264,6 @@ export const taskRunsRouter = router({
         ? { kind: 'answered' as const, evaluations }
         : { kind: 'unavailable' as const };
     } catch {
-      // The worker turns this into a privacy-safe visible warning and keeps
-      // task completion fail-open, matching other optional judgment surfaces.
       return { kind: 'error' as const };
     }
   }),

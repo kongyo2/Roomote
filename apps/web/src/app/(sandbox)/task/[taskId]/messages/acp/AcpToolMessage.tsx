@@ -85,8 +85,6 @@ export function AcpToolMessage({
     artifacts: artifactLink?.artifacts,
     showInternalMessages: showSubagentPayload,
   });
-  // Direct manage_artifacts / show_widget rows collapse to just the preview;
-  // subagent rows keep their collapsible prompt/result details alongside it.
   const showExpandedDetails =
     (isSubagentRow || (!showVisualProofPreview && !showWidgetPreview)) &&
     (forceDetails || policy.detailMode === 'expandable');
@@ -96,8 +94,6 @@ export function AcpToolMessage({
   const subagentActivity = readSubagentActivity(
     msg.data as unknown as Record<string, unknown>,
   );
-  // Running: agent name · current action · elapsed. Settled: agent name ·
-  // spawn title · total elapsed + call count (the receipt).
   const showSubagentRow = presentation.category === 'subagent';
 
   const action = showSubagentRow

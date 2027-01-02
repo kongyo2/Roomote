@@ -9,7 +9,7 @@ const REFRESH_JOB_NAME = 'RefreshSandboxOidc';
 async function createJobs(queue: Queue): Promise<void> {
   await queue.upsertJobScheduler(
     REFRESH_JOB_NAME,
-    { every: 60 * 1000 }, // Every 60 seconds.
+    { every: 60 * 1000 },
   );
 
   const schedulers = await queue.getJobSchedulers();

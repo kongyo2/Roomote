@@ -58,11 +58,6 @@ async function ensureRoomoteUserForAuthUser(userId: string): Promise<boolean> {
   return true;
 }
 
-/**
- * Per-user attribution: a Telegram sender who linked their account (via a
- * link code) maps to their own Roomote user. Senders without a link have no
- * attribution — Roomote never acts on their message as some other user.
- */
 async function findTelegramMappedUser(
   telegramUserId: string | undefined,
 ): Promise<string | null> {

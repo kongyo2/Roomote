@@ -27,13 +27,6 @@ function omitKeys(
   return nextEnv;
 }
 
-/**
- * Fetch the deployment's current env vars and rewrite the sandbox env
- * (env.sh, runtime env, harness command env) from them. Shared by the live
- * reload mutation and the post-snapshot-failure credential restore. The
- * returned `envVars` carry raw values and must never be returned to RPC
- * callers.
- */
 export async function applyDeploymentEnvVarsReload(input: {
   runId: number;
   workerEnv: WorkerEnv;
@@ -54,8 +47,6 @@ export async function applyDeploymentEnvVarsReload(input: {
   }
 
   const currentRuntimeEnv = workerEnv.getRuntimeEnv();
-  // Deployment env never carries Session-egress settings; re-apply the
-  // launcher-delivered client configuration so a reload cannot drop it.
   const nextRuntimeEnv: Record<string, string> = {
     ...freshEnvVars,
     ...workerEnv.buildCredentialEgressClientEnv(),
@@ -66,8 +57,6 @@ export async function applyDeploymentEnvVarsReload(input: {
   const workspaceRoot = resolveRuntimePathsForWorker().workspaceReposDir;
   const existingIgnoredPaths =
     workerEnv.buildUserFacingEnv().MISE_IGNORED_CONFIG_PATHS;
-  // Carry forward only checkout guards. Other ignored paths come from the
-  // deployment and follow its fresh value, so removing one takes effect.
   for (const path of existingIgnoredPaths?.split(delimiter) ?? []) {
     if (path.startsWith(`${workspaceRoot}/`)) {
       ignoreRepositoryToolConfig(nextRuntimeEnv, path);
@@ -130,9 +119,6 @@ export const reloadDeploymentEnvVars = publicProcedure.mutation(
 
     const { runId, workerEnv, harness } = ctx;
 
-    // Wrapped in the credential write barrier: the reload rewrites env.sh,
-    // which must not happen between the pre-snapshot scrub and the provider
-    // filesystem snapshot.
     const reloadResult = await runUnlessCredentialWriteBarrier(() =>
       applyDeploymentEnvVarsReload({ runId, workerEnv, harness }),
     );
@@ -145,7 +131,6 @@ export const reloadDeploymentEnvVars = publicProcedure.mutation(
       });
     }
 
-    // Only the names leave the sandbox; the raw values stay in-process.
     return { success: true as const, names: reloadResult.names };
   },
 );

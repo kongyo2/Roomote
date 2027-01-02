@@ -361,9 +361,6 @@ describe('Session communication through task routes', () => {
     );
     expect(bystanderSend.status).toBe(200);
 
-    // A run without a human driver mints a user-less token. The handler
-    // resolves the actor from the run's acting user, then the task's human
-    // owner; an automation task with neither still has no actor.
     const orphanTask = await taskFactory.create();
     const orphanRun = await runFactory.create({
       taskId: orphanTask.id,
@@ -386,7 +383,6 @@ describe('Session communication through task routes', () => {
     );
     expect(noActor.status).toBe(403);
 
-    // The same token shape resolves to the task's human owner when one exists.
     const ownedTask = await taskFactory.create({ initiatorUserId: owner.id });
     const ownedRun = await runFactory.create({
       taskId: ownedTask.id,

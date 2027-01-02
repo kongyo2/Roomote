@@ -22,11 +22,6 @@ import type { McpAuth } from '../mcp/middleware';
 import { findLatestTaskRun } from './helpers';
 import { logHandlerError } from '../utils';
 
-/**
- * POST /api/tasks/:taskId/cancel
- *
- * Cancel an active Roomote task.
- */
 export async function cancelTask(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -75,8 +70,6 @@ export async function cancelTask(
         return null;
       }
 
-      // Derive the durable task state from all its runs after canceling this
-      // run, so a still-running or already-completed sibling is respected.
       await syncTaskStateFromRuns(tx, taskId);
 
       await markTaskStartParallelCountEndedAt(tx, {
@@ -89,8 +82,6 @@ export async function cancelTask(
 
     if (canceledRun) {
       void captureTaskSettled(canceledRun.id, 'canceled');
-      // A run canceled before any worker claimed it has nobody else to
-      // settle its live task message (the worker settles it otherwise).
       void settleLiveTaskMessageOnExit(
         {
           id: job.id,

@@ -88,10 +88,6 @@ function buildAdoBuildUrl(payload: AdoBuildCompleteWebhook): string {
   });
 }
 
-/**
- * Azure DevOps adapter: map build.complete payloads into FailedCiRun and hand
- * off to the provider-neutral CI failure triage launch core.
- */
 export async function handleAdoBuild(
   payload: AdoBuildCompleteWebhook,
 ): Promise<WebhookResponse> {

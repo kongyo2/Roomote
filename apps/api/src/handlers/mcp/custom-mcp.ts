@@ -16,27 +16,8 @@ import {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * Untrusted custom upstreams get a request-body cap; curated servers have no
- * cap because their upstreams are known parties.
- */
 const MAX_CUSTOM_MCP_REQUEST_BODY_BYTES = 1024 * 1024;
 
-/**
- * Proxy for custom MCP servers, deployment and personal, at
- * `/api/mcp/custom/:serverId`.
- *
- * The upstream URL and credentials resolve per request from the
- * `custom_mcp_servers` row, so Settings edits apply to in-flight tasks
- * without re-delivery. Upstream egress is SSRF-guarded (private ranges
- * blocked unless allowed via R_CUSTOM_MCP_ALLOWED_PRIVATE_CIDRS, DNS answers
- * pinned, redirects refused) because the upstream is operator-controlled.
- *
- * A deployment server's credentials do not depend on the acting user. A
- * personal server's do: only its owner may reach it, checked here on every
- * request against the human the call is acting for, and anyone else gets the
- * same 404 as a server that does not exist.
- */
 export function createCustomMcpProxy() {
   return createMcpProxy({
     name: 'Custom',

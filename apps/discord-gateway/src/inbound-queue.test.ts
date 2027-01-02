@@ -44,8 +44,6 @@ describe('DiscordInboundQueue', () => {
       '50000',
     );
     const enqueueScript = vi.mocked(redis.eval).mock.calls[0]?.[0] as string;
-    // The durable stream is approximately bounded so a long delivery outage
-    // cannot grow Redis without limit.
     expect(enqueueScript).toContain("'MAXLEN', '~', ARGV[3]");
     const script = vi.mocked(redis.eval).mock.calls[0]?.[0] as string;
     expect(script.indexOf("redis.call('XADD'")).toBeLessThan(
@@ -156,8 +154,6 @@ describe('DiscordInboundQueue', () => {
 
   it('prunes attempt counters for entries shed by the stream cap', async () => {
     const redis = mockRedis({
-      // Oldest surviving entry is 200-0: 100-0 and 150-1 were shed by MAXLEN
-      // without passing through acknowledge/quarantine.
       xrange: vi.fn().mockResolvedValue([['200-0', ['envelope', '{}']]]),
       hkeys: vi.fn().mockResolvedValue(['100-0', '150-1', '200-0', '250-0']),
       hdel: vi.fn().mockResolvedValue(2),
@@ -188,9 +184,6 @@ describe('DiscordInboundQueue', () => {
   });
 
   it('never deletes a counter recorded after the snapshot (empty-stream race)', async () => {
-    // Interleaving under test: HKEYS snapshots an empty hash, an event is
-    // then enqueued and attempted, and XRANGE still observes the pre-enqueue
-    // empty stream. The live counter is not in the snapshot, so it survives.
     const hkeys = vi.fn().mockResolvedValue([]);
     const xrange = vi.fn().mockResolvedValue([]);
     const hdel = vi.fn();
@@ -198,8 +191,6 @@ describe('DiscordInboundQueue', () => {
 
     await expect(queue.pruneOrphanedAttempts()).resolves.toBe(0);
     expect(hkeys).toHaveBeenCalled();
-    // Snapshot-first short-circuits: the stream is never even read, and no
-    // deletion can touch a counter created after the snapshot.
     expect(xrange).not.toHaveBeenCalled();
     expect(hdel).not.toHaveBeenCalled();
   });

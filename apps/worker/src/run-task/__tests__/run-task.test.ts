@@ -683,7 +683,6 @@ describe('runTask', () => {
     expect(runtimeEnv).toMatchObject({
       R_MODEL_FALLBACK: 'openrouter/z-ai/saved',
       R_CODE_REVIEW_MODEL_FALLBACK_CHAIN: savedReviewChain,
-      // No saved fallback for this role, so the environment's own list stays.
       R_PLANNING_MODEL_FALLBACK_CHAIN: environmentChain,
     });
     expect(runtimeEnv).not.toHaveProperty('R_MODEL_FALLBACK_CHAIN');
@@ -1275,7 +1274,6 @@ describe('runTask', () => {
         currentTurnRequiresInitialAck: true,
         currentTurnMessageTs: '456',
         currentTurnStartedAtMs: 456_789,
-        // Chat-launched first turns require a real reply, not a reaction.
         currentTurnReactionsAllowed: false,
       }),
       'utf8',
@@ -1404,7 +1402,6 @@ describe('runTask', () => {
         currentTurnRequiresInitialAck: true,
         currentTurnMessageTs: 'message-1',
         currentTurnStartedAtMs: 678_901,
-        // Chat-launched first turns require a real reply, not a reaction.
         currentTurnReactionsAllowed: false,
       }),
       'utf8',
@@ -2469,10 +2466,6 @@ describe('runTask', () => {
   });
 
   it('skips a queued prompt whose sender is not the server-side acting user and notifies the sender', async () => {
-    // The harness queue can hold a prompt from user B accepted before a
-    // trusted write switched the run to user A. B's content must not run
-    // under A's credential resolution, so the prompt is skipped (not
-    // blocked-and-retried, which would stall the queue forever).
     await runTask({
       taskRun: {
         id: 407,
@@ -2524,8 +2517,6 @@ describe('runTask', () => {
         'queued prompt sender is not the server-side acting user; the prompt was skipped',
     });
 
-    // No credential surface was touched for the mismatched sender and the
-    // sender was asked to resend.
     expect(getDecryptedKeyMock).not.toHaveBeenCalled();
     expect(syncRuntimeGitAuthorMock).not.toHaveBeenCalled();
     expect(actorMismatchSkipNotifierMock).toHaveBeenCalledWith({
@@ -2641,13 +2632,6 @@ describe('runTask', () => {
     return createHarnessMock.mock.calls[0]?.[0].prepareQueuedPromptActorScope;
   };
 
-  /**
-   * A rolled-back API (the supported N-1 target) has no reply-target
-   * procedures, and tRPC reports the missing procedure as NOT_FOUND. That
-   * release routed replies canonically, so canonical delivery is the correct
-   * degraded behavior; blocking would stall every queued prompt until the
-   * snapshot is replaced.
-   */
   const missingProcedureError = (path: string) =>
     Object.assign(new Error(`No "mutation"-procedure on path "${path}"`), {
       name: 'TRPCClientError',
@@ -3003,7 +2987,6 @@ describe('runTask', () => {
 
       expect(settledListener).toBeDefined();
 
-      // Settling before taskStarted must not race the initial prompt.
       settledListener!({ status: 'fulfilled', warningMessages: [] });
       expect(environmentSetupNoticeCalls(manager)).toHaveLength(0);
 
@@ -3089,7 +3072,6 @@ describe('runTask', () => {
         'Dev server never became ready',
       );
 
-      // Later phase changes must not re-deliver the consumed notice.
       manager.emit('stateChange', 'running', {});
       expect(environmentSetupNoticeCalls(manager)).toHaveLength(1);
     });
@@ -3107,7 +3089,6 @@ describe('runTask', () => {
 
       expect(environmentSetupNoticeCalls(manager)).toHaveLength(0);
 
-      // Even if the task later runs again, the stale notice stays dropped.
       manager.getStatus.mockReturnValue({
         isConnected: true,
         phase: 'running',
@@ -3152,7 +3133,6 @@ describe('runTask', () => {
         'end this turn immediately without calling any tools',
       );
 
-      // The wake consumes the outcome; later phase changes must not re-send.
       manager.getStatus.mockReturnValue({
         isConnected: true,
         phase: 'running',
@@ -5119,9 +5099,6 @@ describe('runTask', () => {
       }) as never;
 
     beforeEach(() => {
-      // Earlier tests in this file set a never-resolving subprocess promise via
-      // `mockReturnValue`, which `vi.clearAllMocks()` does not undo; reset it so
-      // runTask can finish and we can observe post-run crash-handler state.
       awaitSubprocessMock.mockReset();
       awaitSubprocessMock.mockResolvedValue(undefined);
     });
@@ -5138,9 +5115,6 @@ describe('runTask', () => {
       const uncaughtAfterSecond = process.listenerCount('uncaughtException');
       const unhandledAfterSecond = process.listenerCount('unhandledRejection');
 
-      // The module-level handlers register at most once per process, so the
-      // count must not grow with each run (regression for finding F: leaked,
-      // stacking listeners across executeTaskRun retries).
       expect(uncaughtAfterSecond).toBe(uncaughtAfterFirst);
       expect(unhandledAfterSecond).toBe(unhandledAfterFirst);
       expect(uncaughtAfterFirst).toBeLessThanOrEqual(uncaughtBefore + 1);
@@ -5150,9 +5124,6 @@ describe('runTask', () => {
     it('clears the active crash context after a completed run (no crash write)', async () => {
       await runTask(buildCrashTestOptions(7102));
 
-      // A normal completed run never persists a workerCrash result, and the
-      // try/finally clears the active context so no later crash can be
-      // attributed to this finished job.
       const crashWrites = taskRunsUpdateMock.mock.calls.filter(
         (call) =>
           call[0] &&
@@ -5173,8 +5144,6 @@ describe('runTask', () => {
         'boom in shutdown',
       );
 
-      // The finally block must run on the throw path, so the listener count is
-      // unchanged and a subsequent run still does not stack listeners.
       expect(process.listenerCount('uncaughtException')).toBe(uncaughtBefore);
 
       await runTask(buildCrashTestOptions(7104));
@@ -5295,7 +5264,6 @@ describe('runTask', () => {
         expect(task.sendCommand).not.toHaveBeenCalled();
         expect(task.taskRun.payload).toEqual(storedPayload);
 
-        // A message sent after the stop makes the task run again.
         persistModelFallbackMock.mockImplementation(async () => {
           harnessManagerInstances.at(-1)!.currentPhase = 'running';
           return { saved: true, payload: storedPayload };

@@ -70,7 +70,6 @@ interface ResponsiveWorkspacePanelsProps {
   panelSize?: number;
   mainMinSize?: number;
   panelMinSize?: number;
-  /** Measured width used by consumers to derive panel capacity. */
   layoutWidth?: number;
 }
 
@@ -90,8 +89,6 @@ export function ResponsiveWorkspacePanels({
     initializeWithValue: false,
   });
 
-  // Keep the main subtree mounted when a rotation crosses the breakpoint. It
-  // owns session-scoped resources such as an active voice conversation.
   return (
     <DesktopWorkspacePanels
       main={main}
@@ -128,8 +125,6 @@ interface DesktopPanelsState {
   panelMinSize: number;
 }
 
-// A pre-mutation snapshot preserves the actual widths, including an interrupted
-// animation, before the resizable library recalculates its registered panels.
 class DesktopWorkspacePanels extends Component<
   DesktopPanelsProps,
   DesktopPanelsState
@@ -191,8 +186,6 @@ class DesktopWorkspacePanels extends Component<
 
   finishAnimation = () => {
     this.cancelAnimation();
-    // Keep the registered array stable until the library finishes its drag/key
-    // resize. Removing an exit earlier invalidates its captured initial layout.
     if (this.interacting) return false;
     if (
       this.state.panels.some(
@@ -268,10 +261,6 @@ class DesktopWorkspacePanels extends Component<
       this.animatePendingChange =
         previous.layoutWidth === this.props.layoutWidth;
     }
-    // Commit a removal on its own before changing constraints: v2 resizes a
-    // panel whose minimum grows against the layout captured before the panel
-    // unregistered, and throws on the stale index. A narrower window both drops
-    // panels and raises their pixel-derived minimum sizes.
     if (
       previous.layoutWidth !== this.props.layoutWidth &&
       this.finishAnimation()

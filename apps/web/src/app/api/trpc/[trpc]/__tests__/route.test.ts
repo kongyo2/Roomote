@@ -45,14 +45,10 @@ describe('POST /api/trpc/[trpc]', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
 
     createContextMock.mockImplementation(async () => {
-      // Time spent resolving the session, which runs even for requests that
-      // are rejected as unauthenticated.
       clock += 30;
       return { auth: { success: false } };
     });
 
-    // Stand-in for tRPC: burn time before and after context creation, ask for
-    // response metadata the way the streaming adapter does, then answer.
     fetchRequestHandlerMock.mockImplementation(async (opts) => {
       clock += 5;
       await (opts.createContext as (input: unknown) => Promise<unknown>)({});
@@ -100,7 +96,6 @@ describe('POST /api/trpc/[trpc]', () => {
   it('emits one request-timing line with the auth and handler durations', async () => {
     const response = await call();
 
-    // The line is emitted once the response body has been flushed.
     expect(infoMock).not.toHaveBeenCalled();
 
     await expect(response.text()).resolves.toBe('{"result":{}}');
@@ -114,8 +109,6 @@ describe('POST /api/trpc/[trpc]', () => {
   it('exposes the known phases through Server-Timing', async () => {
     const response = await call();
 
-    // Streaming responses ask for metadata before any procedure resolves, so
-    // only the auth phase is knowable there.
     expect(responseMetaResult).toEqual({
       headers: { 'server-timing': 'auth;dur=30' },
     });

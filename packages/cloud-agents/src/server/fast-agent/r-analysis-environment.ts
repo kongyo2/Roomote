@@ -15,11 +15,6 @@ export function isConfiguredEnvironmentId(
   );
 }
 
-/**
- * Recipe compatibility through the control registry. Matching ignores the
- * display name and requires a verified, resolved recipe whose direct package
- * set is a superset of the request.
- */
 export function isCompatibleRecipeEnvironment(
   environment: {
     isVerified?: boolean;
@@ -45,10 +40,6 @@ export function isCompatibleRecipeEnvironment(
   );
 }
 
-/**
- * An unresolved or unverified recipe environment is never routable for
- * normal work; environment_verification launches remain allowed.
- */
 export function isRecipeEnvironmentBlockedFromLaunch(
   environment: RoutableEnvironment,
 ): boolean {

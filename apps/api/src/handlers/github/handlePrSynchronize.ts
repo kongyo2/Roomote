@@ -272,9 +272,6 @@ export async function handlePrSynchronize({
               result.kind === 'pending_updated' &&
               currentTarget.settings?.publishGithubCheck
             ) {
-              // Checks are bound to a commit. Replace the old association after
-              // retargeting; the publisher also reconciles a worker that starts
-              // or finishes before the replacement check is persisted.
               releaseLaunchLock.signal.throwIfAborted();
               await publishGithubPrReviewCheck({
                 installationId: installation!.id,
@@ -290,11 +287,6 @@ export async function handlePrSynchronize({
         }
 
         if (followUpRun) {
-          // Record the superseding head before the debounced follow-up is
-          // queued. `prSha` stays the head this review last covered because
-          // it seeds `previous_review_head_sha` in the follow-up prompt, so
-          // the newest observed head needs its own field for a review that
-          // finishes before the relay lands.
           await db
             .update(taskRuns)
             .set({

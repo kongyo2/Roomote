@@ -15,7 +15,6 @@ type ParentSessionReportPurpose =
   | 'closeout'
   | 'clarification';
 
-/** Route a coding task report through its conversational parent Session. */
 export async function reportToParentSession(input: {
   runId: number;
   taskId: string;
@@ -41,8 +40,6 @@ export async function reportToParentSession(input: {
     return { relayed: false };
   }
 
-  // A review child's outcome reaches the session through the PR feedback
-  // relay alone; its narration would double-announce the same result.
   if (isPrReviewRun(run)) {
     return { relayed: false };
   }

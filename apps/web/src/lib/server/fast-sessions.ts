@@ -95,7 +95,6 @@ export type FastSessionMessage = Pick<
 export type FastSessionQueuedMessage = {
   id: string;
   clientMessageId: string;
-  /** Sender; only they may withdraw the message before delivery. */
   userId?: string;
   text: string;
   images?: string[];
@@ -152,18 +151,11 @@ const fastSessionQueuedFollowUpWhere = and(
   sql`${fastAgentParentEvents.event} ->> 'webFollowUp' = 'true'`,
 );
 
-/** Signed raw URLs are bucketed so a polling transcript stays byte-stable. */
 const REPLY_IMAGE_SIGNATURE_WINDOW_SECONDS = 60 * 60;
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-/**
- * The reply schema only requires strings, and web turns have no surface-side
- * artifact lookup, so a model-authored id can be anything. Keep only
- * UUID-shaped ids: `task_artifacts.id` is a uuid column and a malformed value
- * would make Postgres reject the whole lookup instead of dropping that id.
- */
 function readReplyImageArtifactIds(payload: unknown): string[] {
   const ids = (payload as { imageArtifactIds?: unknown } | null)
     ?.imageArtifactIds;
@@ -174,13 +166,6 @@ function readReplyImageArtifactIds(payload: unknown): string[] {
     : [];
 }
 
-/**
- * Fast replies reference the images they attach by artifact id (chat
- * surfaces post the files themselves). The web transcript renders
- * `payload.images` URLs, so resolve the ids here to signed raw URLs. Only
- * uploaded image artifacts from this Session's own tasks (or the Session
- * itself) qualify; anything else is dropped rather than signed.
- */
 async function attachFastSessionReplyImages<
   T extends Pick<FastSessionMessage, 'payload'>,
 >(sessionId: string, messages: T[]): Promise<T[]> {
@@ -242,8 +227,6 @@ async function attachFastSessionReplyImages<
     REPLY_IMAGE_SIGNATURE_WINDOW_SECONDS;
 
   return messages.map((message) => {
-    // `imageArtifacts` carries the owner/path/version alongside each URL so
-    // the transcript can open the image in the artifact viewer.
     const imageArtifacts = readReplyImageArtifactIds(message.payload).flatMap(
       (id) => {
         const artifact = allowedById.get(id);
@@ -366,19 +349,15 @@ const fastSessionSelection = {
     from ${fastAgentMessages}
     where ${fastAgentMessages.conversationId} = ${fastAgentConversations.id}
   )`,
-  // Message writes touch the conversation in the same transaction. Preserve
-  // Postgres microseconds so the client can start SSE after this snapshot.
   initialStreamCursorMs: sql<string>`extract(epoch from ${fastAgentConversations.updatedAt}) * 1000`,
   createdAt: fastAgentConversations.createdAt,
   updatedAt: fastAgentConversations.updatedAt,
 };
 
 function fastSessionScope(auth: FastSessionAuth) {
-  // Ordinary conversations remain deployment-collaborative by ID.
   return customAutomationFastSessionAccess(auth);
 }
 
-/** Action lookup: custom automation ownership remains required. */
 export async function findAccessibleFastSession(
   auth: FastSessionAuth,
   sessionId: string,
@@ -386,7 +365,6 @@ export async function findAccessibleFastSession(
   return findFastSession(sessionId, fastSessionScope(auth));
 }
 
-/** Shared direct links stay collaborative; private reads require the owner. */
 export async function findReadableFastSession(
   auth: FastSessionAuth,
   sessionId: string,
@@ -442,10 +420,6 @@ export async function getFastSessionDisplayTitle(
   return session?.title ?? fallbackTitle;
 }
 
-/**
- * Fast conversations predate the unified Session tables. Their delegated tasks
- * are linked directly from task runs, rather than through session_tasks.
- */
 export async function getFastSessionTasks(
   auth: FastSessionAuth,
   sessionId: string,
@@ -606,7 +580,6 @@ async function attachFastSessionTaskTitles(messages: FastSessionMessage[]) {
   ];
   if (!taskIds.length) return messages;
 
-  // Match task-by-ID access: this database is org-scoped; deleted tasks are hidden.
   const rows = await db
     .select({ id: tasks.id, title: tasks.title })
     .from(tasks)
@@ -690,13 +663,6 @@ async function getFastSessionQueuedMessages(
   });
 }
 
-/**
- * When the turn that holds the responding lease was admitted, in epoch
- * milliseconds, or null when nothing proves that a turn is running or waiting
- * for its scheduled retry. The lease alone is no proof: it can outlive a turn
- * whose process died. A turn nobody typed has no visible row either, so the
- * page cannot tell that it is pending from the transcript.
- */
 export async function getFastSessionPendingTurnSince(
   sessionId: string,
 ): Promise<number | null> {
@@ -716,7 +682,6 @@ export async function getFastSessionPendingTurnSince(
         isNull(fastAgentParentEvents.discardedAt),
         or(
           eq(fastAgentParentEvents.admission, 'inline'),
-          // The queue worker delivers its own rows without a claim.
           and(
             gt(fastAgentParentEvents.attempts, 0),
             or(
@@ -764,11 +729,6 @@ type FastSessionQueuedMessageSteerReservation =
     }
   | { outcome: 'not_queued' | 'not_first' };
 
-/**
- * Reserve the oldest visible web follow-up while its active predecessor is
- * being stopped. The exact claim timestamp is the reservation token, so a
- * stale cleanup cannot release a later delivery owner's claim.
- */
 export async function reserveFastSessionQueuedMessageForSteer(params: {
   sessionId: string;
   clientMessageId: string;
@@ -845,15 +805,6 @@ export async function releaseFastSessionQueuedMessageSteerReservation(
     );
 }
 
-/**
- * Withdraw a web follow-up that is still waiting in the Session queue. Only
- * its sender may withdraw it, and only before any delivery path has taken
- * it. Both paths mark the row with a conditional write before the agent can
- * see the message (the queue worker starts an attempt, native steering
- * claims it), and each skips a row already withdrawn, so this write and
- * theirs exclude each other: `withdrawn` means the message will not be
- * delivered, and a message already being delivered reports `not_queued`.
- */
 export async function withdrawFastSessionQueuedMessage(params: {
   sessionId: string;
   clientMessageId: string;
@@ -889,19 +840,11 @@ export async function withdrawFastSessionQueuedMessage(params: {
       and(
         eq(fastAgentParentEvents.id, queued.id),
         queuedMessageWhere,
-        // The queue worker counts an attempt before delivering; an attempt
-        // that failed and is parked for a later retry is idle again.
         or(
           eq(fastAgentParentEvents.attempts, 0),
           gt(fastAgentParentEvents.retryAt, now),
         ),
-        // Native steering claims the rows it is about to deliver and clears
-        // the claim only when it hands them back undelivered. A lapsed claim
-        // still blocks: its owner may be mid-delivery or gone, and the queue
-        // delivers the row after the lease either way.
         isNull(fastAgentParentEvents.claimedUntil),
-        // A prompt that already persisted is in the transcript and will
-        // still be delivered, even after an interrupted steer released it.
         sql`not exists (
           select 1 from ${fastAgentMessages}
           where ${fastAgentMessages.conversationId} = ${params.sessionId}
@@ -931,10 +874,6 @@ function prepareFastSessionMessageRow<
     row.eventType === ACP_ENVELOPE_EVENT_TYPES.UserPrompt &&
     sanitized.metadata?.visibleInTranscript !== false
   ) {
-    // The turn Roomote sends after the owner saves an integration key starts
-    // with one `<integration_saved>` block; the transcript shows only the text
-    // after it. Only that exact leading envelope is recognized, so a block
-    // quoted or pasted anywhere else in a human message stays as written.
     const text = getTextFromContentBlocks(sanitized.contentBlocks) ?? '';
     if (hasLeadingIntegrationSavedBlock(text)) {
       return {
@@ -955,8 +894,6 @@ function prepareFastSessionMessageRow<
       sanitized.metadata.turnSource === 'platform_event' &&
       sanitized.metadata.platformEventKind === 'delegated_task'
     ) {
-      // Project only the literal child report, never the internal event wrapper
-      // or arbitrary event fields. The persisted model input stays hidden.
       const match = /^<platform_event>(.*)<\/platform_event>$/su.exec(
         (getTextFromContentBlocks(sanitized.contentBlocks) ?? '').trim(),
       );
@@ -1039,13 +976,6 @@ function prepareFastSessionMessageRow<
   };
 }
 
-/**
- * Rows created or rewritten after `sinceMs` (epoch millis of the row
- * updatedAt), sanitized for the client. Rows mutate in place (tool results
- * replace their call slot), so consumers merge by eventId, not append. A
- * retry notice is hidden again once its turn moves on, so those rows are
- * reported in `removedEventIds` for a page that still shows them.
- */
 export async function getFastSessionMessagesSince(
   sessionId: string,
   sinceMs: number,
@@ -1058,9 +988,6 @@ export async function getFastSessionMessagesSince(
   const rows = await db
     .select({
       ...fastSessionMessageSelection,
-      // Millisecond Dates truncate Postgres microsecond timestamps, which
-      // would replay the newest row on every poll — keep the cursor as a
-      // fractional epoch-millisecond float instead.
       updatedAtMs: sql<number>`extract(epoch from ${fastAgentMessages.updatedAt}) * 1000`,
     })
     .from(fastAgentMessages)
@@ -1109,11 +1036,6 @@ export async function getFastSessionMessagesSince(
   };
 }
 
-/**
- * The newest persisted user/assistant conversation reduced to the minimal
- * shape the composer-suggestion prompt is built from. Bounded in SQL so long
- * sessions never load their full transcript; tool events never leave the DB.
- */
 export async function getFastSessionSuggestableMessages(
   sessionId: string,
 ): Promise<
@@ -1194,9 +1116,6 @@ export async function getFastSessionById(
   const queuedMessages = await getFastSessionQueuedMessages(session.id);
   const pendingTurnSince = await getFastSessionPendingTurnSince(session.id);
 
-  // Fast usage events carry the OpenCode session id; a conversation can span
-  // several (cold rebuilds), so sum across every session id the transcript
-  // references plus the current one.
   const [directUsage] = await db
     .select({
       costMicroUsd: sql<number>`coalesce(sum(${llmUsageEvents.costMicroUsd}), 0)::bigint`,
@@ -1257,13 +1176,10 @@ async function getFastSessionTranscriptPageForConversation(
         < (${cursor.ts}, ${cursor.turnSeq}, ${cursor.createdAt}::timestamp, ${cursor.id}::uuid)`
     : undefined;
 
-  // Hidden platform events can fail projection; count only validated rows
-  // toward the page without reading an unbounded backlog into memory.
   while (rows.length <= limit) {
     const batch = await db
       .select({
         ...fastSessionMessageSelection,
-        // Preserve Postgres microseconds for keyset ties instead of a JS Date.
         cursorCreatedAt: sql<string>`${fastAgentMessages.createdAt}::text`,
       })
       .from(fastAgentMessages)
@@ -1299,9 +1215,6 @@ async function getFastSessionTranscriptPageForConversation(
   const hasOlderMessages = rows.length > limit;
   let windowed = rows.slice(0, limit);
   if (hasOlderMessages) {
-    // Keep the visible page aligned to a turn boundary when possible. Its
-    // cursor points to the last retained row, so the next page includes any
-    // older part of the split turn rather than dropping transcript history.
     const boundaryTurnId = rows[limit]!.turnId;
     let end = windowed.length;
     while (end > 0 && windowed[end - 1]!.turnId === boundaryTurnId) {

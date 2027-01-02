@@ -6,7 +6,6 @@ export const TASK_MESSAGE_PROTOCOLS = [
   ROOMOTE_RUNTIME_TASK_MESSAGE_PROTOCOL,
 ] as const;
 
-// OpenCode-backed task messages use Roomote-native runtime event names.
 export type TaskMessageEventType = `roomote_runtime.${string}`;
 
 export type TaskMessageRole = 'user' | 'assistant' | 'system' | 'tool' | null;
@@ -108,40 +107,17 @@ export interface RoomoteTranscriptMessagesResponse {
 
 export const TRANSCRIPT_VISIBILITY_METADATA_KEY = 'visibleInTranscript';
 
-/**
- * `metadata.source` value for transcript messages that a background job
- * posted on the agent's behalf (PR review-feedback notifications). These rows
- * are written directly to task history without ever entering the harness
- * session, so follow-up turns must re-surface them explicitly.
- */
 export const PR_REVIEW_NOTIFICATION_TASK_MESSAGE_SOURCE =
   'pr_review_notification';
 
-/**
- * `metadata.source` value for transcript messages that record a linked pull
- * request terminal status change (merged / closed). Written directly to task
- * history without entering the harness session, so the next agent turn can
- * re-surface them the same way as PR review-feedback notifications.
- */
 export const PR_STATUS_NOTIFICATION_TASK_MESSAGE_SOURCE =
   'pr_status_notification';
 
-/** `metadata.source` for durable PR merge-conflict notifications. */
 export const PR_CONFLICT_NOTIFICATION_TASK_MESSAGE_SOURCE =
   'pr_conflict_notification';
 
-/**
- * `metadata.source` value for the provider-posted task kickoff/started message
- * (including free-form router kickoffs). Written directly to task history so
- * the chat transcript keeps a durable copy without entering the harness
- * session as an agent turn.
- */
 export const TASK_KICKOFF_MESSAGE_SOURCE = 'task_kickoff';
 
-/**
- * All `metadata.source` values that mark a transcript message as out-of-band
- * (persisted to task history without entering the harness session).
- */
 export const OUT_OF_BAND_TASK_MESSAGE_SOURCES = [
   PR_REVIEW_NOTIFICATION_TASK_MESSAGE_SOURCE,
   PR_STATUS_NOTIFICATION_TASK_MESSAGE_SOURCE,
@@ -149,21 +125,12 @@ export const OUT_OF_BAND_TASK_MESSAGE_SOURCES = [
   TASK_KICKOFF_MESSAGE_SOURCE,
 ] as const;
 
-/**
- * Out-of-band sources that should be re-surfaced into later agent prompts.
- * Kickoff messages are history-only: the worker already knows one was posted
- * via launch payload, so re-injection would only add start-of-turn noise.
- */
 export const RESURFACE_OUT_OF_BAND_TASK_MESSAGE_SOURCES = [
   PR_REVIEW_NOTIFICATION_TASK_MESSAGE_SOURCE,
   PR_STATUS_NOTIFICATION_TASK_MESSAGE_SOURCE,
   PR_CONFLICT_NOTIFICATION_TASK_MESSAGE_SOURCE,
 ] as const;
 
-/**
- * Metadata key stamped on an out-of-band transcript message once it has been
- * re-surfaced into a delivered prompt, so later turns do not inject it again.
- */
 export const OUT_OF_BAND_RESURFACED_AT_METADATA_KEY = 'outOfBandResurfacedAt';
 
 export function isVisibleInTranscript(

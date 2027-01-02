@@ -11,7 +11,6 @@ vi.mock('@tanstack/react-query', () => ({
     onSuccess?: (result: unknown) => void;
     onError?: (error: Error) => void;
   }) => {
-    // Distinguish start vs poll by whether onSuccess is provided (start has it).
     if (options.onSuccess) {
       return {
         mutate: () => {
@@ -96,7 +95,6 @@ describe('XaiConnectDialog', () => {
     expect(screen.getByDisplayValue('ABCD-EFGH')).toBeInTheDocument();
     expect(pollMutateAsync).toHaveBeenCalled();
 
-    // Jump past expiresInMs and flush the sleep scheduled after the first poll.
     await act(async () => {
       vi.setSystemTime(new Date(start.getTime() + 6_000));
       await vi.advanceTimersByTimeAsync(6_000);
@@ -123,8 +121,6 @@ describe('XaiConnectDialog', () => {
 
     expect(pollMutateAsync).toHaveBeenCalledTimes(1);
 
-    // After first poll, sleep should be 3000 (replaced), not 1000+3000=4000.
-    // Advance 2999ms: second poll must not have fired yet.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2_999);
     });

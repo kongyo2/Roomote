@@ -50,9 +50,6 @@ export async function cancelTaskRunCommand(
 
     if (!isExitedRunStatus(job.status)) {
       const markFailedEnvironmentVerification = async () => {
-        // A canceled verification attempt that never reported a result marks
-        // its environment failed; a bound recipe candidate stays resumable by
-        // retrying the identical request.
         const verifiesEnvironmentId =
           job.payload &&
           typeof job.payload === 'object' &&
@@ -117,8 +114,6 @@ export async function cancelTaskRunCommand(
 
       if (canceledRun) {
         void captureTaskSettled(canceledRun.id, 'canceled');
-        // A run canceled before any worker claimed it has nobody else to
-        // settle its live task message.
         void settleLiveTaskMessageOnExit(job, RunStatus.Canceled);
         await markFailedEnvironmentVerification();
       }

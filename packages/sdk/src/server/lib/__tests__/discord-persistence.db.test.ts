@@ -133,8 +133,6 @@ describe('Discord persistence (real database)', () => {
       channelType: 0,
     });
 
-    // The later pick is THE deployment default; the earlier guild's stored
-    // default is cleared instead of lingering as a lastUsedAt-race fallback.
     await expect(findDiscordDefaultDestination()).resolves.toMatchObject({
       guildId: secondGuildId,
       channelId: secondChannelId,

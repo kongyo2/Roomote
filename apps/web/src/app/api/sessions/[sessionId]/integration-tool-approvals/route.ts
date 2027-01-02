@@ -40,7 +40,6 @@ async function handle(request: Request, props: Props, method: 'GET' | 'POST') {
       return NextResponse.json({ pending }, { headers });
     }
 
-    // Only configured public authority is trusted, never caller-supplied proxy headers.
     const ownUrl = new URL(Env.R_PUBLIC_URL ?? Env.R_APP_URL);
     const origin = request.headers.get('origin');
     if (
@@ -66,18 +65,12 @@ async function handle(request: Request, props: Props, method: 'GET' | 'POST') {
     if (!body.ok) return error(body.status);
     const args = integrationToolApprovalDecisionSchema.safeParse(body.value);
     if (!args.success) return error(400);
-    // Requester-only: the decide helper matches the approval's requester,
-    // pending state, and expiry window, so a wrong approver, a duplicate
-    // response, or an expired ask all fail closed with the same not-found.
     const approval = await decideIntegrationToolApproval(context, args.data);
     return NextResponse.json({ approval }, { status: 200, headers });
   } catch (caught) {
     if (caught instanceof IntegrationToolApprovalUnavailableError) {
-      // Wrong approver, duplicate response, and expired asks share one
-      // fail-closed not-found; none of them reveal which check failed.
       return error(404);
     }
-    // Never log request values, validation details, or upstream exception messages.
     return error(500);
   }
 }

@@ -9,17 +9,7 @@ import type {
   ListArtifactsResponse,
 } from './types.js';
 
-// Ceiling on any single platform-API request from the sandbox. These calls run
-// inside an MCP tool invocation, which nothing else bounds: OpenCode waits on
-// the tool indefinitely, so a request that never gets a response (API instance
-// stall, half-open connection through a restart) wedges the whole task in a
-// silently "running" turn until a human intervenes. A bounded failure surfaces
-// as a normal tool error the agent can retry; the ceiling is deliberately
-// generous so slow-but-alive operations (PR creation against a provider API)
-// are never killed.
 const DEFAULT_PLATFORM_API_TIMEOUT_MS = 120_000;
-// Artifact/S3 transfers move real payloads (screenshots, videos), so give them
-// a wider window than control-plane calls before declaring the transfer dead.
 export const ARTIFACT_TRANSFER_TIMEOUT_MS = 600_000;
 
 export function resolvePlatformApiTimeoutMs(): number {
@@ -36,12 +26,6 @@ export function resolvePlatformApiTimeoutMs(): number {
     : DEFAULT_PLATFORM_API_TIMEOUT_MS;
 }
 
-/**
- * `fetch` with a hard deadline. Composes with any caller-provided signal, and
- * translates the deadline expiry into a retryable error message instead of a
- * bare AbortError. The timeout signal also bounds body reads started within
- * the window (undici ties the response stream to the request signal).
- */
 export async function fetchWithTimeout(
   url: string,
   options: RequestInit,
@@ -86,10 +70,6 @@ export function buildApiHeaders(
   return result;
 }
 
-/**
- * Parse an error response from the API. Tries JSON first, falls back to
- * raw text.
- */
 export async function parseApiError(response: Response): Promise<string> {
   const text = await response.text();
   try {
@@ -100,9 +80,6 @@ export async function parseApiError(response: Response): Promise<string> {
   }
 }
 
-/**
- * Step 1: Create an artifact record via the API.
- */
 export async function createArtifactRecord(
   config: ArtifactConfig,
   params: {
@@ -140,9 +117,6 @@ export async function createArtifactRecord(
   return (await response.json()) as CreateArtifactResponse;
 }
 
-/**
- * Step 2: Upload content to a presigned S3 URL.
- */
 export async function uploadToPresignedUrl(
   uploadUrl: string,
   content: Buffer,
@@ -177,9 +151,6 @@ export async function uploadToPresignedUrl(
   }
 }
 
-/**
- * Step 3: Confirm upload completion.
- */
 export async function confirmUpload(
   config: ArtifactConfig,
   artifactId: string,
@@ -223,9 +194,6 @@ export async function confirmUpload(
   throw lastError ?? new Error('Failed to confirm upload');
 }
 
-/**
- * Full 3-step upload flow: create record → upload to S3 → confirm.
- */
 export async function uploadArtifact(
   config: ArtifactConfig,
   params: {
@@ -270,9 +238,6 @@ export async function uploadArtifact(
   };
 }
 
-/**
- * Fetch artifact metadata by task ID + path (and optionally version).
- */
 export async function fetchArtifactMetadata(
   config: ArtifactConfig,
   params: { taskId: string; path: string; version?: number },
@@ -303,10 +268,6 @@ export async function fetchArtifactMetadata(
   return (await response.json()) as ArtifactMetadata;
 }
 
-/**
- * List a task's uploaded artifacts (latest version per path), optionally
- * filtered by artifact type.
- */
 export async function listArtifacts(
   config: ArtifactConfig,
   params: { taskId: string; artifactType?: TaskArtifactType },
@@ -332,9 +293,6 @@ export async function listArtifacts(
   return (await response.json()) as ListArtifactsResponse;
 }
 
-/**
- * Get a presigned download URL for an artifact.
- */
 export async function getDownloadUrl(
   config: ArtifactConfig,
   artifactId: string,

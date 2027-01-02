@@ -10,7 +10,6 @@ export interface OverflowMenuProps extends SidebarActionBaseProps {
   onDeleteSuccess?: () => void;
 }
 
-/** Minimum shape an artifact must have to be groupable by path. */
 export interface GroupableArtifact {
   path: string;
   version: number;

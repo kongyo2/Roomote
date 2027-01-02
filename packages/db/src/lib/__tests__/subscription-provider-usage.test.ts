@@ -31,7 +31,6 @@ import {
   parseZaiQuotaUsage,
 } from '../subscription-provider-usage';
 
-/** Executor whose deployment-secret reads resolve the given rows per call. */
 function makeSecretExecutor(
   rowsPerCall: Array<Record<string, unknown> | null>,
 ) {
@@ -208,9 +207,6 @@ describe('fetchChatGptUsage', () => {
   });
 
   it('parses the live singular rate_limit payload shape', async () => {
-    // Shape observed from the real endpoint on a Pro plan: a singular
-    // `rate_limit` object with `primary_window` (weekly) and a null
-    // `secondary_window`.
     const { executor } = makeSecretExecutor([chatGptRecord()]);
     const fetchImpl = vi.fn().mockResolvedValue(
       jsonResponse({
@@ -379,9 +375,6 @@ describe('fetchKimiForCodingUsage', () => {
   });
 
   it('parses the live windowed payload with string numbers and proto enums', async () => {
-    // Shape observed from the real endpoint: numeric fields are strings,
-    // timeUnit is a proto-style enum, and top-level `usage` is the weekly
-    // plan quota alongside the short-window `limits` entries.
     const fetchImpl = vi.fn().mockResolvedValue(
       jsonResponse({
         user: { userId: 'u-1', membership: { level: 'LEVEL_BASIC' } },
@@ -475,7 +468,6 @@ describe('fetchKimiForCodingUsage', () => {
 
 describe('getSubscriptionProviderUsage', () => {
   it('keeps working providers when another provider fails', async () => {
-    // The ChatGPT fetcher reads its secret first, then Copilot reads its own.
     const { executor: secretExecutor } = makeSecretExecutor([
       null,
       COPILOT_RECORD,
@@ -645,9 +637,6 @@ describe('parseXaiSubscriptionUsage', () => {
       Date.parse('2026-07-26T00:00:00.000Z'),
     );
 
-    // Only the aggregate pool renders: the per-product entries slice the
-    // same shared pool (duplicate-looking bars), and a zero on-demand
-    // credit balance is the idle state, not a warning.
     expect(windows).toEqual([
       {
         label: 'Included usage',
@@ -669,8 +658,6 @@ describe('parseXaiSubscriptionUsage', () => {
       Date.parse('2026-07-26T00:00:00.000Z'),
     );
 
-    // Pool exhausted with a positive balance: tasks continue on metered
-    // spend, which is exactly when the operator needs to see the number.
     expect(windows).toEqual([
       {
         label: 'Included usage',
@@ -714,8 +701,6 @@ describe('parseXaiSubscriptionUsage', () => {
   });
 
   it('does not invent a window from period metadata without creditUsagePercent', () => {
-    // Live cli-chat-proxy response when Grok CLI identity headers are omitted:
-    // 200 with weekly period fields, but no creditUsagePercent / productUsage.
     expect(
       parseXaiSubscriptionUsage({
         config: {

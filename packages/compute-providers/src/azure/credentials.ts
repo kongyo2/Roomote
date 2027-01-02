@@ -18,20 +18,12 @@ export interface AzureCredentialOptions {
 }
 
 export interface AzureTokenCredential {
-  // Matches @azure/identity TokenCredential: can resolve null when the
-  // chain cannot produce a token (acquireAzureToken turns that into an
-  // actionable error instead of a downstream crash).
   getToken(scope: string): Promise<{
     token: string;
     expiresOnTimestamp: number;
   } | null>;
 }
 
-/**
- * Credential selection, deterministic order: explicit service principal >
- * user-assigned managed identity > ambient chain (az login, system MI).
- * Imported lazily so test seams never touch @azure/identity.
- */
 export function createAzureCredential(
   options: AzureCredentialOptions,
 ): Promise<AzureTokenCredential> {
@@ -52,11 +44,6 @@ export function createAzureCredential(
   );
 }
 
-/**
- * Fail fast with a readable error instead of hanging for minutes:
- * ManagedIdentityCredential probes the IMDS endpoint (169.254.169.254),
- * which silently blackholes on non-Azure hosts.
- */
 export async function acquireAzureToken(
   credential: AzureTokenCredential,
   scope: string,

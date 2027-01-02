@@ -42,15 +42,6 @@ function getRequestOrigin(request: NextRequest): string {
   return request.nextUrl.origin;
 }
 
-// Dev login is an unauthenticated admin backdoor, so it must be explicitly
-// opted into with WEB_DEV_LOGIN_ENABLED=true and only exists in development
-// app envs. The explicit flag is defense-in-depth: APP_ENV resolution falls
-// back to `development` when unset, so an implicit-development deployment
-// (or a sandbox that inherits a stray app env) never exposes dev login by
-// accident. APP_ENV=preview covers hosted preview/staging deployments, which
-// are internet-facing and must not expose it; local `pnpm dev` and the
-// dev-enabled sandbox environment set the flag explicitly. It is also
-// disabled on a non-loopback bind as defense-in-depth.
 function isDevLoginEnabled(): boolean {
   return (
     isEnvFlagEnabled(Env.WEB_DEV_LOGIN_ENABLED) &&
@@ -87,14 +78,6 @@ function signBetterAuthCookieValue(value: string, secret: string): string {
   return `${value}.${signature}`;
 }
 
-// Better Auth determines the session-token cookie name once at init time from
-// the baseURL config. With the dynamic baseURL (protocol: "auto") used in
-// non-production, the __Secure- prefix is NOT applied — the cookie is always
-// "better-auth.session_token" regardless of the request protocol. The Secure
-// *attribute* is still set per-request from the forwarded proto, so the
-// browser only sends the cookie over HTTPS when appropriate. Using the
-// __Secure- prefixed name here would cause Better Auth's getSignedCookie to
-// miss the cookie on HTTPS preview proxies.
 const SESSION_COOKIE_NAME = 'better-auth.session_token';
 
 export async function GET(request: NextRequest) {
@@ -164,10 +147,6 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // Ensure the app-level users row exists as an active admin. Without it,
-  // evaluateSignInAccess() rejects the session whenever another user (e.g.
-  // the seeded local-user) already exists, and a fresh row created later by
-  // ensureDeploymentIdentity() would only join as a member.
   await db
     .insert(users)
     .values({

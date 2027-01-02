@@ -140,11 +140,6 @@ function extractPayloadImageUris(payload: Record<string, unknown>): string[] {
   return [...directPayloadImages, ...payloadBlockImages];
 }
 
-/**
- * Fast reply images arrive with their backing artifact (see
- * `attachFastSessionReplyImages`) so the transcript can open them in the
- * artifact viewer. Malformed entries are dropped; the URL list still renders.
- */
 function extractPayloadImageArtifacts(
   payload: Record<string, unknown>,
 ): AcpUiMessageImageArtifact[] | undefined {
@@ -275,13 +270,6 @@ function buildRequestUserInputResponseData(
   return request ? { ...base, request } : base;
 }
 
-/**
- * Convert an Roomote runtime message (live or persisted) to the UI message representation.
- *
- * `kind` and `text` are pre-computed on the input — this function just maps
- * the payload to the typed `data` field and extracts UI-specific fields
- * (toolCallId, clientMessageId, suggest).
- */
 export function toAcpUiMessage(
   msg: AcpMessage | TaskMessageEnvelope | AcpOutputEvent,
 ): AcpUiMessage {
@@ -711,12 +699,10 @@ function mergeToolResultPayload(
 
   return {
     ...mergedPayload,
-    // Normalize with the known identity before a sparse title can imply MCP.
     ...normalizeAcpMcpToolFields({ ...existingData, ...incomingPayload }),
   };
 }
 
-/** Extract sessionId from AcpMessage metadata, falling back to payload data. */
 function getSessionId(event: AcpMessage): string | null {
   const meta = asRecord(event.metadata);
   const payload = asRecord(event.payload);
@@ -731,7 +717,6 @@ export class AcpProtocolService {
   private planMessageBySession = new Map<string, string>();
   private toolCallMessageById = new Map<string, string>();
   private requestUserInputById = new Map<string, AcpRequestUserInputPayload>();
-  /** Maps userId → user display info, populated from history and local auth. */
   private userInfoByUserId = new Map<string, AcpUserInfo>();
   private currentUserInfo: AcpUserInfo | null = null;
 
@@ -762,7 +747,6 @@ export class AcpProtocolService {
     });
   }
 
-  /** Register a single appended message without scanning the full array. */
   private indexAppend(message: AcpUiMessage, index: number): void {
     this.acpIndex.set(message.id, index);
 
@@ -948,11 +932,6 @@ export class AcpProtocolService {
     return next;
   }
 
-  /**
-   * Replace an existing plan message for the same session in-place, or append
-   * a new one. Updates `planMessageBySession` accordingly. Returns the updated
-   * message list and the parsed todo items derived from the plan data.
-   */
   private applyPlanMessageToList(
     messages: AcpUiMessage[],
     planMessage: Extract<AcpUiMessage, { kind: 'plan' }>,
@@ -992,9 +971,6 @@ export class AcpProtocolService {
           next[idx] = {
             ...existing,
             ts: planMessage.ts,
-            // Only update text when the incoming message has it (e.g. historical
-            // envelopes with content blocks). Live plan events carry no text and
-            // should preserve whatever the existing message had.
             ...(planMessage.text !== undefined
               ? { text: planMessage.text }
               : {}),
@@ -1002,7 +978,6 @@ export class AcpProtocolService {
             partial: false,
           };
 
-          // Replace-in-place with same ID — index unchanged.
           return { messages: next, todos, startedTodo };
         }
       }
@@ -1226,7 +1201,6 @@ export class AcpProtocolService {
         continue;
       }
 
-      // A background subagent can fail after the agent's answer.
       if (getSubagentModelsFailedFromMessageData(message.data)) {
         continue;
       }
@@ -1260,13 +1234,6 @@ export class AcpProtocolService {
     }
   }
 
-  /**
-   * Re-point the message indexes at a new array without resetting the rest
-   * of the protocol state. Used after a history rebuild plus carry-over:
-   * the pending request/user/tool lookups populated by `loadAcpEnvelopes`
-   * must survive (a live `request_user_input_response` needs the pending
-   * request to mask secret answers), only the id/position indexes change.
-   */
   rebindMessages(messages: AcpUiMessage[]): void {
     this.rebuildAcpIndex(messages);
   }
@@ -1333,10 +1300,6 @@ export class AcpProtocolService {
     return next;
   }
 
-  /**
-   * Accumulate a streaming text chunk (assistant message or reasoning) into
-   * the active message for this session, or start a new one.
-   */
   private applyStreamChunk(
     messages: AcpUiMessage[],
     event: AcpMessage,
@@ -1473,9 +1436,6 @@ export class AcpProtocolService {
       };
     }
 
-    // Resolve user info for live user_prompt events using the userId→userInfo
-    // map built from historical envelopes, and keep it current for later
-    // messages from the same user.
     if (candidate.role === 'user') {
       if (candidate.userId) {
         const userId = candidate.userId;
@@ -1662,7 +1622,6 @@ export class AcpProtocolService {
             }
           }
 
-          // Replace-in-place with same ID — index unchanged.
           return { acpMessages: next };
         }
       }
@@ -1728,8 +1687,6 @@ export class AcpProtocolService {
   ): {
     acpMessages: AcpUiMessage[];
     todos: AcpPlanTodo[];
-    /** True when the envelope history carried any plan/todowrite state, so
-     *  callers can treat `todos` (including an empty list) as authoritative. */
     hasPlanHistory: boolean;
   } {
     this.reset();
@@ -1756,7 +1713,6 @@ export class AcpProtocolService {
     };
 
     for (const envelope of envelopes) {
-      // Build userId → userInfo lookup for resolving live websocket messages.
       if (
         envelope.userId &&
         (envelope.userName || envelope.userEmail || envelope.userImageUrl)
@@ -1929,16 +1885,11 @@ export class AcpProtocolService {
       if (envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.TaskCancelled) {
         const message = toAcpUiMessage(envelope);
 
-        // The turn was cut short, not completed — drop any pending completion
-        // so the aborted trailing assistant message is not styled as a
-        // finished turn.
         clearPendingCompletion(message.sessionId);
         acpMessages = this.appendPersistedMessage(acpMessages, message);
 
         continue;
       }
-
-      // Unknown or future event types are silently ignored.
     }
 
     if (options?.markTrailingAssistantCompletion !== false) {

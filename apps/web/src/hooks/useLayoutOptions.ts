@@ -70,7 +70,6 @@ export function useLayoutOptions(options: LayoutOptions) {
   const headerSticky = options.header?.sticky;
 
   useEffect(() => {
-    // Apply options.
     if (headerVisible !== undefined) {
       setHeaderVisible(headerVisible);
     }
@@ -79,7 +78,6 @@ export function useLayoutOptions(options: LayoutOptions) {
       setHeaderSticky(headerSticky);
     }
 
-    // Restore defaults on unmount.
     return () => {
       if (headerVisible !== undefined) {
         setHeaderVisible(true);

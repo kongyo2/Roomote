@@ -20,7 +20,6 @@ vi.mock('@roomote/redis', async (importOriginal) => ({
   acquireRedisLock: vi.fn(async () => async () => {}),
 }));
 
-// Keep task and Session persistence real without publishing runnable work.
 vi.mock('../../task-run-queue', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../task-run-queue')>();
   return {
@@ -31,7 +30,6 @@ vi.mock('../../task-run-queue', async (importOriginal) => {
         enqueue: false,
         skipEarlyTitleGeneration: true,
       });
-      // enqueue:false skips this hook along with queue publication.
       await options?.beforeEnqueue?.(run);
       return run;
     }) as typeof actual.enqueueTask,
@@ -209,7 +207,6 @@ it('creates a hidden scan Session immediately and keeps subsequent suggested tas
       { enqueue: false, skipEarlyTitleGeneration: true },
     );
     taskIds.push(scan.taskId);
-    // No Session-creation helper may repair the scan after enqueue returns.
     const scanSession = await getSessionForTask(db, scan.taskId);
     scanSessionId = scanSession?.id;
     expect(scanSession).toMatchObject({

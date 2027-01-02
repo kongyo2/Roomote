@@ -115,26 +115,6 @@ function pickActiveWork(
   };
 }
 
-/**
- * Returns the newest active Roomote run that appears to be working on the same
- * PR or branch. Conflict-resolver runs themselves are excluded because they are
- * handled separately by the dedicated dedup guard.
- *
- * PR association lives exclusively on `task_pull_requests` (populated at
- * enqueue for PR-triggered launches and at extraction time for agent-created
- * PRs), so PR matches are a `task_runs JOIN task_pull_requests` lookup.
- *
- * When a non-null `host` is given, both lookups are host-scoped: an
- * association row or payload stamped with a different host is a same-name
- * repository on another self-managed instance and must not match. Rows with
- * a NULL host and payloads without `sourceControlHost` (written before host
- * stamping) still match, mirroring the legacy tolerance in
- * resolveRepositoryRow — except that an unstamped payload does NOT match
- * when the task's own `task_pull_requests` linkage records a conflicting
- * host: the linkage pins the task to another instance, so the legacy
- * fallback applies only when no conflicting linkage host is known. Without
- * `host`, behavior is unchanged.
- */
 export async function findActiveGitHubBranchWork({
   repoFullName,
   prNumber,
@@ -195,11 +175,6 @@ export async function findActiveGitHubBranchWork({
         )`,
         ...(host
           ? [
-              // An exactly-stamped payload always matches. An unstamped
-              // (legacy) payload matches only when the task has no linkage
-              // row recording a different host — such a row pins the task
-              // to another instance, so it must not suppress this host's
-              // lookup.
               sql`(
                 ${taskRuns.payload}->>'sourceControlHost' = ${host}
                 OR (
@@ -222,33 +197,12 @@ export async function findActiveGitHubBranchWork({
   return pickActiveWork(branchRows, 'branch');
 }
 
-/**
- * Payload-side provider scoping for the branch fallback lookups. Payloads
- * written before provider-neutral support omit `sourceControlProvider` and
- * mean GitHub at runtime (see `normalizeSourceControlProvider`), so missing
- * or empty values are treated as `'github'`. This keeps a same-named
- * repo/branch on another provider from cross-matching GitHub work and vice
- * versa.
- */
 function payloadProviderCondition(
   sourceControlProvider: SourceControlProvider,
 ) {
   return sql`COALESCE(NULLIF(${taskRuns.payload}->>'sourceControlProvider', ''), 'github') = ${sourceControlProvider}`;
 }
 
-/**
- * Returns the newest active Roomote run that can safely continue follow-up
- * work on the same PR branch without introducing a second writer or second
- * PR-scoped thread when an active owner already exists.
- *
- * `host` scopes both lookups the same way `findActiveGitHubBranchWork` does:
- * an association row or payload stamped with a different host is a same-named
- * repository on another self-managed instance and must not match.
- *
- * `fastAgentConversation` narrows candidates to runs delegated by one Fast
- * conversation, so a shared conversation can name a single owner across its
- * linked tasks. An empty `branchName` skips the branch fallback entirely.
- */
 export async function findReusableGitHubPrFollowUpOwner({
   repoFullName,
   prNumber,
@@ -263,12 +217,6 @@ export async function findReusableGitHubPrFollowUpOwner({
   branchName: string;
   sourceControlProvider?: SourceControlProvider;
   host?: string | null;
-  /**
-   * When set, the linkage-row match requires this exact repositories-row FK.
-   * Unlike the host predicate (which tolerates legacy null-host rows), this
-   * pins the lookup to one connected repository, so a same-named repository
-   * on another self-managed instance can never match.
-   */
   repositoryId?: string | null;
   fastAgentConversation?: Pick<
     FastAgentConversation,
@@ -316,16 +264,10 @@ export async function findReusableGitHubPrFollowUpOwner({
     return taskPullRequestMatch;
   }
 
-  // An empty branch name is never a real branch. Running the fallback anyway
-  // would match payloads that stamped an empty `branch`/`headRef` and hand
-  // ownership to an unrelated task.
   if (!branchName) {
     return null;
   }
 
-  // The payload-branch fallback cannot be pinned to a repositories row, so a
-  // caller that demands the exact-repository match gets no fallback: an
-  // unstamped legacy payload on another instance must never satisfy it.
   if (repositoryId) {
     return null;
   }
@@ -344,9 +286,6 @@ export async function findReusableGitHubPrFollowUpOwner({
         )`,
         ...(host
           ? [
-              // Mirrors findActiveGitHubBranchWork: an unstamped (legacy)
-              // payload matches only when the task has no linkage row pinning
-              // it to a different self-managed instance.
               sql`(
                 ${taskRuns.payload}->>'sourceControlHost' = ${host}
                 OR (
@@ -368,20 +307,6 @@ export async function findReusableGitHubPrFollowUpOwner({
   return pickReusableFollowUpOwner(branchRows, 'branch');
 }
 
-/**
- * Returns the newest reusable Roomote task started from an issue @mention
- * (payload `linkedWorkItems` entry) so a second issue comment can continue the
- * original task instead of launching a sibling.
- *
- * `sourceControlProvider` scopes both the task payload and the linked work
- * item provider (defaults to GitHub, matching historical issue-mention rows).
- * GitLab and Gitea stamp their own linked-work-item provider value.
- *
- * When a non-null `host` is given, payload `sourceControlHost` must match that
- * host. Rows without a stamped host still match (legacy null fallback) so
- * pre-host-stamping issue tasks remain reusable, while a payload stamped for a
- * different self-managed instance never cross-matches.
- */
 export async function findReusableGitHubIssueTaskOwner({
   repoFullName,
   issueNumber,
@@ -394,9 +319,6 @@ export async function findReusableGitHubIssueTaskOwner({
   host?: string | null;
 }): Promise<ReusableGitHubIssueTaskOwner | null> {
   const issueIdentifier = String(issueNumber);
-  // Linked work items stamp the issue host provider. Other providers fall back
-  // to GitHub for historical issue-mention rows that predated multi-provider
-  // support.
   const linkedWorkItemProvider =
     sourceControlProvider === 'gitlab' ||
     sourceControlProvider === 'gitea' ||
@@ -449,16 +371,6 @@ export async function findReusableGitHubIssueTaskOwner({
   };
 }
 
-/**
- * Returns the newest active PR review task for the same pull request.
- *
- * `sourceControlProvider` optionally scopes the lookup to review runs enqueued
- * for a specific provider (e.g. `'gitlab'`, `'gitea'`, `'ado'`). Without it the
- * lookup matches review runs for any provider, which is safe because
- * `(repo, prNumber, headSha)` is specific enough in practice. Callers that know
- * the provider should pass it so a same-named repo/PR across two providers can
- * never cross-match.
- */
 export async function findActiveGitHubPrReviewTask({
   repoFullName,
   prNumber,
@@ -470,10 +382,6 @@ export async function findActiveGitHubPrReviewTask({
   prNumber: number;
   headSha: string;
   sourceControlProvider?: SourceControlProvider;
-  /**
-   * When given, only review rows on this host (or legacy rows with no host)
-   * match, so a same-named PR on another self-hosted instance never does.
-   */
   host?: string | null;
 }): Promise<ActiveGitHubBranchWork | null> {
   const reviewRows = await db

@@ -56,12 +56,7 @@ export type FastAgentConversationRecord = {
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
   conversation: FastAgentConversation;
-  /**
-   * Durable visible history for cold starts and provider retries. OpenCode,
-   * not this field, owns the live warm transcript.
-   */
   compatibilityMessages: ModelMessage[];
-  /** Last successfully completed native session; validated before cold resume. */
   openCodeSessionId: string | null;
 };
 
@@ -77,44 +72,31 @@ export type FastAgentMessageWrite = Omit<
 
 export type FastAgentMessageUpsertResult = {
   initialHumanTurn: boolean;
-  /** True only for the transaction that created this canonical event row. */
   inserted?: boolean;
 };
 
 export type FastAgentModelSelection = {
-  /** Null runs on the deployment's orchestration model. */
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
 };
 
-/** Session fallback state kept in the metadata of each switch's notice row. */
 const MODEL_FALLBACK_STATE_METADATA_KEY = 'modelFallbackState';
 
 type FastAgentModelFallbackState = {
-  /** What the session used before its first switch in a row. */
   origin: FastAgentModelSelection;
-  /** Durable retries the turn had used when it switched. */
   parksConsumed: number;
 };
 
-/** Kept in the metadata of an active inference retry notice. */
 export const INFERENCE_RETRY_STATE_METADATA_KEY = 'inferenceRetryState';
 
 export type FastAgentInferenceRetryState = {
-  /** The model the turn is retrying. */
   modelId: string;
-  /** Durable retries of the turn that do not count against that model. */
   settledParks: number;
 };
 
 export const INTERRUPTED_INFERENCE_RETRY_MESSAGE =
   'The inference retry was interrupted before it completed. Please send the request again.';
 
-/**
- * Why an accepted Fast turn ended without a real answer. Stamped into the
- * terminal message's metadata by every writer so occurrence counts can be
- * attributed per cause instead of investigated per incident.
- */
 export type FastAgentInterruptionReason =
   | 'api_shutdown'
   | 'turn_aborted'
@@ -141,8 +123,6 @@ function isLegacyPlatformEventMessage(message: ModelMessage): boolean {
 
 function activeInferenceRetryNoticeWhere() {
   return and(
-    // The event slot also matches notices written before retry lifecycle
-    // metadata was introduced, so existing stale transcripts self-heal.
     sql`${fastAgentMessages.eventId} LIKE ${'%:retry-notice%'}`,
     sql`${fastAgentMessages.metadata}->>'purpose' = 'progress'`,
     or(
@@ -163,7 +143,6 @@ async function reconcileInferenceRetryNotices(
   reason: FastAgentInterruptionReason,
   options: {
     excludeEventId?: string;
-    /** Close a notice that nobody has seen without revealing it. */
     keepHidden?: boolean;
   } = {},
 ): Promise<number> {
@@ -181,16 +160,6 @@ async function reconcileInferenceRetryNotices(
     }
   }
 
-  // An active notice whose turn still has a pending durable row is not
-  // orphaned: that turn is parked for a retry, waiting for the queue, or
-  // running elsewhere, and its resumed run edits the notice into the answer.
-  // Stamping it as interrupted here would post a false interruption and
-  // leave the eventual answer beside it. The caller's own row (a new turn
-  // that has not superseded the older one, such as a reaction) is excluded.
-  //
-  // The expired-lease sweep is the backstop for a hand-off whose queue
-  // wakeup never runs, so there only a live claim or a scheduled retry
-  // counts as owned; a released or expired row must not block it forever.
   const now = new Date();
   const [pendingTurn] = await database
     .select({ id: fastAgentParentEvents.id })
@@ -219,11 +188,6 @@ async function reconcileInferenceRetryNotices(
     return 0;
   }
 
-  // One set-based statement with no prior read: the terminal metadata is
-  // derived from each row's current value under its row lock, so a cause an
-  // interrupted owner commits concurrently (e.g. lock_lost) cannot be
-  // overwritten by a stale snapshot; the reconciler's own reason only fills
-  // in when nobody recorded one.
   const interruptedContent = JSON.stringify([
     { type: 'text', text: INTERRUPTED_INFERENCE_RETRY_MESSAGE },
   ]);
@@ -269,10 +233,7 @@ export async function reconcileFastAgentInferenceRetryNotices(
     'next_turn_reconcile' | 'turn_settled_reconcile'
   >,
   options: {
-    /** The calling turn's own durable row, which must not count as a pending
-     * turn that owns the notices. */
     excludeEventId?: string;
-    /** Close a notice that nobody has seen without revealing it. */
     keepHidden?: boolean;
   } = {},
 ): Promise<number> {
@@ -281,15 +242,6 @@ export async function reconcileFastAgentInferenceRetryNotices(
   );
 }
 
-/**
- * Close what discarded turns left open in the session. A parked turn keeps its
- * retry notice and the responding lease for the run that resumes it, and
- * nothing else ends them soon once that run is off. A pending turn that may be
- * running, or an inline one that is itself parked, still needs them.
- *
- * The turns were discarded on purpose, so a notice that was still hidden is
- * closed without asking anyone to send the request again.
- */
 export async function settleDiscardedFastAgentTurns(
   conversationId: string,
 ): Promise<void> {
@@ -314,7 +266,6 @@ export async function settleDiscardedFastAgentTurns(
           or(
             eq(fastAgentParentEvents.admission, 'inline'),
             gt(fastAgentParentEvents.claimedUntil, now),
-            // The queue worker delivers its rows without a claim.
             and(
               gt(fastAgentParentEvents.attempts, 0),
               or(
@@ -339,14 +290,6 @@ export async function settleDiscardedFastAgentTurns(
   });
 }
 
-/**
- * Record why an active retry notice was orphaned without flipping it to a
- * terminal closeout. Used by an owner that lost the conversation lock: it is
- * fenced off from terminal writes (a successor may already own the turn), but
- * this guarded, fill-only stamp is a no-op whenever a successor got there
- * first, and the lease-gated reconciler later folds the cause into its
- * closeout.
- */
 export async function markFastAgentInferenceRetryNoticeInterruption(
   conversationId: string,
   eventId: string,
@@ -370,12 +313,10 @@ export async function markFastAgentInferenceRetryNoticeInterruption(
   return stamped.length > 0;
 }
 
-/** One action the interrupted attempt of a turn took, as the transcript recorded it. */
 export type FastAgentTurnAttemptAction = {
   kind: 'action';
   tool: string;
   arguments: unknown;
-  /** 'unknown' when the call was recorded but the process died before its result. */
   status: 'completed' | 'failed' | 'unknown';
   result?: string;
 };
@@ -388,11 +329,8 @@ export type FastAgentTurnAttemptReplyPurpose =
 
 export type FastAgentTurnAttemptReply = {
   kind: 'reply';
-  /** A visible assistant reply the attempt already posted. */
   text: string;
-  /** Recorded for replies the turn posted itself; absent on older rows. */
   purpose?: FastAgentTurnAttemptReplyPurpose;
-  /** System retry notices are visible but do not acknowledge model work. */
   inferenceRetryNotice?: boolean;
 };
 
@@ -412,46 +350,22 @@ export type FastAgentTurnAttemptEvent =
   | FastAgentTurnAttemptAction;
 
 export type FastAgentTurnAttemptSummary = {
-  /** Everything the attempt did, in transcript order, up to where it was cut. */
   events: FastAgentTurnAttemptEvent[];
-  /**
-   * Where the resumed run must continue numbering its canonical events so
-   * its rows extend the transcript instead of overwriting the attempt's.
-   */
   next: {
     assistantOrdinal: number;
     toolOrdinal: number;
     retryNoticeOrdinal: number;
     turnSeq: number;
   };
-  /** The attempt's prompt row, so the resumed run keeps its place and time. */
   prompt: { ts: number; turnSeq: number } | null;
-  /** Session models this turn already switched away from, oldest first. */
   failedOrchestrationModelIds: string[];
-  /**
-   * Durable retries the turn had used when it last switched models, so that
-   * they do not count against the model it switched to. Null when it has not
-   * switched or an earlier release stored the switch.
-   */
   parksConsumedAtLastSwitch: number | null;
 };
 
 const TURN_ATTEMPT_RESULT_MAX_CHARS = 1_200;
 
-/**
- * Releases that did not number model fallback notices with the rest of the
- * turn stored them under this sequence. It says nothing about how far the
- * turn got, so a resumed run must not continue from it.
- */
 const LEGACY_MODEL_FALLBACK_NOTICE_TURN_SEQ = 1_999_999_999;
 
-/**
- * What an earlier attempt at this turn already did, for the run that resumes
- * it. Every tool call is recorded before it executes and its result after,
- * so a resumed run can be told exactly what happened instead of starting the
- * turn over and repeating actions. A call with no result is reported as
- * unknown: the process died between starting it and recording the outcome.
- */
 export async function loadFastAgentTurnAttemptSummary(
   conversationId: string,
   turnId: string,
@@ -490,8 +404,6 @@ export async function loadFastAgentTurnAttemptSummary(
       : '';
 
   const events: FastAgentTurnAttemptEvent[] = [];
-  // A call and its result share one canonical event, so normally only one row
-  // per call survives; when both are present the later row wins in place.
   const actionIndexByCallId = new Map<string, number>();
   const next = {
     assistantOrdinal: 0,
@@ -533,8 +445,6 @@ export async function loadFastAgentTurnAttemptSummary(
     );
     const payload = (row.payload ?? {}) as Record<string, unknown>;
     const metadata = (row.metadata ?? {}) as Record<string, unknown>;
-    // The system wrote this row, not the model: it is neither a reply to
-    // repeat to the model nor the event that ended the attempt.
     const fallbackNotice = getModelFallbackNoticeFromMessageData(metadata);
     if (fallbackNotice) {
       if (fallbackNotice.role === 'orchestration') {
@@ -555,14 +465,8 @@ export async function loadFastAgentTurnAttemptSummary(
       row.eventType === ACP_ENVELOPE_EVENT_TYPES.ToolCall ||
       row.eventType === ACP_ENVELOPE_EVENT_TYPES.ToolResult
     ) {
-      // A call and its result share one canonical event, so the result row
-      // replaces the call row once it lands and carries the arguments with
-      // it. A call row that is still present therefore has no result: the
-      // process died between starting the call and recording its outcome.
       const toolCallId = String(payload.toolCallId ?? '');
       if (!toolCallId) continue;
-      // Native and MCP calls wrap their input as `rawInput.arguments`;
-      // subagent task calls persist the input object directly.
       const rawInput = payload.rawInput as
         | { arguments?: unknown }
         | Record<string, unknown>
@@ -618,7 +522,6 @@ export async function loadFastAgentTurnAttemptSummary(
       });
     }
   }
-  // Notices from earlier releases have no place in the turn's numbering.
   orchestrationSwitches.sort((a, b) => a.ts - b.ts);
   return {
     events,
@@ -633,7 +536,6 @@ export async function loadFastAgentTurnAttemptSummary(
 }
 
 export type FastAgentUnresolvedRequest = {
-  /** Turn whose human request never received a completed answer. */
   turnId: string;
   text: string;
   reason: string;
@@ -641,21 +543,8 @@ export type FastAgentUnresolvedRequest = {
 
 const UNRESOLVED_REQUEST_CHAIN_LIMIT = 8;
 const FAST_AGENT_TOOL_APPROVAL_HISTORY_LIMIT = 80;
-// The agent's last few visible replies are enough to see what it proposed.
 const FAST_AGENT_REPLIED_TO_MESSAGE_LIMIT = 3;
 
-/**
- * Read the human-authored prompts that were already in the Session before its
- * current UserPrompt. The N-1 `compatibility_messages` mirror intentionally
- * omits event metadata, so `fast_agent_messages` is the trust source for
- * distinguishing human requests from platform events and other transcript
- * content.
- *
- * Timestamps are milliseconds and there is no causal cursor across turns, so
- * the current prompt is excluded by its event id, and prompts sharing a
- * timestamp are returned as one entry. Callers that take the newest entry as
- * the request then see every prompt that could be the latest one.
- */
 export async function listRecentFastAgentHumanUserPromptTexts(input: {
   conversationId: string;
   beforeTs: number;
@@ -679,7 +568,6 @@ export async function listRecentFastAgentHumanUserPromptTexts(input: {
         sql`coalesce(${fastAgentMessages.metadata}->>'visibleInTranscript', 'true') <> 'false'`,
       ),
     )
-    // Order within a shared timestamp only affects how a grouped entry reads.
     .orderBy(
       desc(fastAgentMessages.ts),
       desc(fastAgentMessages.createdAt),
@@ -705,7 +593,6 @@ export async function listRecentFastAgentHumanUserPromptTexts(input: {
   return groups.map((group) => group.texts.join('\n\n'));
 }
 
-/** Model consent reads typed canonical events, never compatibility envelopes. */
 export async function persistFastAgentModelAuthorizationSnapshot(
   conversationId: string,
   turnId: string,
@@ -794,7 +681,6 @@ export async function listFastAgentModelRequestDialogue(input: {
         eq(fastAgentMessages.conversationId, input.conversationId),
         lte(fastAgentMessages.ts, input.beforeTs),
         ne(fastAgentMessages.eventId, input.currentEventId),
-        // Compare in Postgres without truncating timestamp precision to JS Date.
         anchor
           ? sql`${fastAgentMessages.createdAt} < (
         select created_at from fast_agent_messages
@@ -842,17 +728,10 @@ export async function listFastAgentModelRequestDialogue(input: {
   }));
 }
 
-/**
- * What the agent said to the owner between their previous message and the
- * current one: its visible replies, oldest first. Auto reads it to learn what
- * a short answer such as "yes, go ahead" agreed to. Retry notices, model
- * fallback notices, and hidden rows are skipped.
- */
 export async function findFastAgentRepliesBeforeHumanPrompt(input: {
   conversationId: string;
   beforeTs: number;
   currentEventId: string;
-  /** Recover only the final proposal before a replayed human instruction. */
   modelProposalTurnId?: string;
 }): Promise<string | undefined> {
   const [previousPrompt] = await db
@@ -912,15 +791,6 @@ const FAST_AGENT_RECENT_TOOL_RESULT_LIMIT = 30;
 const FAST_AGENT_RECENT_TOOL_RESULT_OUTPUT_LENGTH = 8_000;
 const FAST_AGENT_RECENT_TOOL_RESULT_ARGUMENTS_LENGTH = 2_000;
 
-/**
- * Results of the integration tools the agent ran most recently in this
- * conversation, oldest first and across turns. Auto reads them to tell what
- * an identifier in a paused call refers to (a listing that maps ids to
- * names): it checks an identifier against all of them and shows the model
- * the newest few. Unfinished calls and Roomote's own tools are skipped.
- * Each output is cut to its head in the query, and oversized arguments are
- * left out, so one call never loads more than a bounded amount of text.
- */
 export async function findRecentFastAgentToolResults(input: {
   conversationId: string;
 }): Promise<Array<{ tool: string; arguments?: unknown; output: string }>> {
@@ -993,19 +863,9 @@ async function findFastAgentTurnPrompt(
   return { text, metadata: prompt.metadata ?? {} };
 }
 
-/**
- * The human request the conversation still owes an answer to, if the most
- * recent turn ended in an interruption closeout instead of a completed reply.
- * A turn that itself resumed an earlier interrupted request records that
- * lineage in its prompt metadata, so the original request is what surfaces
- * even after repeated interruptions.
- */
 export async function findFastAgentUnresolvedRequest(
   conversationId: string,
 ): Promise<FastAgentUnresolvedRequest | null> {
-  // Anchor on the latest substantive human prompt: platform events and
-  // reactions are persisted as prompts too, but their turns neither answer
-  // nor supersede a human request, so they must not mask an owed one.
   const [latestPrompt] = await db
     .select({ turnId: fastAgentMessages.turnId })
     .from(fastAgentMessages)
@@ -1069,13 +929,6 @@ export async function findFastAgentUnresolvedRequest(
   return { turnId, text: prompt.text, reason };
 }
 
-/**
- * Durable admission of human turns. The accepting process persists the turn
- * as an inline-admitted parent event before running it, holds a claim lease
- * while it works, and settles the row when it finishes. If the process dies
- * first, the released or expired claim lets the parent-event queue re-run
- * the turn, but only while replay is still safe.
- */
 export const FAST_AGENT_DURABLE_TURN_CLAIM_MS = 15 * 60 * 1000;
 
 function pendingDurableTurnWhere(id: string) {
@@ -1086,7 +939,6 @@ function pendingDurableTurnWhere(id: string) {
   );
 }
 
-/** Extend the inline owner's claim; false once the row is no longer pending. */
 export async function renewFastAgentDurableTurnClaim(
   id: string,
 ): Promise<boolean> {
@@ -1101,10 +953,6 @@ export async function renewFastAgentDurableTurnClaim(
   return rows.length > 0;
 }
 
-/**
- * Hand the turn to the queue: an interrupted owner clears its claim so the
- * next drain or recovery sweep re-runs the turn immediately.
- */
 export async function releaseFastAgentDurableTurnClaim(
   id: string,
 ): Promise<boolean> {
@@ -1116,10 +964,6 @@ export async function releaseFastAgentDurableTurnClaim(
   return rows.length > 0;
 }
 
-/**
- * Permanently withdraw the turn from replay, recorded before the action
- * that makes replay unsafe runs, so a crash after it can never re-run it.
- */
 export async function revokeFastAgentDurableTurnReplay(
   id: string,
   reason: string,
@@ -1136,14 +980,6 @@ export async function revokeFastAgentDurableTurnReplay(
   return rows.length > 0;
 }
 
-/**
- * Park the turn for a durable inference retry: the owner gives up its claim
- * and the queue re-runs the row once `retryAt` arrives, on whichever process
- * is alive then. The consumed retry count travels with the row so the
- * per-turn cap holds across owners. False once the row is no longer pending
- * (superseded or already withdrawn), in which case the caller keeps the
- * retry in process.
- */
 export async function scheduleFastAgentDurableTurnRetry(
   id: string,
   params: { retryAt: Date; inferenceRetries: number; reason: string },
@@ -1162,21 +998,8 @@ export async function scheduleFastAgentDurableTurnRetry(
   return rows.length > 0;
 }
 
-/**
- * How long a native steer holds the queued follow-ups it is delivering
- * before the queue may take them back. A live steer delivers or releases its
- * claim within one dispatch, so this only bounds how long a crashed owner
- * delays the queue's whole-turn fallback.
- */
 const FAST_AGENT_HUMAN_STEER_CLAIM_MS = 2 * 60 * 1000;
 
-/**
- * Claim queued human follow-ups for one native steer, returning the ids the
- * steer may deliver. A row withdrawn or settled since the lookup is left out,
- * and until the claim is released a withdrawal no longer succeeds, so a
- * withdrawn follow-up is never delivered and a delivered one is never
- * reported as withdrawn.
- */
 export async function claimFastAgentHumanFollowUpSteers(
   ids: string[],
 ): Promise<Set<string>> {
@@ -1194,8 +1017,6 @@ export async function claimFastAgentHumanFollowUpSteers(
         isNull(fastAgentParentEvents.admission),
         isNull(fastAgentParentEvents.deliveredAt),
         isNull(fastAgentParentEvents.discardedAt),
-        // Re-check ownership atomically after selection. A Send now
-        // reservation or another native steer may have claimed the row.
         or(
           isNull(fastAgentParentEvents.claimedUntil),
           lt(fastAgentParentEvents.claimedUntil, now),
@@ -1206,10 +1027,6 @@ export async function claimFastAgentHumanFollowUpSteers(
   return new Set(rows.map((row) => row.id));
 }
 
-/**
- * Return steer claims whose follow-ups were not delivered, so the queue's
- * whole-turn fallback picks them up without waiting out the lease.
- */
 export async function releaseFastAgentHumanFollowUpSteerClaims(
   ids: string[],
 ): Promise<void> {
@@ -1231,17 +1048,10 @@ export type FastAgentActiveInferenceRetryNotice = {
   ts: number;
   text: string;
   platformMessageId: string | null;
-  /** Whether the transcript shows it. Not every surface returns a message id. */
   visibleInTranscript: boolean;
-  /** Null for a notice that an earlier release stored. */
   retryState: FastAgentInferenceRetryState | null;
 };
 
-/**
- * The retry notice a previous execution of this same turn left active, so a
- * resumed run can keep editing that notice instead of reconciling it into
- * an interruption and posting its answer beside a stale "retrying" message.
- */
 export async function findFastAgentActiveInferenceRetryNotice(
   conversationId: string,
   turnId: string,
@@ -1281,7 +1091,6 @@ export async function findFastAgentActiveInferenceRetryNotice(
   };
 }
 
-/** The turn produced its outcome; nothing is left to recover. */
 export async function markFastAgentDurableTurnDelivered(
   id: string,
 ): Promise<boolean> {
@@ -1293,13 +1102,6 @@ export async function markFastAgentDurableTurnDelivered(
   return rows.length > 0;
 }
 
-/**
- * Extend the responding lease with the fence in the statement itself: only a
- * lease that is still live is extended, so a stale renewal from an owner that
- * lost the conversation mid-write can never resurrect a lease a settlement
- * or successor already cleared. No read precedes the write, which removes
- * the check-then-write window entirely. Returns whether a lease was renewed.
- */
 export async function renewFastSessionRespondingLease(
   fastConversationId: string,
 ): Promise<boolean> {
@@ -1337,10 +1139,6 @@ export async function reconcileExpiredFastAgentInferenceRetryNotices(
           isNull(sessions.respondingUntil),
           lt(sessions.respondingUntil, new Date()),
         ),
-        // A durably scheduled retry (or a live inline claim) means the turn
-        // is still owned by recovery, not orphaned: its notice will be
-        // edited by the resumed run, so an expired lease must not turn it
-        // into an interruption in the meantime.
         sql`not exists (
           select 1 from ${fastAgentParentEvents}
           where ${fastAgentParentEvents.conversationId} = ${fastAgentMessages.conversationId}
@@ -1356,8 +1154,6 @@ export async function reconcileExpiredFastAgentInferenceRetryNotices(
 
   let reconciled = 0;
   for (const candidate of candidates) {
-    // The per-conversation lock and lease recheck prevent a renewed active
-    // turn from being reconciled after the candidate scan races with it.
     reconciled += await db.transaction((tx) =>
       reconcileInferenceRetryNotices(
         tx,
@@ -1375,15 +1171,8 @@ export interface FastAgentConversationRepository {
     owner?: FastAgentConversationOwner;
     userId?: string;
     conversation: FastAgentConversation;
-    /**
-     * Session to bind a newly created conversation to, when that Session has
-     * no conversation yet. A conversation that already exists keeps its own
-     * Session.
-     */
     sessionId?: string;
-    /** Title to seed only when this call creates the conversation. */
     initialTitle?: string;
-    /** Creation value or explicit assertion; omission preserves an existing mode. */
     privacy?: 'shared' | 'private';
     initialModel?: string;
     initialReasoningEffort?: ReasoningEffort;
@@ -1406,7 +1195,6 @@ export interface FastAgentConversationRepository {
     message: FastAgentMessageWrite;
     insertOnly?: boolean;
   }): Promise<FastAgentMessageUpsertResult>;
-  /** `null` forgets the native session so the next turn rebuilds it. */
   setOpenCodeSession(input: {
     conversationId: string;
     openCodeSessionId: string | null;
@@ -1541,7 +1329,6 @@ async function loadConversationRecord(
   };
 }
 
-/** The caller holds the conversation's advisory lock in this transaction. */
 async function upsertMessageInTransaction(
   tx: DatabaseOrTransaction,
   {
@@ -1643,9 +1430,6 @@ async function upsertMessageInTransaction(
         eventType: message.eventType,
         role: message.role ?? null,
         contentBlocks: message.contentBlocks ?? [],
-        // The cache belongs to its dedicated writer. A replay upsert
-        // must preserve the newest stored value atomically, not reload
-        // and overwrite it with a possibly stale in-memory snapshot.
         metadata: sql`case when ${fastAgentMessages.metadata} ? 'modelAuthorizationSnapshot'
           then coalesce(${metadata ? JSON.stringify(metadata) : null}::jsonb, '{}'::jsonb) || jsonb_build_object('modelAuthorizationSnapshot', ${fastAgentMessages.metadata}->'modelAuthorizationSnapshot')
           else ${metadata ? JSON.stringify(metadata) : null}::jsonb end`,
@@ -1665,9 +1449,6 @@ async function upsertMessageInTransaction(
   if (session) {
     await touchSessionActivity(tx, session.id, Math.floor(message.ts / 1000), {
       recomputeStatus: false,
-      // An assistant message means the agent is still producing
-      // output; re-extend the responding lease so long turns do not
-      // expire it mid-stream.
       ...(message.role === 'assistant'
         ? {
             respondingUntil: new Date(Date.now() + FAST_RESPONDING_LEASE_MS),
@@ -1727,7 +1508,6 @@ async function readModelFallbackOrigin(
     | (Partial<FastAgentModelFallbackState> & { superseded?: boolean })
     | undefined;
   if (state?.superseded) return null;
-  // Switches stored by earlier releases name only the model they left.
   return state?.origin
     ? {
         model: state.origin.model ?? null,
@@ -1738,11 +1518,6 @@ async function readModelFallbackOrigin(
     : { model: notice.fromModelId, reasoningEffort: null };
 }
 
-/**
- * The model settings a session had before a fallback moved it to
- * `activeModelId`. Null when that model is not the result of a fallback:
- * nothing switched to it, or someone has chosen a model since.
- */
 export async function loadFastAgentModelFallbackOrigin(input: {
   conversationId: string;
   activeModelId: string;
@@ -1754,11 +1529,6 @@ export async function loadFastAgentModelFallbackOrigin(input: {
   );
 }
 
-/**
- * Return a conversation from its fallback to the given model settings. False
- * when someone chose a model in the meantime, even the fallback itself: their
- * choice stays. Takes the same lock as a choice, so the two are ordered.
- */
 export async function restoreFastAgentConversationModel(
   input: {
     conversationId: string;
@@ -1793,11 +1563,6 @@ export async function restoreFastAgentConversationModel(
   });
 }
 
-/**
- * Return a conversation that is on a fallback to the model it started with,
- * for a turn that was discarded before it could do so itself. Changes nothing
- * when the stored model is not the result of a fallback.
- */
 export async function returnFastAgentConversationToStartingModel(
   requestedId: string,
 ): Promise<boolean> {
@@ -1813,8 +1578,6 @@ export async function returnFastAgentConversationToStartingModel(
   });
   if (!origin || origin.model === conversation.model) return false;
 
-  // A model an admin has removed since would fail every later turn. An
-  // unavailable catalog says nothing about the model.
   let removed = false;
   if (origin.model !== null) {
     const originModelId = resolveTaskModelIdAlias(origin.model);
@@ -1830,13 +1593,6 @@ export async function returnFastAgentConversationToStartingModel(
   });
 }
 
-/**
- * Move a conversation to a fallback model and record the notice for it in one
- * transaction, so neither exists without the other. The notice also keeps
- * `fallbackState`, so that a later turn can undo the switch. False when the
- * stored model is no longer `expectedModel`: someone changed it, and their
- * choice stays.
- */
 export async function switchFastAgentConversationModel(input: {
   conversationId: string;
   expectedModel: string | null;
@@ -1870,8 +1626,6 @@ export async function switchFastAgentConversationModel(input: {
       )
       .returning({ id: fastAgentConversations.id });
     if (!updated) return false;
-    // A turn knows only the reasoning level it started with. When it leaves
-    // the model to return to, keep a level someone has chosen since.
     const { origin } = input.fallbackState;
     const fallbackState: FastAgentModelFallbackState =
       current && origin.model === input.expectedModel
@@ -1895,12 +1649,6 @@ export async function switchFastAgentConversationModel(input: {
   });
 }
 
-/**
- * Store a session's model settings. A model someone chose also marks the
- * newest fallback switch as superseded, because the stored model alone cannot
- * tell a choice from a fallback. Takes the same lock as the switch, so a
- * choice either comes first and stops it, or comes later and marks it.
- */
 export async function saveFastAgentModelSelection(input: {
   conversationId: string;
   changes: {
@@ -1982,9 +1730,6 @@ export const fastAgentConversationRepository: FastAgentConversationRepository =
           });
         }
 
-        // Launches into one Session with different conversation identities
-        // must agree on a single conversation. Serialize on the Session and
-        // reuse the conversation a concurrent launch already bound to it.
         if (!record && sessionId) {
           await tx.execute(
             sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-session-binding:${sessionId}`}, 0))`,
@@ -2086,12 +1831,6 @@ export const fastAgentConversationRepository: FastAgentConversationRepository =
             'Fast conversation private owner does not match the caller.',
           );
         }
-        // Only an explicit owner asserts who the conversation belongs to. A
-        // bare userId is the acting sender: it becomes the owner when this
-        // call creates the conversation, and otherwise it is a participant
-        // taking a turn in someone else's thread (a coworker replying in a
-        // bound Slack thread, a human replying to an automation-owned
-        // Session), which must not be rejected.
         if (
           owner &&
           ((owner.kind === 'user' &&

@@ -46,7 +46,6 @@ export async function isCredentialEgressBootstrapReady(
   return (await getRedis().get(`${prefix}bootstrap:${runId}:${nonce}`)) === '1';
 }
 
-/** Only controller code calls this after externally applying and verifying the policy. */
 export async function publishCredentialEgressDelivery(
   runId: number,
   registration: CredentialEgressWorkloadRegistration,
@@ -60,8 +59,6 @@ export async function publishCredentialEgressDelivery(
     environment,
   };
   if (!(await isCredentialEgressDeliveryCurrent(delivery))) throw unavailable();
-  // This short-lived handoff contains substitutes, never real API keys. Encrypt
-  // it nevertheless; the canonical substitute table continues to store hashes only.
   await getRedis().set(
     `${prefix}${runId}:${nonce}`,
     encryptJSON(delivery),

@@ -22,7 +22,6 @@ export function buildAutomationRootFooterBlocks(params: {
   const actionElements: Record<string, unknown>[] = [];
   const linkedPrUrls = params.linkedPrUrls ?? [];
 
-  // Leave room for the task button in Slack's 25-element actions-block limit.
   for (const [index, linkedPrUrl] of linkedPrUrls.slice(0, 24).entries()) {
     actionElements.push({
       type: 'button',

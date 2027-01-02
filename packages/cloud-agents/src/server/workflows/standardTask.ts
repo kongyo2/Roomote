@@ -129,17 +129,8 @@ export function standardTask({
   linkedWorkItems?: LinkedWorkItem[];
   interactiveMode?: boolean;
   requestFormat?: 'plain' | 'structured';
-  /** When true, Code Reviewer automation is enabled for the deployment. */
   codeReviewsEnabled?: boolean;
-  /**
-   * When true, Code Reviewer auto-starts on PR open/push. When false, only
-   * explicit @mention reviews start — no automatic self-review follow-up.
-   */
   codeReviewReviewOnCommit?: boolean;
-  /**
-   * When true, automatic reviews also cover draft PRs. When false, draft PR
-   * delivery must not promise an automatic self-review follow-up.
-   */
   codeReviewReviewDraftPrs?: boolean;
   sourceControlProvider?: SourceControlProvider;
   prAction?: PrAction;
@@ -240,12 +231,6 @@ export function standardTask({
       ? `
     <rule>Automatic GitHub processing is disabled for ${skippedGitHubRepoFullNames.map((repoFullName) => `\`${repoFullName}\``).join(', ')}. Never include the self-review expectation note for a pull request delivered from one of those repositories, even when its draft state would otherwise qualify.</rule>`
       : '';
-  // When automatic Code Reviewer open/push hooks can fire for this deployment,
-  // give the agent decision rules for the user-facing expectation note.
-  // Do not key the final note solely on configured prAction: explicit `$create-pr`
-  // / `$create-draft-pr` can change the actual draft vs ready shape after the
-  // prompt is built. Push-only units never open a PR/MR by default. When
-  // reviewOnCommit is off, no automated open/sync review starts.
   const automaticSelfReviewNoticeGuidanceEnabled =
     codeReviewsEnabled &&
     codeReviewReviewOnCommit &&

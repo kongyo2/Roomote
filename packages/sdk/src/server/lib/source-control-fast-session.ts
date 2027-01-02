@@ -18,10 +18,6 @@ export type StartSourceControlFastSessionTurnResult =
   | {
       status: 'queued';
       fastConversationId: string;
-      /**
-       * The message joined the Session that already owns this discussion
-       * through a task, instead of the discussion's own Session.
-       */
       joinedOwningSession?: true;
     }
   | { status: 'unavailable' };
@@ -40,13 +36,6 @@ const PROVIDER_LABELS: Record<SourceControlFastDiscussion['provider'], string> =
     gitea: 'Gitea',
   };
 
-/**
- * The Session that owns this discussion through one of its tasks, when that
- * Session lives somewhere else: the Slack thread or web Session whose task
- * opened the pull request. The first active task with a Session decides; a
- * task that belongs to the discussion's own Session means the discussion is
- * already home and nothing is rerouted.
- */
 async function findOwningFastSession({
   conversation,
   activeTasks,
@@ -98,15 +87,6 @@ function buildOwningSessionContext({
   ].join('\n');
 }
 
-/**
- * Enters a mention into the discussion's session. Turns are queued so
- * a busy Session steers or replays them instead of dropping them.
- *
- * When a task in another Session opened the discussion (a Slack Session's
- * task opened this pull request), the mention joins that Session instead, so
- * one transcript holds the conversation and the pull request it produced. The
- * Session answers on the discussion and on its home surface.
- */
 export async function startSourceControlFastSessionTurn(input: {
   discussion: SourceControlFastDiscussion;
   userId: string;

@@ -186,8 +186,6 @@ describe('GitLab deployment OAuth', () => {
     });
 
     expect(isGitLabOAuthAccessToken('session-access-token')).toBe(true);
-    // Self-managed instances can customise the PAT prefix, and deploy/CI job
-    // tokens carry none, so an unrecognised token must not become a Bearer.
     expect(isGitLabOAuthAccessToken('acme-pat-abc123')).toBe(false);
     expect(isGitLabOAuthAccessToken('glpat-personal-token')).toBe(false);
 
@@ -195,9 +193,6 @@ describe('GitLab deployment OAuth', () => {
   });
 
   it('scales the proactive refresh window to a short instance token lifetime', async () => {
-    // Self-managed instances can configure a much shorter OAuth TTL than
-    // GitLab's ~2h default. A fixed 10m skew would then exceed the whole
-    // lifetime and refresh on every single resolve.
     executeMock.mockResolvedValue([{ value: 'encrypted-connection' }]);
     decryptMock.mockResolvedValue({
       baseUrl: 'https://gitlab.example',
@@ -208,8 +203,6 @@ describe('GitLab deployment OAuth', () => {
       accessToken: 'short-lived-access-token',
       refreshToken: 'refresh-token',
       expiresInSeconds: 300,
-      // 4 of its 5 minutes left: well inside a fixed 10m skew, but nowhere
-      // near the quarter-life mark for a 5m token.
       expiresAt: new Date(Date.now() + 4 * 60 * 1000).toISOString(),
       scopes: ['api'],
       status: 'active',
@@ -254,8 +247,6 @@ describe('GitLab deployment OAuth', () => {
   it.each(['invalid_grant', 'invalid_client', 'unauthorized_client'])(
     'marks reauthorization required for definitive %s failures',
     async (oauthError) => {
-      // The connection re-read after the failure is unchanged, so no peer
-      // rotated the tokens and the refusal is a genuine invalid_grant.
       executeMock.mockResolvedValue([{ value: 'encrypted-connection' }]);
       decryptMock.mockResolvedValue({
         baseUrl: 'https://gitlab.example',
@@ -265,7 +256,6 @@ describe('GitLab deployment OAuth', () => {
         username: 'roomote',
         accessToken: 'revoked-access-token',
         refreshToken: 'revoked-refresh-token',
-        // Inside the proactive skew but not yet expired.
         expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         scopes: ['api'],
         status: 'active',
@@ -373,7 +363,6 @@ describe('GitLab deployment OAuth', () => {
         username: 'roomote',
         accessToken: 'peer-refreshed-access-token',
         refreshToken: 'peer-refreshed-refresh-token',
-        // Changed, but dies before the worker could refresh again.
         expiresAt: new Date(Date.now() + 30 * 1000).toISOString(),
         scopes: ['api'],
         status: 'active',
@@ -491,11 +480,9 @@ describe('GitLab deployment OAuth', () => {
         expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
       });
 
-    // A caller resolves and holds this token...
     await expect(resolveGitLabOAuthAccessToken()).resolves.toBe(
       'rotating-access-token',
     );
-    // ...while a later resolve rotates it out from under them.
     await expect(
       resolveGitLabOAuthAccessToken({
         fetchImpl: vi.fn().mockResolvedValue(

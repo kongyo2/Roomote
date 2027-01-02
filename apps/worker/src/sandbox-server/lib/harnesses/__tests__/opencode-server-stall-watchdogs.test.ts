@@ -196,13 +196,9 @@ describe('OpenCode turn stall watchdog', () => {
       await connectHarness(harness, client);
       vi.useFakeTimers();
       await startTask(client, harness);
-      // Re-baseline the stall clock after startTask's waitFor advances fake
-      // time, then inject the steer so it remains pending for recovery.
       await client.emit(assistantTextPartEvent());
       await injectSteer(client, harness);
 
-      // Native steering gets substantially longer than the removed 5-second
-      // pickup window without any interrupt.
       await vi.advanceTimersByTimeAsync(TURN_STALL_TIMEOUT_MS / 4);
       expect(client.abort).not.toHaveBeenCalled();
 
@@ -359,8 +355,6 @@ describe('OpenCode turn stall watchdog', () => {
       await connectHarness(harness, client);
       vi.useFakeTimers();
       await startTask(client, harness);
-      // Re-baseline the activity clock (startTask's waitFor advances fake
-      // time a little) so the window boundary below is exact.
       await client.emit(assistantTextPartEvent());
 
       await vi.advanceTimersByTimeAsync(TURN_STALL_TIMEOUT_MS - 1);
@@ -374,7 +368,6 @@ describe('OpenCode turn stall watchdog', () => {
         expect.objectContaining({ sessionId: 'ses_1' }),
       );
 
-      // A retryable stall notice lands in the transcript.
       expect(
         persistedEnvelopes.some((envelope) =>
           envelope.contentBlocks.some(
@@ -386,16 +379,12 @@ describe('OpenCode turn stall watchdog', () => {
         ),
       ).toBe(true);
 
-      // With nothing queued the task reaches a terminal state instead of
-      // hanging "running" until the sandbox hard deadline.
       expect(
         taskEvents.filter(
           (event) => event.eventName === TaskEventName.TaskAborted,
         ),
       ).toHaveLength(1);
 
-      // The MessageAbortedError provoked by the recovery abort stays
-      // suppressed instead of surfacing a second error or terminal abort.
       await client.emit(suppressedAbortErrorEvent());
       expect(
         persistedEnvelopes.some((envelope) =>
@@ -448,8 +437,6 @@ describe('OpenCode turn stall watchdog', () => {
         },
       });
       expect(harness.getQueuedMessages()).toEqual([]);
-      // The run continues on the fresh turn; recovery is not a terminal
-      // abort when there is queued work to deliver.
       expect(
         taskEvents.some(
           (event) => event.eventName === TaskEventName.TaskAborted,
@@ -471,11 +458,9 @@ describe('OpenCode turn stall watchdog', () => {
       await vi.advanceTimersByTimeAsync(TURN_STALL_TIMEOUT_MS / 2);
       await client.emit(assistantTextPartEvent());
 
-      // The original deadline passes without firing…
       await vi.advanceTimersByTimeAsync(TURN_STALL_TIMEOUT_MS - 1_000);
       expect(client.abort).not.toHaveBeenCalled();
 
-      // …but a full quiet window after the last activity does fire.
       await vi.advanceTimersByTimeAsync(1_000);
       await vi.waitFor(() => {
         expect(client.abort).toHaveBeenCalledTimes(1);
@@ -509,8 +494,6 @@ describe('OpenCode turn stall watchdog', () => {
         },
       });
 
-      // A long command emits no events while it runs; the in-memory tracker
-      // defers the stall check without even a server round-trip.
       await vi.advanceTimersByTimeAsync(TURN_STALL_TIMEOUT_MS * 3);
 
       expect(client.abort).not.toHaveBeenCalled();
@@ -528,9 +511,6 @@ describe('OpenCode turn stall watchdog', () => {
       vi.useFakeTimers();
       await startTask(client, harness);
 
-      // An MCP tool starts running and its part update is the last event to
-      // arrive. MCP tools have no local tracker, so only the server-side
-      // verification can tell this apart from a stalled stream.
       await client.emit({
         type: 'message.part.updated',
         properties: {
@@ -547,8 +527,6 @@ describe('OpenCode turn stall watchdog', () => {
       expect(client.abort).not.toHaveBeenCalled();
       expect(client.messages).toHaveBeenCalled();
 
-      // The tool finishes but OpenCode then goes silent — the wedge
-      // signature. The next verification finds no running tool and recovers.
       client.messages.mockResolvedValue([
         assistantMessageWithParts([mcpToolPart('completed')]),
       ]);
@@ -615,7 +593,6 @@ describe('OpenCode turn stall watchdog', () => {
       });
       expect(harness.getPendingUserInputRequests()).toHaveLength(1);
 
-      // A pending question legitimately waits on the user indefinitely.
       await vi.advanceTimersByTimeAsync(TURN_STALL_TIMEOUT_MS * 3);
 
       expect(client.abort).not.toHaveBeenCalled();

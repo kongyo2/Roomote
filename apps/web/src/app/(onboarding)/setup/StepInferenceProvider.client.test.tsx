@@ -506,7 +506,6 @@ describe('StepInferenceProvider configured API key display', () => {
         screen.getByPlaceholderText(/Endpoint URL for OpenAI-compatible/i),
         { target: { value: 'https://gateway.example/v1' } },
       );
-      // The lightweight Select stub renders native selects for both fields.
       const protocolSelect = screen
         .getAllByRole('combobox')
         .find((element) => element.querySelector('option[value="responses"]'))!;
@@ -839,7 +838,6 @@ describe('StepInferenceProvider ChatGPT subscription', () => {
       expect(mutateAsyncMock).toHaveBeenCalledWith({ provider: 'chatgpt' });
     });
 
-    // The mutation's onSuccess handler calls onContinue after invalidating.
     const options = mockUseMutation.mock.calls[0]?.[0] as
       | {
           onSuccess?: (result: {
@@ -866,7 +864,6 @@ describe('StepInferenceProvider ChatGPT subscription', () => {
       />,
     );
 
-    // Saving is not blocked; the operator can top the account up meanwhile.
     const options = mockUseMutation.mock.calls[0]?.[0] as
       | {
           onSuccess?: (result: {

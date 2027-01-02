@@ -6,22 +6,10 @@ import { webhooks } from '../schema';
 const DEFAULT_DELETE_BATCH_SIZE = 5_000;
 
 export interface DeleteExpiredWebhooksOptions {
-  /** Rows recorded strictly before this instant are deleted. */
   olderThan: Date;
-  /**
-   * Rows deleted per DELETE statement. The first cleanup run on a
-   * long-lived deployment can face months of accumulated rows, so the
-   * delete is chunked to keep individual statements (and their locks)
-   * bounded.
-   */
   batchSize?: number;
 }
 
-/**
- * Deletes recorded webhook rows older than the cutoff, in batches, and
- * returns the number of rows removed. Used by the WebhookCleanup scheduled
- * job (apps/bullmq) with a cutoff derived from WEBHOOK_RETENTION_DAYS.
- */
 export async function deleteExpiredWebhooks(
   database: DatabaseOrTransaction,
   {

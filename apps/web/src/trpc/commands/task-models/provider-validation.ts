@@ -25,18 +25,9 @@ export class InferenceProviderValidationError extends Error {
   }
 }
 
-// Only failures that squarely indict the submitted credentials may block a
-// save. Model access, rate limits, and unreachable endpoints also arise from
-// catalog defaults the account legitimately lacks (Azure models are
-// customer-named deployments) or from Roomote's own validation helper, and
-// must not lock an operator out of connecting a working provider. An account
-// out of credits or quota is not a credential problem either: operators add
-// the key and top the account up in parallel, so that save goes through with
-// a warning instead.
 const BLOCKING_FAILURE_REASONS =
   new Set<NonTaskInferenceValidationFailureReason>(['invalid_credentials']);
 
-/** A validation result that does not block the save but is worth showing. */
 type InferenceProviderValidationWarning = {
   code: NonTaskInferenceValidationFailureReason;
   message: string;
@@ -46,13 +37,6 @@ type CollectCredentialParams = Parameters<
   typeof collectSetupModelProviderCredentialValues
 >[0];
 
-/**
- * Resolves the persisted deployment env once and collects the candidate
- * credential values a save would persist for the provider. `changedValues`
- * and `clearedPersistedEnvVarNames` describe what the save would actually
- * alter: UIs routinely resubmit unchanged fields (connection names, saved
- * keys echoed back from state), and those must not count as changes.
- */
 export async function collectCandidateProviderCredentials(
   params: Omit<CollectCredentialParams, 'isEnvVarSatisfied'>,
 ): Promise<
@@ -83,15 +67,6 @@ export async function collectCandidateProviderCredentials(
   };
 }
 
-/**
- * Validates the effective provider configuration before it is persisted.
- * Persisted values the runtime env does not override fill in surrounding
- * context (regions, base URLs); submitted values are always the values
- * exercised, because they are exactly what the save will persist.
- *
- * Throws when the provider rejects the credentials. Returns a warning when
- * the save can proceed but the account cannot serve requests yet.
- */
 export async function assertInferenceProviderConnection(params: {
   clearedEnvVarNames?: string[];
   credentialValues: Array<{ name: string; value: string }>;
@@ -120,9 +95,6 @@ export async function assertInferenceProviderConnection(params: {
     }
   }
 
-  // A runtime env var shadowing a submitted value must not exempt it from
-  // validation: another service resolving the persisted value would receive
-  // a credential that was never tested.
   for (const { name, value } of params.credentialValues) {
     candidateEnv[name] = value;
   }
@@ -156,11 +128,6 @@ function buildInsufficientCreditsWarning(
   };
 }
 
-/**
- * The runtime env that authenticates one subscription model, and nothing
- * else: other providers' credentials never reach the validation helper.
- * Returns null when the provider has no usable authorization.
- */
 async function resolveSubscriptionRuntimeEnv(
   modelId: string,
 ): Promise<Record<string, string> | null> {
@@ -169,7 +136,6 @@ async function resolveSubscriptionRuntimeEnv(
   });
   const openCodeProviderId = modelId.split('/')[0]!;
 
-  // OpenCode's xAI provider takes the subscription's access token as a key.
   if (openCodeProviderId === XAI_OPENCODE_PROVIDER_ID) {
     return env.XAI_API_KEY ? { XAI_API_KEY: env.XAI_API_KEY } : null;
   }
@@ -191,16 +157,6 @@ async function resolveSubscriptionRuntimeEnv(
   };
 }
 
-/**
- * Sends a test request through an account connected by OAuth (ChatGPT, GitHub
- * Copilot, or Grok): completing the sign-in does not prove the account can
- * serve the model.
- *
- * Throws when the account is rejected or has no usable authorization. Returns
- * a warning for any other failure that would repeat, such as a model the plan
- * lacks. A failure that may pass, including one of the helper itself, is not
- * held against the account.
- */
 export async function validateConnectedSubscriptionProvider(params: {
   modelId: string;
   providerLabel: string;
@@ -233,12 +189,6 @@ export async function validateConnectedSubscriptionProvider(params: {
   };
 }
 
-/**
- * Pre-save credential validation shared by the setup wizard and the Models
- * settings page: collect the candidate credentials once, skip the live check
- * when the save changes nothing, and qualify the rest through the non-task
- * inference canary. Resolves with a non-blocking warning, if any.
- */
 export async function validateSetupModelProviderCredentials(
   params: Omit<CollectCredentialParams, 'isEnvVarSatisfied'> & {
     modelId: string;
@@ -253,9 +203,6 @@ export async function validateSetupModelProviderCredentials(
     persistedEnv,
   } = await collectCandidateProviderCredentials(collectParams);
 
-  // An unchanged save must not depend on the provider being reachable right
-  // now; only a value that differs from what is persisted, or a clear that
-  // removes a persisted value, needs qualification.
   if (changedValues.length === 0 && clearedPersistedEnvVarNames.length === 0) {
     return null;
   }

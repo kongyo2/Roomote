@@ -42,11 +42,6 @@ import {
   getPrivateTaskPersonalizationInstructions,
 } from './task-personalization';
 
-/**
- * Task-level launch context returned alongside the run. The worker previously
- * read these fields off the task run row; they now live on the tasks row and
- * are joined into the dequeue/resume responses explicitly.
- */
 export type DequeuedTaskContext = {
   id: string;
   title: string;
@@ -54,7 +49,6 @@ export type DequeuedTaskContext = {
   initiatorUserId: string | null;
   privacy: Task['privacy'];
   privateOwnerUserId: string | null;
-  /** The initial task prompt (tasks.prompt); per-attempt prompt is top-level. */
   prompt: string | null;
   harnessInstructions: string | null;
   requestedWorkKind: RequestedWorkKind;
@@ -114,14 +108,10 @@ export function shouldInitializeWithoutPrompt(taskSpec: TaskSpec): boolean {
     return false;
   }
 
-  // The description key is present but empty/blank.
   if ('description' in taskSpec.payload) {
     return true;
   }
 
-  // Zod strips `undefined` optional fields, so the `description` key may be
-  // absent even though the schema defines it.  When the payload is explicitly
-  // marked as `blank` (e.g. a prompt-less standard task), honour that flag.
   if ('blank' in taskSpec.payload && taskSpec.payload.blank) {
     return true;
   }
@@ -129,11 +119,6 @@ export function shouldInitializeWithoutPrompt(taskSpec: TaskSpec): boolean {
   return false;
 }
 
-/**
- * Builds the TaskSpec candidate for schema validation from a run row. The
- * discriminated union re-keys on `type`, which is stored as
- * `task_runs.payload_kind`.
- */
 function buildTaskSpecCandidate(
   run: TaskRun,
   task: Task,
@@ -232,11 +217,6 @@ async function recordBootstrapPhase<T>(input: {
   }
 }
 
-/**
- * The PR review summary comment id is a GitHub-native identifier of the PR
- * linkage, so it persists on the task's task_pull_requests row (inserted at
- * enqueue for PR-triggered launches).
- */
 async function persistGithubPrReviewCommentId(
   taskId: string,
   payload: TaskRun['payload'],
@@ -301,16 +281,7 @@ export const dequeueTaskRun = async (
           >;
         };
 
-    // Phase 1: Transaction — claim the run and fetch all data needed for
-    // subsequent steps.  No external API calls happen here, keeping the
-    // row lock short-lived.
     const txResult: TransactionResult = await db.transaction(async (tx) => {
-      // Use a single UPDATE query with a subquery to atomically claim exactly one run.
-      // PostgreSQL automatically applies row-level locking during UPDATE:
-      // 1. The subquery finds the first matching run and locks it with FOR UPDATE SKIP LOCKED.
-      // 2. SKIP LOCKED means if another transaction has already locked a row, skip it.
-      // 3. The UPDATE then modifies only that specific locked row.
-      // 4. This ensures only ONE worker can claim each run, even with concurrent requests.
       const [dequeued] = await tx.execute<Pick<TaskRun, 'id'>>(query);
 
       const taskRun = dequeued
@@ -365,9 +336,6 @@ export const dequeueTaskRun = async (
 
       const gitAuthor = await resolveGitAuthor(tx, taskRun);
 
-      // Stamp startedAt as soon as the worker has claimed the dequeued run.
-      // Prompt generation and token creation happen afterwards and can take
-      // noticeable time, but the worker has already started processing.
       await tx
         .update(taskRuns)
         .set({
@@ -430,9 +398,6 @@ export const dequeueTaskRun = async (
       return undefined;
     }
 
-    // Phase 2: External API calls — create source-control token (with retries) and
-    // generate the prompt.  These happen outside the transaction so the row
-    // lock is not held during network round-trips / backoff delays.
     const sourceControlProvider = resolveSourceControlProviderFromPayload(
       txResult.taskRun.payload,
     );
@@ -555,8 +520,6 @@ export const dequeueTaskRun = async (
           ...promptResult.artifacts,
         };
 
-        // Persist critical artifacts outside the transaction. The PR review
-        // summary comment id lives on the task's pull-request row.
         if (typeof artifacts.githubPrReviewCommentId === 'number') {
           await persistGithubPrReviewCommentId(
             txResult.taskRun.taskId,
@@ -631,8 +594,6 @@ export const dequeueTaskRun = async (
     };
 
     try {
-      // Per-attempt prompt and artifacts persist on the run; the generated
-      // harness instructions persist on the task (tasks.harnessInstructions).
       await db
         .update(taskRuns)
         .set({

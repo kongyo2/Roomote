@@ -5,11 +5,6 @@ import type { CredentialEgressLifecycle } from './lifecycle';
 
 type HostedWorkerLaunchResult = { commandId?: string };
 
-/**
- * Plans and completes the credential-egress handoff around one hosted worker
- * launch. Provider-specific launch validation stays in the callback so any
- * failure still reaches the adapter's existing machine cleanup path.
- */
 export async function prepareHostedWorkerLaunch(input: {
   credentialEgress?: CredentialEgressLifecycle;
   taskRun: Parameters<CredentialEgressLifecycle['planApiProxy']>[0]['taskRun'];
@@ -39,8 +34,6 @@ export async function prepareHostedWorkerLaunch(input: {
         .where(eq(taskRuns.id, input.taskRun.id));
     }
 
-    // The launched worker is waiting on its bootstrap nonce. Admission errors
-    // propagate so the provider adapter applies its normal launch cleanup.
     await plan?.admit(admissionSignal);
 
     return result;

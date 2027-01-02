@@ -8,57 +8,22 @@ import * as schema from '../schema';
 import { isEncryptedColumn } from './custom-types';
 import { decryptWithKeyGeneration, encrypt } from './encryption';
 
-/**
- * Re-encrypts stored secrets with the current `ENCRYPTION_KEY`.
- *
- * After an operator rotates `ENCRYPTION_KEY` (keeping the old value in
- * `ENCRYPTION_KEY_PREVIOUS`), values written before the rotation stay readable
- * through the decrypt fallback but are still encrypted with the old key. This
- * walks every location that stores ciphertext, decrypts each value with
- * whichever key works, and rewrites values that only the previous key opens.
- *
- * - Idempotent: values already on the current key are left untouched, so the
- *   command can be re-run until it reports nothing left on the previous key.
- * - Concurrency-safe: each rewrite is a compare-and-swap on the value that was
- *   read, so a concurrent application write is never overwritten; the row is
- *   reported as a conflict and picked up by the next run.
- * - Plaintext leftovers (values that are not ciphertext at all) are reported
- *   and left alone.
- */
-
-/** Smallest valid ciphertext: salt(32) + iv(16) + tag(16) + empty payload. */
 const MIN_CIPHERTEXT_BYTES = 64;
 const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
 
 const DEFAULT_BATCH_SIZE = 200;
 
-/** Where ciphertext lives inside a JSON column. `*` matches every key. */
 type JsonPath = readonly string[];
 
 export interface EncryptedLocation {
-  /** SQL table name. */
   table: string;
-  /** SQL column name. */
   column: string;
-  /** SQL primary-key column names (composite keys list every column). */
   primaryKey: readonly string[];
-  /**
-   * `ciphertext`: the whole column value is one ciphertext string (the
-   * `encryptedText` / `encryptedJson` column types).
-   * `json`: a jsonb column whose string leaves at `paths` are ciphertext.
-   */
   shape: { kind: 'ciphertext' } | { kind: 'json'; paths: readonly JsonPath[] };
 }
 
-/**
- * Ciphertext written with manual `encrypt()` calls into fields of plain jsonb
- * columns. Columns declared with the encrypted column types are discovered
- * from the schema automatically; anything that stores `encrypt()` output in a
- * regular column must be listed here so key rotation can rewrite it.
- */
 export const MANUAL_ENCRYPTED_LOCATIONS: readonly EncryptedLocation[] = [
   {
-    // Integration credentials; the field depends on the connection type.
     table: 'mcp_connections',
     column: 'auth_config',
     primaryKey: ['id'],
@@ -81,14 +46,12 @@ export const MANUAL_ENCRYPTED_LOCATIONS: readonly EncryptedLocation[] = [
     },
   },
   {
-    // Header name -> encrypted header value.
     table: 'custom_mcp_servers',
     column: 'headers',
     primaryKey: ['id'],
     shape: { kind: 'json', paths: [['*']] },
   },
   {
-    // stdio launch config; env var name -> encrypted value.
     table: 'custom_mcp_servers',
     column: 'stdio',
     primaryKey: ['id'],
@@ -115,7 +78,6 @@ function primaryKeyColumnNames(table: PgTable): string[] {
     .map((column) => column.name);
 }
 
-/** Every `encryptedText` / `encryptedJson` column declared in the schema. */
 export function discoverEncryptedColumnLocations(): EncryptedLocation[] {
   const locations: EncryptedLocation[] = [];
 
@@ -156,7 +118,6 @@ export function discoverEncryptedColumnLocations(): EncryptedLocation[] {
   );
 }
 
-/** Every location that stores ciphertext, schema-discovered plus manual. */
 export function listEncryptedLocations(): EncryptedLocation[] {
   return [...discoverEncryptedColumnLocations(), ...MANUAL_ENCRYPTED_LOCATIONS];
 }
@@ -190,7 +151,6 @@ function classify(value: string): {
   }
 }
 
-/** Combined status of a row whose column holds several ciphertext values. */
 function combineStatuses(statuses: ValueStatus[]): ValueStatus {
   if (statuses.includes('unreadable')) return 'unreadable';
   if (statuses.includes('previous')) return 'previous';
@@ -199,7 +159,6 @@ function combineStatuses(statuses: ValueStatus[]): ValueStatus {
 }
 
 interface JsonEdit {
-  /** Concrete key path to a ciphertext leaf. */
   path: string[];
   value: string;
 }
@@ -268,11 +227,6 @@ function processJsonValue(
   return { status: combineStatuses(statuses), edits };
 }
 
-/**
- * Applies leaf edits in SQL with nested `jsonb_set` calls so the rest of the
- * document is never round-tripped through JavaScript (which would, for
- * example, lose precision on large numbers).
- */
 function jsonbWithEdits(column: SQLWrapper, edits: readonly JsonEdit[]): SQL {
   return edits.reduce<SQL>(
     (expression, edit) =>
@@ -284,33 +238,13 @@ function jsonbWithEdits(column: SQLWrapper, edits: readonly JsonEdit[]): SQL {
 export interface LocationReport {
   table: string;
   column: string;
-  /** Rows with a non-null value that were examined. */
   scanned: number;
-  /** Rows already encrypted with the current key. */
   current: number;
-  /**
-   * Rows with at least one previous-key value rewritten to the current key
-   * (dry run: rows that would be). Counted independently of the row's
-   * aggregate status, so a jsonb row holding both a previous-key value and a
-   * value neither key opens counts as both `migrated` and `unreadable`.
-   */
   migrated: number;
-  /**
-   * Rows with a value that decrypts with neither key. Those values are left
-   * untouched; readable previous-key values in the same row are still
-   * rewritten.
-   */
   unreadable: number;
-  /** Rows whose value is not ciphertext (legacy plaintext). Left untouched. */
   notEncrypted: number;
-  /** Rows changed concurrently between read and rewrite; re-run to retry. */
   conflicts: number;
-  /**
-   * Rows that may still hold a previous-key value after this run: every
-   * `migrated` row in a dry run, every conflicted row in a live run.
-   */
   remainingOnPreviousKey: number;
-  /** Set when the table or column does not exist in this database. */
   skipped?: string;
 }
 
@@ -319,10 +253,6 @@ export interface ReencryptSecretsReport {
   previousKeyConfigured: boolean;
   locations: LocationReport[];
   totals: Omit<LocationReport, 'table' | 'column' | 'skipped'>;
-  /**
-   * Rows still encrypted with the previous key after this run. Zero means
-   * `ENCRYPTION_KEY_PREVIOUS` can be removed (unless rows are unreadable).
-   */
   remainingOnPreviousKey: number;
 }
 
@@ -404,10 +334,6 @@ async function reencryptLocation(
   let lastKey: string[] | null = null;
 
   for (;;) {
-    // Keyset pagination on the primary key keeps each batch a short index
-    // scan and makes progress independent of rows rewritten earlier. Key
-    // values round-trip as text; Postgres infers the parameter types from
-    // the key columns they are compared with.
     const after: SQL = lastKey
       ? sql`AND (${keyColumns}) > (${valueList(lastKey)})`
       : sql``;
@@ -454,11 +380,6 @@ async function reencryptLocation(
         continue;
       }
 
-      // A pending rewrite means the row holds at least one value only the
-      // previous key opens. Count it even when another value in the same
-      // jsonb row is unreadable: the readable values are rewritten (the
-      // jsonb_set edits never touch the unreadable leaf), and the operator
-      // must not be told the previous key is unused while any remain.
       report.migrated += 1;
 
       if (dryRun) {

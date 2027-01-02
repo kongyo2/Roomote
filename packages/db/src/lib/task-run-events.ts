@@ -69,8 +69,6 @@ export async function recordTaskRunEvent(
       message: input.message,
       details: {
         ...(input.details ?? {}),
-        // Keep every durable event joinable without requiring callers to
-        // duplicate the task/run lookup at each lifecycle boundary.
         correlation: {
           taskId: context.taskId,
           runId: input.runId,

@@ -30,9 +30,7 @@ import {
   type TaskMessageContentBlock,
 } from '@roomote/types';
 
-/** A task relays at most once in this window unless it needs the user. */
 const RELAY_MIN_GAP_MS = 2 * 60_000;
-/** A human message this recent counts as the requester being present. */
 const RECENT_HUMAN_PRESENCE_MS = 3 * 60_000;
 const EXPERIMENT_CACHE_TTL_MS = 30_000;
 const UNSHARED_UPDATES_MAX = 8;
@@ -61,7 +59,6 @@ export type TaskActivityDigestItem = Extract<
 
 let experimentCache: { enabled: boolean; expiresAt: number } | null = null;
 
-/** Cached because it is consulted for every persisted task envelope. */
 export async function isTaskCommunicationTriageEnabled(): Promise<boolean> {
   const now = Date.now();
   if (experimentCache && experimentCache.expiresAt > now) {
@@ -218,11 +215,6 @@ async function rememberUnsharedUpdate(
     .catch(() => {});
 }
 
-/**
- * Updates triage kept from the user, for the closeout to fold in. Read
- * without clearing so a retried settle delivery sees the same list; the key
- * expires on its own.
- */
 export async function listUnsharedTaskUpdates(
   runId: number,
 ): Promise<string[]> {
@@ -232,7 +224,6 @@ export async function listUnsharedTaskUpdates(
     .catch(() => []);
 }
 
-/** Activity right after a relayed result restates it; skip it unjudged. */
 const RECENT_CLOSEOUT_QUIET_SECONDS = 5 * 60;
 
 function recentCloseoutKey(runId: number) {
@@ -243,10 +234,6 @@ function closeoutRelayedKey(runId: number) {
   return `session-task-closeout-relayed:${runId}`;
 }
 
-/**
- * Whether triage already sent the task's own closeout to the user, so the
- * settle turn only needs to speak when it adds something new.
- */
 export async function wasTaskCloseoutRelayed(runId: number): Promise<boolean> {
   if (!(await isTaskCommunicationTriageEnabled())) return false;
   return (
@@ -256,11 +243,6 @@ export async function wasTaskCloseoutRelayed(runId: number): Promise<boolean> {
   );
 }
 
-/**
- * Record that the task's own closeout reached the user. Called only after
- * the parent turn posted a reply, so a turn that stays silent or fails keeps
- * the settle turn required and the result still reaches the user.
- */
 export async function markTaskCloseoutRelayed(runId: number): Promise<void> {
   await getRedis()
     .multi()
@@ -270,7 +252,6 @@ export async function markTaskCloseoutRelayed(runId: number): Promise<void> {
     .catch(() => {});
 }
 
-/** Claim the per-task relay slot; false when the task relayed recently. */
 async function claimRelaySlot(runId: number, force: boolean): Promise<boolean> {
   const key = `session-task-relay:${runId}`;
   const redis = getRedis();
@@ -288,11 +269,6 @@ type TaskCommunicationGate =
   | { kind: 'deliver'; hint?: TaskCommunicationTriageHint }
   | { kind: 'skip' };
 
-/**
- * Decide whether a delegated task's update should become a parent turn.
- * Explicit reports keep today's behavior whenever the judgment model cannot
- * answer; activity digests only ever reach the parent through triage.
- */
 export async function gateDelegatedTaskCommunication(params: {
   parent: FastAgentParent;
   surface: FastAgentSurface;
@@ -420,8 +396,6 @@ export async function gateDelegatedTaskCommunication(params: {
       return { kind: 'skip' };
     case 'quiet':
       capture(decision);
-      // Routine narration and repeats add nothing to a closeout; only a
-      // held-back milestone is worth folding in later.
       if (reason === 'milestone_can_wait') {
         await rememberUnsharedUpdate(event.runId, update);
       }

@@ -269,8 +269,6 @@ describe('initializeDockerProjects', () => {
   });
 
   it('starts Blaxel projects without the unsupported healthcheck wait', async () => {
-    // The provider is injected into the worker's process env at sandbox
-    // creation; it never arrives through the job's envVars.
     vi.stubEnv('COMPUTE_PROVIDER', 'blaxel');
     await fs.writeFile(
       path.join(repositoryPath, 'compose.yaml'),
@@ -425,8 +423,6 @@ describe('initializeDockerProjects', () => {
     );
     const runCommand = vi.fn(async (_command: string, args: string[]) => {
       if (args.includes('up')) {
-        // Compose stderr echoing a substituted project env value ends up on
-        // the thrown error message.
         throw new Error('compose failed: APP_SECRET=project-secret-value');
       }
       return { stdout: '' };

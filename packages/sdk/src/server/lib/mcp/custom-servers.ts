@@ -24,17 +24,11 @@ export type CustomMcpServerScope =
   | { visibility: 'deployment' }
   | { visibility: 'owner'; ownerUserId: string };
 
-/** One persistence-facing shape for rows stored in either custom MCP table. */
 export interface ResolvedCustomMcpServer {
   id: string;
   ownerUserId: string | null;
-  /**
-   * Who added it. For a deployment server this is the member who may manage
-   * it alongside administrators; null once that member is removed.
-   */
   createdByUserId: string | null;
   name: string;
-  /** Null only for deployment stdio servers. */
   url: string | null;
   stdio: CustomMcpServerStdioConfig | null;
   isStdio: boolean;
@@ -135,10 +129,6 @@ function resolvePersonalRow(
   };
 }
 
-/**
- * The scoped persistence boundary for custom MCP servers. Feature flows choose
- * a product scope once; only this module chooses the physical table.
- */
 export function customMcpServerStore(
   scope: CustomMcpServerScope,
   client: DatabaseOrTransaction = db,
@@ -240,11 +230,6 @@ export function customMcpServerStore(
   };
 }
 
-/**
- * Look a server up by id in the deployment table, then the personal one. A
- * personal server whose owner has been deactivated is treated as gone, the
- * same rule personal integration keys follow.
- */
 export async function findCustomMcpServerById(
   id: string,
 ): Promise<ResolvedCustomMcpServer | null> {
@@ -262,7 +247,6 @@ export async function findCustomMcpServerById(
   return personal ? resolvePersonalRow(personal.server) : null;
 }
 
-/** The OAuth connection owned by a resolved server. */
 export function customMcpConnectionWhere(server: {
   id: string;
   ownerUserId: string | null;
@@ -315,7 +299,6 @@ export async function deleteCustomMcpServer(
     .where(eq(customMcpServers.id, server.id));
 }
 
-/** Persist discovered authorization-server metadata on the resolved row. */
 export async function storeCustomMcpServerMetadata(
   server: Pick<ResolvedCustomMcpServer, 'id' | 'ownerUserId'>,
   metadata: OAuthServerMetadata,
@@ -327,10 +310,6 @@ export async function storeCustomMcpServerMetadata(
   });
 }
 
-/**
- * Atomically move a server and its OAuth connection between product scopes.
- * The server id remains stable, preserving its proxy and connection identity.
- */
 export async function moveCustomMcpServer(
   server: ResolvedCustomMcpServer,
   visibility: CustomMcpServerVisibility,
@@ -397,10 +376,6 @@ export async function moveCustomMcpServer(
   });
 }
 
-/**
- * A personal server belongs to its owner alone; a deployment server is
- * managed by administrators and by the member who added it.
- */
 export function canManageCustomMcpServer(
   server: { ownerUserId: string | null; createdByUserId: string | null },
   actor: { userId: string; isAdmin: boolean },

@@ -124,7 +124,6 @@ export type ManageCustomAutomationsInput = z.infer<
 >;
 
 export type ManageCustomAutomationsRequest = {
-  /** Path relative to the custom-automations REST base, e.g. '/models'. */
   path: string;
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: Record<string, unknown>;
@@ -198,8 +197,6 @@ function compactAutomation(
     );
     result.targetMode = directMessage ? 'direct_message' : 'channel';
     if (target.provider === 'email') {
-      // The pinned identity is an input on update, so surface it the way a
-      // channel id is surfaced for channel destinations.
       const identityId = asRecord(target.metadata)?.emailIdentityId;
       if (typeof identityId === 'string') result.targetChannelId = identityId;
     } else if (!directMessage && target.externalRef !== undefined) {
@@ -224,10 +221,6 @@ function compactScheduleResolution(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/**
- * Reduce the authoritative API payload to the fields an agent needs for its
- * next call or user-facing report. API and UI consumers keep the full records.
- */
 export function compactManageCustomAutomationsResult(
   action: ManageCustomAutomationsInput['action'],
   payload: unknown,
@@ -335,12 +328,6 @@ export function compactManageCustomAutomationsResult(
   }
 }
 
-/**
- * Single source of truth for mapping a manage_custom_automations call onto
- * the custom-automations REST routes. Both the sandbox MCP server and the
- * API-hosted tool build their requests from this, so action or field changes
- * cannot drift between the two transports.
- */
 export function buildManageCustomAutomationsRequest(
   params: ManageCustomAutomationsInput,
 ): ManageCustomAutomationsRequestResult {
@@ -361,8 +348,6 @@ export function buildManageCustomAutomationsRequest(
     case 'list_models':
       return { ok: true, request: { path: '/models', method: 'GET' } };
     case 'list_destinations':
-      // Email identities belong to the automation owner, so an admin editing
-      // someone else's automation scopes the list to that automation.
       return {
         ok: true,
         request: {

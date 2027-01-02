@@ -159,22 +159,11 @@ function getConfiguredPreviewUrls(
     );
 }
 
-/**
- * Build a sandbox environment instruction block for the agent.
- *
- * Includes the environment config (stripped of secrets and the already-injected
- * agentInstructions) as JSON so the agent has visibility into its sandbox:
- * services, repositories, and startup commands.
- */
 export function buildSandboxInstruction(
   hasLiveBrowser: boolean,
   environmentConfig?: EnvironmentConfig,
   options?: {
     envVars?: Record<string, string | undefined>;
-    /**
-     * True when repository setup commands are still running in the background
-     * at instruction-build time, so the agent must not assume they finished.
-     */
     backgroundEnvironmentSetupPending?: boolean;
   },
 ): string | undefined {

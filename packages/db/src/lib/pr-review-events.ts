@@ -54,7 +54,6 @@ export type DurablePrReviewEvent = {
   reviewHeadSha?: string | null;
   roomoteAuthored?: boolean;
   isSummary?: boolean;
-  /** Only for jobs queued before canonical notification ownership deployed. */
   legacyOwnership?: boolean;
 };
 
@@ -83,12 +82,6 @@ type PrReviewDeliveryClaimReference =
       CanonicalPrReviewDeliveryClaim,
       'ownershipVersion' | 'deliveryId' | 'deliveryIds' | 'leaseToken'
     >;
-
-/**
- * The external post and the database completion cannot be one transaction.
- * Delivery is consequently at-least-once; Postgres is still the sole owner of
- * pending work and an expired processing lease is the only recovery path.
- */
 
 function advisoryLockKey(
   provider: SourceControlProvider,
@@ -222,12 +215,6 @@ async function suppressRoomoteActivity(
     );
 }
 
-/**
- * Resolves the open quiet-period generation for one automated reviewer.
- * Claiming and persistence take the same advisory lock: once any delivery in
- * a generation leaves pending state, that generation is sealed and later
- * activity starts a distinct batch instead of revoking an in-flight claim.
- */
 async function resolveAutomatedBatchId(
   executor: DatabaseOrTransaction,
   input: DurablePrReviewEvent & { automatedAuthorId: string; batchId: string },
@@ -289,7 +276,6 @@ async function resolveAutomatedBatchId(
   return `${input.batchId}:generation:${generation}`;
 }
 
-/** Extends the trailing quiet period for one still-open generation. */
 async function coalesceAutomatedActivity(
   executor: DatabaseOrTransaction,
   input: Pick<
@@ -549,9 +535,6 @@ export async function recordPrReviewCycleState(input: {
         prNumber: input.prNumber,
         reviewHeadSha: input.reviewHeadSha,
         cycleId: input.cycleId,
-        // Legacy completed-cycle state has no recorded start. Treat its lower
-        // bound as unknown so older findings from that completed pass cannot
-        // be projected during migration.
         startedAt: existing?.startedAt ?? new Date(0),
         completedAt: input.observedAt,
       })
@@ -603,8 +586,6 @@ export async function projectPendingPrReviewEventsForAssociation(
     eventIds: events.map(({ id }) => id),
   });
 
-  // N-1 compatibility: events without a canonical membership were created by
-  // the pre-cutover path and must continue through legacy task deliveries.
   const canonicalEventIds = await executor
     .select({ eventId: prReviewNotificationUnitEvents.eventId })
     .from(prReviewNotificationUnitEvents)

@@ -131,9 +131,6 @@ describe('launchTask', () => {
   });
 
   it('returns the LaunchTaskResponse success envelope shape, not the raw Run row', async () => {
-    // enqueueTask resolves with the Run DB row, which has `id` +
-    // `taskId` but no `success`/`runId`/`error` envelope fields. The
-    // handler must map this to the contract the worker MCP client expects.
     mockLaunchPinned.mockResolvedValue({
       sessionId: 'session-1',
       fastConversationId: 'fast-1',
@@ -158,7 +155,6 @@ describe('launchTask', () => {
       taskId: 'task-new',
       sessionId: 'session-1',
     });
-    // Guard against the regression: the raw row fields must not leak through.
     expect(json.id).toBeUndefined();
     expect(json.error).toBeUndefined();
     const launchedTask = mockLaunchPinned.mock.calls[0]?.[0] as {

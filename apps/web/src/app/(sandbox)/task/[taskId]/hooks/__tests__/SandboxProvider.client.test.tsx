@@ -477,8 +477,6 @@ describe('SandboxProvider runtime state sync', () => {
         }),
       );
 
-      // Coming back online should automatically restart the exhausted
-      // connection instead of waiting for a manual Reconnect click.
       const subscribeCallsAfterExhaustion = subscribeMock.mock.calls.length;
 
       window.dispatchEvent(new Event('online'));

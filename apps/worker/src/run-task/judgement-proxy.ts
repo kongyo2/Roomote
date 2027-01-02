@@ -11,7 +11,6 @@ import { bodyLimit } from 'hono/body-limit';
 import { MAX_EVIDENCE_BYTES, type JudgeRequest } from '@roo-code/judgement';
 import { buildWorkerHeaders, createClient } from '@roomote/sdk/client';
 
-/** The hook receives only a loopback capability; the run bearer stays here. */
 export async function startJudgementProxy(env: NodeJS.ProcessEnv) {
   const runId = Number(env.ROOMOTE_TASK_RUN_ID);
   const url = env.ROOMOTE_PLATFORM_API_URL;
@@ -40,8 +39,6 @@ export async function startJudgementProxy(env: NodeJS.ProcessEnv) {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
     try {
-      // The API validates the strict evidence schema and scope. Neither the
-      // caller's headers nor a caller-supplied run ID are forwarded.
       const result = await client.taskRuns.evaluateRepositoryJudgement.mutate(
         { runId, request },
         {
@@ -100,8 +97,6 @@ export async function setupJudgement(options: {
   logger: Pick<Console, 'warn'>;
   registerCleanup: (close: () => Promise<void>) => void;
 }) {
-  // Keep this marker even if setup fails: chained repo hooks must not fall
-  // back to developer inference when the managed check is unavailable.
   options.runtimeEnv.R_JUDGEMENT_MANAGED = '1';
   delete options.runtimeEnv.R_JUDGEMENT_GATEWAY_URL;
   try {

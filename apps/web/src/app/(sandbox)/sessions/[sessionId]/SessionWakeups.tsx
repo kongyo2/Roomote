@@ -21,8 +21,6 @@ export function SessionWakeups({ sessionId }: { sessionId: string }) {
       );
       return { ...result, clockOffsetMs: Date.parse(result.now) - Date.now() };
     },
-    // Quiet wakeups do not publish assistant messages. Discover new schedules
-    // and advance fired occurrences independently of the transcript.
     refetchInterval: 10_000,
     refetchOnWindowFocus: 'always',
   });
@@ -30,7 +28,6 @@ export function SessionWakeups({ sessionId }: { sessionId: string }) {
   const cancel = async (wakeupId: string) => {
     try {
       await client.sessions.cancelWakeup.mutate({ sessionId, wakeupId });
-      // All returned outcomes mean this ID is no longer active in this session.
       queryClient.setQueryData(
         queryKey,
         (previous) =>

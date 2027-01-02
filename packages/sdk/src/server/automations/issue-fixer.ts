@@ -4,11 +4,6 @@ import {
   type AutomationRunOpts,
 } from './types';
 
-/**
- * Triage Issues is webhook-driven only (issue opened / reopened on GitHub,
- * GitLab, or Gitea). There is no scheduled or Run now path — that avoids a
- * second prompt beside the webhook handlers.
- */
 export async function issueFixerJob(
   _opts: AutomationRunOpts,
 ): Promise<AutomationJobResult> {

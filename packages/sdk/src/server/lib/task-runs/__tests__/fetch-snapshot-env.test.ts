@@ -1,7 +1,5 @@
 import type { AuthTokenContext, RunTokenContext } from '@roomote/types';
 
-// Use vi.hoisted so the mock fns are available when vi.mock factories execute
-// (vi.mock calls are hoisted above all other code by vitest).
 const {
   mockFindFirst,
   mockFetchResolvedRuntimeEnvVars,
@@ -39,7 +37,6 @@ vi.mock('../dequeue-helpers', () => ({
 
 import { fetchSnapshotEnv } from '../fetch-snapshot-env';
 
-// A minimal Run-like object for test fixtures.
 function makeTaskRun(overrides: Record<string, unknown> = {}) {
   return {
     id: 42,
@@ -69,8 +66,6 @@ describe('fetchSnapshotEnv', () => {
     mockResolveTaskRunSourceControlProviders.mockResolvedValue(['github']);
   });
 
-  // ── Happy path: deployment-scoped env vars ───────────────────────────
-
   it('returns envVars and source control token metadata for authenticated snapshot env requests', async () => {
     const auth: AuthTokenContext = {
       userId: 'user_456',
@@ -95,24 +90,18 @@ describe('fetchSnapshotEnv', () => {
       taskId: 'task_123',
     });
 
-    // Verify db.query was called.
     expect(mockFindFirst).toHaveBeenCalledOnce();
 
-    // Verify the gateway-aware resolution was used (so snapshot env withholds
-    // gateway-served provider keys, like the task dequeue path).
     expect(mockFetchResolvedRuntimeEnvVars).toHaveBeenCalledWith(undefined, {
       sourceControlProvider: ['github'],
       includeSandboxOpenRouterApiKey: false,
     });
 
-    // Verify createSourceControlTokenForTaskRun was called with the task run.
     expect(mockCreateSourceControlTokenForTaskRun).toHaveBeenCalledWith(
       taskRun,
       '[fetchSnapshotEnv]',
     );
   });
-
-  // ── Happy path: run-scoped auth (RunTokenContext) ────────────────────
 
   it('returns envVars and source control token metadata for a RunTokenContext', async () => {
     const auth: RunTokenContext = {
@@ -144,8 +133,6 @@ describe('fetchSnapshotEnv', () => {
     });
   });
 
-  // ── Task run not found ──────────────────────────────────────────────
-
   it('throws when the task run is not found', async () => {
     const auth: AuthTokenContext = {
       userId: 'user_456',
@@ -159,12 +146,9 @@ describe('fetchSnapshotEnv', () => {
       '[fetchSnapshotEnv] Task run not found: 999',
     );
 
-    // Should not have called downstream helpers.
     expect(mockFetchResolvedRuntimeEnvVars).not.toHaveBeenCalled();
     expect(mockCreateSourceControlTokenForTaskRun).not.toHaveBeenCalled();
   });
-
-  // ── No env vars configured ──────────────────────────────────────────
 
   it('returns empty envVars when no environment variables are configured', async () => {
     const auth: AuthTokenContext = {
@@ -215,8 +199,6 @@ describe('fetchSnapshotEnv', () => {
       GH_TOKEN: 'ghs_merged',
     });
   });
-
-  // ── Source-control token creation fails ─────────────────────────────
 
   it('throws when createSourceControlTokenForTaskRun returns null', async () => {
     const auth: AuthTokenContext = {

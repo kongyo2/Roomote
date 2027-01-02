@@ -198,7 +198,6 @@ describe('source-control current footer refresh', () => {
     ).resolves.toEqual({ messageId: '123' });
     expect((await record())?.messageId).toBe('456');
     expect((await record())?.body).toContain('Competitor');
-    // The competitor stripped the footer it displaced; the orphan stripped its own.
     expect(mocks.update).toHaveBeenCalledTimes(2);
     expect(mocks.update).toHaveBeenCalledWith({
       messageId: '111',
@@ -279,7 +278,7 @@ describe('source-control current footer refresh', () => {
     mocks.context.mockResolvedValue({ ...idle, sessionActivityAt: 0 });
     expect(await refreshSourceControlThreadFooter(target)).toBe('gone');
     expect(mocks.forget).toHaveBeenCalledWith(target);
-    expect(mocks.update).toHaveBeenCalledTimes(1); // Only the idle edit itself.
+    expect(mocks.update).toHaveBeenCalledTimes(1);
   });
 
   it('forgets a carrier when the repository no longer has an available updater', async () => {
@@ -323,7 +322,6 @@ describe('source-control current footer refresh', () => {
     });
     const refresh = refreshSourceControlThreadFooter(target);
     await ready;
-    // Resolution holds no lock, so the reply is never delayed by it.
     const post = vi.fn(async () => ({ messageId: '456' }));
     await adapter('456', post).postReply({ message: 'New body' });
     expect(post).toHaveBeenCalledTimes(1);
@@ -412,7 +410,6 @@ describe('source-control current footer refresh', () => {
     mocks.context.mockResolvedValue({ runningTasks: { count: 1 } });
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.update.mockImplementationOnce(async () => {
-      // The refresh's lease expires mid-edit and a newer reply takes over.
       mocks.store.delete(
         `source_control:thread_reply_footer_lock:${target.channelId}:${target.threadId}`,
       );
@@ -420,7 +417,6 @@ describe('source-control current footer refresh', () => {
     });
     expect(await refreshSourceControlThreadFooter(target)).toBe('active');
     expect((await record())?.messageId).toBe('456');
-    // The refresh removes the footer it just applied through its own delivery.
     expect(mocks.update).toHaveBeenLastCalledWith(
       expect.objectContaining({
         comment_id: 123,
@@ -443,8 +439,6 @@ describe('source-control current footer refresh', () => {
     mocks.context.mockResolvedValue({ runningTasks: { count: 1 } });
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.update.mockImplementationOnce(async () => {
-      // The refresh's lease expires mid-edit; a resumed turn rewrites this
-      // same comment and records the newer body.
       mocks.store.delete(
         `source_control:thread_reply_footer_lock:${target.channelId}:${target.threadId}`,
       );
@@ -512,7 +506,7 @@ describe('source-control current footer refresh', () => {
           { message: 'Updated B' },
         );
       })
-      .mockImplementationOnce(async () => {}) // The competitor's own edit.
+      .mockImplementationOnce(async () => {})
       .mockImplementationOnce(async () => {
         restoreStarted();
         await gate;
@@ -523,8 +517,6 @@ describe('source-control current footer refresh', () => {
       { message: 'Updated A' },
     );
     await restoring;
-    // A third owner arrives while the restoration edit is in flight: it must
-    // wait for the lock rather than have its content overwritten.
     const later = adapter('123').replaceReply!(
       { messageId: '123' },
       { message: 'Updated C' },
@@ -558,10 +550,8 @@ describe('source-control current footer refresh', () => {
           { message: 'Updated B' },
         );
       })
-      .mockImplementationOnce(async () => {}) // The competitor's own edit.
+      .mockImplementationOnce(async () => {})
       .mockImplementationOnce(async () => {
-        // The restoring edit outlives its lease; a third owner rewrites the
-        // comment and records it before the stale edit completes.
         mocks.store.delete(lockKey);
         await adapter('123').replaceReply!(
           { messageId: '123' },
@@ -571,8 +561,6 @@ describe('source-control current footer refresh', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mocks.schedule.mockClear();
     await first.replaceReply!({ messageId: '123' }, { message: 'Updated A' });
-    // No further guess: the record keeps C's body with its footer marked
-    // unknown, and a refresh is scheduled to rewrite the comment from it.
     expect(mocks.update).toHaveBeenCalledTimes(4);
     expect(await record()).toMatchObject({
       messageId: '123',

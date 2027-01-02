@@ -4,14 +4,12 @@ import {
   type JudgeRequest,
 } from '@roo-code/judgement';
 
-/** Developer checks and example suites share Roomote's inference configuration. */
 export async function evaluateLocalRepositoryJudgement(
   request: JudgeRequest,
   signal: AbortSignal,
 ) {
   let answer;
   try {
-    // Dry runs and repositories with no applicable rules need no database.
     const { evaluateRepositoryJudgement } = await import('./judge-file');
     signal.throwIfAborted();
     answer = await evaluateRepositoryJudgement(request);
@@ -40,7 +38,6 @@ export async function checkLocalRepositoryJudgement(
       try {
         return await evaluateLocalRepositoryJudgement(request, signal);
       } catch (error) {
-        // The shared adapter only throws the safe configuration messages above.
         failures.add((error as Error).message);
         throw new Error('Roomote inference unavailable');
       }

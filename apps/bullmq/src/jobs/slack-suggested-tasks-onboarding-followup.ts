@@ -30,12 +30,6 @@ import {
   runSuggestedTasksOnboardingFollowupJob,
 } from './suggested-tasks-onboarding-followup';
 
-/**
- * Slack variant of the suggested-tasks onboarding follow-up. Unlike the
- * Telegram/Teams reminders, Slack posts an interactive enable-suggester
- * prompt, so the job also maintains the Redis pending-prompt and prompt-sent
- * state that the Block Kit actions resolve later.
- */
 export const slackSuggestedTasksOnboardingFollowupJob = async (
   job: Job,
 ): Promise<void> => {

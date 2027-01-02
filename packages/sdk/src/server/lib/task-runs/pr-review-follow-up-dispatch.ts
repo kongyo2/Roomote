@@ -169,13 +169,6 @@ async function findCompletedFastAgentSlackTaskRunWithSnapshot(
   return { ...completedRun, parent };
 }
 
-/**
- * Delivers a prepared PR review follow-up instruction into its owning task,
- * using the originating conversation only as a secondary routing constraint.
- * Unlike typed thread replies, this action carries an immutable task binding:
- * queue into that task's live run when one exists, otherwise wake that task
- * from its snapshot. Used by button handlers and the auto-handle path.
- */
 export async function dispatchPrReviewFollowUp(
   input: PrReviewFollowUpDispatchInput,
 ): Promise<PrReviewFollowUpDispatchResult> {
@@ -281,8 +274,6 @@ async function dispatchSlackFollowUp(input: {
     threadTs,
     lookupScope,
   );
-  // Fast children inherit the parent conversation but do not own its Slack
-  // thread binding, so validate the persisted parent coordinates explicitly.
   const fastAgentCompletedRun =
     !threadBoundCompletedRun && input.slackTeamId
       ? await findCompletedFastAgentSlackTaskRunWithSnapshot({
@@ -298,8 +289,6 @@ async function dispatchSlackFollowUp(input: {
     return { outcome: 'unavailable' };
   }
 
-  // Slim variant of the Slack snapshot resume: the follow-up prompt is
-  // self-contained, so no thread-history continuation context is assembled.
   const completedPayload = completedRun.payload as Record<string, unknown>;
   const repo =
     typeof completedPayload?.repo === 'string'
@@ -355,9 +344,6 @@ async function dispatchSlackFollowUp(input: {
         return resumeLaunch.id;
       },
       onContended: async () => {
-        // Another resume is racing for this task; queue onto its fresh run
-        // instead of dropping the follow-up. The task predicate prevents a
-        // sibling task in the same thread from receiving the action.
         const [recent] = await db
           .select({ id: taskRuns.id, payload: taskRuns.payload })
           .from(taskRuns)

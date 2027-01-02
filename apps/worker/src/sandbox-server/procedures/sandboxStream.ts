@@ -17,10 +17,6 @@ export type SandboxStreamEvent =
   | { type: 'runtimeOutput'; event: AcpMessage }
   | { type: 'taskStatus'; status: TaskStatusEvent };
 
-/**
- * Multiplex live sandbox updates over a single subscription so the client only
- * needs one long-lived stream for Roomote runtime output and task status.
- */
 export const sandboxStream = publicProcedure.subscription(({ ctx }) => {
   return observable<SandboxStreamEvent>((emit) => {
     let closed = false;
@@ -50,8 +46,6 @@ export const sandboxStream = publicProcedure.subscription(({ ctx }) => {
 
     const unsubscribeRuntimeOutput = ctx.harness.subscribeRuntimeOutput(
       (event) => {
-        // Sanitize tool_call_update events before they hit the wire so the
-        // client never receives oversized output payloads.
         const sanitized =
           event.eventType === ACP_ENVELOPE_EVENT_TYPES.ToolCallUpdate
             ? {
@@ -93,8 +87,6 @@ export const sandboxStream = publicProcedure.subscription(({ ctx }) => {
       });
     };
 
-    // Emit the current status immediately so the client can hydrate its task
-    // phase without needing a second subscription.
     emitStatus('sandboxStream.initial');
 
     const emitStateChangeStatus = () => emitStatus('sandboxStream.stateChange');

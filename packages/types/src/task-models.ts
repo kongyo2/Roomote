@@ -8,14 +8,6 @@ import { isOpenAiCompatibleProviderId } from './openai-compatible-providers';
 
 const TASK_MODEL_ID_PATTERN = /^[^/\s]+\/.+$/u;
 
-/**
- * Model providers whose slugs are addressed by their own provider prefix
- * instead of the `openrouter/` shorthand: direct labs plus non-OpenRouter
- * gateways such as Vercel AI Gateway. Bare `provider/model` slugs with one of
- * these prefixes are kept as-is instead of being rewritten to OpenRouter.
- * Setup providers derive from the enabled subset plus `openrouter`; disabled
- * prefixes remain in the combined list only for persisted-id compatibility.
- */
 export const ENABLED_DIRECT_TASK_MODEL_PROVIDER_IDS = [
   'vercel',
   'requesty',
@@ -43,11 +35,6 @@ export const ENABLED_DIRECT_TASK_MODEL_PROVIDER_IDS = [
   'vllm',
 ] as const;
 
-/**
- * Provider prefixes retained only so persisted model ids keep their original
- * shape while support is disabled. They are excluded from setup, model
- * availability, and runtime selection.
- */
 export const DISABLED_TASK_MODEL_PROVIDER_IDS = [
   'google-vertex',
   'mistral',
@@ -67,15 +54,6 @@ const DISABLED_TASK_MODEL_PROVIDER_ID_SET = new Set<string>(
   DISABLED_TASK_MODEL_PROVIDER_IDS,
 );
 
-/**
- * Gateway providers route models from many labs under a single provider
- * prefix (e.g. `openrouter/z-ai/glm-5.2`, `vercel/openai/gpt-5.6-terra`,
- * `requesty/claude-sonnet-5`). This is the canonical set:
- * models.dev slug resolution and gateway pricing lookups derive from it.
- * `vercel` and `requesty` also appear in `DIRECT_TASK_MODEL_PROVIDER_IDS`
- * because their slugs are addressed by their own prefix; `openrouter` is the
- * fallback prefix for bare `provider/model` slugs instead.
- */
 export const GATEWAY_TASK_MODEL_PROVIDER_IDS = [
   'openrouter',
   'vercel',
@@ -100,13 +78,7 @@ export const taskModelMetadataSchema = z.object({
   inputPricePerToken: z.number().nonnegative().nullable(),
   outputPricePerToken: z.number().nonnegative().nullable(),
   lastRefreshedAt: z.string().datetime().nullable(),
-  /**
-   * Whether the model supports a configurable reasoning effort, sourced from
-   * the models.dev `reasoning` flag or the OpenRouter `supported_parameters`
-   * list. Absent or null when the catalogs do not say either way.
-   */
   supportsReasoning: z.boolean().nullable().optional(),
-  /** Supported configurable effort values when the provider publishes them. */
   supportedReasoningEfforts: z
     .array(z.enum(['low', 'medium', 'high', 'xhigh', 'max']))
     .optional(),
@@ -163,11 +135,6 @@ function sortTaskModelOptionsById<T extends { id: string }>(models: T[]): T[] {
   );
 }
 
-/**
- * The default task model catalog a deployment starts from before any model
- * settings are persisted: the centralized recommended list routed through
- * OpenRouter, the default setup provider.
- */
 export const TASK_MODEL_CATALOG: readonly TaskModelOption[] =
   mapRecommendedTaskModels(OPENROUTER_RECOMMENDED_TASK_MODEL_SLUGS);
 
@@ -202,11 +169,6 @@ export const taskModelSettingsSchema = z.object({
     .array(codingModelRoutingRuleSchema)
     .max(MAX_CODING_MODEL_ROUTING_RULES)
     .optional(),
-  /**
-   * Model ids the live-catalog sync has already seen and offered. A synced
-   * model an operator later deletes from `models` stays deleted because its
-   * id remains recorded here, so the sync never re-adds it.
-   */
   catalogSyncedModelIds: z.array(z.string().trim().min(1)).optional(),
 });
 
@@ -241,16 +203,11 @@ function getFallbackTaskModelFamily(
   return familyToken.charAt(0).toUpperCase() + familyToken.slice(1);
 }
 
-/**
- * Returns the provider prefix of a task model id, such as `openrouter` or
- * `anthropic`, or `null` when the id has no provider segment.
- */
 export function getTaskModelProviderId(modelId: string): string | null {
   const [providerId] = modelId.trim().split('/');
   return providerId || null;
 }
 
-/** True when a model belongs to a provider Roomote currently refuses to run. */
 export function isTaskModelIdDisabled(modelId: string): boolean {
   const providerId = getTaskModelProviderId(modelId);
 
@@ -260,11 +217,8 @@ export function isTaskModelIdDisabled(modelId: string): boolean {
 }
 
 const TASK_MODEL_ID_ALIASES: Readonly<Record<string, string>> = {
-  // OpenCode Zen serves this dated release through an undated stable alias.
   'opencode/deepseek-v4-flash-0731': 'opencode/deepseek-v4-flash',
-  // Kimi renamed this model to its documented id; the old one is rejected.
   'kimi-for-coding/k2p7': 'kimi-for-coding/kimi-for-coding',
-  // Earlier recommendations used ids the OpenCode model catalog does not list.
   'vercel/xai/grok-4.6': 'vercel/spacexai/grok-4.6',
   'vercel/deepseek/deepseek-v4.1-flash-beta':
     'vercel/deepseek/deepseek-v4.1-flash',
@@ -275,7 +229,6 @@ const TASK_MODEL_ID_ALIASES: Readonly<Record<string, string>> = {
   'zai-coding-plan/glm-5v-turbo': 'zai-coding-plan/glm-5.3-flash',
 };
 
-/** Rewrites model IDs that Roomote persisted before a provider slug changed. */
 export function resolveTaskModelIdAlias(modelId: string): string {
   return TASK_MODEL_ID_ALIASES[modelId] ?? modelId;
 }
@@ -296,12 +249,6 @@ export function normalizeTaskModelId(modelId: string): string {
   return trimmedModelId;
 }
 
-/**
- * When LiteLLM is configured, bare OpenCode model names without a provider
- * segment are treated as LiteLLM route names and rewritten to
- * `litellm/<name>`. Explicit `provider/model` ids (including already-prefixed
- * `litellm/...` values) are left unchanged.
- */
 export function applyImplicitLiteLlmModelPrefix(
   modelId: string,
   isLiteLlmConfigured: boolean,
@@ -545,10 +492,6 @@ export function normalizeTaskModelSettings(value: unknown): TaskModelSettings {
       }) ?? [])
     : [];
 
-  // An empty list is collapsed to "no baseline recorded": the sync only ever
-  // records non-empty baselines (it no-ops on an empty catalog), so a
-  // persisted `[]` must not read back as an established baseline that would
-  // let the next sync add the entire back-catalog.
   const catalogSyncedModelIds =
     parsed.success && parsed.data.catalogSyncedModelIds?.length
       ? [
@@ -593,7 +536,6 @@ export function getDefaultTaskModel(
     getTaskModelOptionById(defaultModelId, normalized) ??
     TASK_MODEL_CATALOG_BY_ID.get(DEFAULT_TASK_MODEL_ID) ??
     normalized.models?.[0] ??
-    // The catalog derives from the recommended list, which is never empty.
     TASK_MODEL_CATALOG[0]!
   );
 }

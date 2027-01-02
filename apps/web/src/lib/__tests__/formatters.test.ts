@@ -1,5 +1,3 @@
-// pnpm test src/lib/__tests__/formatters.test.ts
-
 import {
   formatNumber,
   formatCurrency,
@@ -141,31 +139,24 @@ describe('formatCurrency', () => {
   });
 
   it('should handle compact formatting correctly', () => {
-    // When compact is true, the formatting may vary based on browser implementation
-    // But we can test that it doesn't show unnecessary decimals for whole numbers
     const compactFormat = formatCurrency(100, { compact: true });
     expect(compactFormat).toContain('$100');
 
-    // Compact format for decimal values might show decimals
     const compactDecimalFormat = formatCurrency(100.5, { compact: true });
     expect(compactDecimalFormat).toContain('$100');
 
-    // When compact is false (default), always show 2 decimal places
     const nonCompactFormat = formatCurrency(100, { compact: false });
     expect(nonCompactFormat).toBe('$100.00');
   });
 
   it('should accept options object with partial properties', () => {
-    // Only currency specified
     const eurOnly = formatCurrency(100, { currency: 'EUR' });
     expect(eurOnly).toContain('€');
 
-    // Only locale specified
     const localeOnly = formatCurrency(1234.56, { locale: 'de-DE' });
-    expect(localeOnly).toContain('$'); // Still USD
-    expect(localeOnly).toContain('1.234,56'); // German formatting
+    expect(localeOnly).toContain('$');
+    expect(localeOnly).toContain('1.234,56');
 
-    // Only compact specified
     const compactOnly = formatCurrency(100, { compact: true });
     expect(compactOnly).toContain('$100');
   });

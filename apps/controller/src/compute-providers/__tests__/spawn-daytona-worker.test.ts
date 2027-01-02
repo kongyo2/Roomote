@@ -220,7 +220,6 @@ describe('spawnDaytonaWorker', () => {
       ROOMOTE_CREDENTIAL_EGRESS_BOOTSTRAP_REQUIRED: '1',
       ROOMOTE_CREDENTIAL_EGRESS_BOOTSTRAP_NONCE: 'nonce-1',
     });
-    // Admission runs only once the worker is launched and waiting.
     expect(admit).toHaveBeenCalledOnce();
     expect(admit.mock.invocationCallOrder[0]!).toBeGreaterThan(
       mockRunCommand.mock.invocationCallOrder[0]!,

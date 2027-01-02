@@ -16,7 +16,7 @@ import {
   isTabularArtifact,
 } from '@/lib/artifact-types';
 
-const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024; // 1MB
+const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 const MAX_THUMBNAIL_PREVIEW_BYTES = 1024;
 
 async function readTextWithByteLimit(
@@ -214,7 +214,6 @@ export async function getArtifactByPathCommand(
     }
   }
 
-  // Generate a public raw URL for allowlisted artifact types
   const isImage = artifact.contentType.startsWith('image/');
   let rawUrl: string | undefined;
   if (isImage) {

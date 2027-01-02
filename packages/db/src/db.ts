@@ -212,16 +212,6 @@ export function getDatabaseErrorDiagnostics(
 
 const DEFAULT_POOL_MAX = 10;
 
-/**
- * Pool size for the postgres.js client. Connections go through the Supabase
- * transaction-mode pooler, so these are cheap client connections — the pooler
- * caps actual Postgres backends. The postgres.js default of 10 is too small
- * for the API under load: slow queries queue behind the pool and request
- * latency compounds until process health checks fail. Read from
- * DATABASE_POOL_MAX directly (not the validated env schema) because createDb
- * also runs in contexts where the full env is not bootstrapped (tests, web
- * explicit init).
- */
 function resolvePoolMax(processEnv: NodeJS.ProcessEnv = process.env): number {
   const raw = processEnv.DATABASE_POOL_MAX;
 
@@ -241,13 +231,6 @@ function resolvePoolMax(processEnv: NodeJS.ProcessEnv = process.env): number {
   return parsed;
 }
 
-/**
- * In `next dev`, HMR re-evaluates this module on server-side recompiles, so
- * a module-scoped pool would leak: every recompile opens a fresh postgres.js
- * pool and the old one is never ended (eventually "sorry, too many clients
- * already"). Cache the raw client on globalThis in development only —
- * production and tests keep strict per-module lifecycles.
- */
 const devClientCache =
   process.env.NODE_ENV === 'development'
     ? (((globalThis as Record<string, unknown>).__roomoteDevPgClients ??=
@@ -375,9 +358,6 @@ async function disconnectInternal() {
   currentDatabaseUrl = null;
   initializationMode = null;
 
-  // After an HMR re-evaluation the module-scoped `clients` array is empty
-  // while the dev cache still holds live pools, so ending only `clients`
-  // would orphan them — end the union of both.
   const clientsToEnd = new Set<postgres.Sql>(clients);
 
   if (devClientCache) {
@@ -406,10 +386,6 @@ export async function initializeDb(url: string): Promise<Database> {
     return dbInstance;
   }
 
-  // Only tear down when this module evaluation actually owns state. A
-  // freshly re-evaluated module (next dev HMR) has nothing to disconnect —
-  // skipping the teardown lets createDb reuse the dev-cached pool instead
-  // of orphaning it.
   if (currentDatabaseUrl !== null || clients.length > 0) {
     await disconnectInternal();
   }

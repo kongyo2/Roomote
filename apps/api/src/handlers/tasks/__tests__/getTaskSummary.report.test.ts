@@ -30,7 +30,6 @@ describe('getTaskSummary durable parent reports', () => {
     while (taskIds.length) {
       await db.delete(tasks).where(eq(tasks.id, taskIds.pop()!));
     }
-    // User deletion cascades to the owned conversations and their parent events.
     while (userIds.length) {
       await db.delete(users).where(eq(users.id, userIds.pop()!));
     }
@@ -130,7 +129,6 @@ describe('getTaskSummary durable parent reports', () => {
         return response.json();
       };
 
-      // A transient retry followed by a report is not a terminal failure.
       await addMessage(0, {
         providerRetryNotice: {
           kind: 'rate_limit',
@@ -146,7 +144,6 @@ describe('getTaskSummary durable parent reports', () => {
         taskRunError: null,
       });
 
-      // A different task's parent failure must not erase this child's outcome.
       const otherTask = await taskFactory.create({
         initiatorUserId: user.id,
         state: 'completed',
@@ -170,7 +167,6 @@ describe('getTaskSummary durable parent reports', () => {
         taskRunStatus: RunStatus.Completed,
       });
 
-      // This mirrors the canonical envelope emitted after retry exhaustion.
       await addMessage(3, terminal);
       const blocked = await summary();
       expect(blocked).toMatchObject({
@@ -189,7 +185,6 @@ describe('getTaskSummary durable parent reports', () => {
         }),
       ).toHaveLength(1);
 
-      // Progress after a resumed turn is not evidence of successful completion.
       await addReport(4, run.id, 'progress');
       expect(await summary()).toMatchObject({
         summary: null,
@@ -201,7 +196,6 @@ describe('getTaskSummary durable parent reports', () => {
         taskRunError: null,
       });
 
-      // A new attempt's failure wins over any report from the previous attempt.
       const nextRun = await runFactory.create({
         taskId: task.id,
         actingUserId: user.id,
@@ -216,7 +210,6 @@ describe('getTaskSummary durable parent reports', () => {
         taskRunError: detail,
       });
 
-      // A newer successful attempt supersedes the old blocker without writes.
       const successfulRun = await runFactory.create({
         taskId: task.id,
         actingUserId: user.id,

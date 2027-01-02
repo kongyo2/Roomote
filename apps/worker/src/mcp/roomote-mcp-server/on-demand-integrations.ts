@@ -18,13 +18,6 @@ import { z } from 'zod';
 import { errorResult, jsonResult } from './tool-result.js';
 import type { ToolResult } from './types.js';
 
-/**
- * Deployment MCP servers the worker chose not to mount into OpenCode. Their
- * tool schemas would otherwise ride along in every model request, so the
- * task reaches them through `find_integration_tools` and
- * `call_integration_tool` instead. The worker writes this catalog beside the
- * OpenCode config with the proxy credentials already resolved.
- */
 export const ON_DEMAND_MCP_CATALOG_PATH_ENV_VAR =
   'ROOMOTE_ON_DEMAND_MCP_CATALOG_PATH';
 
@@ -32,7 +25,6 @@ const onDemandMcpServerSchema = z.object({
   name: z.string().min(1),
   displayName: z.string().min(1),
   description: z.string().optional(),
-  /** Returned with every lookup that covers this integration. */
   note: z.string().optional(),
   url: z.string().url(),
   headers: z.record(z.string(), z.string()).optional(),
@@ -51,9 +43,6 @@ type OnDemandMcpTool = {
   inputSchema?: unknown;
 };
 
-// A tool call may legitimately run long; discovery must not. Lookups fan out
-// across the catalog, so the slowest server bounds the whole lookup and has
-// to stay well inside the member server's own request timeout.
 const ON_DEMAND_MCP_LIST_TIMEOUT_MS = 30_000;
 const ON_DEMAND_MCP_CALL_TIMEOUT_MS = 120_000;
 
@@ -132,11 +121,6 @@ function listOnDemandMcpTools(
   return listing;
 }
 
-/**
- * Resolve matching tools across the catalog. Every scoped server is listed at
- * once, so an unreachable server costs the lookup one discovery timeout in
- * total, not one per server; matching and ranking are shared with Fast.
- */
 export async function findOnDemandIntegrationTools(
   catalog: OnDemandMcpCatalog,
   params: {
@@ -290,8 +274,6 @@ async function callOnDemandMcpTool(
         undefined,
         { timeout: ON_DEMAND_MCP_CALL_TIMEOUT_MS, signal },
       );
-      // Pass the upstream content through unchanged; OpenCode renders it the
-      // same way it would a natively mounted MCP result.
       return parseMcpToolResult(result).result as ToolResult;
     },
   );

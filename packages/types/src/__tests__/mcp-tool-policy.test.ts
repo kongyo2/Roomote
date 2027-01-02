@@ -114,8 +114,6 @@ describe('X MCP tool policy', () => {
   it('matches the snake_case tool names the hosted X server advertises', () => {
     const allowedToolNames = getAllowedIntegrationMcpToolNames('x');
 
-    // The hosted X MCP server names tools in snake_case, not the camelCase
-    // OpenAPI operationIds. These are real names observed from tools/list.
     expect(allowedToolNames).toEqual(
       expect.arrayContaining([
         'search_posts_all',
@@ -127,8 +125,6 @@ describe('X MCP tool policy', () => {
         'get_news',
       ]),
     );
-    // Guard against a regression back to camelCase operationIds, which would
-    // silently filter out every upstream tool.
     expect(allowedToolNames).not.toContain('searchPostsAll');
     expect(allowedToolNames).not.toContain('getUsersByUsername');
   });
@@ -184,12 +180,6 @@ describe('monday.com MCP tool policy', () => {
 
 describe('Sentry MCP tool policy', () => {
   it('does not allowlist tool names', () => {
-    // mcp.sentry.dev is catalog-first: tools/list advertises a small top-level
-    // surface and everything else runs through execute_sentry_tool, so a
-    // static name list silently hides most of the server. Read-only access is
-    // chosen by the admin in Sentry's consent dialog (the "Inspect Issues &
-    // Events" skill) and narrowed further with the per-deployment disabled
-    // tools list.
     expect(getAllowedIntegrationMcpToolNames('sentry')).toBeUndefined();
   });
 });

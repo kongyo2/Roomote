@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/worker test src/workspace/__tests__/tool-versions.test.ts
-
 import { existsSync } from 'fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
@@ -118,9 +116,6 @@ function buildRepositorySyncCommands(
   ];
 }
 
-/**
- * Access private methods for focused unit testing.
- */
 function getPrivateMethod<T>(instance: WorkspaceManager, method: string): T {
   return (instance as unknown as Record<string, unknown>)[method] as T;
 }
@@ -144,7 +139,6 @@ describe('WorkspaceManager tool versions', () => {
     installToolVersions = getPrivateMethod(manager, 'installToolVersions');
     addToGitExclude = getPrivateMethod(manager, 'addToGitExclude');
 
-    // Bind to the instance so `this` works correctly.
     installToolVersions = installToolVersions.bind(manager);
     addToGitExclude = addToGitExclude.bind(manager);
   });
@@ -252,7 +246,6 @@ describe('WorkspaceManager tool versions', () => {
 
       await installToolVersions(repoPath);
 
-      // Should NOT write a new .tool-versions file.
       expect(writeFile).not.toHaveBeenCalledWith(
         join(repoPath, '.tool-versions'),
         expect.any(String),
@@ -265,7 +258,6 @@ describe('WorkspaceManager tool versions', () => {
 
       await installToolVersions(repoPath);
 
-      // Should not write any files or call mise.
       expect(writeFile).not.toHaveBeenCalled();
     });
 
@@ -274,7 +266,6 @@ describe('WorkspaceManager tool versions', () => {
 
       await installToolVersions(repoPath, {});
 
-      // Empty config is treated as "no config" -- no file exists, so return early.
       expect(writeFile).not.toHaveBeenCalled();
     });
 
@@ -1131,7 +1122,6 @@ describe('WorkspaceManager tool versions', () => {
 
       await addToGitExclude(repoPath, '.tool-versions');
 
-      // writeFile should NOT be called since pattern is already there.
       expect(writeFile).not.toHaveBeenCalled();
     });
 

@@ -174,7 +174,6 @@ type SessionArtifact = {
   previewUrl?: string;
 };
 
-/** A live preview URL from a session-linked task, collated server-side. */
 type SessionTaskPreview = {
   serviceName: string;
   url: string;
@@ -190,7 +189,6 @@ export type SessionInfo = {
   ownerImageUrl: string | null;
   privacy: 'shared' | 'private';
   surface: string;
-  /** Effective model for the session's turns (stored override or default). */
   model: string | null;
   reasoningEffort: ReasoningEffort | null;
   inferenceCostMicroUsd: number;
@@ -483,12 +481,7 @@ function SessionArtifactsPanel({
   tasks: SessionArtifactTask[];
   sessionId: string;
   sessionArtifacts: SessionArtifact[];
-  /**
-   * Artifact requested by the page URL. Preselects the matching gallery entry
-   * on mount; an unmatched request falls back to the gallery.
-   */
   initialSelection?: SessionArtifactSelection | null;
-  /** Called when the viewer returns to the gallery. */
   onDeselect?: () => void;
   onClose: () => void;
 }) {
@@ -657,7 +650,6 @@ type SessionPreviewTask = Pick<
 function getSessionPreviews(
   tasks: SessionPreviewTask[],
 ): SessionPreviewEntry[] {
-  // Cached payloads written before previews existed may omit the field.
   return tasks.flatMap((task) =>
     (task.previews ?? []).map((preview) => ({
       taskId: task.taskId,
@@ -667,12 +659,6 @@ function getSessionPreviews(
   );
 }
 
-/**
- * Session-level Live Preview: the task workspace's PreviewSidePanel fed with
- * entries collated across every linked task. When more than one task exposes
- * previews, entry labels carry the task title so the service picker
- * disambiguates them.
- */
 function SessionPreviewsPanel({
   tasks,
   onClose,
@@ -888,8 +874,6 @@ export function SessionWorkspace({
       { sessionId: session.id },
       {
         enabled: !isFastTaskSource,
-        // Settled sessions poll slowly; only visibly-running work needs the
-        // fast cadence. TanStack pauses both while the tab is unfocused.
         refetchInterval: (query) =>
           query.state.data?.status === 'active' ||
           query.state.data?.status === 'needs_input'

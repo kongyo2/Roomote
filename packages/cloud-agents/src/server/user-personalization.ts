@@ -143,7 +143,6 @@ Use action=replace when the new item conflicts with one or more existing items, 
   return object;
 }
 
-/** Resolve and persist updates serially so quick corrections see fresh state. */
 export function enqueueUserPersonalizationUpdate(
   input: QueuedPersonalizationUpdate,
 ): Promise<PersonalizationUpdateResult> {

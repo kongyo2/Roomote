@@ -96,7 +96,6 @@ describe('generateTaskSummaryCommand', () => {
       object: { summary: 'Summary response' },
     });
 
-    // Default: DB returns the task creator's name
     mockDbSelect.limit.mockResolvedValue([
       {
         taskUserId: 'user-summary-test',
@@ -168,7 +167,6 @@ describe('generateTaskSummaryCommand', () => {
         role: 'assistant',
         text: 'Implemented Postgres persistence and wired historical hydration.',
       }),
-      // Pad with enough messages to meet the minimum threshold.
       ...Array.from({ length: 10 }, (_, i) =>
         envelope({
           id: `message-pad-${i}`,
@@ -197,7 +195,6 @@ describe('generateTaskSummaryCommand', () => {
       'Roomote: Implemented Postgres persistence and wired historical hydration.',
     );
 
-    // Verify the prompt uses the task creator's name, not the viewer's
     expect(prompt).toContain('The task was started by Alan');
     expect(prompt).not.toContain('Alice');
     expect(prompt).not.toContain('User:');
@@ -338,7 +335,6 @@ describe('generateTaskSummaryCommand', () => {
   });
 
   it('uses the task creator name from the database, not the current user', async () => {
-    // DB returns a different creator than auth.name
     mockDbSelect.limit.mockResolvedValue([
       {
         taskUserId: 'user-creator',

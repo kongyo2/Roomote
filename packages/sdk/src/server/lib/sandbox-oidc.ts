@@ -995,13 +995,6 @@ async function refreshSandboxOidcRowsForMachine(
   }
 }
 
-/**
- * Claim the next batch of due OIDC targets (grouped per machine) by pushing
- * their `refresh_at` forward, so concurrent sweeps skip them. Raw SQL because
- * of the grouped SKIP LOCKED claim; exported for the real-database test that
- * keeps these identifiers honest against the schema (a renamed column here is
- * invisible to TypeScript and to fully mocked tests).
- */
 export async function claimDueSandboxOidcTargets(params: {
   now: Date;
   claimUntil: Date;

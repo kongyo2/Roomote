@@ -6,7 +6,6 @@ import {
 import { getCommunicationProviderAdapter } from '../communication-providers';
 import { findTaskRun } from './find-task-run';
 
-/** Fixed intake-ack emoji used by Discord message launches (👀). */
 const DISCORD_ACK_REACTION = 'eyes';
 
 type ClearCommunicationAckReactionResult = {
@@ -20,15 +19,6 @@ type ClearCommunicationAckReactionResult = {
     | 'remove_failed';
 };
 
-/**
- * Removes the platform intake-ack reaction once a communication task runtime
- * has started. Mirrors Slack's worker onStart eyes cleanup for Discord:
- * eyes is a temporary "saw your message" marker, not a lasting status.
- *
- * Runs for Discord launches and snapshot wakes that recorded a pending eyes
- * reaction (dedicated reaction target + discordIntakeAckPending). Interaction
- * launches and resumes without a successful 👀 pin are no-ops.
- */
 export async function clearCommunicationAckReaction(input: {
   runId: number;
 }): Promise<ClearCommunicationAckReactionResult> {

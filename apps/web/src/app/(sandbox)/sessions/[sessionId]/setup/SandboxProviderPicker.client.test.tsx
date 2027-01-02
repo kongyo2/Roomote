@@ -45,8 +45,6 @@ function buildProvider({
     supportsSnapshots: provider !== 'docker',
     comment:
       provider === 'modal' || provider === 'e2b' ? 'Recommended' : undefined,
-    // Real providers carry operator-editable credential fields; the picker
-    // hides providers without any (deployment-managed) unless satisfied.
     fields: operatorEditable
       ? [
           {
@@ -198,7 +196,6 @@ describe('SandboxProviderPicker', () => {
           label: 'Roomote Cloud',
           infrastructureSatisfied: configSatisfied,
           configSatisfied,
-          // Deployment-managed: no operator-editable fields.
           operatorEditable: false,
         }),
         buildProvider({

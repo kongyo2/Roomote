@@ -138,22 +138,6 @@ function getTimestampLessSummaryCycleId(
   return `github-summary:${commentId}:body:${bodyFingerprint}`;
 }
 
-/**
- * Classifies a non-mention PR review webhook event into a review-activity
- * notification input for the owning task's originating conversation (Slack,
- * Teams, or Telegram), or returns `null` when the event should not notify
- * anyone:
- *
- * - `@roomote` mentions are excluded because the mention flow already
- *   handles them (and replies on the PR itself).
- * - Empty `commented` review submissions are excluded because they are the
- *   synthetic wrappers GitHub creates around individual inline comments; the
- *   matching `pull_request_review_comment.created` events carry the signal.
- * - Roomote-authored replies to existing review threads are excluded so a
- *   task answering review feedback does not notify about its own replies.
- *   Roomote-authored new threads (e.g. findings from a Roomote PR review)
- *   still notify.
- */
 type PrReviewActivityDecision =
   | { input: EnqueuePrReviewNotificationInput; reason?: never }
   | { input?: never; reason: string };
@@ -324,11 +308,6 @@ export function buildPrReviewActivityNotificationInput(
   );
 }
 
-/**
- * Extracts a short plain-text summary line from a Roomote review-summary
- * comment's status section: Markdown links become their labels, bold markers
- * are stripped, and whitespace collapses to a single line.
- */
 function sanitizeReviewSummaryStatus(statusContent: string): string {
   return statusContent
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -339,13 +318,6 @@ function sanitizeReviewSummaryStatus(statusContent: string): string {
     .slice(0, MAX_SUMMARY_LENGTH);
 }
 
-/**
- * Parses the head SHA out of the review-summary marker line, e.g.
- * `<!-- roomote-review-summary sha=abc1234 mode=initial version=3 phase=reviewed outcome=clean finding_count=0 -->`.
- * Requires at least a short-sha (7 hex chars), matching
- * parseReviewSummaryMarkerSha. SHA remains the first attribute for mixed-version
- * compatibility with older webhook consumers.
- */
 function getReviewSummaryMarkerSha(body: string): string | null {
   const match = body.match(
     /<!--\s*roomote-review-summary\s+sha=([0-9a-f]{7,})/i,
@@ -423,22 +395,6 @@ function getReviewStatusFirstLine(body: string): string | null {
   return statusContent.split('\n')[0] ?? '';
 }
 
-/**
- * Classifies a PR issue-comment webhook event (created or edited) into a
- * review-summary notification when the comment is a Roomote review-summary
- * comment whose status section is terminal.
- *
- * Roomote posts the summary comment in "review in progress" form first and
- * patches it with the results, so real review completions usually arrive via
- * `issue_comment.edited`. For edited events, only notify when the status
- * transitions from an in-progress review line to a terminal result (the review
- * workflow's signature move). Terminal → terminal rewrites — for example a PR
- * fixer checking off checklist items or rewriting status to "all addressed" —
- * must not enqueue another self-review notice. Edited events without a
- * previous body (`changes.body.from`) are suppressed as unverifiable. Created
- * events with an already-terminal body still notify so legacy/crash paths that
- * post a terminal summary directly keep working.
- */
 function buildPrReviewSummaryLifecycle(
   eventPayload: PrReviewSummaryWebhookPayload,
   context: GitHubWebhookContext = {},
@@ -505,10 +461,6 @@ function buildPrReviewSummaryLifecycle(
     };
   }
 
-  // Edited events only notify for an in-progress -> terminal transition.
-  // Later terminal rewrites reconcile the app-owned check directly without
-  // trying to send another event to a task that may already be completed.
-  // `changes` is only present on issue_comment.edited payloads.
   if ('changes' in eventPayload) {
     if (!previousInProgress) {
       return markerSha
@@ -589,10 +541,6 @@ export function buildPrReviewSummaryNotification(
   return lifecycle?.kind === 'completed' ? lifecycle.notification : null;
 }
 
-/**
- * Persists Roomote review-summary lifecycle state for task-linked pull
- * requests. Failures propagate so the webhook delivery can be retried.
- */
 export async function queuePrReviewSummaryNotification(
   eventPayload: PrReviewSummaryWebhookPayload,
   deliveryId?: string,
@@ -624,9 +572,6 @@ export async function queuePrReviewSummaryNotification(
         ? lifecycle.taskId
         : lifecycle.notification.input.event.reviewTaskId;
     if (!reviewTaskId) {
-      // Session links are presentation, not a unique review-task identity.
-      // Recover the owner only from this exact canonical comment's persisted
-      // PR linkage; a session can contain several unrelated tasks.
       const owner = await findCanonicalGithubPrReviewSummaryOwner({
         repository: reference.repository,
         prNumber: reference.prNumber,
@@ -718,10 +663,6 @@ export async function queuePrReviewSummaryNotification(
   }
 }
 
-/**
- * Persists PR review activity for task-linked pull requests. Failures
- * propagate so the webhook delivery can be retried.
- */
 export async function queuePrReviewActivityNotification(
   eventPayload: PrReviewActivityWebhookPayload,
   deliveryId?: string,

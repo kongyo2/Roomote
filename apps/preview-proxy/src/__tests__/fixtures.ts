@@ -3,19 +3,10 @@ import type { PreviewTokenContext } from '@roomote/types';
 
 import type { ResolvedRequest } from '../services/resolver';
 
-/**
- * Standard test task ID used across preview-proxy tests.
- */
 export const TEST_TASK_ID = '550e8400-e29b-41d4-a716-446655440000';
 
-/**
- * Standard test host used across preview-proxy tests.
- */
 export const TEST_HOST = `${TEST_TASK_ID}-web.roomote-preview.dev`;
 
-/**
- * Mock config values for tests.
- */
 type MockConfig = {
   PORT: string;
   NODE_ENV: 'test';
@@ -34,9 +25,6 @@ export const mockConfig: MockConfig = {
   PREVIEW_PROXY_SUBDOMAIN_SUFFIX: undefined,
 };
 
-/**
- * Create a mock task run object for tests.
- */
 export function createMockTaskRun(
   overrides: {
     id?: number;
@@ -53,10 +41,6 @@ export function createMockTaskRun(
   } as unknown as TaskRun;
 }
 
-/**
- * Create a mock resolved request for tests.
- * This is the new combined result type from resolveRequest.
- */
 export function createMockResolvedRequest(
   overrides: Partial<ResolvedRequest> = {},
 ): ResolvedRequest {
@@ -85,7 +69,6 @@ export function createMockResolvedRequest(
           ? TEST_TASK_ID
           : undefined,
     error: overrides.error,
-    // Resumable status fields
     snapshotId:
       status === 'resumable'
         ? (overrides.snapshotId ?? 'snap_test123')
@@ -102,9 +85,6 @@ export function createMockResolvedRequest(
   };
 }
 
-/**
- * Create a mock auth validation result for tests.
- */
 export function createMockAuthResult(
   overrides: {
     valid?: boolean;
@@ -121,9 +101,6 @@ export function createMockAuthResult(
   };
 }
 
-/**
- * Create a mock parseHost result for tests.
- */
 export function createMockParseHostResult(
   overrides: {
     portName?: string;

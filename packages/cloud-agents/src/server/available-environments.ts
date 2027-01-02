@@ -18,7 +18,6 @@ import {
 } from '@roomote/types';
 import type { EnvironmentConfig } from '@roomote/types';
 
-/** An environment the session can delegate a task to. */
 export interface RoutableEnvironment {
   id: string;
   name: string;
@@ -30,16 +29,11 @@ export interface RoutableEnvironment {
   config?: EnvironmentConfig;
 }
 
-/** Active repository names the session can show, independent of environments. */
 export interface ActiveRepositoryCatalog {
-  /** Sorted full names, capped to keep the prompt bounded. Names shared across
-   * providers or hosts are listed once each, qualified with both. */
   names: string[];
-  /** Every active repository, including the ones omitted from `names`. */
   totalCount: number;
 }
 
-/** Keeps the Fast prompt bounded on deployments with many connected repositories. */
 const ACTIVE_REPOSITORY_PROMPT_LIMIT = 200;
 
 interface ActiveRepositoryRow {
@@ -48,12 +42,6 @@ interface ActiveRepositoryRow {
   host: string | null;
 }
 
-/**
- * `fullName` is only unique per (provider, host): the same owner/repo can be
- * connected from two providers or a self-managed host. Those entries stay
- * separate and carry their provider and host, so a name that matches both
- * reads as ambiguous instead of as a single match.
- */
 export function buildActiveRepositoryCatalog(
   rows: ActiveRepositoryRow[],
   limit = ACTIVE_REPOSITORY_PROMPT_LIMIT,
@@ -82,12 +70,10 @@ export function buildActiveRepositoryCatalog(
   return { names: names.slice(0, limit), totalCount: names.length };
 }
 
-/** Where a launch runs: one named environment, or every repository. */
 export type RoutingWorkspace =
   | { type: 'environment'; id: string; name: string }
   | { type: 'all_repositories' };
 
-/** Every shared, non-eval environment with the repositories it maps. */
 export async function getAvailableEnvironments(): Promise<
   RoutableEnvironment[]
 > {
@@ -103,7 +89,6 @@ export async function getAvailableEnvironments(): Promise<
     .from(environments)
     .where(and(eq(environments.isEval, false), isNull(environments.userId)));
 
-  // Get repository names for each environment.
   const result: RoutableEnvironment[] = [];
 
   for (const env of envs) {
@@ -137,11 +122,6 @@ export async function getAvailableEnvironments(): Promise<
   return result;
 }
 
-/**
- * Every active connected repository, whether or not an environment maps it.
- * Tasks can check any of these out on demand, so the session needs the
- * names even on deployments with no environments configured.
- */
 export async function getActiveRepositoryCatalog(): Promise<ActiveRepositoryCatalog> {
   const rows = await db
     .select({
@@ -157,7 +137,6 @@ export async function getActiveRepositoryCatalog(): Promise<ActiveRepositoryCata
 
 const LIST_REPOSITORIES_DESCRIPTION_LIMIT = 160;
 
-/** One active connected repository as the Fast `list_repositories` tool reports it. */
 interface ListedRepository {
   id: string;
   fullName: string;
@@ -167,15 +146,12 @@ interface ListedRepository {
   private: boolean;
   url: string;
   description?: string;
-  /** Shared environments that map this repository; empty when none does. */
   environments: Array<{ id: string; name: string }>;
 }
 
 interface ListedRepositoriesPage {
   repositories: ListedRepository[];
-  /** Active repositories matching the query, across every page. */
   totalCount: number;
-  /** Present when more matches follow; pass it back as `offset`. */
   nextOffset?: number;
 }
 
@@ -191,11 +167,6 @@ function truncateRepositoryDescription(description: string | null) {
     : `${singleLine.slice(0, LIST_REPOSITORIES_DESCRIPTION_LIMIT - 1).trimEnd()}…`;
 }
 
-/**
- * A page of active connected repositories, read live so a repository connected
- * mid-conversation is visible. Every whitespace-separated query term must
- * appear in the full name or the description, case-insensitively.
- */
 export async function listActiveRepositories({
   query,
   offset = 0,

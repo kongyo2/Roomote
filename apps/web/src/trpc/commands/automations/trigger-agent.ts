@@ -87,8 +87,6 @@ async function assertManualTriggerIsRunnable(
             connectedProviders,
           });
         if (repositoryDestination) {
-          // Keep this only as a preflight signal. The runner must still resolve
-          // each repository independently rather than treating it as a default.
           rulesDestination = repositoryDestination;
           break;
         }
@@ -134,9 +132,6 @@ async function assertManualTriggerIsRunnable(
   for (const requirement of descriptor.manualTriggerRequirements) {
     switch (requirement) {
       case 'slack':
-        // A supported non-Slack destination satisfies the comms requirement;
-        // the Slack connection itself is only needed when the report goes to
-        // Slack.
         if (preflightDestination && preflightDestination.provider !== 'slack') {
           break;
         }
@@ -169,11 +164,6 @@ async function assertManualTriggerIsRunnable(
   return hasAdditionalRules ? null : destination;
 }
 
-/**
- * Synchronous manual "Run now": invokes the automation's runner inline (the
- * same code the scheduler runs) and returns the outcome, including the
- * launched task id when the automation launches a task.
- */
 export async function triggerAutomationCommand(
   auth: UserAuthSuccess,
   input: { automationKey: TriggerableBackgroundAutomationKey },

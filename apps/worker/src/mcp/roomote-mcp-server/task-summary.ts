@@ -3,14 +3,6 @@ import { getHarnessLabel, getTaskStatusLabel } from './task-display.js';
 import { textResult, catchError } from './tool-result.js';
 import type { RoomoteConfig, ToolResult } from './types.js';
 
-/**
- * Lifecycle of the task's environment setup (repository setup commands and
- * Docker projects), which can keep running in the background after the agent
- * has started. Surfaced so a caller monitoring another task — e.g. the
- * environment-setup workflow watching its verification task — can tell
- * whether that task's environment actually finished setting up, instead of
- * inferring it from the task's prose.
- */
 function getEnvironmentSetupLine(state: string | null): string | null {
   switch (state) {
     case 'running':

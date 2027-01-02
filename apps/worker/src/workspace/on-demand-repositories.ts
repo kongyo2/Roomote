@@ -6,18 +6,8 @@ import {
   type SourceControlProvider,
 } from '@roomote/types';
 
-/**
- * Markdown manifest written to the shared workspace root for tasks with an
- * authorized repository scope. It lists initial checkouts alongside optional
- * repositories the agent can check out with the `clone_repository` tool.
- */
 export const ON_DEMAND_REPOSITORIES_MANIFEST_FILE = 'REPOSITORIES.md';
 
-/**
- * Runtime env flag that tells the Roomote MCP server to expose the
- * `clone_repository` tool. Set whenever the run has authorized repositories
- * available beyond or instead of its initial workspace preparation.
- */
 export const ON_DEMAND_REPOSITORIES_ENV_VAR = 'ROOMOTE_ON_DEMAND_REPOSITORIES';
 
 export const CLONE_REPOSITORY_TOOL_NAME = 'clone_repository';
@@ -38,11 +28,6 @@ export interface OnDemandRepository {
 
 const MAX_DESCRIPTION_LENGTH = 160;
 
-/**
- * Resolve the checkout path for a repository full name and reject names that
- * would escape the workspace root. Full names are provider-synced, so a
- * hostile origin must never steer a path outside the workspace.
- */
 export function resolveOnDemandRepositoryPath(
   workspaceRoot: string,
   fullName: string,
@@ -61,12 +46,6 @@ export function resolveOnDemandRepositoryPath(
   return targetPath;
 }
 
-/**
- * Map every manifest repository that already has a git checkout under the
- * workspace root to its path. Covers snapshot resumes (clones from the
- * previous run survive) and manifest refreshes after a `clone_repository`
- * call.
- */
 export function discoverClonedRepositoryPaths(
   workspaceRoot: string,
   repositories: readonly Pick<OnDemandRepository, 'fullName'>[],
@@ -87,7 +66,6 @@ export function discoverClonedRepositoryPaths(
   return repoPaths;
 }
 
-/** Single-line, length-capped description for JSON tool output. */
 function summarizeDescription(description: string | null): string {
   const singleLine = (description ?? '').replace(/\s+/g, ' ').trim();
 
@@ -97,8 +75,6 @@ function summarizeDescription(description: string | null): string {
 }
 
 function formatDescription(description: string | null): string {
-  // Backslashes first: a raw `\|` would otherwise become `\\|`, which
-  // Markdown reads as an escaped backslash followed by a live column break.
   const singleLine = (description ?? '')
     .replace(/\s+/g, ' ')
     .replace(/\\/g, '\\\\')
@@ -112,11 +88,6 @@ function formatDescription(description: string | null): string {
   return `${singleLine.slice(0, MAX_DESCRIPTION_LENGTH - 1).trimEnd()}…`;
 }
 
-/**
- * One page of the run's authorized repositories for the `list_repositories`
- * tool. Every whitespace-separated query term must appear in the full name or
- * the description, case-insensitively.
- */
 export function pageOnDemandRepositories({
   repositories,
   clonedPaths,

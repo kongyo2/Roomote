@@ -17,7 +17,6 @@ export const TASK_SOURCE_ORDER: readonly string[] = [
   'System',
 ];
 
-/** Shared human-readable source label for analytics and task-history filters. */
 export function getTaskSurfaceLabel(
   surface: TaskSurface | null | undefined,
 ): string | undefined {

@@ -18,7 +18,6 @@ function readSetupModeChoice(metadata: unknown): SetupModeChoice | null {
   );
 }
 
-/** The stored first-run setup choice, or null when none was made. */
 export async function getSetupModeChoice(
   database: DatabaseOrTransaction = db,
 ): Promise<SetupModeChoice | null> {
@@ -29,10 +28,6 @@ export async function getSetupModeChoice(
   return readSetupModeChoice(deployment?.metadata);
 }
 
-/**
- * Store the setup choice by merging its own metadata key in SQL, so concurrent
- * writers of other settings cannot erase it and it cannot erase theirs.
- */
 export async function setSetupModeChoice(
   choice: SetupModeChoice,
   database: DatabaseOrTransaction = db,
@@ -53,14 +48,6 @@ export async function setSetupModeChoice(
     });
 }
 
-/**
- * When the administrator left guided setup, if this is the setup conversation:
- * setup turns Roomote would start there are closed from that time on. Null
- * means they may run, which is always the case for other conversations.
- *
- * The session named by the choice counts as well as the current link in
- * `setup_new_state`, because a concurrent whole-state write can drop the link.
- */
 export async function getSetupTurnsClosedAt(
   fastConversationId: string,
   database: DatabaseOrTransaction = db,

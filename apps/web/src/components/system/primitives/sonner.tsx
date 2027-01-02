@@ -5,8 +5,6 @@ import { Toaster as Sonner, ToasterProps } from 'sonner';
 
 import { CircleCheck, Info, OctagonAlert, TriangleAlert } from './icons';
 
-// Clears the session and task composers at the bottom of the window, so that
-// Send and the other composer tools stay usable while a toast is shown.
 const COMPOSER_CLEARANCE = { bottom: '9.25rem' };
 
 const Toaster = ({ ...props }: ToasterProps) => {

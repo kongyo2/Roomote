@@ -1,15 +1,3 @@
-/**
- * Worker setup module.
- *
- * This module handles environment setup, VSCode configuration, and extension
- * installation. It runs at the start of each task and is idempotent - safe to
- * run multiple times as it checks for existing state before making changes.
- *
- * Worker release archive extraction is handled separately by the provider
- * machine helpers (via .docker/sandbox/install-worker.sh) since worker.js
- * needs to exist before this can run.
- */
-
 import {
   DEFAULT_MODEL_PROVIDER_CREDENTIAL_ENV_VAR_NAMES,
   DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES,
@@ -160,10 +148,6 @@ function buildEnvironmentWorkspaceEnvVars(
   return nestedEnvironmentEnvVars;
 }
 
-/**
- * Runs the complete worker setup.
- * This is idempotent and safe to call multiple times.
- */
 export async function setup({
   workspace: workspaceOpts,
   mode,
@@ -185,8 +169,6 @@ export async function setup({
     recordPhase,
   );
 
-  // setupSystem modifies process.env (PATH, LC_ALL, etc.).
-  // Worker config values (auth keys, API URLs) are NOT re-read.
   workerEnv.refreshSystemEnv(process.env);
 
   const runtimeEnv = workerEnv.getRuntimeEnv();
@@ -478,12 +460,6 @@ async function runSetup({
         return;
       }
 
-      // Publish the command plan to <workspace>/.roomote/setup-status.json
-      // before the agent can start, so the sandbox always has an observable
-      // answer to "has environment setup finished?". Created for every
-      // environment workspace — including Docker-only or command-less
-      // setups — because the sandbox instruction and the settle notification
-      // point the agent at this file and must be able to rely on it existing.
       const setupStatusWriter = new EnvironmentSetupStatusWriter(
         initializeRepositoriesResult.workspacePath,
       );
@@ -548,9 +524,6 @@ async function runSetup({
               const dockerProjectWarnings =
                 (await backgroundDockerProjectsTask) ?? [];
 
-              // Reflect Docker project failures in the workspace status file
-              // so it never reports a clean `completed` when part of
-              // environment setup went wrong.
               if (dockerProjectWarnings.length > 0) {
                 setupStatusWriter?.addWarnings(
                   dockerProjectWarnings.map((warning) => warning.message),

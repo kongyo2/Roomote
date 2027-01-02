@@ -153,7 +153,6 @@ describe('getFastSessionComposerSuggestionCommand', () => {
       '- Fix login redirect (running, running, 1 artifact)',
     );
     expect(prompt).toContain('- Untitled task (completed, waiting_for_prompt)');
-    // Context precedes the transcript so the model reads state first.
     expect(prompt.indexOf('Tasks the agent has delegated')).toBeLessThan(
       prompt.indexOf('Here is the conversation:'),
     );

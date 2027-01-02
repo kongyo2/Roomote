@@ -150,15 +150,12 @@ describe('buildOpenCodeCliEnv', () => {
         ROOMOTE_FAST_TOOL_BRIDGE_TOKEN: 'bridge-token',
       });
 
-      // The helper keeps what it needs to call the model and reach the tool
-      // bridge.
       expect(env.DATABASE_URL).toBeUndefined();
       expect(env.ENCRYPTION_KEY).toBeUndefined();
       expect(env.JOB_AUTH_PRIVATE_KEY).toBeUndefined();
       expect(env.R_GITHUB_CLIENT_SECRET).toBeUndefined();
       expect(env.ANTHROPIC_API_KEY).toBe('anthropic-key');
       expect(env.ROOMOTE_FAST_TOOL_BRIDGE_TOKEN).toBe('bridge-token');
-      // The launching service itself is untouched.
       expect(process.env.JOB_AUTH_PRIVATE_KEY).toBe('job-private-key');
     } finally {
       for (const [key, value] of previous) {
@@ -348,9 +345,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 
   it('strips per-role reasoning options from the restricted helper config', () => {
-    // Non-task structured output forces tool choice, which Amazon Bedrock
-    // rejects when thinking is enabled — so helper servers run without the
-    // operator's coding-harness reasoning levels on every provider.
     const env = buildOpenCodeCliEnv({
       R_MODEL: 'openrouter/openai/gpt-5.4',
       R_SMALL_MODEL: 'openrouter/z-ai/glm-5.2',
@@ -426,8 +420,6 @@ describe('buildOpenCodeCliEnv', () => {
     );
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}');
 
-    // Fast intentionally leaves OpenCode 1.18.10's 50 KiB / 2,000-line
-    // defaults in force; the bridge takeover predicate shares those defaults.
     expect(config).not.toHaveProperty('tool_output');
     expect(config.subagent_depth).toBe(2);
     expect(config.permission).toEqual({
@@ -480,10 +472,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 
   it('rewrites Mantle GPT ids and registers their OpenAI-compatible provider', () => {
-    // A helper model saved as `bedrock-mantle/openai.*` is served by Mantle's
-    // OpenAI Responses endpoint under the dedicated runtime provider — the
-    // same alignment the task worker applies. Without it, OpenCode rejects
-    // the id with ProviderModelNotFoundError.
     const env = buildOpenCodeCliEnv({
       R_MODEL: 'openrouter/openai/gpt-5.4',
       R_SMALL_MODEL: 'bedrock-mantle/openai.gpt-5.6-luna',
@@ -539,9 +527,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 
   it('binds the Z.AI Coding Plan key OpenCode would not find on its own', () => {
-    // OpenCode's catalog reads this provider's key from a different env var
-    // than the one Roomote stores it under, so without the binding helper
-    // calls are sent with no key and the provider answers 401.
     const env = buildOpenCodeCliEnv({
       R_MODEL: 'zai-coding-plan/glm-5.3',
       R_SMALL_MODEL: 'zai/glm-5.3-flash',
@@ -555,16 +540,12 @@ describe('buildOpenCodeCliEnv', () => {
       apiKey: '{env:ZAI_CODING_PLAN_API_KEY}',
       baseURL: 'https://open.bigmodel.cn/api/coding/paas/v4',
     });
-    // Its own credential and its own region setting.
     expect(config.provider.zai?.options).toEqual({
       apiKey: '{env:ZAI_API_KEY}',
     });
   });
 
   it('binds the Azure AI Foundry and Google keys the provider SDKs would not read', () => {
-    // Both SDKs read a different env var than the one Roomote stores the key
-    // under: the Azure SDK reads AZURE_API_KEY, Google's reads
-    // GOOGLE_GENERATIVE_AI_API_KEY.
     const env = buildOpenCodeCliEnv({
       R_MODEL: 'azure-cognitive-services/gpt-5.6-sol',
       R_SMALL_MODEL: 'google/gemini-3.8-flash',
@@ -598,9 +579,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 
   it('registers the Kimi for Coding provider without relying on the OpenCode catalog', () => {
-    // The runtime catalog renamed this provider id. Left to the catalog,
-    // OpenCode falls back to an OpenAI-compatible SDK with no base URL and
-    // fails with `"undefined/chat/completions" cannot be parsed as a URL`.
     const env = buildOpenCodeCliEnv({
       R_MODEL: 'kimi-for-coding/k3',
       R_SMALL_MODEL: 'kimi-for-coding/kimi-for-coding',
@@ -691,7 +669,6 @@ describe('buildOpenCodeCliEnv', () => {
           name: 'Amazon Bedrock',
           options: { apiKey: '{env:AWS_BEARER_TOKEN_BEDROCK}' },
           models: {
-            // The reasoning options are stripped; the registration survives.
             'anthropic.claude-sonnet-5-v1:0': {
               name: 'anthropic.claude-sonnet-5-v1:0',
             },
@@ -705,9 +682,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 
   it('adds Bedrock registrations to operator-supplied config content', () => {
-    // Operator config skips the model-backed builder, but Bedrock role
-    // models still need their providers registered or they fail with
-    // ProviderModelNotFoundError.
     const env = buildOpenCodeCliEnv({
       R_MODEL: 'bedrock-mantle/openai.gpt-5.6-luna',
       AWS_REGION: 'us-east-1',
@@ -790,8 +764,6 @@ describe('buildOpenCodeCliEnv', () => {
         openai: {
           models: {
             'gpt-5.6-terra': {
-              // reasoningEffort is stripped for helper servers; the fast-mode
-              // service tier is not a reasoning option and survives.
               options: { serviceTier: 'priority' },
             },
             'gpt-5.6-luna': {
@@ -817,8 +789,6 @@ describe('buildOpenCodeCliEnv', () => {
         openrouter: {
           models: {
             'z-ai/glm-5.2': {
-              // The variant's routing options survive; the reasoning option
-              // is stripped for helper servers.
               options: { provider: { sort: 'throughput' } },
             },
           },
@@ -848,10 +818,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 
   it('prunes the provider subtree when reasoning was its only content', () => {
-    // Role precedence for shared models is covered by the
-    // mergeOpenCodeModelReasoningOptions tests in @roomote/types; here the
-    // merged reasoning is stripped again for helper servers, so nothing of
-    // the provider subtree remains.
     const env = buildOpenCodeCliEnv({
       R_MODEL: 'openrouter/openai/gpt-5.4',
       R_SMALL_MODEL: 'openrouter/openai/gpt-5.4',
@@ -893,7 +859,6 @@ describe('buildOpenCodeCliEnv', () => {
     expect(env.R_SMALL_MODEL).toBeUndefined();
     expect(env.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
     expect(env.MISTRAL_API_KEY).toBeUndefined();
-    // No model-backed config remains, but the tool lockdown still applies.
     expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? '{}')).toEqual({
       permission: NON_TASK_TOOL_PERMISSION_DENIALS,
     });
@@ -912,8 +877,6 @@ describe('buildOpenCodeCliEnv', () => {
       OPENCODE_CONFIG_CONTENT: JSON.stringify({
         model: 'openrouter/openai/gpt-5.4',
         provider: { openrouter: { options: { baseURL: 'https://example' } } },
-        // An operator-supplied allow must not survive: these servers only
-        // serve non-task calls, which never run tools.
         permission: 'allow',
       }),
     });
@@ -929,16 +892,12 @@ describe('buildOpenCodeCliEnv', () => {
     const env = buildOpenCodeCliEnv({
       OPENCODE_CONFIG_CONTENT: JSON.stringify({
         model: 'openrouter/openai/gpt-5.4',
-        // Each of these can add tools outside the enumerated denial list
-        // (or re-enable built-ins), so none may reach a helper server.
         mcp: { docs: { type: 'remote', url: 'https://example/mcp' } },
         plugin: ['some-plugin'],
         agent: { build: { tools: { bash: true } } },
         mode: { build: { tools: { edit: true } } },
         tools: { bash: true },
         default_agent: 'build',
-        // Operator permission entries never survive, including entries for
-        // tools we do not enumerate.
         permission: { docs_search: 'allow', bash: 'allow' },
       }),
     });
@@ -950,10 +909,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 
   it('never uses a blanket permission denial', () => {
-    // Regression guard: OpenCode fulfils `format: json_schema` structured
-    // output through an internal mechanism that a blanket "deny" (or a
-    // wildcard rule) strips, silently breaking every structured routing
-    // call. The denial must stay in enumerated object form.
     expect(typeof NON_TASK_TOOL_PERMISSION_DENIALS).toBe('object');
     expect(Object.keys(NON_TASK_TOOL_PERMISSION_DENIALS)).not.toContain('*');
     expect(Object.values(NON_TASK_TOOL_PERMISSION_DENIALS)).toEqual(
@@ -1006,9 +961,6 @@ describe('buildOpenCodeCliEnv', () => {
   });
 });
 
-// Fake `opencode serve`: answers the readiness probe on the requested port,
-// spawns a grandchild, and records both pids so the test can verify the
-// whole process tree dies on shutdown.
 const FIXTURE_SERVER_SOURCE = `
 const { spawn } = require('node:child_process');
 const { existsSync, writeFileSync } = require('node:fs');
@@ -1093,9 +1045,6 @@ describe('OpenCode SDK server shutdown', () => {
     const pidFilePath = path.join(fixtureDir, 'pids.json');
     writeFileSync(fixturePath, FIXTURE_SERVER_SOURCE);
 
-    // A command with whitespace routes the spawn through `bash -lc`, so the
-    // managed proc is the shell and the real server is a grandchild — the
-    // shape that leaked before group signaling.
     process.env.OPENCODE_COMMAND = `${process.execPath} ${fixturePath}`;
 
     const lease = await leaseOpenCodeSdkServer({
@@ -1136,8 +1085,6 @@ describe('OpenCode SDK server shutdown', () => {
   });
 
   it('registers terminating-signal handlers once a server is leased', () => {
-    // Leased in the previous test via the shared pool; registration is
-    // per-process, so the handlers must be present now.
     expect(process.listenerCount('SIGTERM')).toBeGreaterThanOrEqual(1);
     expect(process.listenerCount('SIGINT')).toBeGreaterThanOrEqual(1);
     expect(process.listenerCount('SIGHUP')).toBeGreaterThanOrEqual(1);

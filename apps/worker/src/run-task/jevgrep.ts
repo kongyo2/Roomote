@@ -12,7 +12,6 @@ import { startJevgrepProxy } from './jevgrep-proxy';
 
 const JEVGREP_VERSION = '0.5.0';
 
-/** Share task-scoped CLI access without exposing the rest of the harness env. */
 export function buildJevgrepTerminalEnv(
   userEnv: Record<string, string>,
   runtimeEnv: Record<string, string>,
@@ -35,14 +34,7 @@ export function buildJevgrepTerminalEnv(
   return env;
 }
 
-/** This adapter runs only inside jg, never in the worker or other task tools.
- * Upstream has no endpoint override. Its saved key is a dummy value; only the
- * exact TypeSafe evaluation endpoint is replaced with our run-authenticated
- * gateway. Keep this contract tested against the pinned CLI version.
- */
 function buildJevgrepLauncher(binaryPath: string, configHome: string): string {
-  // Use the worker's Node runtime even when the repository selects an older
-  // Node version through mise. Jevgrep requires Node 22 or newer.
   return `#!${process.execPath}
 const upstreamFetch = globalThis.fetch;
 const endpoint = process.env.R_JEVGREP_GATEWAY_URL;
@@ -65,7 +57,6 @@ await import(${JSON.stringify(pathToFileURL(binaryPath).href)});
 }
 
 async function installJevgrep(): Promise<string> {
-  // A separate prefix prevents npm from pruning the other runtime packages.
   const { sandboxRootDir } = resolveWorkerRuntimePaths({
     existsSync: fs.existsSync,
   });
@@ -118,7 +109,6 @@ export async function setupJevgrep(options: {
     .filter((entry) => entry !== binDir)
     .join(path.delimiter);
   try {
-    // Clear stale snapshot setup even when Jev has since been disabled.
     fs.rmSync(root, { recursive: true, force: true });
     if (!(await sdk.taskRuns.isJevgrepEnabled({ runId: options.runId })))
       return false;
@@ -132,7 +122,6 @@ export async function setupJevgrep(options: {
       JSON.stringify({ provider: 'typesafe', apiKey: 'roomote-managed' }),
       { mode: 0o600 },
     );
-    // .mjs ensures ESM even when the task repository uses CommonJS.
     const launcher = path.join(root, 'launcher.mjs');
     fs.writeFileSync(launcher, buildJevgrepLauncher(binary, configHome), {
       mode: 0o755,
@@ -152,7 +141,6 @@ export async function setupJevgrep(options: {
       .join(path.delimiter);
     return true;
   } catch {
-    // Optional context collection must not stop a task or leak auth diagnostics.
     options.logger.warn(
       '[runTask] Jevgrep setup unavailable; using ordinary code search.',
     );

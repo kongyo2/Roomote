@@ -26,8 +26,6 @@ export const runtime = 'nodejs';
 
 const STREAM_MAX_MS = 60 * 60 * 1_000;
 const POLL_INTERVAL_MS = 1_000;
-/** Bound the replay used when no page watermark is available or a connection
- * resumes much later. Initial session pages normally provide a fresher cursor. */
 const INITIAL_CURSOR_OVERLAP_MS = 60_000;
 
 export async function GET(
@@ -74,9 +72,6 @@ export async function GET(
   return createResponse(request, async (sseSession) => {
     const startTime = Date.now();
     const pollWake = createFastSessionPollWake(POLL_INTERVAL_MS);
-    // A reply streams in as assistant text chunks while the model writes
-    // it; the persisted row later arrives through the poll under the same
-    // eventId and replaces the live text.
     const replyStream = await subscribeFastSessionReplyStream(
       session.id,
       (event) => {

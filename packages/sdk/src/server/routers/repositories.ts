@@ -40,8 +40,6 @@ export const repositoriesRouter = router({
     .input(
       z.object({
         repositoryId: z.string().min(1),
-        // Sanity bounds only: the value is the branch git itself resolved
-        // from origin/HEAD on the worker, not free-form user input.
         defaultBranch: z
           .string()
           .min(1)

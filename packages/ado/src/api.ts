@@ -58,8 +58,6 @@ export {
 } from './credentials';
 
 const ADO_PROVIDER = 'ado' satisfies SourceControlProvider;
-// `/_apis/connectionData` is a preview-only resource: Azure DevOps answers
-// plain `7.1` (and `7.0`) with a 400 demanding the `-preview` suffix.
 const ADO_CONNECTION_DATA_API_VERSION = '7.1-preview';
 const DEFAULT_ADO_GIT_USERNAME = 'ado';
 const ADO_SERVICE_HOOK_ENSURE_CONCURRENCY = 5;
@@ -88,17 +86,12 @@ const ADO_PULL_REQUEST_SERVICE_HOOK_EVENTS: readonly {
   { eventType: 'git.push' },
 ] as const;
 
-/** Project-scoped events (no repository publisher input). */
 const ADO_PROJECT_SERVICE_HOOK_EVENTS: readonly {
   eventType: string;
   publisherInputs?: Record<string, string>;
   resourceVersion?: string;
 }[] = [
   { eventType: 'workitem.commented' },
-  // CI Failure Triage: completed builds (result filtered in the handler).
-  // resourceVersion 1.0 sends the legacy XAML build shape with no `result`,
-  // `sourceBranch`, or `repository`; 2.0 sends the modern Build resource the
-  // build.complete handler parses.
   { eventType: 'build.complete', resourceVersion: '2.0' },
 ] as const;
 
@@ -365,16 +358,6 @@ export function clearAdoDeploymentUserCache(): void {
   cachedAdoDeploymentUser = null;
 }
 
-/**
- * Normalizes an Azure DevOps identity to the key used for linked-account
- * matching. Azure DevOps exposes a user's identity under different ids per
- * surface: the Entra OAuth `connectionData` returns a vssps user id, while
- * pull request comment webhooks deliver an org identity id — the two never
- * match, and neither equals the Entra object id. The `uniqueName` (UPN /
- * email) is the one value present identically on both surfaces, so linked
- * accounts key off it. Lowercasing and trimming keeps the link side and the
- * webhook side in agreement.
- */
 export function normalizeAdoLinkedAccountKey(
   value: string | null | undefined,
 ): string | null {
@@ -397,12 +380,6 @@ const adoPullRequestDetailsSchema = z
 
 export type AdoPullRequestDetails = z.infer<typeof adoPullRequestDetailsSchema>;
 
-/**
- * Fetches a pull request by repository UUID and pull request number.
- * Returns the raw Azure DevOps pull request resource (repository, refs,
- * identities, ...), used to rehydrate webhook payloads that only carry
- * resource links.
- */
 export async function getAdoPullRequest({
   repositoryId,
   pullRequestNumber,
@@ -833,7 +810,6 @@ function hasMatchingAdoPublisherInputs({
       return false;
     }
   } else if (existingInputs.repository) {
-    // Project-scoped hooks must not match repository-scoped subscriptions.
     return false;
   }
 
@@ -1129,11 +1105,6 @@ export async function ensureAdoServiceHooksForRepositories({
     );
   }
 
-  // Project-scoped hooks (work-item @mentions, build completion) are ensured
-  // once per project after the per-repository PR hooks so multi-repo projects
-  // only create a single subscription per event. Re-list subscriptions so IDs
-  // removed by a preceding unmapped-repo cleanup (or concurrent DELETE) are
-  // not PUT-updated as if they still exist.
   const projectSubscriptions = await listAdoServiceHookSubscriptions({
     organizationApiBaseUrl,
     token: adoToken,
@@ -1154,8 +1125,6 @@ export async function ensureAdoServiceHooksForRepositories({
         fetchImpl,
       });
     } catch (error) {
-      // Reflect open failures on every repository result from the same project
-      // so webhook setup reports something went wrong instead of silent miss.
       const message = error instanceof Error ? error.message : String(error);
       for (const result of results) {
         const repository = repositories.find(
@@ -1195,11 +1164,6 @@ export function stripAdoGitRef(refName: string | null | undefined): string {
   return (refName ?? '').trim().replace(/^refs\/heads\//, '');
 }
 
-/**
- * Host of the deployment-configured Azure DevOps base URL (e.g. dev.azure.com).
- * Manual Run matches repository `host` against this so the deployment
- * credential is not pointed at an unrelated collection host.
- */
 export async function resolveAdoInstanceHost(): Promise<string> {
   return hostFromBaseUrl(await resolveAdoBaseUrl()).toLowerCase();
 }
@@ -1224,20 +1188,6 @@ function isRoomoteAdoSubscriptionUrl(
   );
 }
 
-/**
- * Removes the Roomote pull-request service-hook subscriptions (matched by
- * the deployment webhook URL, including notificationType query variants)
- * from each repository. Sync uses this to keep service hooks scoped to
- * repositories the deployment actually uses: synced repositories without an
- * environment mapping get their Roomote subscriptions removed instead of
- * refreshed. Failures are collected per repository instead of failing the
- * whole batch.
- *
- * Project-scoped hooks (`workitem.commented`, `build.complete`) are removed
- * only when the project is not in `retainProjectIds` (projects that still have
- * mapped repositories). Deleting them while a mapped repo remains leaves
- * ensure unable to update the deleted subscription id from a stale list.
- */
 export async function removeAdoServiceHooksForRepositories({
   repositories,
   webhookUrl,
@@ -1253,11 +1203,6 @@ export async function removeAdoServiceHooksForRepositories({
     projectId: string;
   }[];
   webhookUrl: string;
-  /**
-   * Project IDs that still have environment-mapped repositories. Project-
-   * scoped hooks (work-item comments, build completion) for these projects
-   * are left in place so a partial unmap does not tear down intake.
-   */
   retainProjectIds?: Iterable<string>;
   token?: string;
   organization?: string;
@@ -1301,8 +1246,6 @@ export async function removeAdoServiceHooksForRepositories({
   const retainedProjects = new Set(
     [...(retainProjectIds ?? [])].filter((id) => Boolean(id?.trim())),
   );
-  // Track project-level hooks deleted once so multi-repo same-project
-  // removals don't 404 on a second delete of the same subscription.
   const deletedProjectSubscriptionIds = new Set<string>();
 
   for (const repository of repositories) {
@@ -1321,8 +1264,6 @@ export async function removeAdoServiceHooksForRepositories({
         ),
     );
 
-    // Only tear down project-scoped hooks when no mapped repository remains
-    // for this project (caller omits projectId from retainProjectIds).
     const projectMatching = retainedProjects.has(repository.projectId)
       ? []
       : subscriptions.filter(
@@ -1407,9 +1348,6 @@ export function buildAdoRepositoryValues({
 }): AdoRepositoryValues {
   const fullName = buildAdoRepositoryFullName(organization, repository);
   const host = hostFromBaseUrl(baseUrl);
-  // Azure DevOps remoteUrl embeds the organization as URL userinfo
-  // (https://org@dev.azure.com/...), which breaks the worker's git
-  // insteadOf proxy rewrite, so store the clone URL without it.
   const cloneUrl = stripCloneUrlUserInfo(
     repository.remoteUrl ??
       buildRepositoryCloneUrl({
@@ -1662,7 +1600,7 @@ async function resolveAdoRepositoryRowsForTaskRun(taskRun: TaskRun) {
 
 function normalizeCredentialRepositoryPath(rawPath: string): string {
   let start = 0;
-  while (start < rawPath.length && rawPath.charCodeAt(start) === 47 /* / */) {
+  while (start < rawPath.length && rawPath.charCodeAt(start) === 47) {
     start += 1;
   }
 
@@ -1778,7 +1716,6 @@ export async function createTaskRunAdoCredentials(
   };
 }
 
-/** Replaces the content of an existing pull request thread comment. */
 export async function updateAdoPullRequestComment({
   repositoryFullName,
   repositoryId,
@@ -1845,7 +1782,6 @@ export async function updateAdoPullRequestComment({
   });
 }
 
-/** Replaces the text of an existing work item comment. */
 export async function updateAdoWorkItemComment({
   project,
   workItemId,

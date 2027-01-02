@@ -12,20 +12,16 @@ type JsonRecord = Record<string, unknown>;
 export type MockAgentMailPod = {
   pod_id: string;
   name?: string;
-  /** Creation is idempotent per client_id, matching real AgentMail. */
   client_id?: string;
   created_at: string;
 };
 
 export type MockAgentMailInbox = {
-  /** Canonical id, `<username>@<domain>` — also the inbox email address. */
   inbox_id: string;
   username: string;
   domain: string;
   display_name?: string;
-  /** Creation is idempotent per client_id, matching real AgentMail. */
   client_id?: string;
-  /** Set when the inbox lives inside a pod (`POST /v0/pods/{pod}/inboxes`). */
   pod_id?: string;
   created_at: string;
 };
@@ -33,17 +29,10 @@ export type MockAgentMailInbox = {
 export type MockAgentMailWebhook = {
   webhook_id: string;
   url: string;
-  /** Svix-style signing secret: `whsec_<base64 key>`. */
   secret: string;
   client_id?: string;
-  /** Omitted means the webhook receives events for every inbox. */
   inbox_ids?: string[];
-  /**
-   * Omitted means every pod (and organization-level inboxes). A webhook
-   * created through `POST /v0/pods/{pod}/webhooks` is scoped to that pod.
-   */
   pod_ids?: string[];
-  /** Omitted means the webhook receives every event type. */
   event_types?: string[];
   enabled: boolean;
   created_at: string;
@@ -53,11 +42,6 @@ export type MockAgentMailStoredMessage = {
   message_id: string;
   thread_id: string;
   inbox_id: string;
-  /**
-   * `inbound` messages arrive via `/mock/events`; `outbound` messages were
-   * sent by the system under test through the send/reply endpoints — evals
-   * assert replies by filtering on this.
-   */
   direction: 'inbound' | 'outbound';
   from: string;
   to: string[];
@@ -68,7 +52,6 @@ export type MockAgentMailStoredMessage = {
   timestamp: string;
   in_reply_to?: string;
   references?: string[];
-  /** Extra RFC 5322 headers, e.g. `auto-submitted` for automated senders. */
   headers?: Record<string, string>;
 };
 
@@ -81,25 +64,15 @@ type MockAgentMailWebhookDelivery = {
 
 export type MockAgentMailDeliveredEvent = {
   event_id: string;
-  /**
-   * Svix delivery id. Redeliveries reuse it — that is how the production
-   * verifier recognizes a duplicate delivery of the same event.
-   */
   svix_id: string;
   event_type: string;
   inbox_id: string;
   message_id: string;
-  /** Raw JSON body signed and delivered — redeliveries resend it verbatim. */
   payload: string;
   deliveries: MockAgentMailWebhookDelivery[];
 };
 
 export type MockAgentMailState = {
-  /**
-   * API keys accepted as `Authorization: Bearer <key>`. Empty or omitted
-   * accepts any non-empty bearer token — convenient for exploratory runs;
-   * set it to catch requests built with the wrong credential.
-   */
   acceptedApiKeys?: string[];
   pods?: MockAgentMailPod[];
   inboxes: MockAgentMailInbox[];
@@ -108,15 +81,6 @@ export type MockAgentMailState = {
   events?: MockAgentMailDeliveredEvent[];
 };
 
-/**
- * An inbound email as a scenario author writes it. `threadId` continues an
- * existing thread (minting reply headers the way a real mail chain would);
- * omit it to start a fresh thread. The flags exercise edge cases the real
- * AgentMail pipeline produces: `autoSubmitted` stamps an `Auto-Submitted`
- * header, `oversize` delivers the webhook with `text`/`html` omitted (the
- * 1MB payload cap), and `duplicate` redelivers the previous event with the
- * SAME svix-id instead of creating a new message.
- */
 export type MockAgentMailInboundEmail = {
   kind?: 'message';
   inboxId: string;
@@ -133,19 +97,12 @@ export type MockAgentMailInboundEmail = {
   duplicate?: boolean;
 };
 
-/**
- * A delivery-failure notification (`message.bounced` / `message.complained`)
- * as a scenario author writes it, for exercising the outbound suppression
- * pipeline. Bounce recipients deliver as `{address, status}` objects and
- * complaint recipients as bare strings, matching real AgentMail payloads.
- */
 export type MockAgentMailDeliveryFailure = {
   kind: 'bounce' | 'complaint';
   inboxId: string;
   recipients: string[];
   messageId?: string;
   threadId?: string;
-  /** Bounce only; defaults to 'Permanent'. */
   bounceType?: string;
   subType?: string;
 };
@@ -154,7 +111,6 @@ export type MockAgentMailReplayEvent =
   | MockAgentMailInboundEmail
   | MockAgentMailDeliveryFailure
   | {
-      /** Redeliver a past event verbatim, reusing its original svix-id. */
       kind: 'redeliver';
       eventId: string;
     };
@@ -170,10 +126,6 @@ type MockAgentMailDispatchResult = {
 const AGENTMAIL_DEFAULT_DOMAIN = 'agentmail.to';
 const AGENTMAIL_MESSAGE_RECEIVED_EVENT = 'message.received';
 
-/**
- * `kind` is optional on inbound emails, so the union is not a discriminated
- * union TypeScript narrows on its own; this guard does the narrowing.
- */
 function isMockDeliveryFailure(
   event: MockAgentMailReplayEvent,
 ): event is MockAgentMailDeliveryFailure {
@@ -201,12 +153,6 @@ function mintWebhookSecret(): string {
   return `whsec_${randomBytes(24).toString('base64')}`;
 }
 
-/**
- * Sign a delivery exactly the way Svix does, so the production verifier
- * (the `svix` npm package) accepts mock deliveries: HMAC-SHA256 over
- * `${svixId}.${timestamp}.${rawBody}` keyed with the base64-decoded portion
- * of the secret after the `whsec_` prefix.
- */
 export function signSvixPayload({
   secret,
   svixId,
@@ -232,7 +178,6 @@ export function signSvixPayload({
 function normalizeState(state: MockAgentMailState): MockAgentMailState {
   return {
     ...cloneState(state),
-    // Seeded scenarios may omit derivable fields; fill them in here.
     pods: (state.pods ?? []).map((pod) => ({
       ...pod,
       created_at: pod.created_at ?? new Date(0).toISOString(),
@@ -249,7 +194,6 @@ function normalizeState(state: MockAgentMailState): MockAgentMailState {
       created_at: webhook.created_at ?? new Date(0).toISOString(),
     })),
     messages: (state.messages ?? []).map((message) => ({ ...message })),
-    // Seeded events may omit the delivery log; a redelivery appends to it.
     events: (state.events ?? []).map((event) => ({
       ...event,
       deliveries: event.deliveries ?? [],
@@ -257,10 +201,6 @@ function normalizeState(state: MockAgentMailState): MockAgentMailState {
   };
 }
 
-/**
- * Scope filter for management routes: a pod (`/v0/pods/{pod}/...`), an inbox
- * (`/v0/inboxes/{inbox}/webhooks...`), or null for the organization level.
- */
 type PodScope = { podId: string } | { inboxId: string } | null;
 
 function inboxInScope(inbox: MockAgentMailInbox, scope: PodScope): boolean {
@@ -313,10 +253,7 @@ export class MockAgentMailServer {
   private server: Server | null = null;
   private state: MockAgentMailState;
   private port: number | null = null;
-  // Seed from the clock so minted ids never repeat across harness runs —
-  // consumers may dedupe messages and svix deliveries by id.
   private idSequence = Math.floor(Date.now() / 1000);
-  /** Idempotency-Key header → prior send/reply result, per endpoint. */
   private idempotencyResults = new Map<
     string,
     { message_id: string; thread_id: string }
@@ -405,11 +342,6 @@ export class MockAgentMailServer {
     return `${prefix}_${this.idSequence}`;
   }
 
-  /**
-   * Store an inbound email and deliver the signed `message.received` webhook
-   * to every matching registration. `duplicate` and `kind: 'redeliver'`
-   * resend a past event's payload verbatim with its original svix-id.
-   */
   public async dispatch(
     event: MockAgentMailReplayEvent,
   ): Promise<MockAgentMailDispatchResult> {
@@ -484,8 +416,6 @@ export class MockAgentMailServer {
       timestamp: new Date().toISOString(),
       type: bounce ? (event.bounceType ?? 'Permanent') : 'abuse',
       sub_type: event.subType ?? (bounce ? 'General' : 'spam'),
-      // Real payload shapes differ: bounce recipients are objects,
-      // complaint recipients are bare strings.
       recipients: bounce
         ? event.recipients.map((address) => ({ address, status: 'bounced' }))
         : event.recipients,
@@ -511,10 +441,6 @@ export class MockAgentMailServer {
     return this.redeliver(stored);
   }
 
-  /**
-   * Deliver an event's raw payload with its original svix-id. Timestamp and
-   * signature are computed fresh per delivery, matching real Svix retries.
-   */
   private async redeliver(
     event: MockAgentMailDeliveredEvent,
   ): Promise<MockAgentMailDispatchResult> {
@@ -660,8 +586,6 @@ export class MockAgentMailServer {
         to: message.to,
         cc: message.cc ?? [],
         ...(message.subject !== undefined ? { subject: message.subject } : {}),
-        // The real pipeline drops text/html when the payload would exceed
-        // the 1MB cap; consumers must re-fetch the message by id.
         ...(oversize
           ? {}
           : {
@@ -784,10 +708,6 @@ export class MockAgentMailServer {
       ? (JSON.parse(bodyText) as JsonRecord)
       : {};
 
-    // segments[0] is 'v0'. Pod-scoped management paths
-    // (`/v0/pods/{pod}/inboxes...`, `/v0/pods/{pod}/webhooks...`) reuse the
-    // organization-level handlers with the pod as a filter, mirroring how the
-    // real API exposes the same resources under both prefixes.
     let scope: PodScope = null;
     let resource = segments.slice(1);
 
@@ -941,11 +861,6 @@ export class MockAgentMailServer {
     );
   }
 
-  /**
-   * Webhook CRUD shared by the organization, pod, and inbox prefixes; the
-   * scope decides which registrations are visible and how a new one is
-   * scoped. Returns false when the route is not a webhook route.
-   */
   private handleWebhookRoutes(
     resource: string[],
     scope: PodScope,
@@ -986,11 +901,6 @@ export class MockAgentMailServer {
       }
 
       if (method === 'PATCH') {
-        // Real AgentMail semantics: the URL is immutable, inbox and pod
-        // scope change through add/remove lists, and a non-empty
-        // event_types list replaces the subscription in full.
-        // An inbox-scoped webhook is fixed to its inbox: only event types
-        // can change there.
         const inboxScoped = Boolean(scope && 'inboxId' in scope);
         const addInboxIds = inboxScoped ? [] : stringList(body.add_inbox_ids);
         const removeInboxIds = inboxScoped
@@ -1141,9 +1051,6 @@ export class MockAgentMailServer {
       }
     }
 
-    // The path fixes the scope: a pod webhook is pinned to its pod (and may
-    // narrow to inboxes), an inbox webhook is pinned to its inbox, and an
-    // organization-level create may name either explicitly.
     const inboxIds =
       scope && 'inboxId' in scope
         ? [scope.inboxId]
@@ -1190,11 +1097,6 @@ export class MockAgentMailServer {
     this.handleOutboundMessage(request, response, inbox, body, target);
   }
 
-  /**
-   * Shared send/reply path. Honors the `Idempotency-Key` header: repeating a
-   * key returns the original `{message_id, thread_id}` without storing a
-   * second message, matching real AgentMail retry semantics.
-   */
   private handleOutboundMessage(
     request: IncomingMessage,
     response: ServerResponse,
@@ -1203,8 +1105,6 @@ export class MockAgentMailServer {
     replyTarget: MockAgentMailStoredMessage | undefined,
   ): void {
     const idempotencyKey = request.headers['idempotency-key'];
-    // Mirror the real API's charset restriction so parity bugs surface in
-    // tests instead of production (validation_error, path headers/Idempotency-Key).
     if (
       typeof idempotencyKey === 'string' &&
       idempotencyKey &&

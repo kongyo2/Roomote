@@ -58,7 +58,6 @@ export async function editTextThreadFooterMessage(
   }
 }
 
-/** Managed text-provider delivery, including replacing a known automation root. */
 export async function postTextThreadReplyWithFooter(params: {
   provider: TextProvider;
   input: CommunicationPostMessageInput;
@@ -76,8 +75,6 @@ export async function postTextThreadReplyWithFooter(params: {
     logRef: 'text reply',
     logContext: 'threadFooter',
     postReplyWithFooter: async () => {
-      // The caller's footer already reflects the event that produced this
-      // reply; the scheduled refresh keeps it current from here.
       const footerText = params.footerText;
       const text = [input.text, footerText].filter(Boolean).join('\n\n');
       const refresh = {

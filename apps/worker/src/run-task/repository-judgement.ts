@@ -3,7 +3,6 @@ import { dirname, resolve } from 'node:path';
 
 import { installGitHook } from '@roo-code/judgement';
 
-/** Install only executable paths; run credentials are inherited at commit time. */
 export async function installRepositoryJudgement(
   cwd: string,
   logger: Pick<Console, 'warn'> = console,

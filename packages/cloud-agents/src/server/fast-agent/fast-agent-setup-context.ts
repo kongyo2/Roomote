@@ -85,7 +85,6 @@ async function completeEmptySetupIntegrationDiscovery(
     ) {
       throw new Error('This request does not belong to the setup session.');
     }
-    // Missing means a legacy session that predates discovery and is already complete.
     if (setupSession.integrationDiscoveryCompletedAt !== null) return;
     await tx
       .update(deploymentSettings)
@@ -103,7 +102,6 @@ async function completeEmptySetupIntegrationDiscovery(
   });
 }
 
-/** Keep only the qualifiers that apply to the offered capability. */
 export function dropIrrelevantOfferQualifiers(
   input: FastAgentCapabilityOfferInput,
 ): FastAgentCapabilityOfferInput {
@@ -117,7 +115,6 @@ export function dropIrrelevantOfferQualifiers(
   };
 }
 
-/** Rebuild trusted setup-only adapter behavior from durable, serializable data. */
 export function buildFastAgentSetupAdapter(
   context: FastAgentSetupTurnContext,
   lifecycle: {
@@ -139,11 +136,6 @@ export function buildFastAgentSetupAdapter(
             'That capability is not currently available to offer.',
         );
       }
-      // Some models carry every optional argument forward from the previous
-      // call (a source-control provider on an integrations offer, or an
-      // empty integration list on a source-control offer) and retry the
-      // identical call when it is rejected. The capability decides which
-      // qualifiers apply; the rest are ignored rather than refused.
       const input = dropIrrelevantOfferQualifiers(rawInput);
       if (input.provider && snapshot.sourceControl?.providers) {
         const provider = snapshot.sourceControl.providers.find(
@@ -192,9 +184,6 @@ export function buildFastAgentSetupAdapter(
         if (!['pending', ''].includes(snapshot.rail?.source ?? '')) {
           throw new Error('Source control has already been decided.');
         }
-        // The source-control controls are rendered directly in the setup
-        // timeline. This preset acknowledges that trusted UI without creating
-        // a duplicate structured-input request.
         return [];
       }
       if (preset === 'setup_integrations') {
@@ -204,10 +193,6 @@ export function buildFastAgentSetupAdapter(
           );
         }
         if (snapshot.integrationDiscovery?.completed) {
-          // A coalesced setup-state event can still mention the source-control
-          // decision after the administrator has resolved this offer. Treat a
-          // replayed preset as an already-closed action rather than exposing a
-          // tool error or recreating the card.
           return [];
         }
         const suppliedMatches = matchSetupIntegrationAnswers(

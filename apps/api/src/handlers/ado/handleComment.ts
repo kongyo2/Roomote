@@ -133,10 +133,6 @@ function buildReviewerGateMissComment(): string {
   return `I saw the mention, but I could not start work on this pull request with the current ${PRODUCT_NAME} Azure DevOps setup.`;
 }
 
-/**
- * Every @roomote comment on a pull request enters that pull request's Fast
- * Session. Replies stay in the comment thread the mention came from.
- */
 export async function handleAdoComment(
   payload: AdoPullRequestCommentWebhook,
 ): Promise<WebhookResponse> {
@@ -190,8 +186,6 @@ export async function handleAdoComment(
       repositoryFullName: repoFullName,
       commentAuthor: author,
     },
-    // The PR web URL (or the account/collection base URL it is built from)
-    // carries the instance host, matching repositories.host.
     webhookHost,
     ignoreAuthorPolicy: true,
     requireLinkedSenderAccount: true,
@@ -199,7 +193,6 @@ export async function handleAdoComment(
   const target =
     targetsResult.status === 'ok' ? targetsResult.targets[0] : undefined;
 
-  // requireLinkedSenderAccount guarantees a linked commenter here.
   if (!target || !target.userId) {
     const body =
       targetsResult.status === 'error' &&

@@ -433,7 +433,6 @@ vi.mock('../fast-agent-surface-reply-stream', async (importOriginal) => {
     await importOriginal<typeof import('../fast-agent-surface-reply-stream')>();
   return {
     ...actual,
-    // Tests drive the stream synchronously; no start delay or pacing.
     createFastAgentSurfaceReplyStreamer: (
       options: Parameters<typeof actual.createFastAgentSurfaceReplyStreamer>[0],
     ) =>
@@ -449,9 +448,6 @@ vi.mock('@roomote/redis', () => ({
   getRedis: () => ({ publish: mocks.publishReplyStream }),
 }));
 
-// Per-tool approvals run for every deployment now. These service tests
-// cover other behavior, so the turn compiles no approval rules, exactly as
-// for a deployment where nobody has made a choice.
 vi.mock('../fast-agent-tool-approvals', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../fast-agent-tool-approvals')>()),
   resolveFastAgentToolApprovalRules: vi.fn(async () => undefined),
@@ -586,9 +582,6 @@ async function invokeMcpTool(
   return mocks.mcpExecutor({ integrationId, toolName, args });
 }
 
-// An expectation that fails inside the model mock rejects the mocked call,
-// which the turn handles as an inference failure, so the test would still
-// pass. Rethrow it here so it fails the test that made it.
 afterEach(() => {
   const swallowed = mocks.generateText.mock.settledResults.find(
     (result) =>
@@ -760,8 +753,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       defaultModelId: 'openai/gpt-5.6',
       codingModelRoutingRules: [],
     });
-    // Fixture models: model_1 = GPT-5.6 (default), model_2 = Claude Sonnet 5.
-    // Launches ask about a user model request every time; none by default.
     mocks.evaluateDecisionModel.mockResolvedValue({
       wantsNonDefaultModel: { type: 'noul', noul: 0.05 },
       requestedModel: {
@@ -1268,7 +1259,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           'assistant-1',
         );
         const abortedBeforeNextRequest = options.signal?.aborted ?? false;
-        // OpenCode starts the next model request after the tool result.
         await options.onAssistantMessageStarted?.({
           id: 'assistant-2',
           sessionId: 'opencode-session-1',
@@ -1279,7 +1269,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           abortedBeforeNextRequest,
           options.signal?.aborted ?? false,
         );
-        // The prompt runner surfaces the abort reason as the request error.
         throw options.signal?.reason ?? new Error('not aborted');
       },
     );
@@ -1742,9 +1731,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       async (_params, _session, options) => {
         await options.onSessionReady('opencode-session-1');
         options.onPromptStarted?.();
-        // Some models fill every optional parameter, including malformed
-        // placeholders and nulls. Trusted preset calls must discard them
-        // before validation, never render them or fail.
         toolResult = await invokeTool(nativeToolNames.requestUserInput, {
           preset: 'setup_starter_tasks',
           questions: [],
@@ -2276,7 +2262,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     expect(JSON.stringify(mocks.upsertMessage.mock.calls)).not.toContain(
       'sensitive SDK failure canary',
     );
-    // Operators get a class name for the reason, never the SDK message.
     const lines = warn.mock.calls.map((call) => String(call[0]));
     expect(lines).toContain(`[Fast Agent] ${name} unavailable (reason=Error)`);
     expect(JSON.stringify(lines)).not.toContain('canary');
@@ -2718,8 +2703,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       };
       mocks.getPendingHumanFollowUp
         .mockResolvedValueOnce([queuedFollowUp])
-        // A stale read after promptAsync succeeds must not inject the same
-        // durable event twice before deliveredAt becomes visible.
         .mockResolvedValueOnce([queuedFollowUp])
         .mockResolvedValue([]);
       let finishNativeSteer: (() => void) | undefined;
@@ -2814,7 +2797,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       finishGeneration?.('Steered answer');
       await expect(resultPromise).resolves.toBe('Steered answer');
       expect(mocks.invalidateSession).not.toHaveBeenCalled();
-      // The accepted steer is judged for memory along with the opening message.
       expect(mocks.savePostTurnMemory).toHaveBeenCalledWith(
         expect.objectContaining({
           request: baseParams.question,
@@ -2972,8 +2954,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       });
       await vi.waitFor(() => expect(mocks.nativeSteer).toHaveBeenCalledOnce());
 
-      // The web transcript retires a queued follow-up only when the persisted
-      // prompt carries its client id, exactly as a whole-turn delivery does.
       expect(mocks.upsertMessage).toHaveBeenCalledWith(
         expect.objectContaining({
           sessionId: 'conversation-1',
@@ -3027,8 +3007,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           webFollowUp: true,
         },
       };
-      // The lookup still sees both rows, but the sender withdrew the first
-      // before the steer's claim, which is the write that decides.
       mocks.getPendingHumanFollowUp
         .mockResolvedValueOnce([withdrawn, kept])
         .mockResolvedValue([]);
@@ -3354,8 +3332,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       });
       await vi.advanceTimersByTimeAsync(250);
       await vi.waitFor(() => expect(mocks.nativeSteer).toHaveBeenCalledOnce());
-      // The rejected steer hands its claim back, leaving the follow-up
-      // pending; the next boundary drains it again.
       await vi.waitFor(() =>
         expect(mocks.releaseHumanFollowUpSteerClaims).toHaveBeenCalledWith([
           followUp.id,
@@ -3365,7 +3341,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await vi.waitFor(() =>
         expect(mocks.nativeSteer).toHaveBeenCalledTimes(2),
       );
-      // The accepted retry is delivered, so its claim is not handed back.
       expect(mocks.releaseHumanFollowUpSteerClaims).toHaveBeenCalledOnce();
 
       for (const call of mocks.nativeSteer.mock.calls) {
@@ -3661,9 +3636,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await vi.advanceTimersByTimeAsync(250);
       await vi.waitFor(() => expect(mocks.nativeSteer).toHaveBeenCalledOnce());
 
-      // Only the plain follow-up is injected; the routed mention and every
-      // later row stay durable for the whole-turn delivery that answers on
-      // the pull request too.
       const steer = mocks.nativeSteer.mock.calls[0]?.[0];
       expect(steer?.text).toContain('Steer this one.');
       expect(steer?.text).not.toContain('Also update the changelog on the PR.');
@@ -4181,7 +4153,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             parentId: 'initial-user-message',
             createdAtMs: 100,
           });
-          // The opener is an aside between people; the model ignores it.
           await invokeTool(
             nativeToolNames.ignoreEvent,
             {},
@@ -4189,7 +4160,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             'assistant-ignores-aside',
           );
           await generationPaused;
-          // The steered link opens a new instruction; the model says nothing.
           options.onAssistantMessageStarted?.({
             id: 'assistant-after-steer',
             sessionId: 'opencode-session-1',
@@ -5415,8 +5385,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         adapter,
       });
       expect(mocks.generateText).toHaveBeenCalledOnce();
-      // Once for the system prompt catalog, once for the model's lookup;
-      // both as the current user rather than the workspace.
       expect(mocks.listCustomSkills).toHaveBeenCalledTimes(2);
       expect(
         mocks.listCustomSkills.mock.calls.every(
@@ -5440,9 +5408,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(mocks.bindExecutor).toHaveBeenCalledOnce();
       expect(adapter.postReply).toHaveBeenCalledTimes(2);
 
-      // The bridge answers skill tools itself; the turn still records them
-      // in the transcript so a Session can show a skill was really loaded,
-      // without persisting the skill body.
       const skillToolResults = mocks.upsertMessage.mock.calls
         .map(([input]) => input.message)
         .filter(
@@ -5578,8 +5543,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     expect(prompt).toContain('"reason":"api_shutdown"');
     expect(prompt).toContain('&lt;/unresolved_request&gt;');
     expect(prompt.match(/<\/unresolved_request>/gu)).toHaveLength(1);
-    // The envelope precedes the current message so the nudge is read in
-    // light of the owed request.
     expect(prompt.indexOf('<unresolved_request>')).toBeLessThan(
       prompt.indexOf('hey'),
     );
@@ -6884,8 +6847,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
   it('refuses a memory save when no Brain is configured', async () => {
     mocks.isBrainEnabled.mockResolvedValue(false);
-    // Asserted after the turn: a failed expectation inside the model mock
-    // would be swallowed as an inference failure.
     let saveResult: unknown;
     mocks.generateText.mockImplementation(
       async (_params, _session, options) => {
@@ -7212,8 +7173,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     await expect(
       answerFastAgentQuestion({ ...baseParams, adapter: callbacks() }),
     ).resolves.toBe('Connected.');
-    // Only the newly connected server is mounted mid-turn; foo_bar was already
-    // in the turn-start mount set.
     expect(mocks.mountCodeModeIntegration).toHaveBeenCalledTimes(1);
     expect(mocks.mountCodeModeIntegration).toHaveBeenCalledWith({
       serverUrl: 'http://127.0.0.1:9999',
@@ -7222,8 +7181,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       integrationId: 'foo.bar',
       serverName: 'foo_bar__roomote_2',
     });
-    // The tool cache is cleared so discovery stops serving the pre-connect
-    // empty tool list, and the connect result points at the execute runner.
     expect(mocks.clearIntegrationToolCache).toHaveBeenCalled();
     expect(mocks.listNativeIntegrations).toHaveBeenCalled();
   });
@@ -7340,8 +7297,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           success: true,
           result: { matches: ['fast-agent.ts'] },
         });
-        // On-demand servers stay reachable to subagents through the two
-        // shared lookup and call tools.
         await expect(
           subagentExecutor({
             agent: 'advisor',
@@ -7372,8 +7327,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           success: true,
           result: { matches: ['fast-agent.ts'] },
         });
-        // The shared call path must not hand subagents parent-only member
-        // tools that the subagent tool filter denies.
         await expect(
           subagentExecutor({
             agent: 'judge',
@@ -7646,7 +7599,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     expect(adapter.postReply).not.toHaveBeenCalled();
     expect(mocks.invalidateSession).toHaveBeenCalledWith('conversation-1');
     expect(mocks.reconcileRetryNotices).toHaveBeenCalledOnce();
-    // No retry notice existed, so there is no orphan to attribute.
     expect(mocks.markRetryNoticeInterruption).not.toHaveBeenCalled();
     expect(activity.dispose).toHaveBeenCalled();
     expect(activity.settle).not.toHaveBeenCalled();
@@ -7661,8 +7613,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       return { messageId: 'retry-1' };
     });
     const replaceReply = vi.fn().mockResolvedValue({ messageId: 'retry-1' });
-    // A Retry-After beyond the silent window posts a visible notice on the
-    // first attempt, so lock loss during backoff has a notice to close.
     const rateLimitError = new Error('429 Too Many Requests') as Error & {
       providerError: unknown;
     };
@@ -7745,8 +7695,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       ).rejects.toBe(lockLost);
 
       expect(mocks.generateText).toHaveBeenCalledOnce();
-      // Recovery stayed inside the silent window, so there is no visible
-      // retry notice to close after the lock is lost.
       expect(postReply).not.toHaveBeenCalled();
       expect(replaceReply).not.toHaveBeenCalled();
       const retryWrites = mocks.upsertMessage.mock.calls
@@ -7796,8 +7744,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(mocks.touchSessionActivity).toHaveBeenCalledOnce();
       expect(mocks.renewRespondingLease).not.toHaveBeenCalled();
 
-      // No assistant message persists during this stretch; only the
-      // wall-clock renewal keeps the lease ahead of the reconciler.
       await vi.advanceTimersByTimeAsync(FAST_RESPONDING_LEASE_RENEW_MS);
       expect(mocks.renewRespondingLease).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(FAST_RESPONDING_LEASE_RENEW_MS);
@@ -7808,7 +7754,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await vi.advanceTimersByTimeAsync(1);
       await answer;
 
-      // Settling the turn clears the lease and stops the renewal timer.
       expect(mocks.touchSessionActivity).toHaveBeenLastCalledWith(
         expect.anything(),
         'session-1',
@@ -7829,7 +7774,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     mocks.getUnifiedSession.mockResolvedValue({ id: 'session-1' });
     let releaseRenewal: (() => void) | undefined;
     mocks.renewRespondingLease.mockImplementation(async () => {
-      // The first renewal stalls mid-write; a second tick queues behind it.
       await new Promise<void>((resolve) => {
         releaseRenewal = resolve;
       });
@@ -7864,8 +7808,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await vi.advanceTimersByTimeAsync(1);
       await rejection;
 
-      // The queued second renewal saw the lost ownership and never ran, and
-      // the fenced-off owner did not clear the lease.
       expect(mocks.renewRespondingLease).toHaveBeenCalledTimes(1);
       expect(mocks.touchSessionActivity).toHaveBeenCalledOnce();
     } finally {
@@ -7878,7 +7820,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     mocks.getUnifiedSession.mockResolvedValue({ id: 'session-1' });
     let releaseRenewal: (() => void) | undefined;
     mocks.renewRespondingLease.mockImplementation(async () => {
-      // The wall-clock renewal stalls mid-write.
       await new Promise<void>((resolve) => {
         releaseRenewal = resolve;
       });
@@ -7907,8 +7848,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
       finishInference?.();
       await vi.advanceTimersByTimeAsync(1);
-      // Settlement must wait for the stalled renewal so the terminal lease
-      // write cannot be overwritten by the stale extension.
       expect(settled).toBe(false);
       const settleWrites = () =>
         mocks.touchSessionActivity.mock.calls.filter(
@@ -7963,8 +7902,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         durableAdmission,
       });
 
-      // Nothing withdraws the turn from replay any more: a run that resumes
-      // it after the closeout settles on the recorded reply instead.
       expect(order).toEqual(['acked', 'closed']);
       expect(mocks.revokeDurableReplay).not.toHaveBeenCalled();
       expect(mocks.markDurableDelivered).toHaveBeenCalledWith('durable-row-1');
@@ -8007,12 +7944,8 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         durableAdmission,
       });
 
-      // Neither the launch nor the closeout ends replay: the turn stays
-      // resumable and a resumed run is told what happened.
       expect(order).toEqual(['launch']);
       expect(mocks.revokeDurableReplay).not.toHaveBeenCalled();
-      // The key is stable for this turn and launch, so a repeat after a kill
-      // between launching and recording returns the same task.
       expect(launchTask).toHaveBeenCalledWith(
         expect.objectContaining({
           launchIdempotencyKey: expect.stringMatching(
@@ -8022,8 +7955,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       );
     });
 
-    // Records the order of a system-posted closeout's intent row, its
-    // surface post, and its result row.
     const recordCloseoutOrder = (postReply: ReturnType<typeof vi.fn>) => {
       const order: string[] = [];
       postReply.mockImplementation(async () => {
@@ -8056,8 +7987,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         durableAdmission,
       });
 
-      // Same recorded intent as a model-authored closeout, so a resumed run
-      // finds it in the transcript whether or not the post completed.
       expect(order).toEqual(['call:All done.', 'post', 'result:All done.']);
       expect(mocks.revokeDurableReplay).not.toHaveBeenCalled();
       expect(mocks.markDurableDelivered).toHaveBeenCalledWith('durable-row-1');
@@ -8111,8 +8040,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         resumedAfterInterruption: true,
       });
 
-      // The answer already reached the surface; the resumed run only closes
-      // the books.
       expect(result).toBe('All done.');
       expect(mocks.generateText).not.toHaveBeenCalled();
       expect(postReply).not.toHaveBeenCalled();
@@ -8157,9 +8084,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     });
 
     it('settles a resumed turn whose closeout replaced the retry notice, leaving the completed call as the last event', async () => {
-      // The replaced notice keeps its earlier sequence, so the closeout's
-      // reply row sits before the call that delivered it; the completed
-      // call is the proof of delivery.
       mocks.loadTurnAttempt.mockResolvedValueOnce({
         failedOrchestrationModelIds: [],
         ...attemptCounters,
@@ -8212,9 +8136,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         resumedAfterInterruption: true,
       });
 
-      // The text is on record but its post is not, so it goes out once more
-      // without a model request; a duplicate is possible only if the first
-      // post landed in the instant before the process died.
       expect(result).toBe('All done.');
       expect(mocks.generateText).not.toHaveBeenCalled();
       expect(postReply).toHaveBeenCalledOnce();
@@ -8289,8 +8210,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         resumedAfterInterruption: true,
       });
 
-      // Nothing to re-post verbatim: the model resumes with the transcript
-      // and the lost-result placeholder, as for any other cut-off call.
       expect(mocks.generateText).toHaveBeenCalledOnce();
       const call = mocks.generateText.mock.calls[0]?.[0];
       expect(call.prompt).toContain('lost due to restart');
@@ -8302,7 +8221,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       const cancelled = new Error('Fast suggestion launch settlement failed.');
       mocks.revokeDurableReplay.mockResolvedValue(false);
       const postReply = vi.fn().mockImplementation(async () => {
-        // The visible retry notice is up; cancel during its backoff.
         controller.abort(cancelled);
         return { messageId: 'retry-1' };
       });
@@ -8361,7 +8279,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
       expect(result).toMatchObject({ success: true });
       expect(mocks.appendMemory).toHaveBeenCalledOnce();
-      // The memory write itself no longer ends replay; only the closeout does.
       expect(mocks.revokeDurableReplay).not.toHaveBeenCalledWith(
         'durable-row-1',
         expect.stringContaining('save_memory'),
@@ -8445,8 +8362,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         }),
       ).rejects.toBe(shutdown);
 
-      // The launch is on record, so the turn is resumable: the claim goes
-      // back to the queue, the queue is woken, and the user sees no closeout.
       expect(mocks.releaseDurableClaim).toHaveBeenCalledWith('durable-row-1');
       expect(requestDurableResume).toHaveBeenCalledOnce();
       expect(postReply).not.toHaveBeenCalledWith(
@@ -8486,8 +8401,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       mocks.generateText.mockImplementationOnce(
         async (_params, _session, options) => {
           await options.onSessionReady('opencode-session-1');
-          // Native steering is available, so the steer poll runs between
-          // tool calls and issues its pending-follow-up query.
           options.onNativeSteerReady?.(mocks.nativeSteer);
           await invokeTool(nativeToolNames.sendChatReply, {
             purpose: 'closeout',
@@ -8503,8 +8416,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         durableAdmission,
       });
 
-      // The steer poll must skip inline-admitted rows: they are whole turns
-      // (this one, or one awaiting queue resumption), never steers.
       expect(mocks.getPendingHumanFollowUp).toHaveBeenCalled();
       for (const [query] of mocks.getPendingHumanFollowUp.mock.calls) {
         expect(query.where).toContain('admission');
@@ -8580,8 +8491,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         resumedAfterInterruption: true,
       });
 
-      // This run's rows are numbered after the attempt's, so the earlier
-      // attempt's transcript survives the resume.
       const written = mocks.upsertMessage.mock.calls.map(
         ([input]) => input.message,
       );
@@ -8594,8 +8503,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(
         written.some((message) => message.eventId.endsWith(':tool:3')),
       ).toBe(true);
-      // The prompt keeps the attempt's place and time; everything new lands
-      // after the attempt's rows.
       const prompt = written.find((message) =>
         message.eventId.endsWith(':user'),
       );
@@ -8613,9 +8520,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         expect.any(String),
       );
       const call = mocks.generateText.mock.calls[0]?.[0];
-      // The attempt is replayed as a transcript, in order, with the call the
-      // process died on given a synthetic lost result that only the model
-      // ever sees.
       const block = call.prompt.slice(
         call.prompt.indexOf('<previous_attempt_transcript>'),
         call.prompt.indexOf('</previous_attempt_transcript>'),
@@ -8635,16 +8539,11 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         block.indexOf('[TOOL_CALL save_memory]'),
       );
       expect(call.prompt).toContain('Continue from the last entry');
-      // A failed call is replayed with its error so the model can judge a
-      // retry; "failed" is not asserted to mean "had no effect", since a lost
-      // response to a write is recorded the same way.
       expect(block).toContain('[TOOL_RESULT failed]');
       expect(block).toContain('Task is not accepting messages yet.');
       expect(call.prompt).toContain(
         'read that error before deciding whether to retry',
       );
-      // The envelope, the transcript block, and the lost-result placeholder
-      // are model input only: no persisted row ever contains them.
       const persistedTexts = mocks.upsertMessage.mock.calls
         .map(([input]) => input.message)
         .flatMap((message) =>
@@ -8656,7 +8555,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(persistedTexts).not.toContain('lost due to restart');
       expect(persistedTexts).not.toContain('<previous_attempt_transcript>');
       expect(persistedTexts).not.toContain('<resumed_turn>');
-      // Nor does the durable history that seeds future cold starts.
       const historyTexts = JSON.stringify(
         mocks.appendVisibleMessages.mock.calls.map(([input]) => input.messages),
       );
@@ -8701,8 +8599,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       const start = call.prompt.indexOf('<previous_attempt_transcript>');
       const end = call.prompt.indexOf('</previous_attempt_transcript>');
       expect(start).toBeGreaterThan(-1);
-      // Replies and arguments are clipped individually, so the block stays
-      // far under the cap even for a 130 KiB artifact body.
       expect(end - start).toBeLessThan(12_000 + 200);
       expect(call.prompt.slice(start, end)).toContain('create_artifact');
       expect(call.prompt.slice(start, end)).toContain('…');
@@ -8726,7 +8622,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         adapter: callbacks(),
         durableAdmission,
       });
-      // A fresh turn has no earlier attempt to load.
       expect(mocks.loadTurnAttempt).not.toHaveBeenCalled();
     });
 
@@ -8789,9 +8684,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         await expect(result).resolves.toBe('Recovered on a fresh session.');
 
         expect(mocks.generateText).toHaveBeenCalledTimes(2);
-        // A quick fresh-session retry stays inside the silent recovery
-        // window: the retry marker is persisted for the reconciler, but
-        // the thread only ever sees the answer.
         const retryWrites = mocks.upsertMessage.mock.calls
           .map(([input]) => input.message)
           .filter((message) => message.eventId === '100.2:retry-notice:0');
@@ -8911,8 +8803,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           vi.useRealTimers();
           await expect(result).resolves.toBe(closeout);
 
-          // Neither backoff nor a fresh session can help until the account
-          // is topped up, so the first failure closes the turn.
           expect(mocks.generateText).toHaveBeenCalledOnce();
           expect(postReply).toHaveBeenCalledOnce();
           expect(postReply).toHaveBeenCalledWith(
@@ -9031,8 +8921,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         adapter: callbacks({ postReply }),
       }).catch(() => undefined);
 
-      // Continuing the rejected session would fail the same way and a cold
-      // rebuild could repeat the tool's side effects, so the turn closes out.
       expect(mocks.generateText).toHaveBeenCalledTimes(1);
       expect(postReply).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -9083,8 +8971,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(postReply).not.toHaveBeenCalledWith(
         expect.objectContaining({ purpose: 'closeout' }),
       );
-      // The rejected native session is forgotten before the park, so the
-      // resumed run rebuilds from the transcript instead of reattaching.
       expect(mocks.setOpenCodeSession).toHaveBeenLastCalledWith({
         sessionId: expect.any(String),
         openCodeSessionId: null,
@@ -9155,8 +9041,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         FastAgentDurableRetryScheduledError,
       );
 
-      // The first retry was a short in-process wait; the second left the
-      // process as a park.
       expect(mocks.generateText).toHaveBeenCalledTimes(2);
       expect(activity.settle).toHaveBeenCalledWith({ keepProcessing: false });
       expect(mocks.scheduleDurableRetry).toHaveBeenCalledOnce();
@@ -9166,8 +9050,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(schedule.retryAt.getTime()).toBeGreaterThan(before);
       expect(schedule.reason).toContain('scheduled');
       expect(requestDurableRetry).toHaveBeenCalledWith(schedule.retryAt);
-      // The notice is durable before the wait leaves the process and stays
-      // active, so the resumed run can find and keep editing it.
       const retryWrites = mocks.upsertMessage.mock.calls
         .map(([input]) => input.message)
         .filter((message) => message.eventId === '100.2:retry-notice:0');
@@ -9175,8 +9057,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         inferenceRetryNotice: true,
         inferenceRetryActive: true,
       });
-      // This execution settles nothing: no closeout, no row settlement, no
-      // interruption stamp on the notice, and the responding lease stays.
       expect(postReply).not.toHaveBeenCalled();
       expect(mocks.markDurableDelivered).not.toHaveBeenCalled();
       expect(mocks.releaseDurableClaim).not.toHaveBeenCalled();
@@ -9200,7 +9080,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             message: '429 Too Many Requests',
             nextRetryAtMs: Date.now() + 45_000,
           });
-          // The park aborts this prompt with itself as the reason.
           if (options.signal.aborted) throw options.signal.reason;
           return '';
         },
@@ -9227,8 +9106,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         Date.now() + 45_000,
       );
       expect(requestDurableRetry).toHaveBeenCalledWith(schedule.retryAt);
-      // A 45s wait exceeds the silent window, so the notice went out and
-      // was recorded with its message id before the turn parked.
       expect(postReply).toHaveBeenCalledOnce();
       expect(postReply).toHaveBeenCalledWith({
         purpose: 'progress',
@@ -9248,7 +9125,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
     it('keeps counting the silent window from the first failure across parks', async () => {
       const episodeStartedAt = Date.now() - 25_000;
-      // A predecessor parked 25s ago on a hidden marker (no visible notice).
       mocks.findActiveRetryNotice.mockResolvedValueOnce({
         eventId: '100.2:retry-notice:0',
         ts: episodeStartedAt,
@@ -9282,9 +9158,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         }),
       ).rejects.toBeInstanceOf(FastAgentDurableRetryScheduledError);
 
-      // 25s already waited plus a 10s wait crosses the 30s silent window, so
-      // this park surfaces the notice even though its own wait is short, and
-      // the marker keeps the episode's original timestamp for the next run.
       expect(postReply).toHaveBeenCalledWith(
         expect.objectContaining({ purpose: 'progress' }),
       );
@@ -9333,9 +9206,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         }),
       ).rejects.toBeInstanceOf(FastAgentDurableRetryScheduledError);
 
-      // Same notice text: nothing new is posted, and every marker write in
-      // this run keeps the visible message's id so the next run can still
-      // edit it.
       expect(postReply).not.toHaveBeenCalled();
       const retryWrites = mocks.upsertMessage.mock.calls
         .map(([input]) => input.message)
@@ -9442,7 +9312,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       try {
         mocks.scheduleDurableRetry.mockResolvedValueOnce(false);
         mocks.generateText
-          // First retry stays in place by design; the second tries to park.
           .mockRejectedValueOnce(new Error('TypeError: fetch failed'))
           .mockRejectedValueOnce(new Error('TypeError: fetch failed'))
           .mockImplementationOnce(async (_params, _session, options) => {
@@ -9475,8 +9344,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     });
 
     it('stops parking once the retry horizon from the first failure is spent', async () => {
-      // The predecessor's marker says the episode began just over the
-      // horizon ago; from here the in-process retries own the outcome.
       mocks.findActiveRetryNotice.mockResolvedValueOnce({
         eventId: '100.2:retry-notice:0',
         ts: Date.now() - FAST_AGENT_DURABLE_RETRY_HORIZON_MS - 1_000,
@@ -9550,8 +9417,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         }),
       ).rejects.toBeInstanceOf(FastAgentDurableRetryScheduledError);
 
-      // Five handoffs in: the park waits the capped backoff (60s), not the
-      // provider's 2s, and the count keeps climbing.
       const [, schedule] = mocks.scheduleDurableRetry.mock.calls[0]!;
       expect(schedule.inferenceRetries).toBe(6);
       expect(schedule.retryAt.getTime()).toBeGreaterThanOrEqual(
@@ -9598,8 +9463,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(
         mocks.reconcileRetryNotices.mock.calls.map((call) => call[1]),
       ).not.toContain('next_turn_reconcile');
-      // The answer replaces the predecessor's visible notice in place and
-      // retires the same canonical event instead of posting beside it.
       expect(replaceReply).toHaveBeenCalledWith(
         { messageId: 'notice-1' },
         { purpose: 'closeout', message: 'Connection restored.' },
@@ -9637,9 +9500,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
   });
 
   it('posts nothing when API shutdown cuts off an unadmitted turn during silent retry backoff', async () => {
-    // No durable row (the admission write failed) and no visible retry
-    // notice to correct: there is no restart notice any more, so the turn
-    // ends without a user-facing message.
     const controller = new AbortController();
     const shutdown = new FastAgentProcessShutdownError('SIGTERM');
     const postReply = vi.fn().mockResolvedValue({ messageId: 'closeout-1' });
@@ -12513,7 +12373,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         await expect(
           invokeTool(nativeToolNames.launchTask, launch),
         ).resolves.toMatchObject({ success: false });
-        // The failed attempt must not poison the duplicate-launch signature.
         await expect(
           invokeTool(nativeToolNames.launchTask, launch),
         ).resolves.toMatchObject({ success: true, taskId: 'task-retried' });
@@ -13203,7 +13062,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         await expect(
           invokeTool(nativeToolNames.launchTask, {
             prompt: 'Restyle the checkout page.',
-            // GPT-5.x fills optional arguments with null; still routed.
             model: null,
             reasoningEffort: null,
             kickoffMessage: 'I’m delegating the checkout restyle.',
@@ -13773,7 +13631,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           ],
         },
       );
-      // Attachments are forwarded between the opening and closing replies.
       expect(order).toEqual(['reply', 'steer', 'reply']);
       const toolResult = mocks.upsertMessage.mock.calls
         .map(([input]) => input.message)
@@ -14383,8 +14240,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       expect(mocks.generateText.mock.calls[1]?.[0].prompt).toContain(
         'Earlier answer',
       );
-      // Recovery finished inside the silent window, so the user never sees
-      // retry chatter — only the real reply.
       expect(adapter.postReply).toHaveBeenCalledOnce();
       expect(adapter.postReply).toHaveBeenCalledWith({
         purpose: 'closeout',
@@ -14501,8 +14356,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           attachedImageCount: 0,
         }),
       );
-      // The warm continuation recovered inside the silent window, so no
-      // retry notice interleaves with the real replies.
       expect(
         vi
           .mocked(adapter.postReply)
@@ -14644,7 +14497,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await vi.runAllTimersAsync();
 
       await expect(resultPromise).resolves.toBe('The retry recovered.');
-      // A single short timeout recovery stays silent for the user.
       expect(adapter.postReply).toHaveBeenCalledOnce();
       expect(adapter.postReply).toHaveBeenCalledWith({
         purpose: 'closeout',
@@ -14905,7 +14757,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await expect(resultPromise).resolves.toBe(
         'It coordinates incoming requests.',
       );
-      // A short rate-limit backoff recovers without visible retry chatter.
       expect(adapter.postReply).toHaveBeenCalledOnce();
       expect(adapter.postReply).toHaveBeenCalledWith({
         purpose: 'closeout',
@@ -14943,8 +14794,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await expect(resultPromise).resolves.toBe(
         'It coordinates incoming requests.',
       );
-      // A Retry-After wait beyond the silent window is worth telling the
-      // user about before the long pause begins.
       expect(adapter.postReply).toHaveBeenNthCalledWith(1, {
         purpose: 'progress',
         message:
@@ -14979,8 +14828,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     expect(mocks.generateText.mock.calls[0]?.[0]).toMatchObject({
       maxProviderRetryAttempts: 3,
     });
-    // Internal retries early in the attempt stay below the silent window,
-    // so the user only sees the real reply.
     expect(adapter.postReply).toHaveBeenCalledOnce();
     expect(adapter.postReply).toHaveBeenCalledWith({
       purpose: 'closeout',
@@ -15008,8 +14855,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       async (params, _session, options) => {
         await options.onSessionReady('opencode-session-1');
         options.onPromptStarted?.();
-        // OpenCode already scheduled a wait past the silent window, so the
-        // very first internal retry event must surface a notice.
         await params.onProviderRetry?.({
           attempt: 1,
           message: '429 Too Many Requests',
@@ -15102,8 +14947,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       );
       expect(mocks.generateText).toHaveBeenCalledTimes(7);
       expect(Date.now() - startedAt).toBe(69_300);
-      // Early attempts stay silent; a notice appears once the pending wait
-      // pushes the recovery stretch past the silent window.
       expect(adapter.postReply).toHaveBeenNthCalledWith(1, {
         purpose: 'progress',
         message: expect.stringContaining('Retrying in 18s (attempt 5/6)'),
@@ -15130,7 +14973,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         async (params, _session, options) => {
           await options.onSessionReady('opencode-session-1');
           options.onPromptStarted?.();
-          // First stall becomes visible past the silent window.
           await params.onProviderRetry?.({
             attempt: 1,
             message: 'Provider temporarily unavailable',
@@ -15140,10 +14982,7 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             attempt: 2,
             message: 'Provider temporarily unavailable',
           });
-          // A completed message ends the first recovery episode.
           options.onMessageCompleted?.({ role: 'assistant', parts: [] });
-          // A second stall starts a fresh episode: silent first, then the
-          // identical notice must surface again once it becomes visible.
           await params.onProviderRetry?.({
             attempt: 1,
             message: 'Provider temporarily unavailable',
@@ -15188,8 +15027,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       mocks.generateText.mockImplementation(
         async (_params, _session, options) => {
           await options.onSessionReady('opencode-session-1');
-          // A native tool call is forward progress the warm continuation
-          // preserves, so each failure earns a refreshed bounded budget.
           await invokeTool(nativeToolNames.sendChatReaction, {
             name: 'eyes',
             purpose: 'ack',
@@ -15210,8 +15047,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       const resultPromise = answerFastAgentQuestion({ ...baseParams, adapter });
       await vi.runAllTimersAsync();
 
-      // Eight consecutive failures exceed the static six-retry budget, but
-      // per-failure progress keeps resetting it like worker turn completion.
       await expect(resultPromise).resolves.toBe(
         'Recovered after steady progress.',
       );
@@ -15317,8 +15152,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       await vi.advanceTimersByTimeAsync(40_000);
       await resultPromise;
 
-      // The first internal retry stays inside the silent window; once the
-      // stall becomes visible, identical notices collapse into one post.
       const progressMessages = vi
         .mocked(adapter.postReply)
         .mock.calls.filter(([reply]) => reply.purpose === 'progress');
@@ -15377,7 +15210,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           },
         );
 
-        // Like the web adapter, which neither returns a handle nor edits.
         const resultPromise = answerFastAgentQuestion({
           ...baseParams,
           adapter: callbacks({
@@ -15414,7 +15246,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
   it('edits one retry notice through recovery and the final reply', async () => {
     vi.useFakeTimers();
     try {
-      // Retry-After beyond the silent window makes both waits user-visible.
       const rateLimitError = new Error('429 Too Many Requests') as Error & {
         providerError: unknown;
       };
@@ -15542,7 +15373,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       .spyOn(console, 'warn')
       .mockImplementation(() => undefined);
     try {
-      // Retry-After beyond the silent window posts a visible retry notice.
       const rateLimitError = new Error('429 Too Many Requests') as Error & {
         providerError: unknown;
       };
@@ -15668,8 +15498,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       rejectCredentials();
       const adapter = callbacks();
 
-      // Resolves rather than rethrows, so the event queue does not deliver
-      // the same event again for a failure that would repeat identically.
       await expect(
         answerFastAgentQuestion({
           ...baseParams,
@@ -15693,8 +15521,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       });
       const adapter = callbacks();
 
-      // Every platform event on a misconfigured deployment fails the same
-      // way; the next one still settles, without posting again.
       await expect(
         answerFastAgentQuestion({
           ...baseParams,
@@ -16417,7 +16243,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           });
           const adapter = callbacks();
 
-          // Chat surfaces accept only one reply to an event; web accepts more.
           await expect(
             deliverEvent(adapter, {
               conversation: { ...baseParams.conversation, surface: 'web' },
@@ -16435,7 +16260,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             ],
             [{ purpose: 'closeout', message: 'The task is done.' }],
           ]);
-          // The transcript shows the switch in its own row.
           expect(fallbackNotices()).toHaveLength(1);
           expect(
             mocks.upsertMessage.mock.calls
@@ -16600,7 +16424,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           model: orchestrationModel,
           reasoningEffort: 'low',
         };
-        /** What the conversation repository would store across turns. */
         let stored: Selection;
         let newestSwitch: {
           toModelId: string;
@@ -16631,7 +16454,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             platformEventKind: 'delegated_task',
             ...overrides,
           });
-        /** The first model is rejected; the fallback fails temporarily. */
         const failFallbackTemporarily = () => {
           mocks.classifyInferenceError.mockImplementation((error: Error) =>
             error.message.includes('fetch failed')
@@ -17045,10 +16867,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
               ReturnType<typeof mocks.generateText.getMockImplementation>
             >
           >;
-          /**
-           * Acts like OpenCode: reports each wait, stops when it is aborted,
-           * and gives up with a generic rejection after the third retry.
-           */
           const reportWaits = async (
             [params, session, options]: PromptMock,
             {
@@ -17088,7 +16906,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             });
             return '';
           };
-          /** Every model is rate limited except the given one. */
           const rateLimitAllBut = (
             answeringModel: string | null,
             waits: Parameters<typeof reportWaits>[1] = {},
@@ -17193,7 +17010,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
 
             await settleWithTimers(() => answer(callbacks()));
 
-            // The retry between the prompts counts for the second one.
             expect(attemptedModels()).toEqual([
               orchestrationModel,
               orchestrationModel,
@@ -17628,7 +17444,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             expect(stored).toEqual(onOrchestrationModel);
           });
 
-          /** Sleeps out the reported waits like OpenCode, until aborted. */
           const sleepOutWaits = async (
             args: PromptMock,
             waitMs: number,
@@ -17843,7 +17658,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
             mocks.generateText.mockImplementation(async (...args) => {
               const { signal } = args[2];
               await args[2].onSessionReady('opencode-session-1');
-              // The wait is too long for the prompt, and no model is left.
               await reportWaits(args, { attempts: [1], waitMs: 20 * 60_000 });
               await useTool();
               await new Promise((_resolve, reject) => {
@@ -18116,8 +17930,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
               prompt: { ts: 1_000, turnSeq: 0 },
               failedOrchestrationModelIds: [orchestrationModel],
             });
-            // The starting model is listed too, so only the record of the
-            // earlier attempt keeps it from being tried again.
             mocks.resolveModelRuntimeEnv.mockResolvedValue({
               R_MODEL: codingModel,
               R_ORCHESTRATION_MODEL_FALLBACK_CHAIN: JSON.stringify(
@@ -18302,7 +18114,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
       mocks.publishReplyStream.mockResolvedValue(1);
     });
 
-    /** Published chunks as `id=text`, concatenated per reply in order. */
     const streamedReplies = () => {
       const byId = new Map<string, string>();
       for (const [channel, payload] of mocks.publishReplyStream.mock.calls as [
@@ -18395,7 +18206,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
         [{ type: 'text', text: 'Looking at the deploy history now.' }],
         [{ type: 'text', text: 'Done.' }],
       ]);
-      // Each persisted row lands under the event its chunks streamed as.
       expect(rows.map((row) => row.eventId)).toEqual(
         streamed.map(([eventId]) => eventId),
       );
@@ -18759,7 +18569,6 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
           purpose: 'ack',
           message: 'Searching the repository.',
         });
-        // The gate is inside the dispatched tool, not an unrelated stand-in for work.
         for (let i = 0; i < 3; i += 1) {
           await new Promise((resolve) => setTimeout(resolve, 10));
           expect(toolCompleted).toBe(false);

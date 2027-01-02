@@ -8,9 +8,6 @@ import { createMariadbService } from './mariadb';
 import { createClickhouseService } from './clickhouse';
 import { createAwsService } from './aws';
 
-/**
- * Creates a service definition for the given service name.
- */
 export function getServiceDefinition(
   serviceName: ServiceName,
 ): ServiceDefinition {

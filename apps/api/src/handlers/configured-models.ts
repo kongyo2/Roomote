@@ -8,7 +8,6 @@ import {
   type TaskModelOverrideRole,
 } from '@roomote/types';
 
-/** Stored choices only: null means inheritance, not a resolved runtime model. */
 export function configuredModelSelection(
   model: string | null | undefined,
   reasoningEffort: ReasoningEffort | null | undefined,

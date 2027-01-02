@@ -1,11 +1,3 @@
-/**
- * A curated model a provider is known to serve. These are the recommended
- * models auto-added when the provider is connected and always listed for
- * connected providers on the models settings page, so operators land on a
- * usable model list without knowing model slugs. `id` is the full task model
- * id including the model-id prefix (which is `openai/` for the ChatGPT
- * subscription provider, not `chatgpt/`).
- */
 export type SuggestedTaskModel = {
   id: string;
   displayName: string;
@@ -13,27 +5,17 @@ export type SuggestedTaskModel = {
 };
 
 type RecommendedTaskModel = {
-  /** Stable provider-agnostic key, referenced by per-provider slug maps. */
   id: string;
   displayName: string;
   family: string;
 };
 
-/**
- * The centralized list of recommended task models. Display names, families,
- * and ordering are defined once here; each inference provider maps the
- * models it serves to its own slug (`mapRecommendedTaskModels` in the setup
- * provider catalog), and the default OpenRouter task model catalog derives
- * from the same list. Release-based by design: editing this list and the
- * per-provider slug maps is how the recommended set changes.
- */
 export const RECOMMENDED_TASK_MODELS = [
   {
     id: 'claude-fable-5-2',
     displayName: 'Claude Fable 5.2',
     family: 'Fable',
   },
-  // Retained for providers without a verified Fable 5.2 route yet.
   {
     id: 'claude-fable-5-1',
     displayName: 'Claude Fable 5.1',
@@ -41,7 +23,6 @@ export const RECOMMENDED_TASK_MODELS = [
   },
   { id: 'claude-fable-5', displayName: 'Claude Fable 5', family: 'Fable' },
   { id: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5', family: 'Haiku' },
-  // Retained for providers without a verified Haiku 5.5 route yet.
   { id: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5', family: 'Haiku' },
   { id: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', family: 'Opus' },
   {
@@ -93,19 +74,10 @@ export const RECOMMENDED_TASK_MODELS = [
 export type RecommendedTaskModelId =
   (typeof RECOMMENDED_TASK_MODELS)[number]['id'];
 
-/**
- * A provider's mapping from centralized recommended models to the full task
- * model ids it serves them under. Models a provider does not serve are
- * simply omitted.
- */
 export type RecommendedTaskModelSlugMap = Partial<
   Record<RecommendedTaskModelId, string>
 >;
 
-/**
- * Resolves a provider's slug map against the centralized recommended list,
- * in the centralized order, carrying the shared display name and family.
- */
 export function mapRecommendedTaskModels(
   slugByModel: RecommendedTaskModelSlugMap,
 ): RecommendedTaskModel[] {
@@ -118,12 +90,6 @@ export function mapRecommendedTaskModels(
   });
 }
 
-/**
- * OpenRouter's slug map is shared: it defines both the OpenRouter provider's
- * recommended models and the default task model catalog a fresh deployment
- * starts from (OpenRouter is the default setup provider and routes every
- * lab in the recommended list).
- */
 export const OPENROUTER_RECOMMENDED_TASK_MODEL_SLUGS = {
   'claude-fable-5-2': 'openrouter/anthropic/claude-fable-5.2',
   'claude-haiku-5-5': 'openrouter/anthropic/claude-haiku-5.5',

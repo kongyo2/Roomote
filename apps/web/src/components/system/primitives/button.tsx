@@ -49,7 +49,6 @@ const buttonLoadingSpinnerSizes = {
   icon: 'default',
 } as const;
 
-/** A filled button keeps its colours while it works, unlike a disabled one. */
 const buttonLoadingClassNames: Partial<
   Record<NonNullable<ButtonVariantProps['variant']>, string>
 > = {

@@ -160,7 +160,6 @@ describe('ResponsiveWorkspacePanels', () => {
 
     expect(group).not.toBeNull();
     expect(panels).toHaveLength(3);
-    // Fading a panel takes its muted text below the readable contrast.
     for (const element of [group!, ...panels]) {
       expect(element.className).not.toContain('opacity');
     }

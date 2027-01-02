@@ -29,8 +29,6 @@ export const createHarnessLogger = (
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
-    // Reuse the same logfile across task/snapshot resumes unless the caller
-    // provided a unique path for this run. Create it on first use either way.
     if (!fs.existsSync(filePath)) {
       fs.writeFileSync(filePath, '', { flag: 'wx' });
     }

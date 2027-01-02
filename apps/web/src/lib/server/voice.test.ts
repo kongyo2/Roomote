@@ -103,14 +103,10 @@ describe('createVoiceLiveSession', () => {
       transport: { type: 'webrtc', sdp: 'offer-sdp' },
     });
     expect(body.session).not.toHaveProperty('voice');
-    // GPT-Live must know what the backend can reach so a repository name is
-    // delegated instead of questioned.
     expect(body.session.instructions).toContain('RooCodeInc/Roomote');
     expect(body.session.instructions).toContain(
       'Integrations the backend can use: GitHub.',
     );
-    // The voice acknowledges, delegates real work, and reports results
-    // faithfully in its own words.
     expect(body.session.instructions).toContain('Backchannel policy');
     expect(body.session.instructions).toContain('Delegate to the backend when');
     expect(body.session.instructions).toContain(
@@ -211,14 +207,12 @@ describe('resolveVoiceOpenAiKey', () => {
     findConnection.mockResolvedValueOnce(null);
     await expect(resolveVoiceOpenAiKey()).resolves.toBeUndefined();
 
-    // The admin saves a key: the next call sees it, no cache window.
     findConnection.mockResolvedValueOnce({
       authConfig: { type: 'voice', encryptedApiKey: 'enc:sk-voice' },
     });
     findEnablement.mockResolvedValueOnce({ enabled: true });
     await expect(resolveVoiceOpenAiKey()).resolves.toBe('sk-voice');
 
-    // The admin disconnects: the next call no longer has it.
     findConnection.mockResolvedValueOnce(null);
     await expect(resolveVoiceOpenAiKey()).resolves.toBeUndefined();
   });
@@ -232,16 +226,12 @@ describe('resolveVoiceOpenAiKey', () => {
   it('lets a deployment admin switch Voice off even when the environment provides the key', async () => {
     resolveModelProviderEnvValue.mockResolvedValue(' sk-env ');
 
-    // Disabled in Settings: the environment key decides who pays, the
-    // deployment decides whether Voice is on.
     findEnablement.mockResolvedValueOnce({ enabled: false });
     await expect(resolveVoiceOpenAiKey()).resolves.toBeUndefined();
 
-    // Re-enabled: applies on the next call, no cache window for the toggle.
     findEnablement.mockResolvedValueOnce({ enabled: true });
     await expect(resolveVoiceOpenAiKey()).resolves.toBe('sk-env');
 
-    // No enablement row at all means on.
     findEnablement.mockResolvedValueOnce(null);
     await expect(resolveVoiceOpenAiKey()).resolves.toBe('sk-env');
     expect(findConnection).not.toHaveBeenCalled();

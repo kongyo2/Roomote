@@ -31,7 +31,6 @@ export async function handleDiscordToolApprovalAction(input: {
     input.interaction.message?.id &&
     input.interaction.channel_id
   ) {
-    // Provider presentation is best effort; the DB decision is already final.
     await input.provider
       .editMessage({
         channelId: input.interaction.channel_id,

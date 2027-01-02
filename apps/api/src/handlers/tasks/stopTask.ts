@@ -7,12 +7,6 @@ import { findLatestTaskRun } from './helpers';
 import { stopTaskRun } from './task-stop';
 import { logHandlerError } from '../utils';
 
-/**
- * POST /api/tasks/:taskId/stop
- *
- * Stop an active Roomote task using the same resumable sandbox path as the
- * live task UI stop button.
- */
 export async function stopTask(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

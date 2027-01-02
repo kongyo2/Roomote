@@ -77,16 +77,16 @@ export class PortService {
 
       connection.on('connect', () => {
         connection.destroy();
-        resolve(true); // Port is in use.
+        resolve(true);
       });
 
       connection.on('error', () => {
-        resolve(false); // Port is available.
+        resolve(false);
       });
 
       connection.setTimeout(5_000, () => {
         connection.destroy();
-        resolve(false); // Timeout, assume port is available.
+        resolve(false);
       });
     });
   }

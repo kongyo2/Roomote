@@ -77,7 +77,6 @@ export async function claimDiscordApiEvent(input: {
   return { status: 'processing' };
 }
 
-/** Mark a successfully handled event as a safe-to-acknowledge duplicate. */
 export async function completeDiscordApiEvent(input: {
   eventType: string;
   eventId: string;
@@ -93,7 +92,6 @@ export async function completeDiscordApiEvent(input: {
   return result === 1;
 }
 
-/** Release only the caller's own lease after processing failed. */
 export async function releaseDiscordApiEvent(input: {
   eventType: string;
   eventId: string;
@@ -108,7 +106,6 @@ export async function releaseDiscordApiEvent(input: {
   return result === 1;
 }
 
-/** Keep an owned lease from expiring while its handler is still running. */
 export async function renewDiscordApiEvent(input: {
   eventType: string;
   eventId: string;

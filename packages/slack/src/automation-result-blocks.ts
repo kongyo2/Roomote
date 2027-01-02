@@ -13,12 +13,8 @@ export const AUTOMATION_RESULT_CONTAINER_BLOCK_ID =
   'roomote_automation_result_container';
 export const AUTOMATION_RESULT_ACTIONS_BLOCK_ID =
   'roomote_automation_result_actions';
-// Kept for migrating automation messages created while Markdown reports used
-// an uncontained header/content/actions layout.
 export const AUTOMATION_RESULT_HEADER_BLOCK_ID =
   'roomote_automation_result_header';
-// Kept for removing the settings accessory from messages created before the
-// Configure button returned to the actions row.
 const AUTOMATION_RESULT_SETTINGS_BLOCK_ID =
   'roomote_automation_result_settings';
 

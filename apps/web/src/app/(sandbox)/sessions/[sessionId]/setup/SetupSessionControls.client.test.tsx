@@ -83,7 +83,6 @@ async function renderControls() {
       <SetupSessionControls sessionId={SESSION_ID} />
     </QueryClientProvider>,
   );
-  // Let both status queries settle; the second starts after the first.
   for (let i = 0; i < 3; i += 1) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));

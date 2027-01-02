@@ -34,7 +34,6 @@ export async function enqueueBrainPageRetirements(
     });
 }
 
-/** Re-arm an existing tombstone after a racing page write. */
 export async function rearmBrainPageRetirement(
   database: DatabaseOrTransaction,
   slug: string,
@@ -52,10 +51,6 @@ export async function rearmBrainPageRetirement(
     .where(eq(brainPageRetirements.slug, slug));
 }
 
-/**
- * Snapshot every run-owned task page before deletion and stop queued writers.
- * The exact slugs preserve unrelated collector pages and broader summaries.
- */
 export async function enqueueTaskMemoryRetirements(
   database: DatabaseOrTransaction,
   taskIds: string[],

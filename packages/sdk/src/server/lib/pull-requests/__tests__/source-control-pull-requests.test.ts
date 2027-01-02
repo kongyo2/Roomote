@@ -171,8 +171,6 @@ vi.mock('@roomote/db/server', () => ({
       }),
     query: {
       repositories: {
-        // resolveRepositoryRow queries with findMany; tests queue a single
-        // row (or null), adapted here to the list shape it expects.
         findMany: async (...args: unknown[]) => {
           const row = await mockRepositoriesFindFirst(...args);
           return row == null ? [] : [row];
@@ -378,8 +376,6 @@ describe('createOrUpdateSourceControlPullRequestForTaskRun', () => {
       number: 42,
       url: 'https://gitlab.com/acme/backend/-/merge_requests/42',
     });
-    // The PR base now persists on the task_pull_requests row itself; runs
-    // carry no PR columns.
     expect(mockTaskPullRequestUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
         taskId: 'task-123',
@@ -1196,8 +1192,6 @@ describe('optional targetBranch', () => {
   });
 
   it('scopes the lookup by base and updates without retargeting when targetBranch is explicit', async () => {
-    // The base-scoped lookup can only return a pull request that already
-    // targets the requested base, so the update never sends base.
     const existing = {
       number: 11,
       node_id: 'node-11',
@@ -1231,9 +1225,6 @@ describe('optional targetBranch', () => {
   });
 
   it('creates a new GitHub pull request against an explicit base the branch has no open PR for', async () => {
-    // A pull request from the same head to a different base is out of scope
-    // for the base-filtered lookup, so an explicit targetBranch opens a new
-    // pull request against that base instead of retargeting the other one.
     const octokit = makeOctokit({
       list: [],
       created: {
@@ -2696,7 +2687,6 @@ Done.`,
 
     it('keeps transport details out of the warning', async () => {
       const octokit = makeOctokit({ created });
-      // Octokit reports transport failures as status 500 without a response.
       octokit.rest.issues.addLabels.mockRejectedValue(
         Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:3128'), {
           status: 500,
@@ -3061,8 +3051,6 @@ Done.`,
     });
     const fetchImpl = vi
       .fn()
-      // Full first page without the branch's pull request must not end the
-      // search.
       .mockResolvedValueOnce(jsonResponse(makeGiteaFillerPulls(50)))
       .mockResolvedValueOnce(jsonResponse([giteaMatchingPull]))
       .mockResolvedValueOnce(
@@ -3106,8 +3094,6 @@ Done.`,
     });
     const fetchImpl = vi
       .fn()
-      // A full page that already contains the head+base match: no second
-      // list request should follow.
       .mockResolvedValueOnce(
         jsonResponse([...makeGiteaFillerPulls(49), giteaMatchingPull]),
       )

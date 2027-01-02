@@ -121,8 +121,6 @@ const DOCKER_ERROR_CODE_MESSAGES: Record<TaskRunErrorCode, string> = {
   [TaskRunErrorCode.DeploymentReadOnly]: MANAGED_DEPLOYMENT_READ_ONLY_MESSAGE,
 };
 
-/** The persisted code may come from a newer or older release — trust it only
- * when this build knows its copy. */
 function resolveDockerErrorCodeMessage(
   errorCode?: string | null,
 ): string | undefined {
@@ -131,7 +129,6 @@ function resolveDockerErrorCodeMessage(
     : undefined;
 }
 
-/** Text-inference fallback for runs persisted before error codes existed. */
 function getDockerSpawnDisplayMessage(error: string): string | undefined {
   if (DOCKER_DAEMON_UNAVAILABLE.test(error)) {
     return DOCKER_ERROR_CODE_MESSAGES[TaskRunErrorCode.DockerDaemonUnreachable];
@@ -151,7 +148,6 @@ function getDockerSpawnDisplayMessage(error: string): string | undefined {
     return DOCKER_ERROR_CODE_MESSAGES[TaskRunErrorCode.DockerPortInUse];
   }
 
-  // Prefer the more specific worker-side fetch failure over generic timeout/exit.
   if (DOCKER_FETCH_FAILED_IN_LOGS.test(error)) {
     return DOCKER_ERROR_CODE_MESSAGES[TaskRunErrorCode.DockerWorkerFetchFailed];
   }
@@ -175,16 +171,10 @@ function getDockerSpawnDisplayMessage(error: string): string | undefined {
   return undefined;
 }
 
-/**
- * Prefer a short, action-oriented explanation and keep useful Docker
- * diagnostics attached so self-hosted operators can still see the raw cause.
- */
 function composeDockerDisplayMessage(friendly: string, error: string): string {
   const diagnostic = extractDockerDiagnosticReason(error);
 
   if (!diagnostic || friendly.includes(diagnostic)) {
-    // The controller attaches "Recent Docker logs:" on early container exit
-    // and "Docker process list:" on worker start timeout — keep either one.
     const trailerMatch = error.match(
       /(Recent Docker logs|Docker process list):\n([\s\S]+)$/i,
     );
@@ -234,7 +224,6 @@ export function getTaskRunErrorDisplayMessage(
   const stripped = stripRunErrorMarkers(error);
 
   if (!stripped) {
-    // A categorized failure is still explainable without diagnostic text.
     return resolveDockerErrorCodeMessage(errorCode);
   }
 
@@ -245,8 +234,6 @@ export function getTaskRunErrorDisplayMessage(
     return workspacePreparationMessage;
   }
 
-  // The persisted category is authoritative; text inference covers runs
-  // that failed before error codes existed.
   const dockerFriendly =
     resolveDockerErrorCodeMessage(errorCode) ??
     getDockerSpawnDisplayMessage(stripped);
@@ -255,7 +242,6 @@ export function getTaskRunErrorDisplayMessage(
     return composeDockerDisplayMessage(dockerFriendly, stripped);
   }
 
-  // Promote Docker diagnostics ahead of the raw argv "command:" trailer.
   if (/^Failed to run docker\b/i.test(stripped)) {
     const diagnostic = extractDockerDiagnosticReason(stripped);
     if (diagnostic) {

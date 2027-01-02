@@ -73,7 +73,6 @@ describe('handleCreatePlan', () => {
       'https://test-api.example.com/api/artifacts/plan',
     );
 
-    // Verify API was called with correct path
     const createBody = JSON.parse(fetchMock.mock.calls[0]![1]!.body as string);
     expect(createBody.artifactType).toBe('plan');
     expect(createBody.path).toBe('plans/my-architecture-plan.md');

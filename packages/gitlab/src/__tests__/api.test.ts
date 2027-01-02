@@ -1388,9 +1388,7 @@ describe('ensureGitLabWebhooksForProjects', () => {
   it('creates missing webhooks and refreshes existing ones by URL', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      // project 42: no hooks yet -> create
       .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }))
-      // project 84: hook already exists -> update
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify([
@@ -1525,7 +1523,6 @@ describe('removeGitLabWebhooksForProjects', () => {
   it('removes the Roomote webhook and reports not_found when absent', async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
-      // project 42: our hook exists -> delete it
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify([
@@ -1534,7 +1531,6 @@ describe('removeGitLabWebhooksForProjects', () => {
           { status: 200 },
         ),
       )
-      // project 84: only unrelated hooks -> nothing to remove
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify([{ id: 9, url: 'https://other.example.com/hook' }]),

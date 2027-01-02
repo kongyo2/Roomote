@@ -14,7 +14,7 @@ export function getRedis(): Redis {
   const options: RedisOptions = {
     host: url.hostname,
     port: parseInt(url.port || '6379'),
-    maxRetriesPerRequest: null, // Required by BullMQ.
+    maxRetriesPerRequest: null,
     retryStrategy: (times: number) => {
       const delay = Math.min(times * 50, 5_000);
       console.log(`retrying connection (attempt ${times}), delay: ${delay}ms`);

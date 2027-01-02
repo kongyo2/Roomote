@@ -11,7 +11,6 @@ const analyticsObjects = [
 export const analyticsObjectSchema = z.enum(analyticsObjects);
 export type AnalyticsObject = z.infer<typeof analyticsObjectSchema>;
 
-/** Y-axis metric for the Tasks analytics chart. PR analytics is always count. */
 const analyticsMetrics = ['tasks', 'tokens', 'cost'] as const;
 export const analyticsMetricSchema = z.enum(analyticsMetrics);
 export type AnalyticsMetric = z.infer<typeof analyticsMetricSchema>;

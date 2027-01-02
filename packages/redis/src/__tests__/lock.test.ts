@@ -2,10 +2,6 @@ import type { Redis } from 'ioredis';
 
 import { acquireRedisLock, withRedisLock, withContention } from '../lock';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function createMockRedis(overrides: Partial<Redis> = {}): Redis {
   return {
     set: vi.fn().mockResolvedValue('OK'),
@@ -14,10 +10,6 @@ function createMockRedis(overrides: Partial<Redis> = {}): Redis {
     ...overrides,
   } as unknown as Redis;
 }
-
-// ---------------------------------------------------------------------------
-// withRedisLock
-// ---------------------------------------------------------------------------
 
 describe('acquireRedisLock', () => {
   it('returns a release function when the lock is acquired', async () => {
@@ -145,7 +137,6 @@ describe('withRedisLock', () => {
       }),
     ).rejects.toThrow('boom');
 
-    // Uses conditional Lua release (eval) instead of unconditional del
     expect(redis.eval).toHaveBeenCalledWith(
       expect.stringContaining('redis.call'),
       1,
@@ -175,14 +166,9 @@ describe('withRedisLock', () => {
       }),
     ).rejects.toThrow('callback error');
 
-    // Should not throw the redis.eval error
     expect(redis.eval).toHaveBeenCalled();
   });
 });
-
-// ---------------------------------------------------------------------------
-// withContention
-// ---------------------------------------------------------------------------
 
 describe('withContention', () => {
   it('returns acquired result when lock is obtained', async () => {
@@ -237,7 +223,6 @@ describe('withContention', () => {
     const redis = createMockRedis({ set: vi.fn().mockResolvedValue(null) });
     let pollCount = 0;
 
-    // Use vi.useFakeTimers to avoid actually waiting 500ms * 10 attempts
     vi.useFakeTimers();
 
     const resultPromise = withContention<number>('test-lock', {
@@ -249,7 +234,6 @@ describe('withContention', () => {
       },
     });
 
-    // Advance timers through the poll intervals (default 500ms)
     await vi.advanceTimersByTimeAsync(500);
     await vi.advanceTimersByTimeAsync(500);
 

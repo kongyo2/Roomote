@@ -51,7 +51,6 @@ type SignedInAuthContext = {
 
 type SignedInAuthContextOptions = {
   treatPendingAsSignedOut?: boolean;
-  /** Only enable in a Route Handler that can send renewed cookies. */
   allowSessionRefresh?: boolean;
 };
 
@@ -150,25 +149,13 @@ async function ensureDeploymentIdentity({
   let role: UserRole;
 
   if (!existingUser) {
-    // Invite redemption is bound to the user-row insert in one transaction:
-    // a use is consumed exactly once per admitted user (parallel first-load
-    // requests conflict on the insert and skip redemption), and a failed
-    // insert can never burn an invite use.
     role = await db.transaction(async (tx) => {
-      // Lock the settings row so concurrent admissions serialize and only
-      // one of them can become the founding admin.
       await tx
         .select({ id: deploymentSettings.id })
         .from(deploymentSettings)
         .where(eq(deploymentSettings.id, DEFAULT_DEPLOYMENT_ID))
         .for('update');
 
-      // The deployment's first user is its founding admin; everyone after
-      // joins with their invite's role, or as a member for org-membership
-      // sign-ins, until an admin changes it. Setup-token holders are
-      // deployment operators, so bootstrap admissions during open setup join
-      // as admins even when an earlier aborted attempt left an account
-      // behind.
       const [anyUser] = await tx.select({ id: users.id }).from(users).limit(1);
 
       let insertRole: UserRole = 'admin';
@@ -193,7 +180,6 @@ async function ensureDeploymentIdentity({
           entity: userEntity,
           metadata: {},
           role: insertRole,
-          // New Members link their personal accounts before using Roomote.
           onboardingCompletedAt: insertRole === 'member' ? null : now,
           invitedByInviteId: invitedByInviteId ?? null,
         })
@@ -201,8 +187,6 @@ async function ensureDeploymentIdentity({
         .returning({ id: users.id });
 
       if (inserted.length === 0) {
-        // A concurrent request inserted this user first; its row is the
-        // source of truth for the role.
         const concurrentUser = await tx.query.users.findFirst({
           where: eq(users.id, userId),
         });
@@ -215,8 +199,6 @@ async function ensureDeploymentIdentity({
       }
 
       if (!(await redeemInvite(invitedByInviteId, tx))) {
-        // Rolls back the user row so the visitor is denied instead of
-        // slipping past an invite exhausted by a concurrent redemption.
         throw new InviteRedemptionFailedError();
       }
 
@@ -225,14 +207,8 @@ async function ensureDeploymentIdentity({
 
     await seedDeploymentAccessPolicyIfNeeded({ userId });
 
-    // A new admission changes the instance's user counts; refresh the
-    // anonymous report instead of waiting for the daily tick.
     void requestInstancePing('user-admitted');
   } else {
-    // Removal deletes the Better Auth user, so a removed user normally can
-    // never reach this branch again. If a soft-deleted row's auth user still
-    // exists (e.g. a manual database edit) and access policy re-admits them,
-    // restore the row as a member rather than leaving it in limbo.
     const isRestoring = existingUser.deletedAt != null;
     role = admittedViaBootstrap
       ? 'admin'
@@ -246,8 +222,6 @@ async function ensureDeploymentIdentity({
       email,
       imageUrl: desiredImageUrl,
       entity: userEntity,
-      // A null timestamp is intentional for an incomplete Member. Do not turn
-      // later authentication checks into an implicit onboarding completion.
       onboardingCompletedAt: existingUser.onboardingCompletedAt,
       updatedAt: now,
       ...(admittedViaBootstrap && existingUser.role !== 'admin'
@@ -310,13 +284,9 @@ async function getBetterAuthSession(allowSessionRefresh = false) {
   try {
     return await auth.api.getSession({
       headers: await headers(),
-      // Rendering cannot write cookies. Renewing only the database here would
-      // prevent a later browser request from renewing the cookie for 24 hours.
       query: { disableRefresh: !allowSessionRefresh },
     });
   } catch (error) {
-    // Invalid or expired auth cookies should behave like a signed-out
-    // visitor on server renders instead of crashing the whole page.
     if (error instanceof APIError && error.statusCode === 401) {
       return null;
     }
@@ -407,7 +377,6 @@ export async function authorize(
     return authContext;
   }
 
-  // Only Roomote Cloud deployments send anonymous analytics.
   const anonymousAnalyticsEnabled =
     isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED) && isTelemetryEnvAllowed();
 
@@ -423,9 +392,6 @@ export async function authorize(
     nightlyExperimentsEnabled: isEnvFlagEnabled(
       Env.R_NIGHTLY_EXPERIMENTS_ENABLED,
     ),
-    // Drives the Memory item in Settings navigation. Wiring presence, not
-    // just the effective toggle: an admin must be able to reach the Memory
-    // page to turn a wired-but-disabled Brain on.
     brainConfigured: isBrainConfigured(Env) || (await isBrainEnabled()),
     cookieConsentedAt: authContext.cookieConsentedAt,
     managedAccess: getManagedDeploymentAccessFromMetadata(

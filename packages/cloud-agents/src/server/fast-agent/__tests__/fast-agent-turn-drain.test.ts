@@ -42,8 +42,6 @@ function buildRedisLock() {
   });
 }
 
-// The drain flag is module-global by design (a draining process never
-// accepts turns again), so every test runs against a fresh module instance.
 describe('Fast turn shutdown drain', () => {
   let turnLock: TurnLockModule;
 
@@ -121,9 +119,6 @@ describe('Fast turn shutdown drain', () => {
       ),
     ).resolves.toBe(2);
 
-    // A turn interrupted before it reached its own abort handling still gets
-    // its row handed to the queue and the queue woken; unbound turns are
-    // untouched.
     expect(releaseDurableClaimMock).toHaveBeenCalledTimes(1);
     expect(releaseDurableClaimMock).toHaveBeenCalledWith('durable-row-1');
     expect(resume).toHaveBeenCalledOnce();

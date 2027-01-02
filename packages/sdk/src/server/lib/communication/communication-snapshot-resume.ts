@@ -31,10 +31,6 @@ export async function resumeCommunicationTaskFromSnapshot(input: {
   messageId?: string;
   guildId?: string;
   preservePayloadFlags?: string[];
-  /**
-   * Discord wake-up 👀 target (thread or DM channel hosting the resume
-   * message). When set with intakeAckPinned, worker onStart clears eyes.
-   */
   discordWakeAckReaction?: {
     channelId: string;
     messageId: string;
@@ -60,9 +56,6 @@ export async function resumeCommunicationTaskFromSnapshot(input: {
       ? completedPayload.environmentId
       : undefined;
 
-  // Slack resumes build their own `<replying_to>` / thread context. Non-Slack
-  // providers need the out-of-band claim path so background PR review
-  // notifications re-enter the next turn.
   let queuedMessage: QueuedCommunicationMessage = {
     ...input.queuedMessage,
     provider: input.provider,
@@ -101,8 +94,6 @@ export async function resumeCommunicationTaskFromSnapshot(input: {
   });
   if (input.provider === 'discord') {
     resumePayload.communicationSourceEventId = input.queuedMessage.ts;
-    // Match Slack SnapshotResume: pin eyes on the waking message and record
-    // the target so worker onStart can clear it once the runtime is up.
     const wakeAck = input.discordWakeAckReaction;
     if (wakeAck?.messageId && wakeAck.channelId) {
       resumePayload.discordReactionChannelId = wakeAck.channelId;

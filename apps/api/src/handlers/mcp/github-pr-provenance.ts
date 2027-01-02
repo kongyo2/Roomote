@@ -12,7 +12,6 @@ import {
 } from './proxy-utils';
 import { readFastConversationIdHeader } from './tool-approval-enforcement';
 
-/** Native conversational PR creation bypasses coding-task delivery. */
 export async function normalizeNativeGitHubPrProvenance(input: {
   auth: McpAuthContext;
   request: unknown;

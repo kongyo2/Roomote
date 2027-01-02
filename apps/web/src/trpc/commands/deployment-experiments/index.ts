@@ -51,11 +51,6 @@ export async function getNightlyExperimentsCommand(auth: UserAuthSuccess) {
   );
 }
 
-/**
- * Runtime behavior is deployment-wide, so signed-in users on an explicitly
- * opted-in internal deployment may read only experiments marked as runtime
- * readable. Management reads and writes remain admin-only above.
- */
 export async function getNightlyExperimentRuntimeCommand(
   auth: UserAuthSuccess,
   input: { id: DeploymentExperimentId },

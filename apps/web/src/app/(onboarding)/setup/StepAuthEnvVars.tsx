@@ -24,7 +24,6 @@ import {
 
 const BOOTSTRAP_SIGN_IN_CALLBACK_PATH = '/setup';
 
-// Microsoft sign-in is registered under the Entra provider id.
 function toSocialProviderId(
   providerId: SetupAuthStatus['preselectedProvider'],
 ): string {
@@ -273,8 +272,6 @@ export function StepAuthEnvVars({
     visibleFields.some((field) => !field.runtimeSatisfied) ?? false;
   const showingCreatedSlackAppStep =
     selectedProvider?.id === 'slack' && createdSlackAppSettingsUrl !== null;
-  // Slack owns_step actions while the config-token create flow is showing
-  // (first-time or recreate). Keep this in_sync with SlackSetupExperience.
   const providerOwnsActions =
     selectedProvider?.id === 'slack' &&
     !showingCreatedSlackAppStep &&

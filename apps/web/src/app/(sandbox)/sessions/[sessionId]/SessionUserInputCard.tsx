@@ -20,7 +20,6 @@ import { useTRPC } from '@/trpc/client';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
-/** Checkbox state per multi-select question; single questions keep a string. */
 type SelectionState = Record<string, string[]>;
 const OTHER_VALUE = '__other__';
 
@@ -39,13 +38,6 @@ function getInitialSelections(
   );
 }
 
-/**
- * Session structured-input card. Renders a pending `request_user_input`
- * request: options questions use radio-style choices in single mode or
- * checkboxes with an explicit Submit action in multiple mode; free-text
- * questions render an input. Keyboard and screen-reader behavior follows the
- * native checkbox/radio primitives.
- */
 export function SessionUserInputCard({
   sessionId,
   request,
@@ -62,7 +54,6 @@ export function SessionUserInputCard({
   isResolved?: boolean;
   submission?: 'session' | 'setup';
   cancellable?: boolean;
-  /** Submit no answers for an optional trusted choice while continuing setup. */
   emptySubmissionLabel?: string;
 }) {
   const trpc = useTRPC();

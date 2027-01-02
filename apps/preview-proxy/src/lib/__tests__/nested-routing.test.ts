@@ -18,7 +18,6 @@ vi.mock('../../services/resolver', () => ({
   resolveRequest: vi.fn(),
 }));
 
-// Use the real url-parser — no mock needed
 import { tryNestedFallback } from '../nested-routing';
 import { resolveRequest } from '../../services/resolver';
 import { logger } from '../logger';

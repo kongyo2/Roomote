@@ -1,34 +1,11 @@
 import { z } from 'zod';
 
-/**
- * Brain (deployment-hosted gbrain) shared contract.
- *
- * Not a catalog integration: the Brain is infrastructure, not something a
- * user connects on the Integrations page. A deployment that supplies
- * R_BRAIN_OPENROUTER_API_KEY or R_BRAIN_OPENAI_API_KEY has a Brain;
- * everything else (client
- * provisioning, MCP delivery, ingestion) follows from that one signal. Only
- * the server id, the proxy path, and the agent-facing instructions are shared
- * surface; the id is reserved in RESERVED_CUSTOM_MCP_SERVER_NAMES so no
- * custom server can claim it.
- */
-
 export const BRAIN_MCP_ID = 'gbrain';
 
 export const BRAIN_MCP_DISCLOSURE_INSTRUCTIONS = `When specific information returned by a Brain memory retrieval materially informs your answer or work, naturally tell the user which remembered fact you retrieved and how you used it. Describe the memory in human terms, keep the disclosure incidental, and do not turn the response into tool narration. Do not mention retrieval that did not inform the outcome. Never expose internal memory IDs, page slugs, storage paths, raw metadata, source fields, or other internal provenance.`;
 
-/** API proxy mount; shared by SDK config delivery and the worker. */
 export const BRAIN_PROXY_PATH = '/api/mcp/gbrain';
 
-/**
- * Namespaces the Brain files pages under, in the order a reader should see
- * them: what the deployment is about first, then the activity streams, then
- * the pages the Brain writes about itself.
- *
- * Shared rather than local to the ingestion worker because the Settings page
- * groups a corpus by the same prefixes the collectors write, and a label that
- * drifts from the writer is a chart that quietly misattributes pages.
- */
 export const BRAIN_NAMESPACES = [
   { id: 'people', prefix: 'people/', label: 'People' },
   { id: 'tasks', prefix: 'tasks/', label: 'Task memories' },
@@ -47,42 +24,22 @@ export const BRAIN_NAMESPACES = [
 
 export type BrainNamespaceId = (typeof BRAIN_NAMESPACES)[number]['id'];
 
-/**
- * Bound on the missing-memory probe behind the Settings page's "ingest task
- * history" offer. At the cap the count reads as "at least this many"; shared
- * so the query that stops counting and the UI that renders the `+` agree.
- */
 export const MISSING_MEMORY_EVENT_COUNT_CAP = 1_000;
 
-/**
- * Ceiling on one Fast conversation's accumulated memory text. A
- * conversation's memory is a distillation, not a transcript; the cap keeps a
- * chatty or adversarial conversation from turning its Brain page into a
- * dumping ground.
- */
 export const FAST_AGENT_MEMORY_MAX_CHARS = 20_000;
 
-/** One saved Fast memory fact; enforced by the save_memory tool schema. */
 export const FAST_AGENT_MEMORY_FACT_MAX_CHARS = 1_000;
 
-/** Bucket for a slug written under a prefix this registry does not name. */
 export const BRAIN_OTHER_NAMESPACE_ID = 'other';
 
 export type BrainNamespaceBucketId =
   | BrainNamespaceId
   | typeof BRAIN_OTHER_NAMESPACE_ID;
 
-/**
- * The slug prefix a namespace's pages are written under. Writers derive
- * their prefixes from here so a renamed prefix cannot leave the Settings
- * chart attributing pages to the catch-all bucket while ingestion carries
- * on under the old name.
- */
 export function brainNamespacePrefix(id: BrainNamespaceId): string {
   return BRAIN_NAMESPACES.find((namespace) => namespace.id === id)!.prefix;
 }
 
-/** Exact server-owned slugs for memories that deletion may safely retire. */
 export function taskMemorySlug(taskId: string, runId: number): string {
   return `${brainNamespacePrefix('tasks')}${taskId}/runs/${runId}`;
 }
@@ -104,28 +61,6 @@ export function brainNamespaceLabel(id: BrainNamespaceBucketId): string {
   );
 }
 
-/**
- * What feeds the Brain, described once for anything that has to explain it.
- *
- * `collectorIdPrefix` is the stable half of a collector's id. The ids
- * themselves carry a version suffix that is bumped whenever page semantics
- * change (`slack-public-channels:entity-timeline-v2`) and, for collectors that
- * fan out, a partition suffix per workspace or channel. Matching on the prefix
- * means the Settings page keeps reporting a source across a version bump
- * instead of showing it as newly unknown.
- *
- * `requires` names the integration that has to be connected before the source
- * produces anything, so the UI can distinguish "nothing collected yet" from
- * "nothing to collect from".
- */
-/**
- * The CURRENT versioned collector ids, in one place so the collectors that
- * write sync state and everything that reads it back (the Settings page's
- * source summaries) cannot drift. A collector's id carries a version suffix
- * that is bumped when page semantics change; a bump replays history, and the
- * readers must follow in the same commit or they keep aggregating the
- * superseded version's rows.
- */
 export const BRAIN_COLLECTOR_IDS = {
   taskMemories: 'task-memory:initiator-v3',
   pullRequestFacts: 'pull-request-facts:occurrence-date-v3',
@@ -140,13 +75,6 @@ export const BRAIN_COLLECTOR_IDS = {
   granolaMeetings: 'granola-meetings:entity-timeline-v3',
 } as const;
 
-/**
- * Page types Roomote writes into the Brain. gbrain treats `type` as an open
- * string (schema packs may add more), defaults a page without one to
- * `concept`, and its lint requires the field; these are the values that make
- * a Roomote-written page recognisable as what it is. `slack`, `meeting`,
- * `person`, and `person-alias` are gbrain's own base types.
- */
 export const BRAIN_PAGE_TYPES = {
   taskMemory: 'task-memory',
   conversationMemory: 'conversation-memory',
@@ -166,15 +94,6 @@ export const BRAIN_PAGE_TYPES = {
 export type BrainPageType =
   (typeof BRAIN_PAGE_TYPES)[keyof typeof BRAIN_PAGE_TYPES];
 
-/**
- * The YAML frontmatter block for a Brain page, as a list of lines. Every
- * page carries the three fields gbrain's lint requires (`type`, `title`,
- * `created`) ahead of whatever the writer adds. `created` should be the
- * page's own stable date (the Slack day, the run's completion, the merge),
- * never the ingestion clock: collectors re-put pages idempotently, and a
- * timestamp that moves per write would turn every replay into a content
- * change. Pages without an honest date simply omit it.
- */
 export function renderBrainFrontmatter(input: {
   type: BrainPageType;
   title: string;
@@ -189,8 +108,6 @@ export function renderBrainFrontmatter(input: {
   return [
     '---',
     `type: ${input.type}`,
-    // JSON string syntax is valid YAML and survives colons, hashes, quotes,
-    // and dashes that a bare scalar would not.
     `title: ${JSON.stringify(input.title)}`,
     ...(created ? [`created: ${created}`] : []),
     ...(input.fields ?? []).filter(
@@ -207,8 +124,6 @@ export const BRAIN_SOURCES = [
     description:
       'What each completed task learned: decisions, dead ends, and conventions the diff cannot show.',
     namespaceId: 'tasks',
-    // Ingested through the completed-run outbox; the one-time history
-    // backfill checkpoints under this collector id.
     collectorIdPrefix: 'task-memory',
     collectorIds: [BRAIN_COLLECTOR_IDS.taskMemories] as readonly string[],
     requires: null,
@@ -327,12 +242,6 @@ export type BrainSourceRequirement = NonNullable<
   (typeof BRAIN_SOURCES)[number]['requires']
 >;
 
-/**
- * Map a durable sync-state row back to the source it belongs to. Partitioned
- * collectors store one row per workspace or channel under
- * `${collectorId}:${partition}`, and every collector id may carry a version
- * suffix, so only the leading segment is stable enough to match on.
- */
 export function resolveBrainSourceIdForCollector(
   collectorId: string,
 ): BrainSourceId | null {
@@ -344,14 +253,6 @@ export function resolveBrainSourceIdForCollector(
   );
 }
 
-/**
- * Map a sync-state row to its source ONLY when the row belongs to the
- * source's current collector version (the id itself or one of its
- * `:`-suffixed partitions). Rows from superseded versions, and auxiliary
- * rows sharing a source's leading segment (inventories, censuses), return
- * null: aggregating them is how a version bump quietly doubles a source's
- * stream counts.
- */
 export function resolveBrainSourceIdForCurrentCollector(
   collectorId: string,
 ): BrainSourceId | null {
@@ -364,14 +265,6 @@ export function resolveBrainSourceIdForCurrentCollector(
   );
 }
 
-/**
- * How many partitions a fan-out collector's deep-backfill cursor has fully
- * read, or null when the cursor does not carry that shape. Slack and GitHub
- * record their walk as `{completed: [...partitionKeys]}`; the count is the
- * honest backfill progress numerator, where counting rows with a completion
- * timestamp is not (partition rows never carry one, only the parent does,
- * and only at the end).
- */
 export function parseBrainBackfillCompletedCount(
   cursor: string | null,
 ): number | null {
@@ -390,22 +283,6 @@ export function parseBrainBackfillCompletedCount(
   }
 }
 
-/**
- * Usage guidance injected into the agent's instruction files when the Brain
- * MCP server is attached. Prompts are a first-class control surface: both
- * halves of the behaviour live here rather than in code.
- *
- * Reading opens with an unprompted pass, because the context worth having is
- * usually context the agent does not know to ask for. Writing is deliberately
- * insistent, mirroring the Supermemory catalog entry, because the failure mode
- * is silence: an agent that skips the write costs the next one the same
- * investigation, and nothing in the system can detect that it happened.
- *
- * Every tool named here must be in GBRAIN_READ_TOOL_NAMES, and every tool in
- * that allowlist should be named here. A tool exposed but unexplained gets
- * chosen from gbrain's own description, which is written for a different
- * product and routes to tools this deployment does not expose.
- */
 export const BRAIN_MCP_READ_INSTRUCTIONS = `The \`gbrain\` server is this deployment's shared memory (the Brain). It holds memories distilled from completed tasks plus activity from connected integrations (pull requests, Slack and Discord channels, meeting notes, GitHub issues, Linear issues), each stored as a page with citations.
 
 ## Using what it knows
@@ -458,14 +335,6 @@ Call it as soon as the outcome is clear rather than saving it for the last momen
 
 Keep it concise and reusable: a few sentences a future agent can act on. Never include secrets or credentials, file contents or long code blocks, a step-by-step narration of what you did, or anything a future agent could read straight out of the repository or the pull request.`;
 
-/**
- * The Fast (conversational) variant of the Brain instructions. Fast reads the
- * Brain through the same read-only proxy tasks use, but writes through the
- * `save_memory` native tool: the memory is parked on this conversation's
- * outbox row and the server-side ingestion pipeline redacts it and files it
- * as a page, so Fast never holds a write credential and saved facts come back
- * through the same \`query\`/\`search\` reads as everything else.
- */
 export const BRAIN_MCP_FAST_INSTRUCTIONS = `${BRAIN_MCP_READ_INSTRUCTIONS}
 
 ## Remembering for future conversations
@@ -476,11 +345,6 @@ Save when the user explicitly asks you to remember something, or states a durabl
 
 Do not save secrets or credentials, transient requests, casual chatter, speculative conclusions, or facts already durable in a connected source the Brain ingests. When you save, tell the user plainly that you have remembered it; do not promise instant recall.`;
 
-/**
- * Caps on agent-authored task memory. A memory is a distillation for future
- * agents, not a transcript, and the same numbers must reach the agent through
- * the tool schema so a rejection never arrives as a bare 400.
- */
 export const TASK_MEMORY_LIMITS = {
   outcomeMaxChars: 2_000,
   rationaleMaxChars: 2_000,
@@ -492,11 +356,6 @@ const taskMemoryList = z
   .array(z.string().trim().min(1).max(TASK_MEMORY_LIMITS.listEntryMaxChars))
   .max(TASK_MEMORY_LIMITS.listMaxEntries);
 
-/**
- * Field caps keep one task's memory proportionate: a memory is a distillation
- * for future agents, not a transcript. The numbers live in TASK_MEMORY_LIMITS
- * so the worker tool schema advertises the same caps the server enforces.
- */
 export const taskMemorySchema = z.object({
   outcome: z.string().trim().min(1).max(TASK_MEMORY_LIMITS.outcomeMaxChars),
   decisions: taskMemoryList.optional(),
@@ -509,7 +368,6 @@ export const taskMemorySchema = z.object({
   unresolvedQuestions: taskMemoryList.optional(),
 });
 
-/** The markdown a task memory contributes to its Brain page. */
 export function renderTaskMemorySummary(
   input: z.infer<typeof taskMemorySchema>,
 ): string {

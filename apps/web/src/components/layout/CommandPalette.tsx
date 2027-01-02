@@ -136,7 +136,6 @@ function AuthorizedCommandPalette() {
     return items;
   }, [user?.isAdmin]);
 
-  // Debounce search input
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedSearch(search);
@@ -145,9 +144,6 @@ function AuthorizedCommandPalette() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Fetch recent tasks (only when dialog is open).
-  // Pass recentTaskIds as includeIds so visited tasks always appear even if
-  // they aren't in the top N by recent activity (e.g. failed to initialise).
   const { data: tasks } = useQuery(
     trpc.tasks.search.queryOptions(
       {
@@ -164,7 +160,6 @@ function AuthorizedCommandPalette() {
   );
   const { data: sessionResults } = useQuery(sessionSearchOptions);
 
-  // Promote recently-visited tasks to the top of the list
   const sortedTasks = useMemo(() => {
     if (!tasks || tasks.length === 0) return [];
     const recentSet = new Set(recentTaskIds);
@@ -175,23 +170,19 @@ function AuthorizedCommandPalette() {
     return [...visited, ...rest];
   }, [tasks, recentTaskIds]);
 
-  // Reset selection to first item when tasks load for the first time
   useEffect(() => {
     if (sortedTasks.length > 0 && !hadTasksRef.current) {
       hadTasksRef.current = true;
-      // Reset to empty string so cmdk auto-selects the first item
       setSelectedValue('');
     }
   }, [sortedTasks]);
 
-  // Reset tracking ref when dialog closes
   useEffect(() => {
     if (!open) {
       hadTasksRef.current = false;
     }
   }, [open]);
 
-  // Keyboard shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
@@ -213,7 +204,6 @@ function AuthorizedCommandPalette() {
     [setOpen, router],
   );
 
-  // Group dynamic commands by their group label (default: "Actions")
   const commandGroups = useMemo(() => {
     const groups = new Map<string, PaletteCommand[]>();
     for (const cmd of commands) {

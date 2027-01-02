@@ -54,7 +54,6 @@ export function getDiscordRequestUserInputCurrentQuestion(params: {
   };
 }
 
-/** Discord custom_id max is 100 chars; keep these compact. */
 export function buildDiscordRequestUserInputAnswerCallbackData(params: {
   runId: number;
   requestId: string;
@@ -198,8 +197,6 @@ export function buildDiscordRequestUserInputButtons(params: {
   runId: number;
   request: DiscordRequestUserInputPromptState;
 }): CommunicationMessageButton[][] | undefined {
-  // Buttons are only safe for single-option questions. Multi-question prompts
-  // must be answered via thread text (one answer per line).
   if (params.request.questions.length !== 1) {
     return [
       [

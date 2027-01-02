@@ -682,8 +682,6 @@ describe('startAuthenticateGitHubAccountCommand', () => {
     }
 
     const url = new URL(result.url);
-    // GitHub Apps reject any redirect_uri that is not an exact match for a
-    // registered callback URL, including one with extra query parameters.
     expect(url.searchParams.get('redirect_uri')).toBe(
       'https://roomote.example.com/github/callback',
     );

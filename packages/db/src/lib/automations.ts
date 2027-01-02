@@ -185,10 +185,6 @@ function getScheduleMode(automation: Automation | undefined): string | null {
   return asString(asObject(automation?.schedule).mode);
 }
 
-/**
- * Effective frequency for an automation: 'off' unless the automation is
- * enabled and its schedule mode is one of the automation's valid modes.
- */
 function getAutomationFrequency<T extends string>(
   automation: Automation | undefined,
   validator: (value: string) => value is T,
@@ -260,7 +256,6 @@ export function getAutomationTeamsChannelTarget(
   );
 }
 
-/** Sticky Telegram forum-topic id owned by a telegram_chat target, if any. */
 export function getAutomationTelegramTopicThreadId(
   automation: Pick<Automation, 'targets'> | undefined,
 ): string | null {
@@ -275,11 +270,6 @@ export function getAutomationTelegramTopicThreadId(
   return threadId?.trim() || null;
 }
 
-/**
- * Persist (or replace) the sticky Telegram forum topic id on the automation's
- * telegram_chat target. Creates the target when missing so first-run topic
- * creation can survive a save-with-openai race.
- */
 export async function persistAutomationTelegramTopicThread(params: {
   automationKey: BackgroundAutomationKey;
   chatId: string;
@@ -330,10 +320,6 @@ export async function persistAutomationTelegramTopicThread(params: {
   });
 }
 
-/**
- * Two-level Slack channel resolution: the automation's own slack_channel
- * target wins, otherwise the deployment-wide manager channel.
- */
 export function resolveAutomationSlackChannelId(
   automation: Pick<Automation, 'targets'> | undefined,
   managerSlackChannelId: string | null,
@@ -361,16 +347,6 @@ function getLegacyDefaultAutomationTarget(
     : null;
 }
 
-/**
- * The deployment default destination, reconciled with the legacy manager
- * channel columns.
- *
- * N-1: the previous release reads and writes only `managerSlackChannelId` and
- * `managerDiscordChannelId`. This release mirrors channel defaults into those
- * columns and nulls them for DM and Email defaults, so whenever they disagree
- * with `defaultAutomationTarget` the previous release changed or cleared the
- * manager channel after a rollback and the legacy columns win.
- */
 export function getEffectiveDefaultAutomationTarget(
   settings:
     | {
@@ -390,11 +366,9 @@ export function getEffectiveDefaultAutomationTarget(
     : storedTarget;
 }
 
-/** Provider-neutral resolved destination an automation reports to. */
 export type AutomationDestination = {
   provider: 'slack' | 'teams' | 'telegram' | 'discord' | 'email';
   channelId: string;
-  /** Which waterfall level produced this destination. */
   source: 'automation_target' | 'manager_channel';
 };
 
@@ -425,14 +399,6 @@ function getAutomationCommunicationTarget(
   );
 }
 
-/**
- * Provider-neutral destination waterfall: the automation's own channel
- * target wins (Slack first when several providers are targeted), otherwise
- * the deployment-wide manager channel (Slack before Discord). The
- * primary-conversation fallbacks for Teams/Telegram/Discord deployments
- * without any Slack live in the sdk runner layer, which owns those surfaces'
- * installation lookups.
- */
 export function resolveAutomationDestination(
   automation: Pick<Automation, 'targets'> | undefined,
   managerSlackChannelId: string | null,
@@ -546,11 +512,6 @@ export function normalizeReviewCodeAutomationSettings(
   };
 }
 
-/**
- * Idempotently seed one automations row per known key so
- * tasks.initiator_automation FK inserts always succeed. Existing rows are
- * never modified (except the internal flag, which is definitional).
- */
 export async function ensureAutomationRows(
   client: DatabaseOrTransaction = db,
 ): Promise<void> {
@@ -582,11 +543,6 @@ export async function ensureAutomationRows(
 
 let ensureAutomationRowsPromise: Promise<void> | null = null;
 
-/**
- * Process-memoized ensureAutomationRows for hot paths (automation task
- * enqueues). Resets on failure so a transient DB error does not poison the
- * process.
- */
 export function ensureAutomationRowsOnce(): Promise<void> {
   if (!ensureAutomationRowsPromise) {
     ensureAutomationRowsPromise = ensureAutomationRows().catch((error) => {
@@ -601,8 +557,6 @@ export function ensureAutomationRowsOnce(): Promise<void> {
 export async function listAutomations(): Promise<Automation[]> {
   const rows = await db.query.automations.findMany();
 
-  // Read paths must not write: only a deployment that is still missing seeded
-  // keys pays for the insert.
   if (
     BACKGROUND_AUTOMATION_KEYS.every((key) => rows.some((r) => r.key === key))
   ) {
@@ -642,7 +596,6 @@ export async function getBackgroundAutomationWebhookState(
     : null;
 }
 
-/** Stores a new encrypted webhook token or revokes the current one. */
 export async function setBackgroundAutomationWebhookToken(
   key: TriggerableBackgroundAutomationKey,
   token: string | null,
@@ -656,7 +609,6 @@ export async function setBackgroundAutomationWebhookToken(
   return updated.length > 0;
 }
 
-/** Ensures one encrypted webhook token exists despite concurrent enable calls. */
 export async function ensureBackgroundAutomationWebhookToken(
   key: TriggerableBackgroundAutomationKey,
   token: string,
@@ -681,7 +633,6 @@ export async function ensureBackgroundAutomationWebhookToken(
   return current?.enabled ? current.token : null;
 }
 
-/** Atomically rotates an enabled built-in automation's active webhook token. */
 export async function rotateBackgroundAutomationWebhookToken(
   key: TriggerableBackgroundAutomationKey,
   token: string,
@@ -708,12 +659,6 @@ export type UpsertAutomationInput = {
   instructions?: string | null;
   settings?: Record<string, unknown>;
   targets?: AutomationTarget[];
-  /**
-   * Target kinds this write fully owns. When set alongside `targets`,
-   * existing targets of OTHER kinds are preserved instead of being replaced
-   * wholesale — so a Slack-only settings save cannot clobber teams/telegram
-   * targets configured elsewhere. Omit to keep full-replacement semantics.
-   */
   managedTargetKinds?: readonly BackgroundAutomationTargetKind[];
   updatedAt?: Date;
 };
@@ -751,9 +696,6 @@ async function upsertAutomationValues(
     const preserved = existingTargets.filter(
       (target) => !managedKinds.has(target.targetKind),
     );
-    // Merge sticky Telegram topic metadata when a write omits threadId but the
-    // DB already has one for the same chat. Concurrent first-delivery topic
-    // persistence must outlive an overlapping settings save.
     const nextManaged = input.targets.map((target) => {
       if (
         target.provider !== 'telegram' ||
@@ -803,9 +745,6 @@ async function upsertAutomationValues(
     enabled: input.enabled,
     schedule,
     updatedAt: now,
-    // Disabling a built-in automation revokes its public trigger URL, matching
-    // custom automation behavior and preventing stale credentials from waking
-    // disabled runners.
     ...(!input.enabled ? { webhookSecret: null } : {}),
   };
 
@@ -832,12 +771,6 @@ async function upsertAutomationValues(
 
 export type AutomationRunOutcomeStatus = 'succeeded' | 'failed' | 'skipped';
 
-/**
- * Record the terminal outcome of an automation pass on the automations row.
- * Succeeded/skipped clear lastError; failed stamps lastFailedAt/lastError.
- * lastRunAt advances to the pass timestamp unless 'skip' is passed (used by
- * cursor-driven scans that manage their own scan window).
- */
 export async function recordAutomationRunOutcome(
   tx: DatabaseOrTransaction,
   params: {
@@ -919,12 +852,6 @@ export async function updateCodeQualityAuditorScanCursor(
   });
 }
 
-/**
- * Runtime view of a single automation for schedulers/runners: enabled +
- * schedule mode + lastRunAt for due-gating, plus resolved Slack channel
- * (automation target -> manager channel fallback) and typed accessors over
- * settings.
- */
 export type AutomationRuntime = {
   key: BackgroundAutomationKey;
   enabled: boolean;
@@ -934,18 +861,10 @@ export type AutomationRuntime = {
   settings: Record<string, unknown>;
   targets: AutomationTarget[];
   scanCursor: AutomationScanCursor | null;
-  /** Automation slack_channel target, falling back to the manager channel. */
   slackChannelId: string | null;
   managerSlackChannelId: string | null;
   managerDiscordChannelId: string | null;
   defaultAutomationTarget?: AutomationTarget | null;
-  /**
-   * Provider-neutral destination waterfall result (own target on any comms
-   * provider, else the manager channel, preferring Slack over Discord). Null
-   * when neither is set;
-   * runners may still fall back to a primary Teams/Telegram/Discord
-   * conversation.
-   */
   destination: AutomationDestination | null;
 };
 
@@ -1013,11 +932,6 @@ export async function getAutomationRuntime(
   });
 }
 
-/**
- * Batched `getAutomationRuntime` for callers that need several automations at
- * once: the automations rows and the deployment settings row are each read a
- * single time instead of once per key.
- */
 export async function getAutomationRuntimes<
   TKey extends BackgroundAutomationKey,
 >(keys: readonly TKey[]): Promise<Record<TKey, AutomationRuntime>> {
@@ -1085,11 +999,6 @@ function isFrequencyOf<T extends string>(modes: readonly T[]) {
     (modes as readonly string[]).includes(value);
 }
 
-/**
- * Flat deployment-wide settings view: the slim background_agent_settings row
- * plus a direct projection of the automations rows. No legacy fallbacks; the
- * automations table is the single source of truth for per-automation state.
- */
 export function normalizeBackgroundAgentSettings(
   row: typeof deploymentSettings.$inferSelect | null | undefined,
   automationRows: Automation[] = [],
@@ -1186,8 +1095,6 @@ export function normalizeBackgroundAgentSettings(
         : '',
     announcerLastRunAt: announcer?.lastRunAt ?? null,
 
-    // Platform issue alerts are on unless an admin explicitly opts out. This
-    // keeps legacy rows whose enabled bit was derived from channel presence on.
     platformIssueAlertsEnabled:
       getAutomationSettingBoolean(platformIssueAlerts, 'optedOut') !== true,
     releaseAnnouncementsEnabled:
@@ -1384,10 +1291,6 @@ export async function getBackgroundAgentSettings(): Promise<BackgroundAgentSetti
   return normalizeBackgroundAgentSettings(row, automationRows);
 }
 
-/**
- * Deployment settings plus the automations rows they were projected from, so
- * callers that also need the raw rows do not re-read them.
- */
 export async function getBackgroundAgentSettingsWithAutomationsForDeployment(): Promise<{
   settings: BackgroundAgentSettings;
   automationRows: Automation[];
@@ -1404,7 +1307,6 @@ export async function getBackgroundAgentSettingsWithAutomationsForDeployment(): 
     };
   }
 
-  // Fresh deployment: seed the singleton row, then project from it.
   await ensureDeploymentSettingsRow();
 
   return {
@@ -1421,11 +1323,6 @@ export async function getBackgroundAgentSettingsForDeployment(): Promise<Backgro
     .settings;
 }
 
-/**
- * Discord channel ids configured for channel auto-start, for consumers that
- * only need the monitored-channel set (e.g. the Discord Gateway's forwarding
- * filter) without the full settings projection.
- */
 export async function getDiscordAutoStartChannelIds(): Promise<string[]> {
   const automation = await db.query.automations.findFirst({
     columns: { enabled: true, targets: true },

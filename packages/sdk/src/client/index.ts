@@ -62,15 +62,7 @@ export const sdk = {
 };
 
 export interface CreateClientOptions {
-  /**
-   * The base URL for the tRPC API.
-   * Defaults to TRPC_URL env var or http://localhost:3001
-   */
   url?: string;
-  /**
-   * Function that returns headers to include with each request.
-   * Use this to pass authentication tokens.
-   */
   headers?: () => Record<string, string> | Promise<Record<string, string>>;
 }
 
@@ -85,27 +77,16 @@ export interface WorkerQueryRetryOptions {
   baseDelayMs?: number;
 }
 
-// The worker's first callbacks claim its job through the public edge, and a
-// freshly (re)started proxy can briefly answer 5xx or without a JSON
-// content-type before its upstreams settle. Claiming is idempotent server-side
-// (FOR UPDATE SKIP LOCKED returns nothing on a second attempt), so these paths
-// get a bounded startup budget (~7s of backoff). If the claim still cannot
-// reach the API, the worker exits and the controller can replace the sandbox
-// once instead of keeping a broken network path alive for another ~24s.
 const WORKER_STARTUP_MUTATION_RETRY_OPTIONS: WorkerQueryRetryOptions = {
   maxAttempts: 4,
   baseDelayMs: 1_000,
 };
 
-// Worker tRPC mutations that are safe to replay at the transport layer, with
-// optional per-path overrides of the default retry budget.
 const RETRYABLE_WORKER_TRPC_MUTATION_PATHS = new Map<
   string,
   WorkerQueryRetryOptions
 >([
   ['taskRuns.recordMessageEnvelope', {}],
-  // Idempotent full-card chat.update; the worker's detached card renders
-  // swallow errors, so the settling render on exit must survive a blip.
   ['taskRuns.renderSlackLiveTaskCard', {}],
   ['taskRuns.claimGoalContinuation', {}],
   ['taskRuns.releaseGoalContinuation', {}],
@@ -237,8 +218,6 @@ function resolveWorkerTrpcRetryPlan(
     return { retryable: false };
   }
 
-  // A batched request is only retryable when every procedure in it is, and the
-  // smallest configured budget wins so batching never extends a path's budget.
   let maxAttempts = Infinity;
   let baseDelayMs = Infinity;
 
@@ -278,8 +257,6 @@ export function createWorkerFetchWithRetry(
     const requestUrl = getRequestUrl(input);
     const retryPlan = resolveWorkerTrpcRetryPlan(requestMethod, requestUrl);
 
-    // Explicit wrapper options take precedence over per-path budgets so
-    // callers (and tests) can pin the retry behavior.
     const maxAttempts =
       options.maxAttempts ??
       (retryPlan.retryable
@@ -326,23 +303,6 @@ export function createWorkerFetchWithRetry(
   };
 }
 
-/**
- * Create a tRPC client for calling the API.
- *
- * @example
- * // In a Next.js server action
- * const client = createClient({
- *   headers: async () => {
- *     const token = await getAuthToken();
- *     return { Authorization: `Bearer ${token}` };
- *   },
- * });
- *
- * const result = await client.taskRuns.createSnapshot.mutate({
- *   runId: 123,
- *   sandboxId: 'sandbox-abc',
- * });
- */
 export function createClient(options: CreateClientOptions = {}) {
   const { url = process.env.TRPC_URL ?? 'http://localhost:3001', headers } =
     options;
@@ -390,20 +350,12 @@ export function buildWorkerHeaders(
   return headers;
 }
 
-/**
- * Pre-configured client for worker processes that use AUTH_TOKEN env var.
- */
 export const workerClient = createTRPCProxyClient<AppRouter>({
   links: [httpBatchLink(createWorkerLinkOptions())],
 });
 
-/**
- * Dedicated unbatched client for abort-sensitive worker mutations.
- */
 export const workerHeartbeatClient = createTRPCProxyClient<AppRouter>({
   links: [
-    // Heartbeats must abort their own transport even when other worker RPCs are
-    // still in flight, so this path cannot share the batched link.
     httpLink(createWorkerLinkOptions()),
   ],
 });

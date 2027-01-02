@@ -20,7 +20,6 @@ import {
 } from './destination';
 import { findDiscordDestinationByChannelId } from '../lib/discord-persistence';
 
-/** Webhook adapters call this before fetching provider logs or pipeline details. */
 export async function isCiFailureTriageRepositoryEnabled(
   repositoryId: string,
 ): Promise<boolean> {
@@ -49,7 +48,6 @@ export async function resolveAutomationRepositoryDestination(params: {
   const route = rules?.destinations.find(
     (entry) => entry.repositoryId === params.repositoryId,
   );
-  // Explicit routing cannot be replaced by a Run now default.
   if (!route && params.destination) return params.destination;
   if (route && !params.connectedProviders.includes(route.target.provider))
     return null;

@@ -28,7 +28,6 @@ function hexToOklab(hex: string): Oklab {
   ];
 }
 
-/** Resolves a series color with the tokens of one theme, as a browser would. */
 function resolveSeriesColor(index: number, themeCss: string): Oklab {
   const token = (name: string) => {
     const hex = themeCss.match(new RegExp(`--${name}: (#[0-9a-f]{6});`))?.[1];
@@ -71,7 +70,6 @@ describe('getChartCategoryColor', () => {
     const colors = Array.from({ length: 12 }, (_, index) =>
       resolveSeriesColor(index, themeCss),
     );
-    // The palette itself has pairs at 0.049; repeats must not come closer.
     const tooClose = colors.flatMap((color, a) =>
       colors.slice(a + 1).flatMap((other, offset) => {
         const distance = Math.hypot(

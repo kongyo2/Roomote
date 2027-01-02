@@ -18,11 +18,6 @@ import {
 
 const EMPTY_OPTION_VALUE = '__reasoning-effort-select-empty__';
 
-/**
- * Reasoning-level picker shared by the admin model settings page and the
- * in-task model switcher. Shows the effective level (explicit value or the
- * provided default) and reports every change as an explicit selection.
- */
 export function ReasoningEffortSelect({
   value,
   defaultEffort,
@@ -40,7 +35,6 @@ export function ReasoningEffortSelect({
   ariaLabel: string;
   className?: string;
   size?: 'sm' | 'default';
-  /** Optional label for a null/no-override selection. */
   emptyOptionLabel?: string;
 }) {
   return (

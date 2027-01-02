@@ -8,11 +8,6 @@ const MAX_RECENT = 20;
 
 type RecentEntry = { id: string; visitedAt: number };
 
-/**
- * Hook to track recently visited task IDs in localStorage.
- * Returns the ordered list of recent IDs and a function to record a visit.
- * Storage is scoped per signed-in user so account switches do not leak history.
- */
 export function useRecentTasks() {
   const { userId } = useAuthorizedUser();
   const [entries, setEntries] = useLocalStorage<RecentEntry[]>(

@@ -5,17 +5,6 @@ import type { Variables } from '../../types';
 import { logHandlerError } from '../utils';
 import { resolveElevenLabsCredentials } from './connection';
 
-/**
- * Narration text-to-speech for task sandboxes, used by the feature-demo
- * skill. The sandbox posts plain narration lines with its run-scoped token;
- * the ElevenLabs key lives only on the control plane (`R_ELEVENLABS_API_KEY`
- * is in `CONTROL_PLANE_ENV_VAR_NAMES`, so it is also stripped from sandbox
- * env injection) and the synthesized audio streams back as base64 clips.
- *
- * Unset credentials mean the feature is off: the endpoint 404s and callers
- * degrade to captions-only output.
- */
-
 type NarrationBody = {
   lines?: unknown;
 };
@@ -28,16 +17,10 @@ function isRunTokenContext(
   return Boolean(auth && 'runId' in auth);
 }
 
-/** Narration is a handful of short spoken lines, not prose. */
 const MAX_NARRATION_LINES = 24;
 const MAX_NARRATION_LINE_CHARS = 1_200;
 const MAX_NARRATION_REQUEST_BYTES = 64 * 1024;
 
-/**
- * multilingual_v2 gives voice clones a natural, conversational read at a
- * natural pace (the more "expressive" models lean announcer-voice on
- * professional clones and read too slowly).
- */
 const ELEVENLABS_MODEL_ID = 'eleven_multilingual_v2';
 const ELEVENLABS_TTS_TIMEOUT_MS = 60_000;
 
@@ -119,9 +102,6 @@ async function synthesizeLine(options: {
   voiceId: string;
   text: string;
 }): Promise<{ audioBase64: string; alignment: ElevenLabsAlignment | null }> {
-  // The with-timestamps variant returns character-level alignment alongside
-  // the audio, which callers roll up into word timings (spoken-word caption
-  // highlighting).
   const response = await fetch(
     `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
       options.voiceId,
@@ -178,7 +158,6 @@ tts.post('/narration', async (c) => {
     return c.json({ error: 'Narration synthesis failed' }, 500);
   }
 
-  // Not configured => the feature does not exist on this deployment.
   if (!credentials) {
     return c.json({ error: 'Narration TTS is not configured' }, 404);
   }
@@ -187,8 +166,6 @@ tts.post('/narration', async (c) => {
 
   const auth = c.get('authContext');
 
-  // The route policy already rejects non-run tokens; this guard keeps the
-  // handler honest if the policy table ever drifts.
   if (!auth || !isRunTokenContext(auth)) {
     return c.json({ error: 'Narration TTS requires a task run token' }, 403);
   }
@@ -233,8 +210,6 @@ tts.post('/narration', async (c) => {
     alignment: ElevenLabsAlignment | null;
   }[] = [];
 
-  // Sequential on purpose: ElevenLabs enforces per-key concurrency limits,
-  // and a narration is a handful of short lines.
   for (const text of lines) {
     try {
       clips.push(await synthesizeLine({ apiKey, voiceId, text }));

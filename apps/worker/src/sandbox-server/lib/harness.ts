@@ -15,13 +15,8 @@ import type {
   TaskModelRole,
 } from '@roomote/types';
 
-/** Internal task-message signal for an unrecoverable provider failure. */
 export const TERMINAL_PROVIDER_ERROR_SAY = 'terminal_provider_error';
 
-/**
- * Command names supported by the sandbox harness layer.
- * This is the local subset currently used by the OpenCode runtime.
- */
 export const TaskCommandName = {
   StartNewTask: 'StartNewTask',
   CancelTask: 'CancelTask',
@@ -83,11 +78,6 @@ export interface QueuedPromptMessageSnapshot {
   userName?: string;
   userImageUrl?: string;
   clientMessageId?: string;
-  /**
-   * Set on prompts the harness queues on its own (recovery and continuation
-   * nudges), so a reader of the transcript can tell them from a request a
-   * person or the platform sent.
-   */
   source?: string;
   timestamp: number;
 }
@@ -150,12 +140,6 @@ export interface AnswerUserInputRequestCommand {
   };
 }
 
-/**
- * Attribution for a user-initiated cancel. Presence of this data is what
- * marks the cancel as an explicit user stop (and produces a visible
- * `task_cancelled` transcript marker); internal cancels (steer replay,
- * env-var resumable stop, task replacement) omit it.
- */
 export interface CancelTaskAttribution {
   name?: string;
   source?: string;
@@ -250,13 +234,6 @@ export interface HarnessRestartRequest {
   replayCommands?: TaskCommand[];
 }
 
-/**
- * Fired when a background command handler rejects asynchronously after
- * `sendCommand` has already returned. The sync boolean from `sendCommand`
- * only reflects whether the harness accepted the command; anything that
- * happens during the async dispatch (RPC failure, thread start failure)
- * surfaces here.
- */
 export interface HarnessCommandError {
   command: TaskCommand;
   error: unknown;
@@ -269,10 +246,6 @@ export interface HarnessInferenceUsageEvent {
   messageId: string;
   providerId?: string;
   modelId?: string;
-  /**
-   * Harness agent that produced the message: the main agent (for example
-   * `build`) or a subagent name (for example `explore` or `visual`).
-   */
   agent?: string;
   inputTokens: number;
   outputTokens: number;
@@ -287,9 +260,6 @@ export interface HarnessInferenceUsageEvent {
   messageCompletedAt?: Date;
 }
 
-/**
- * Events emitted by all Harness implementations.
- */
 export interface HarnessEvents {
   taskEvent: [event: TaskEvent];
   connected: [];
@@ -314,129 +284,49 @@ export interface HarnessEvents {
   ];
 }
 
-/**
- * A Harness abstracts the communication layer between the worker process
- * and the HarnessManager. Runtime-specific transports normalize into this
- * contract before worker callbacks consume them.
- */
 export interface Harness extends EventEmitter<HarnessEvents> {
-  /**
-   * Subscribe to task events from the runtime.
-   * Returns an unsubscribe function.
-   */
   subscribe(listener: (event: TaskEvent) => void): () => void;
 
-  /**
-   * Subscribe to live Roomote runtime output events.
-   * Returns an unsubscribe function.
-   */
   subscribeRuntimeOutput(listener: (event: AcpMessage) => void): () => void;
 
-  /**
-   * Subscribe to persisted Roomote runtime envelope events.
-   * Returns an unsubscribe function.
-   */
   subscribeRuntimePersistedEnvelope(
     listener: (envelope: AcpPersistedEnvelope) => void,
   ): () => void;
 
-  /**
-   * Subscribe to runtime turn-completed events.
-   * Returns an unsubscribe function.
-   */
   subscribeRuntimeTurnCompleted(
     listener: (event: AcpTurnCompletedEvent) => void,
   ): () => void;
 
-  /**
-   * Subscribe to task inference usage events. Runtimes emit these for finalized
-   * model messages so the worker can persist hidden accounting data separately
-   * from user-facing transcript envelopes.
-   */
   subscribeRuntimeInferenceUsage?(
     listener: (event: HarnessInferenceUsageEvent) => void,
   ): () => void;
 
-  /**
-   * Send a command to the runtime.
-   * Returns false if the command could not be accepted (harness is not
-   * connected or has been disposed). Returning true only means the command
-   * was dispatched: actual execution happens asynchronously and failures
-   * surface via the `commandError` event.
-   */
   sendCommand(command: TaskCommand): boolean;
 
-  /**
-   * Subscribe to background command handler failures. Optional because not
-   * every harness implementation emits structured async errors today.
-   */
   subscribeCommandError?(
     listener: (error: HarnessCommandError) => void,
   ): () => void;
 
-  /**
-   * Check if the runtime is connected and ready to receive commands.
-   */
   get isConnected(): boolean;
 
-  /**
-   * Whether this harness can steer a new user prompt into the active turn via
-   * the runtime's native protocol (e.g. `turn/steer`). Harnesses that can only
-   * steer by prioritizing queued work and cancelling return `false`.
-   */
   get supportsNativeTurnSteering(): boolean;
 
-  /**
-   * Return any currently pending request_user_input prompts for the active
-   * runtime task.
-   */
   getPendingUserInputRequests?(): HarnessPendingUserInputRequest[];
 
-  /**
-   * Return the current pending org env-var request for the active runtime
-   * task.
-   */
   getPendingEnvVarRequest?(): HarnessPendingEnvVarRequest | null;
 
-  /**
-   * Return the current in-memory follow-up prompt queue for the active runtime
-   * task.
-   */
   getQueuedMessages?(): HarnessQueuedMessage[];
 
-  /**
-   * Return the current workflow phase for the active runtime turn when the
-   * harness tracks that state.
-   */
   getCurrentWorkflowPhase?(): string | null;
 
-  /**
-   * Return the full queued follow-up snapshot needed to restore the prompt
-   * queue on a replacement harness after reconnect.
-   */
   getQueuedMessageSnapshots?(): QueuedPromptMessageSnapshot[];
 
-  /**
-   * Clean up resources (listeners, intervals, streams).
-   */
   dispose(): void;
 
-  /**
-   * Replace the environment used for future command/terminal executions when
-   * the harness supports mutable command env.
-   */
   setCommandEnv?(env: Record<string, string>): void;
 
-  /**
-   * Return the current command env when the harness supports mutable command
-   * env for future terminal executions.
-   */
   getCommandEnv?(): Record<string, string>;
 
-  /**
-   * Request a reconnect onto the latest known session after the caller has
-   * updated runtime state that only takes effect on harness startup.
-   */
   requestReconnect?(options: {
     reason: string;
     replayCommands?: TaskCommand[];

@@ -35,11 +35,6 @@ function CenteredMessage({ children }: { children: React.ReactNode }) {
   );
 }
 
-/**
- * Rendered in the preview pane when the task has no live preview URL. Explains
- * why, and offers the path to getting previews working: launching a setup
- * agent, configuring ports, or (for admins) configuring the preview runtime.
- */
 export function PreviewSetupState({ taskRun }: { taskRun?: TaskRun }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -126,9 +121,6 @@ export function PreviewSetupState({ taskRun }: { taskRun?: TaskRun }) {
   const status: TaskPreviewStatus = statusQuery.data;
   const taskLaunchDisabledReason = getTaskLaunchDisabledReason(managedAccess);
 
-  // Repo-only tasks have no environment to preview. The Live Preview button
-  // is hidden for these tasks, so this state is only reachable via a direct
-  // /previews URL.
   if (!status.environment) {
     return (
       <CenteredMessage>
@@ -147,7 +139,6 @@ export function PreviewSetupState({ taskRun }: { taskRun?: TaskRun }) {
     );
   }
 
-  // A preview setup/repair agent is already working on this environment.
   if (status.setupTask) {
     return (
       <div role="status" aria-live="polite" className="size-full">
@@ -173,7 +164,6 @@ export function PreviewSetupState({ taskRun }: { taskRun?: TaskRun }) {
     );
   }
 
-  // Preview infrastructure is not configured for this deployment.
   if (!status.runtimeReady) {
     if (!isAdmin) {
       return (
@@ -205,7 +195,6 @@ export function PreviewSetupState({ taskRun }: { taskRun?: TaskRun }) {
     );
   }
 
-  // Environment has no preview ports configured yet.
   if (!status.environment.hasConfiguredPorts) {
     return (
       <CenteredMessage>
@@ -259,7 +248,6 @@ export function PreviewSetupState({ taskRun }: { taskRun?: TaskRun }) {
     );
   }
 
-  // Ports are configured, but this run started before they existed.
   return (
     <CenteredMessage>
       <AppWindow className="size-6 text-muted-foreground/50" strokeWidth={1} />

@@ -24,10 +24,6 @@ function loadKeyObject(pem: string, kind: Es256KeyKind): KeyObject {
   return kind === 'private' ? createPrivateKey(pem) : createPublicKey(pem);
 }
 
-/**
- * Ensure the PEM is a usable P-256 key for ES256 signing/verification.
- * Returns the PEM when valid; throws a clear config error otherwise.
- */
 export function assertEs256KeyPem(
   pem: string,
   kind: Es256KeyKind,
@@ -102,16 +98,6 @@ function tryDerCandidate(
   return undefined;
 }
 
-/**
- * Decode auth-key env material into PEM that jsonwebtoken accepts for ES256.
- *
- * Accepted encodings (matching install.sh, auto-generate, and common operator
- * mistakes that previously surfaced as
- * "secretOrPrivateKey must be an asymmetric key when using ES256"):
- * - base64-encoded PEM (canonical)
- * - raw PEM, including flattened/escaped-newline forms
- * - base64-encoded DER (PKCS#8 private or SPKI/SEC1 public)
- */
 export function decodeEs256KeyPem(
   value: string,
   kind: Es256KeyKind,

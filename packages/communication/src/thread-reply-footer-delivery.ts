@@ -29,12 +29,6 @@ type PostedFooterRecord<T extends { messageId: string }> = T & {
   buttons?: ThreadReplyFooterRecord['buttons'];
 };
 
-/**
- * Post a reply that becomes the thread's footer-bearing message: read the
- * previous footer record, post the new reply (with footer attached by the
- * caller), persist the new pointer, then clear the previous message's footer.
- * Managed-provider adapter for the shared carrier lifecycle.
- */
 export async function deliverManagedThreadReplyFooter<
   TReply extends { messageId: string },
 >(params: {
@@ -43,7 +37,6 @@ export async function deliverManagedThreadReplyFooter<
   channelId: string;
   footerStateThreadId: string;
   lockKey: string;
-  /** Identifies the subject in failure logs (e.g. "task run 42"). */
   logRef: string;
   logContext: string;
   postReplyWithFooter: () => Promise<PostedFooterRecord<TReply>>;
@@ -105,11 +98,6 @@ function managedFooterLockKey(target: ThreadFooterRefreshTarget): string {
   return `${target.provider}:thread_reply_footer_lock:${target.channelId}:${target.threadId}`;
 }
 
-/**
- * Bring the current carrier's footer up to date. All resolution happens
- * outside the destination lock; the lock is held only for the provider edit
- * and the pointer write, so a concurrent reply is never starved by DB work.
- */
 export async function refreshManagedThreadReplyFooter(params: {
   provider: CommunicationProvider;
   channelId: string;
@@ -217,7 +205,6 @@ export async function refreshManagedThreadReplyFooter(params: {
   });
 }
 
-/** An edit may finish after a competing delivery acquired the lease. */
 export async function rememberThreadReplyFooterAfterEdit(params: {
   provider: CommunicationProvider;
   channelId: string;

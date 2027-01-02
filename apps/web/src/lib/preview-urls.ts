@@ -7,10 +7,6 @@ import {
   portNameToSlug,
 } from '@roomote/types';
 
-/**
- * Gets the preview-proxy base URL from environment variable.
- * Falls back to the local preview proxy URL if not set.
- */
 export function getPreviewProxyBaseUrl(): string {
   return (
     process.env.NEXT_PUBLIC_PREVIEW_PROXY_BASE_URL ||
@@ -24,11 +20,6 @@ function resolvePreviewProxyBaseUrl(
   return previewProxyBaseUrl || getPreviewProxyBaseUrl();
 }
 
-/**
- * Gets the subdomain suffix for nested preview-proxy support.
- * When set, URLs are constructed with the outer suffix appended so they
- * route through the outer preview-proxy.
- */
 export function buildTaskPreviewUrls(
   taskId: string,
   machineDomains: Record<string, string> | undefined | null,

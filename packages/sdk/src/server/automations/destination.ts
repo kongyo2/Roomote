@@ -31,20 +31,14 @@ import {
 } from '../lib/agentmail/outbound';
 import { createAgentMailCommunicationProviderFromRuntimeCredentials } from '../lib/agentmail-communication';
 
-/** Fully resolved destination an automation run reports to. */
 export type ResolvedAutomationDestination = {
   provider: AutomationDestinationProvider;
   channelId: string;
-  /** Provider workspace/tenant that owns the destination when routing is installation-specific. */
   teamId?: string;
-  /** Bot Framework serviceUrl; present for Teams destinations. */
   serviceUrl?: string;
-  /** Exact Email recipient and identity, present only for Email destinations. */
   userId?: string;
   identityId?: string;
-  /** Prepared internal AgentMail conversation for one report run. */
   threadId?: string;
-  /** Which waterfall level produced this destination. */
   source: 'automation_target' | 'manager_channel' | 'primary_conversation';
 };
 
@@ -54,11 +48,6 @@ export function getAutomationDestinationCommunicationProvider(
   return destination.provider === 'email' ? 'agentmail' : destination.provider;
 }
 
-/**
- * The Email target an automation run reports to. The deployment default only
- * applies when the automation has no explicit destination of its own, so an
- * Email default never pulls an explicitly targeted automation off its channel.
- */
 export function getAutomationEmailTarget(
   runtime: Partial<
     Pick<AutomationRuntime, 'targets' | 'defaultAutomationTarget'>
@@ -106,15 +95,6 @@ export async function resolveAutomationEmailTarget(
     : null;
 }
 
-/**
- * Connected comms providers in waterfall precedence order. Slack counts when
- * an installation is active; Teams when bot credentials resolve; Telegram
- * and Discord when a bot token resolves.
- */
-/**
- * Chat providers that can receive automation output. Email (agentmail) is
- * inbound-initiated and deliberately never listed here.
- */
 export async function listConnectedCommunicationProviders(): Promise<
   AutomationCapableCommunicationProvider[]
 > {
@@ -143,10 +123,6 @@ export async function listConnectedCommunicationProviders(): Promise<
   ];
 }
 
-/**
- * Human-readable name for a Teams destination conversation: the channel name
- * when known, else the team name. Null when the conversation is unknown.
- */
 export async function findTeamsConversationDisplayName(
   conversationId: string,
 ): Promise<string | null> {
@@ -210,21 +186,10 @@ export async function findTeamsConversationRoute(
     : null;
 }
 
-/**
- * Resolves where an automation run should report, extending the db-level
- * waterfall (own channel or DM target -> manager channel) with a
- * primary-conversation tail
- * for deployments that have no Slack at all: the most recently active Teams
- * conversation, then the configured Telegram primary chat. The tail is
- * deliberately skipped when Slack is connected, so a Slack deployment that
- * simply has not picked a manager channel keeps its explicit
- * "configure a manager channel" nudge instead of surprising another surface.
- */
 export async function resolveAutomationRuntimeDestination(params: {
   runtime: Pick<AutomationRuntime, 'destination'> &
     Partial<Pick<AutomationRuntime, 'targets' | 'defaultAutomationTarget'>>;
   slackConnected: boolean;
-  /** Optional user whose DM should receive a one-off fallback report. */
   fallbackUserId?: string | null;
 }): Promise<ResolvedAutomationDestination | null> {
   const emailTarget = params.runtime.targets?.find(
@@ -352,7 +317,6 @@ export async function resolveAutomationRuntimeDestination(params: {
   return null;
 }
 
-/** Resolves one concrete target, explicit or deployment default, for a run. */
 async function resolveRuntimeTarget(
   target: AutomationTarget,
   source: ResolvedAutomationDestination['source'],
@@ -395,13 +359,6 @@ async function resolveRuntimeTarget(
   return { provider, channelId: target.externalRef, source };
 }
 
-/**
- * Communication payload fields to stamp onto an automation-launched scan
- * task so the surface-generic worker tools (send_chat_reply,
- * send_chat_message) target the destination conversation. Slack destinations
- * carry their selected workspace while retaining Slack channel normalization
- * and membership checks.
- */
 export function buildDestinationTaskPayloadFields(
   destination: ResolvedAutomationDestination,
 ): Record<string, string> {
@@ -432,11 +389,6 @@ export function buildDestinationTaskPayloadFields(
   };
 }
 
-/**
- * Prompt fragments that keep scan-task instructions surface-correct: the
- * channel tag name, the posting tool the agent should call, and a short
- * surface label for prose.
- */
 export function buildDestinationPromptContext(
   destination: ResolvedAutomationDestination,
 ): {
@@ -476,7 +428,6 @@ export function buildDestinationPromptContext(
   };
 }
 
-/** Prepare one durable, replyable Email thread for a built-in automation run. */
 export async function prepareAutomationReportDestination(
   destination: ResolvedAutomationDestination,
   input: {
@@ -504,7 +455,6 @@ export async function prepareAutomationReportDestination(
   };
 }
 
-/** Send a built-in automation report into a fresh durable Email conversation. */
 export async function sendAutomationEmailReport(
   destination: ResolvedAutomationDestination,
   input: {

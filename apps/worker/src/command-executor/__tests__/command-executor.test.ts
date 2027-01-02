@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/worker test src/command-executor/__tests__/command-executor.test.ts
-
 import { existsSync, readFileSync } from 'fs';
 import { mkdtemp, rm } from 'fs/promises';
 import { createServer, type Server, type Socket } from 'net';
@@ -318,7 +316,6 @@ echo "Third line"`,
     expect(result.success).toBe(true);
     expect(result.stdout).toContain('hello');
     expect(result.stdout).toContain('world');
-    // Both echoes run as a single command via &&, so output is two lines.
     expect(result.stdout?.split('\n')).toHaveLength(2);
   });
 
@@ -415,11 +412,6 @@ echo "Third line"`,
     it('should handle YAML | (literal block scalar) format with trailing newline', async () => {
       const executor = new CommandExecutor(mockRepoPath, mockEnv);
 
-      // YAML `|` produces a multi-line string with a trailing newline:
-      // run: |
-      //   echo "first"
-      //   echo "second"
-      // -> "echo \"first\"\necho \"second\"\n"
       const command: Command = {
         name: 'YAML literal block scalar',
         run: 'echo "first"\necho "second"\n',
@@ -437,11 +429,6 @@ echo "Third line"`,
     it('should handle YAML |- (strip trailing newline) format', async () => {
       const executor = new CommandExecutor(mockRepoPath, mockEnv);
 
-      // YAML `|-` strips the trailing newline:
-      // run: |-
-      //   echo "first"
-      //   echo "second"
-      // -> "echo \"first\"\necho \"second\""
       const command: Command = {
         name: 'YAML strip block scalar',
         run: 'echo "first"\necho "second"',
@@ -459,12 +446,6 @@ echo "Third line"`,
     it('should handle YAML |+ (keep trailing newlines) format', async () => {
       const executor = new CommandExecutor(mockRepoPath, mockEnv);
 
-      // YAML `|+` keeps all trailing newlines:
-      // run: |+
-      //   echo "first"
-      //   echo "second"
-      //
-      // -> "echo \"first\"\necho \"second\"\n\n"
       const command: Command = {
         name: 'YAML keep block scalar',
         run: 'echo "first"\necho "second"\n\n',
@@ -482,11 +463,6 @@ echo "Third line"`,
     it('should handle YAML | with backslash continuations', async () => {
       const executor = new CommandExecutor(mockRepoPath, mockEnv);
 
-      // YAML `|` with backslash continuations:
-      // run: |
-      //   echo "hello" && \
-      //   echo "world"
-      // -> "echo \"hello\" && \\\necho \"world\"\n"
       const command: Command = {
         name: 'YAML block with continuations',
         run: 'echo "hello" && \\\necho "world"\n',
@@ -504,12 +480,6 @@ echo "Third line"`,
     it('should handle YAML | with comments interspersed', async () => {
       const executor = new CommandExecutor(mockRepoPath, mockEnv);
 
-      // YAML `|` with comments:
-      // run: |
-      //   echo "first"
-      //   # this is a comment
-      //   echo "second"
-      // -> "echo \"first\"\n# this is a comment\necho \"second\"\n"
       const command: Command = {
         name: 'YAML block with comments',
         run: 'echo "first"\n# this is a comment\necho "second"\n',
@@ -528,12 +498,6 @@ echo "Third line"`,
     it('should handle YAML | with mixed empty lines', async () => {
       const executor = new CommandExecutor(mockRepoPath, mockEnv);
 
-      // Users sometimes add blank lines for readability in YAML:
-      // run: |
-      //   echo "first"
-      //
-      //   echo "second"
-      // -> "echo \"first\"\n\necho \"second\"\n"
       const command: Command = {
         name: 'YAML block with empty lines',
         run: 'echo "first"\n\necho "second"\n',
@@ -551,7 +515,6 @@ echo "Third line"`,
 });
 
 describe('CommandExecutor timeouts', () => {
-  // Process death is observed through /proc, which only Linux provides.
   const itOnLinux = process.platform === 'linux' ? it : it.skip;
   const TEST_TIMEOUT_MS = 20_000;
 
@@ -565,7 +528,6 @@ describe('CommandExecutor timeouts', () => {
   });
 
   afterEach(async () => {
-    // Every test process that outlives an assertion records its pid here.
     for (const pid of readPids()) {
       if (isProcessAlive(pid)) {
         process.kill(pid, 'SIGKILL');
@@ -580,7 +542,6 @@ describe('CommandExecutor timeouts', () => {
     return {
       name: 'Timeout Test',
       run,
-      // Leaves test processes time to start and record their pids.
       timeout: 2,
       continue_on_error: false,
       ...overrides,
@@ -621,7 +582,6 @@ describe('CommandExecutor timeouts', () => {
     return executionError;
   }
 
-  // Starts a process that records its own pid before it becomes `sleep`.
   const recordedSleep = `bash -c 'echo $$ >> pids; exec sleep 30'`;
 
   it(
@@ -775,7 +735,6 @@ describe('CommandExecutor timeouts', () => {
       expect(result.success).toBe(true);
       expect(result.stdout).toBe('started');
 
-      // Wait past the command timeout, so a leftover timer would be noticed.
       await new Promise((resolve) => setTimeout(resolve, 3_500));
 
       expect(readPids()).toHaveLength(1);

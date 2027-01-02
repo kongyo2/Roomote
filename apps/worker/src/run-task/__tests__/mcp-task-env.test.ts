@@ -303,9 +303,6 @@ describe('buildMcpTaskEnv', () => {
       ROOMOTE_COMMUNICATION_PROVIDER: 'teams',
       ROOMOTE_COMMUNICATION_CHANNEL_ID: '19:conversation@thread.v2',
       ROOMOTE_COMMUNICATION_THREAD_ID: 'activity-root',
-      // Deliberate reversal of the earlier "no enforcement for Teams" pin:
-      // Teams turns get ack/closeout enforcement like Slack and Telegram.
-      // Follow-up turns can also be satisfied by emoji-only Teams messages.
       ROOMOTE_SLACK_REPLY_SATISFACTION_STATE_FILE:
         '/home/worker/.config/opencode/roomote-slack-reply-satisfaction.json',
     });
@@ -335,8 +332,6 @@ describe('buildMcpTaskEnv', () => {
       ROOMOTE_COMMUNICATION_PROVIDER: 'telegram',
       ROOMOTE_COMMUNICATION_CHANNEL_ID: '-100456',
       ROOMOTE_COMMUNICATION_THREAD_ID: '7',
-      // Telegram uses the same ack/closeout and current-turn reaction
-      // machinery as Slack.
       ROOMOTE_SLACK_REPLY_SATISFACTION_STATE_FILE:
         '/home/worker/.config/opencode/roomote-slack-reply-satisfaction.json',
     });

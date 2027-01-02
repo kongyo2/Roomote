@@ -69,9 +69,7 @@ export function getModelFallbackNoticeFromMessageData(
 }
 
 export type TerminalProviderError = {
-  /** Short redacted provider error safe to display in the task transcript. */
   errorSummary: string;
-  /** Models used in order, ending with the failed one. Set after a fallback. */
   modelsTried?: string[];
 };
 
@@ -85,22 +83,9 @@ export type ProviderRetryNotice = {
   kind: ProviderRetryNoticeKind;
   attemptNumber: number;
   maxAttempts: number;
-  /**
-   * When false, the UI shows a bare "Retrying..." status instead of attempt
-   * counters (OpenCode internal retries do not expose a fixed budget).
-   */
   showAttempt?: boolean;
-  /**
-   * Backoff before the next automatic retry. Omitted when the harness retries
-   * as soon as the failed turn reaches idle.
-   */
   delayMs?: number;
-  /**
-   * Absolute wall-clock deadline used by the UI countdown. Preferred over
-   * delayMs alone so mid-stream reconnects still show accurate remaining time.
-   */
   retryAtMs?: number;
-  /** Short human-readable provider error, without the retry instruction. */
   errorSummary?: string;
 };
 
@@ -201,11 +186,9 @@ export function getTerminalProviderErrorFromMessageData(
   return parseTerminalProviderError(data[TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]);
 }
 
-/** A delegation that failed after its role had switched models. */
 export type SubagentModelsFailed = {
   agentType: string;
   errorSummary: string;
-  /** Models used in order, ending with the failed one. At least two. */
   modelsTried: string[];
 };
 

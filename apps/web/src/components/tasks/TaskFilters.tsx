@@ -52,7 +52,6 @@ import {
 } from './taskTypeFilter';
 
 type TaskFiltersProps = {
-  // Filter values.
   userId: string | null;
   defaultUserId?: string;
   category?: string | null;
@@ -62,7 +61,6 @@ type TaskFiltersProps = {
   taskTypes?: TaskWorkflow[];
   timePeriod: TimePeriodFilter;
 
-  // Change handlers.
   onUserChange: (id: string | null) => void;
   onRepositoryChange: (name: string | null) => void;
   onPullRequestChange: (pullRequest: string | null) => void;
@@ -70,7 +68,6 @@ type TaskFiltersProps = {
   onTaskTypesChange?: (taskTypes: TaskWorkflow[]) => void;
   onTimePeriodChange: (period: TimePeriodFilter) => void;
 
-  // Visibility controls (all shown by default).
   showUser?: boolean;
   showRepository?: boolean;
   showPullRequest?: boolean;
@@ -101,12 +98,10 @@ export const TaskFilters = ({
   showTaskType = false,
   showTimePeriod = true,
 }: TaskFiltersProps) => {
-  // `null` means server defaults to the current user; 'all' means explicitly no user filter.
   const effectiveUserId =
     filterUserId === null ? (defaultUserId ?? null) : filterUserId;
   const userIdForOptionQueries = filterUserId === 'all' ? null : filterUserId;
 
-  // Active when a specific user is selected (either explicitly or via default).
   const isUserActive = effectiveUserId !== null && filterUserId !== 'all';
 
   const isRepositoryActive = repositoryName !== null;
@@ -163,7 +158,6 @@ export const TaskFilters = ({
     { enabled: showRepository },
   );
 
-  // All repositories is not a filterable repository; no repositories is.
   const repositories = useMemo(
     () =>
       rawRepositories
@@ -283,9 +277,6 @@ export const TaskFilters = ({
 
   return (
     <div className="flex flex-wrap md:flex-row space-y-0 items-start md:items-center justify-start md:pb-0 gap-x-2 md:gap-y-0">
-      {/* Left side: Task Source Tabs */}
-
-      {/* User dropdown */}
       {showUser && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -350,7 +341,6 @@ export const TaskFilters = ({
         </DropdownMenu>
       )}
 
-      {/* Environment (Repositories + Environments) dropdown */}
       {showRepository && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -415,7 +405,6 @@ export const TaskFilters = ({
         </DropdownMenu>
       )}
 
-      {/* Pull request dropdown */}
       {showPullRequest && (
         <DropdownMenu
           open={isPrDropdownOpen}
@@ -644,7 +633,6 @@ export const TaskFilters = ({
         </DropdownMenu>
       )}
 
-      {/* Time period dropdown */}
       {showTimePeriod && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

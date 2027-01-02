@@ -68,16 +68,6 @@ function createBearerTokenEnvVarName(serverName: string): string {
   return `ROOMOTE_DIRECT_MCP_BEARER_TOKEN_${sanitizeEnvVarSegment(serverName)}`;
 }
 
-/**
- * Build an OpenCode `{env:NAME}` reference for an *operator-supplied* name,
- * refusing reserved runtime names.
- *
- * Roomote's `${VAR}` pass in `resolveBuiltInMcpServers` already refuses these,
- * but a refused reference that survives as literal `${VAR}` text would be
- * re-read here and rewritten into a working reference, undoing that refusal.
- * Generated `ROOMOTE_DIRECT_MCP_*` names are produced by the runtime rather
- * than the operator and deliberately do not go through this.
- */
 function operatorEnvReference(name: string): string {
   return isReservedRuntimeMcpEnvVarName(name)
     ? REFUSED_ENV_REFERENCE_PLACEHOLDER
@@ -90,9 +80,6 @@ function convertHeaderEnvSubstitutions(options: {
   value: string;
   runtimeEnv: Record<string, string>;
 }): string {
-  // Refuse reserved names written directly in OpenCode syntax before matching.
-  // These never pass through Roomote's `${VAR}` engine, so this is the only
-  // place they can be caught.
   const value = redactReservedOpenCodeEnvReferences(options.value);
   const bareEnvVar = resolveHeaderEnvVarNameForOpenCode(value);
 
@@ -149,11 +136,6 @@ function normalizeOpenCodeMcpServers(
   runtimeEnv: Record<string, string>,
 ): OpenCodeConfigMcpServer[] {
   return Object.entries(mcpServers).map(([rawName, config]) => {
-    // Every operator-supplied string below is serialized verbatim into the
-    // OpenCode config file, and OpenCode resolves `{env:VAR}` anywhere in that
-    // text -- not only in header values. Redact reserved references in all of
-    // them, including the fields that need no other conversion and the map
-    // keys, which are serialized just as literally as the values they key.
     const name = redactReservedOpenCodeEnvReferences(rawName);
 
     if (config.type === 'stdio') {
@@ -249,9 +231,6 @@ export async function prepareOpenCodeCommandEnv(options: {
       reasoningEffortOverride: options.reasoningEffortOverride,
     });
   commandEnv.OPENCODE_CONFIG_CONTENT = configContent;
-  // Prevent the checked-out repo's opencode.json / .opencode plugins and MCP
-  // servers from merging into the harness. Additive repo MCP would otherwise
-  // execute at serve start with harness credentials (pre-LLM RCE).
   commandEnv.OPENCODE_DISABLE_PROJECT_CONFIG = '1';
   commandEnv.ROOMOTE_NODE_EXECUTABLE = process.execPath;
   commandEnv.ROOMOTE_OPENCODE_SLACK_STOP_HOOK_SCRIPT = path.join(
@@ -265,8 +244,6 @@ export async function prepareOpenCodeCommandEnv(options: {
     commandEnv.ROOMOTE_SLACK_HOOK_DEBUG = '1';
   }
 
-  // Task sandboxes are gateway-only. Remove both legacy direct OAuth env and
-  // any auth file restored from a pre-gateway snapshot before OpenCode starts.
   delete commandEnv[OPENCODE_AUTH_CONTENT_ENV_VAR_NAME];
   await removeOpenCodeAuthJson({
     commandEnv,
@@ -276,10 +253,6 @@ export async function prepareOpenCodeCommandEnv(options: {
 
   await materializeOpenCodeBashEnvOverlay({ commandEnv, homeDir });
 
-  // OpenCode always Arborist-installs @opencode-ai/plugin into the config dir
-  // and waits on that work when any plugins (including Roomote file plugins)
-  // are present. Pre-complete the seed so first POST /session does not hang
-  // on a sticky registry fetch.
   const pluginSeedVersion = await resolveOpenCodePluginSeedVersion({
     env: commandEnv,
     pathEnv: commandEnv.PATH,
@@ -304,13 +277,6 @@ function quoteForBash(value: string): string {
   return `'${value.replace(/'/g, `'"'"'`)}'`;
 }
 
-/**
- * OPENCODE_COMMAND may launch through `bash -lc`. Non-interactive Bash sources
- * BASH_ENV after inheriting the prepared command environment, and an older
- * Roomote shared env file can still contain disabled-provider credentials.
- * Point BASH_ENV at an overlay that sources the shared file first, then
- * explicitly removes those credentials again.
- */
 async function materializeOpenCodeBashEnvOverlay(options: {
   commandEnv: Record<string, string>;
   homeDir: string;
@@ -350,10 +316,6 @@ async function removeOpenCodeAuthJson(options: {
   const authFilePath = path.join(dataDir, OPENCODE_AUTH_FILE_NAME);
 
   try {
-    // A resumed filesystem can contain an auth file from a run created before
-    // gateway mode, or from a best-effort snapshot scrub that failed. Remove
-    // the complete file before OpenCode starts: any `openai` auth entry would
-    // reactivate the built-in Codex fetch hook and bypass Roomote's gateway.
     await fs.rm(authFilePath, { force: true });
     options.logger.info(
       `Ensured OpenCode auth.json is absent from task sandbox at ${authFilePath}`,
@@ -362,8 +324,6 @@ async function removeOpenCodeAuthJson(options: {
     const message =
       error instanceof Error ? error.message : 'Unknown auth.json remove error';
 
-    // Fail closed. Starting OpenCode with a stale OAuth record would put the
-    // long-lived subscription credential back in use inside the sandbox.
     throw new Error(
       `Failed to remove OpenCode auth.json from task sandbox: ${message}`,
       { cause: error },

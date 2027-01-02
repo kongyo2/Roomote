@@ -18,10 +18,9 @@ import type { OperationalLogFields, PullRequestStatus } from '@roomote/types';
 
 import { apiLogger, logApiError, logApiOperationalEvent } from '../../logging';
 import { captureApiException } from '../../monitoring/sentry';
-// Onboarding:
+
 import { handleInstallationCreated } from './handleInstallationCreated';
 
-// Code Reviewer:
 import { handlePrOpen } from './handlePrOpen';
 import { handlePrReadyForReview } from './handlePrReadyForReview';
 import { handlePrReopen } from './handlePrReopen';
@@ -33,17 +32,14 @@ import { handlePrComment } from './handlePrComment';
 import { handleGitHubIssueComment } from './handleGitHubIssueComment';
 import { handleGitHubIssueFixer } from './handleGitHubIssueFixer';
 
-// PR merge handling:
 import { handlePrMerge } from './handlePrMerge';
 
-// Review-activity notifications:
 import {
   queuePrReviewActivityNotification,
   queuePrReviewSummaryNotification,
 } from './notifyPrReviewActivity';
 import { queuePrCiFailureNotification } from './notifyPrCiFailure';
 
-// Conflict Resolution:
 import { handlePushConflictCheck } from './handlePushConflictCheck';
 import { handleWorkflowRunCompleted } from './handleWorkflowRunCompleted';
 import {
@@ -51,11 +47,9 @@ import {
   queueTrackedPullRequestMergeabilityCheck,
 } from './queuePullRequestMergeabilityCheck';
 
-// Repository metadata sync:
 import { handleRepositoryEdited } from './handleRepositoryEdited';
 import { handleInstallationRepositoriesChange } from './handleInstallationRepositoriesChange';
 
-// Utilities:
 import { isFromKnownInstallation } from './isFromKnownInstallation';
 import { recordWebhook } from './recordWebhook';
 import { toHostFromUrl } from '../utils';
@@ -65,9 +59,6 @@ import {
   normalizeGitHubPush,
 } from '../merge-announcer-push';
 
-/**
- * Fire-and-forget PR status update. Logs errors but never throws.
- */
 function syncPrStatus(
   repo: string,
   prNumber: number,
@@ -150,14 +141,6 @@ function syncPullRequestFact(params: {
   );
 }
 
-/**
- * Retires review offers whose controls belong to an older head once a PR
- * receives a new commit. The live head is resolved from GitHub rather than
- * trusted from the payload, so a late or redelivered `synchronize` for an
- * older commit cannot dismiss offers for the actual current head. Runs
- * best-effort in the background: the offers are cosmetic, and failing here
- * must not block fact sync, mergeability checks, or review-on-commit.
- */
 function retireStalePrReviewActions(
   payload: WebhookPullRequestSynchronize,
 ): void {
@@ -193,11 +176,6 @@ function retireStalePrReviewActions(
   });
 }
 
-// Resolve through the deployment env resolver so a secret saved into
-// encrypted environment_variables by the /setup manifest flow verifies
-// without also being copied into the process environment. Non-empty values
-// are cached briefly to avoid a decrypting DB read on every delivery; misses
-// are not cached so a freshly saved secret is picked up immediately.
 const WEBHOOK_SECRET_CACHE_TTL_MS = 60_000;
 
 let webhookSecretCache: { value: string; expiresAt: number } | null = null;
@@ -284,10 +262,6 @@ github.post('/', async (c) => {
     );
 
     webhooks.on('issue_comment.created', async ({ id, name, payload }) => {
-      // Review activity is the durable ingress boundary. Persist it before
-      // generic webhook auditing or any downstream handler so a crash or
-      // retry cannot lose accepted feedback. Provider object ids make this
-      // operation idempotent across duplicate deliveries.
       if (payload.issue.pull_request) {
         await Promise.all([
           queuePrReviewActivityNotification(payload, id),
@@ -300,10 +274,6 @@ github.post('/', async (c) => {
         `${name}.${payload.action}`,
         payload,
         async () => {
-          // Mentions are not subject to the automated skip list: a person
-          // addressing this app by name gets a response even in repositories
-          // where unsolicited automations are suppressed. The handlers return
-          // `no_mention` for everything else.
           if (!payload.issue.pull_request) {
             return handleGitHubIssueComment(payload);
           }
@@ -315,8 +285,6 @@ github.post('/', async (c) => {
 
     webhooks.on('issue_comment.edited', async ({ id, name, payload }) => {
       if (payload.issue.pull_request) {
-        // Roomote summaries and external top-level review comments can both
-        // be edited from placeholder content into their final result.
         await Promise.all([
           queuePrReviewActivityNotification(payload, id),
           queuePrReviewSummaryNotification(payload, id),
@@ -347,15 +315,10 @@ github.post('/', async (c) => {
           mentionBody: payload.issue.body ?? '',
         });
 
-        // Triage Issues is unsolicited automation, so the skip list applies
-        // to it but not to the body mention above.
         if (isRepoSkipped(payload.repository.full_name)) {
           return mentionResult;
         }
 
-        // Always run Triage Issues when enabled (immediate, like Review Code).
-        // Mentions and Triage Issues are independent: a mention still starts a
-        // conversation task, while Triage Issues may launch a hidden plan task.
         const fixerResult = await handleGitHubIssueFixer(payload);
 
         if (fixerResult.status === 'error') {
@@ -509,9 +472,6 @@ github.post('/', async (c) => {
 
     webhooks.on('pull_request.ready_for_review', ({ id, name, payload }) =>
       recordWebhook(id, `${name}.${payload.action}`, payload, async () => {
-        // Awaited so the mergeability check below sees the row as 'open';
-        // conflicts accrued while the PR was a draft surface at this
-        // transition.
         await syncPrStatus(
           payload.repository.full_name,
           payload.pull_request.number,
@@ -651,10 +611,6 @@ github.post('/', async (c) => {
       ),
     );
 
-    // Keep the stored repository list in sync as repos appear, disappear, or
-    // change access. Selected-repos installs emit `installation_repositories`;
-    // all-repos installs emit `repository.created/deleted` instead. Not gated
-    // on isRepoSkipped: the row must exist even for skipped repos.
     webhooks.on(
       ['installation_repositories.added', 'installation_repositories.removed'],
       ({ id, name, payload }) =>
@@ -737,8 +693,6 @@ github.post('/', async (c) => {
           },
         });
 
-        // Persist merged/closed status into linked task history so agents get
-        // the same out-of-band context path as PR review-feedback notifications.
         void Promise.resolve(
           recordPrStatusChangeInTaskHistory({
             sourceControlProvider: 'github',
@@ -761,8 +715,6 @@ github.post('/', async (c) => {
           );
         });
 
-        // Skipped repositories suppress automated review work, not lifecycle
-        // notifications for tasks that already track this pull request.
         return handlePrMerge(payload);
       }),
     );
@@ -773,8 +725,6 @@ github.post('/', async (c) => {
 
     const payload = await c.req.text();
 
-    // Verify the signature before the installation lookup so unsigned junk
-    // cannot trigger database reads.
     if (!(await webhooks.verify(payload, signature))) {
       logApiOperationalEvent('warn', 'source_control_webhook_terminal', {
         ...requestFields,
@@ -786,9 +736,6 @@ github.post('/', async (c) => {
       return c.json({ error: 'invalid_signature' }, { status: 401 });
     }
 
-    // The app is public, so any account can install it and produce validly
-    // signed deliveries; drop events from installations this deployment does
-    // not know before they are recorded or handled.
     if (!(await isFromKnownInstallation(name, payload))) {
       apiLogger.debug(
         `[GitHub] ignoring webhook ${id} (${name}) from unknown installation`,
@@ -804,9 +751,6 @@ github.post('/', async (c) => {
       return c.json({ message: 'unknown_installation' });
     }
 
-    // The event handlers classify logins synchronously (mention detection,
-    // bot-identity checks); refresh the configured app slug first so an app
-    // created through the /setup flow is recognized as ourselves.
     await Promise.all([
       resolveConfiguredGitHubAppSlug(),
       resolveGitHubRoomoteMentionEnabled(),

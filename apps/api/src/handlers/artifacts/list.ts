@@ -14,11 +14,6 @@ import {
 } from './auth';
 import { listArtifactsByTask } from './service';
 
-/**
- * List a task's uploaded artifacts (latest version per path). Returns the
- * same URL shapes the create/upload response returns: a viewUrl for every
- * artifact and a signed rawUrl for image artifacts.
- */
 export async function listTaskArtifacts(
   c: Context<{ Variables: Variables }>,
 ): Promise<Response> {

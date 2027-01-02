@@ -44,12 +44,6 @@ const ANALYTICS_PULL_REQUESTS_PER_PAGE = 100;
 const ANALYTICS_MAX_ALL_TIME_PULL_REQUEST_PAGES = 50;
 const TASK_RUN_GITHUB_TOKEN_CACHE_MAX_AGE_MS = 15 * 60 * 1000;
 
-/**
- * A single GitHub App token cannot cover repositories on more than one
- * installation. This is a deployment configuration outcome, not a transient
- * API failure: callers must not retry it, and dequeue may treat it as a
- * reason to skip an optional provider.
- */
 export class GitHubInstallationSpanError extends Error {
   readonly repositoryNames: string[];
 
@@ -81,12 +75,6 @@ async function resolveTokenOptionsForRepositoryNames({
   missingMessagePrefix: string;
   spanningMessagePrefix: string;
   repositoryRows?: Repository[];
-  /**
-   * Stamped checkout scopes are frozen at task creation, so a repository
-   * deleted or removed from the GitHub App later would otherwise block every
-   * resume of the task. Drop those names (with a warning) as long as at least
-   * one stamped repository is still available.
-   */
   skipUnavailableRepositories?: boolean;
 }): Promise<
   Extract<CreateGitHubTokenOptions, { type: 'installationId' }> & {
@@ -143,15 +131,10 @@ async function resolveTokenOptionsForRepositoryNames({
   ];
 
   if (installationIds.length === 1 && installationIds[0]) {
-    // Scope the token to exactly the task's repositories instead of the whole
-    // installation, so a task cannot reach unrelated repos in the org.
     const repositoryIds = selectedRepoRows
       .map((repository) => repository.githubRepoId)
       .filter((id): id is number => id != null);
 
-    // Fail closed: if the task selected repositories but none resolved to a
-    // GitHub repo id, do not mint an installation-wide token. Escalating back to
-    // every repo in the org would defeat the scoping this path guarantees.
     if (repositoryIds.length === 0) {
       throw new Error(
         `${spanningMessagePrefix} for task run ${taskRun.id} resolved no GitHub repository ids for selected repositories: ${uniqueRepositoryNames.join(', ')}`,
@@ -172,10 +155,6 @@ async function resolveTokenOptionsForRepositoryNames({
   );
 }
 
-/**
- * Types: Pull Requests
- */
-
 type Pulls = RestEndpointMethodTypes['pulls'];
 
 export type PullRequest = Pulls['get']['response']['data'];
@@ -186,12 +165,6 @@ export type PullRequestAnalyticsState = 'open' | 'draft' | 'closed' | 'merged';
 
 export type PullRequestAnalyticsItem = {
   authorLogin: string | null;
-  /**
-   * Carried for pull-request facts, not for analytics. Absent or null means
-   * "this reader did not look", so a write must leave a stored value alone;
-   * the fact-backed analytics query omits both rather than paying to select
-   * PR bodies nothing renders.
-   */
   body?: string | null;
   labels?: string[] | null;
   createdAt: string;
@@ -211,10 +184,6 @@ export type ReviewComment =
 
 type PullRequestListSort = 'created' | 'updated';
 
-/**
- * Types: Issues
- */
-
 type Issues = RestEndpointMethodTypes['issues'];
 
 export type Issue = Issues['get']['response']['data'];
@@ -223,21 +192,9 @@ export type IssueListItem = Issues['list']['response']['data'][number];
 
 export type IssueComment = Issues['listComments']['response']['data'][number];
 
-/**
- * Types: Reactions
- */
-
 type Reactions = RestEndpointMethodTypes['reactions'];
 
-/**
- * Types: Checks
- */
-
 type Checks = RestEndpointMethodTypes['checks'];
-
-/**
- * Authentication
- */
 
 export async function resolveTaskRunEnvironmentGitHubRepositories(
   taskRun: TaskRun,
@@ -253,7 +210,6 @@ export async function resolveTaskRunEnvironmentGitHubRepositories(
   }
   if (environment.config.repositories.length === 0) return null;
 
-  // Repository mappings retain provider identity even when providers share a name.
   const mappings = await db.query.environmentRepositoryMappings.findMany({
     where: eq(environmentRepositoryMappings.environmentId, environment.id),
     with: { repository: true },
@@ -283,12 +239,6 @@ export async function resolveTaskRunEnvironmentGitHubRepositories(
   });
 }
 
-/**
- * Narrows a stamped repository scope that spans GitHub App installations to
- * the repositories on the installation that owns the task's own repository
- * (`payload.repo`). Returns null when that repository is not an active GitHub
- * repository, so callers keep failing closed.
- */
 async function resolveOldestInstallationId(
   rows: Repository[],
 ): Promise<string | null> {
@@ -329,9 +279,6 @@ async function resolvePrimaryRepositoryInstallationScope(
       inArray(repositories.fullName, stampedRepositories),
     ),
   });
-  // All-repository runs have no repository of their own: anchor on the
-  // deployment's oldest active installation, the same one unconnected reads
-  // use. Repositories on other installations get their own git credentials.
   const primaryInstallationId = allRepositories
     ? await resolveOldestInstallationId(stampedRows)
     : stampedRows.find((row) => row.fullName === primaryRepository)
@@ -373,11 +320,6 @@ async function resolveTaskRunGitHubTokenOptions(
   const repositoryRows =
     await resolveTaskRunEnvironmentGitHubRepositories(taskRun);
 
-  // Legacy environment payloads only stamped their initially prepared
-  // repositories, so retain the same-installation expansion for those runs.
-  // New checkout-scope stamps include every advertised GitHub repository. Prefer
-  // a token that covers that full stamp, but fall back to the environment
-  // installation when the stamp spans GitHub App installations.
   const environmentRepositoryNames = new Set(
     repositoryRows?.map((repository) => repository.fullName) ?? [],
   );
@@ -399,9 +341,6 @@ async function resolveTaskRunGitHubTokenOptions(
         throw error;
       }
 
-      // Without an environment (all-repository workspaces, PR reviews), keep
-      // the stamped repositories on the task's own repository installation so
-      // a second connected organization does not block every run.
       if (!repositoryRows?.length) {
         const primaryOptions = await resolvePrimaryRepositoryInstallationScope(
           taskRun,
@@ -413,12 +352,6 @@ async function resolveTaskRunGitHubTokenOptions(
         return primaryOptions;
       }
 
-      // Extra advertised checkouts can span GitHub App installations. Mint the
-      // environment's installation instead of blocking a workspace that already
-      // has a single-installation GitHub scope.
-
-      // The payload still advertises the excluded repositories as on-demand
-      // checkouts, so name them: a later clone failure is otherwise opaque.
       const excludedRepositories = stampedRepositories.filter(
         (repository) => !environmentRepositoryNames.has(repository),
       );
@@ -520,11 +453,6 @@ export function isGitHubUnauthorizedError(error: unknown): boolean {
   return topLevelStatus === 401 || responseStatus === 401;
 }
 
-/**
- * Run a GitHub operation with a short-lived, task-scoped cached token. A 401
- * evicts the cached credential and retries the operation exactly once with a
- * freshly minted token; all other errors preserve their original behavior.
- */
 export async function withTaskRunGitHubTokenRetry<T>(
   taskRun: TaskRun,
   operation: (token: string) => Promise<T>,
@@ -556,25 +484,9 @@ export type TaskRunWorkerGitHubToken = {
   token: string;
   source: 'user' | 'app';
   expiresAt: Date | null;
-  /**
-   * Per-repository git credentials for stamped repositories on other GitHub
-   * App installations. Git only: `gh` and API calls keep the primary token.
-   */
   gitCredentials?: SourceControlGitCredential[];
 };
 
-/**
- * Create the GH_TOKEN for runtime worker operations.
- *
- * Always uses the app-scoped GitHub installation token. User OAuth
- * tokens are intentionally NOT used here because they carry the full
- * privileges of the linked GitHub user (e.g. bypassing branch
- * protection / required reviews), which is a security risk.
- *
- * GitHub account linking is preserved so we know *who* triggered a job,
- * but the token used for git operations is always the App installation
- * token with its constrained permission set.
- */
 export async function createTaskRunWorkerGitHubTokenWithMetadata(
   taskRun: TaskRun,
 ): Promise<TaskRunWorkerGitHubToken> {
@@ -601,12 +513,6 @@ export async function createTaskRunWorkerGitHubTokenWithMetadata(
   };
 }
 
-/**
- * Errors that will not clear on retry: the installation was suspended,
- * removed, or lost access to the repositories (401/403/404/422). GitHub also
- * answers rate limits with 403 and token-endpoint spam protection with 422,
- * so recognized rate limits stay transient.
- */
 function isPermanentInstallationTokenError(error: unknown): boolean {
   if (getGitHubRateLimitRetryAfterMs(error) !== null) {
     return false;
@@ -624,13 +530,6 @@ function earliestTokenExpiry(left: Date | null, right: Date | null) {
   return left.getTime() <= right.getTime() ? left : right;
 }
 
-/**
- * A GitHub App token covers one installation, so stamped repositories on
- * other installations get their own repository-scoped tokens, delivered as
- * per-repository git credentials. Best effort: an installation that fails to
- * mint is logged and skipped rather than blocking the run, since the primary
- * token already covers the task's own repository.
- */
 async function createAdditionalInstallationGitCredentials(
   taskRun: TaskRun,
   primaryInstallationId: string,
@@ -689,9 +588,6 @@ async function createAdditionalInstallationGitCredentials(
         });
       }
     } catch (error) {
-      // Transient failures (5xx, rate limits, network) propagate so the
-      // caller retries and an hourly refresh keeps the worker's current
-      // credentials instead of dropping this organization's repositories.
       if (!isPermanentInstallationTokenError(error)) {
         throw error;
       }
@@ -714,10 +610,6 @@ export async function createTaskRunWorkerGitHubToken(
   const result = await createTaskRunWorkerGitHubTokenWithMetadata(taskRun);
   return result.token;
 }
-
-/**
- * Pagination
- */
 
 export type PaginateOptions = {
   perPage?: number;
@@ -754,11 +646,6 @@ async function paginate<T>(
   return entries;
 }
 
-/**
- * Paginate through API results that require filtering.
- * Checks raw API response count before applying filter to ensure all pages are
- * fetched.
- */
 async function paginateWithFilter<TRaw, TFiltered>(
   fetcher: (page: number, perPage: number) => Promise<TRaw[]>,
   filter: (items: TRaw[]) => TFiltered[],
@@ -807,10 +694,6 @@ function generateJWT(appId: string, privateKey: string) {
     { algorithm: 'RS256' },
   );
 }
-
-/**
- * Octokit
- */
 
 const GITHUB_RATE_LIMIT_MAX_RETRIES = 2;
 const GITHUB_RATE_LIMIT_MAX_DELAY_MS = 30_000;
@@ -891,7 +774,6 @@ function isGraphQlRateLimitError(error: unknown): boolean {
   });
 }
 
-/** Returns a durable retry delay for GitHub primary or secondary rate limits. */
 export function getGitHubRateLimitRetryAfterMs(
   error: unknown,
   nowMs = Date.now(),
@@ -996,15 +878,12 @@ function getGitHubRateLimitDelayMs(
 
   const resetSeconds = Number(getHeader(response, 'x-ratelimit-reset'));
   if (Number.isFinite(resetSeconds) && resetSeconds > 0) {
-    // Give GitHub one second beyond the advertised epoch boundary.
     const delayMs = resetSeconds * 1_000 - Date.now() + 1_000;
     if (delayMs > 0) {
       return Math.min(delayMs, GITHUB_RATE_LIMIT_MAX_DELAY_MS);
     }
   }
 
-  // GitHub advises pausing before retrying secondary limits when it omits an
-  // explicit delay. Use the request-safe ceiling rather than a tight loop.
   if (response.status === 403) {
     return GITHUB_RATE_LIMIT_MAX_DELAY_MS;
   }
@@ -1064,9 +943,6 @@ export function getOctokit(
   return createOctokit({ auth, userAgent: 'Roomote' }, runtimeOptions);
 }
 
-/**
- * Get an Octokit instance authenticated as the GitHub App using JWT.
- */
 export function getAppOctokit(): Octokit {
   const { appId, privateKey } = resolveGitHubAppCredentials();
 
@@ -1172,7 +1048,6 @@ async function getRepositoriesWithOctokit({
       !!repo.githubInstallation,
   );
 
-  // Get unique github installations.
   const githubInstallations = Array.from(
     new Map(
       githubRepos.map((repo) => [
@@ -1184,7 +1059,6 @@ async function getRepositoriesWithOctokit({
 
   const sync = new Set<number>();
 
-  // Get octokits for all unique github installations.
   const octokits = (
     await pMap(
       githubInstallations,
@@ -1223,10 +1097,6 @@ async function getRepositoriesWithOctokit({
     .filter((repo): repo is RepositoryWithOctokit => !!repo.octokit);
 }
 
-/**
- * Sync
- */
-
 export async function syncGitHubInstallations({ userId }: { userId: string }) {
   const installations = await db.query.githubInstallations.findMany({
     where: isNull(githubInstallations.suspendedAt),
@@ -1264,7 +1134,6 @@ export async function syncGitHubInstallation({
       throw new Error('Installation account information not available');
     }
 
-    // Handle both `User` and `Organization` account types.
     const accountLogin =
       'login' in installation.account
         ? installation.account.login
@@ -1424,9 +1293,6 @@ export async function upsertGitHubRepository({
     return insertedRepository;
   }
 
-  // A concurrent sync may have inserted this repository, while historical
-  // rows can conflict on external id or full name even if their GitHub id is
-  // stale. Reconcile whichever persisted identity caused the conflict.
   const matchingRepositories = await db.query.repositories.findMany({
     where: and(
       eq(repositories.sourceControlProvider, DEFAULT_SOURCE_CONTROL_PROVIDER),
@@ -1475,8 +1341,6 @@ export async function upsertGitHubRepository({
 function isGitHubRepositoryEmpty(
   repository: Pick<GitHubInstallationRepository, 'size' | 'pushed_at'>,
 ) {
-  // GitHub reports `size` in KB, so pair it with `pushed_at` to avoid
-  // treating tiny freshly initialized repos as empty because of rounding.
   return repository.size === 0 && !repository.pushed_at;
 }
 
@@ -1518,7 +1382,6 @@ async function syncRepositories({
     {},
   );
 
-  // Upsert fetched repositories and set them to active.
   const repos = await pMap(
     reposAccessibleToInstallation,
     (gitHubRepo) =>
@@ -1669,10 +1532,6 @@ export async function getRepositoryEmptyStates({
   return emptyStates;
 }
 
-/**
- * GitHub Installation
- */
-
 export async function getGitHubInstallation(installationId: number) {
   const appOctokit = await getResolvedAppOctokit();
   const { data } = await appOctokit.rest.apps.getInstallation({
@@ -1697,9 +1556,6 @@ export async function getGitHubInstallations(options?: PaginateOptions) {
   return installations;
 }
 
-// Sync the installation for the requester recorded on this specific pending
-// row, then delete that row. Callers pass the exact row they intend to
-// complete so completion is never re-resolved by the non-unique account id.
 async function completePendingGitHubInstallationRow(
   pendingGitHubInstallation: typeof githubPendingInstallations.$inferSelect,
   installationId: number,
@@ -1714,7 +1570,6 @@ async function completePendingGitHubInstallationRow(
 
   if (result.success) {
     try {
-      // Clean up the pending GitHub installation upon successful completion.
       await db
         .delete(githubPendingInstallations)
         .where(eq(githubPendingInstallations.id, pendingId));
@@ -1754,15 +1609,6 @@ export async function completePendingGitHubInstallation(
   );
 }
 
-/**
- * Complete the requesting user's pending GitHub installations whose requests
- * have since been approved on GitHub. This covers the case where the
- * `installation.created` webhook never reached this deployment (for example a
- * misconfigured webhook URL), leaving the requester stuck on "pending".
- *
- * Scoped to a single user so one user's manual re-check can never complete (or
- * report as approved) another user's request.
- */
 export async function resolvePendingGitHubInstallations({
   userId,
 }: {
@@ -1785,8 +1631,6 @@ export async function resolvePendingGitHubInstallations({
   let completed = 0;
 
   for (const pendingGitHubInstallation of pendingGitHubInstallations) {
-    // The pending row's `appId` holds the id of the GitHub account the
-    // installation was requested for.
     const installation = installations.find(
       ({ account }) => account?.id === pendingGitHubInstallation.appId,
     );
@@ -1796,8 +1640,6 @@ export async function resolvePendingGitHubInstallations({
     }
 
     try {
-      // Complete this exact row (not a re-lookup by account id), so a shared
-      // organization between two requesters can't complete the other's row.
       const result = await completePendingGitHubInstallationRow(
         pendingGitHubInstallation,
         installation.id,
@@ -1853,10 +1695,6 @@ async function suspendGitHubInstallation({
   }
 }
 
-/**
- * Repository
- */
-
 export async function suspendRepository(repository: Repository) {
   console.warn(
     `[suspendRepository] suspending repository -> ${repository.fullName}`,
@@ -1867,10 +1705,6 @@ export async function suspendRepository(repository: Repository) {
     .set({ isActive: false, updatedAt: new Date() })
     .where(eq(repositories.id, repository.id));
 }
-
-/**
- * Branches
- */
 
 export async function getBranches({
   fullName,
@@ -1920,10 +1754,6 @@ export async function getBranches({
 
   return [repository.defaultBranch, ...branches];
 }
-
-/**
- * Collaborators
- */
 
 export async function getCollaborators({
   userId,
@@ -2064,10 +1894,6 @@ export async function getCollaborators({
 
   return [...new Set([...members, ...collaborators, ...contributors])];
 }
-
-/**
- * Pull Requests
- */
 
 export async function getPullRequests({
   userId,
@@ -2351,10 +2177,6 @@ export async function getPullRequest({
   }
 }
 
-/**
- * Issues
- */
-
 export async function getIssues({
   userId,
   repositoryIds,
@@ -2448,12 +2270,6 @@ export async function getIssue({
   }
 }
 
-/**
- * Issue Reactions
- *
- * https://octokit.github.io/rest.js/v22/#reactions-create-for-issue
- */
-
 type CreateIssueReaction = Reactions['createForIssue'];
 
 export async function createReaction(
@@ -2471,12 +2287,6 @@ export function deleteReaction(
 ): Promise<DeleteIssueReaction['response']> {
   return getOctokit(token).rest.reactions.deleteForIssue(params);
 }
-
-/**
- * Issue Comments
- *
- * https://octokit.github.io/rest.js/v22/#issues-create-comment
- */
 
 export async function getIssueComment({
   userId,
@@ -2511,11 +2321,6 @@ export function createIssueComment(
 
 type GetIssueCommentByToken = Issues['getComment'];
 
-/**
- * Read one issue comment with an already-minted token, the same way
- * updateIssueComment writes one. Used as the REST fallback when the `gh`
- * CLI read of a review summary fails.
- */
 export function fetchIssueCommentWithToken(
   token: string,
   params: GetIssueCommentByToken['parameters'],
@@ -2531,12 +2336,6 @@ export function updateIssueComment(
 ): Promise<UpdateIssueComment['response']> {
   return getOctokit(token).issues.updateComment(params);
 }
-
-/**
- * Review Comments
- *
- * https://octokit.github.io/rest.js/v22/#pulls-create-review-comment
- */
 
 export async function getReviewComments({
   userId,
@@ -2592,10 +2391,6 @@ export function updateReviewComment(
   return getOctokit(token).pulls.updateReviewComment(params);
 }
 
-/**
- * Checks
- */
-
 type CreateCheck = Checks['create'];
 
 export async function createCheckRun(
@@ -2622,10 +2417,6 @@ export async function updateCheckRun(
 ): Promise<UpdateCheck['response']> {
   return getOctokit(token).rest.checks.update(params);
 }
-
-/**
- * Organization Members
- */
 
 async function getOrganizationMembersCount(
   installationId: number,
@@ -2656,10 +2447,6 @@ async function getOrganizationMembersCount(
     return null;
   }
 }
-
-/**
- * Repository Content
- */
 
 export async function getContent({
   userId,

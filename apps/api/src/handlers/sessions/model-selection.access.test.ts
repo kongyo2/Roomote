@@ -27,7 +27,6 @@ import { Env } from '@roomote/env';
 import { TaskPayloadKind, type TaskModelOption } from '@roomote/types';
 import { createApiApp } from '../../server';
 
-// Prevent inference turns; authentication, creation, persistence and reads stay real.
 const { queue } = vi.hoisted(() => ({ queue: vi.fn(async () => true) }));
 vi.mock('@roomote/sdk/server', async (original) => ({
   ...(await original<typeof import('@roomote/sdk/server')>()),

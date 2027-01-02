@@ -57,14 +57,6 @@ function removeSourceControlSyncMarker() {
   );
 }
 
-/**
- * Trusted source-control action for first-run setup. Provider authorization
- * returns to the setup session unless the caller supplies its own return path.
- *
- * Provider configuration remains trusted UI, but detailed provider-specific
- * instructions and credentials live in a dialog so they do not overwhelm the
- * card.
- */
 export function SetupSessionSourceControlCardBody({
   sourceControlSetup,
   explicitlySelectedProvider,
@@ -93,8 +85,6 @@ export function SetupSessionSourceControlCardBody({
   const [configOpen, setConfigOpen] = useState(false);
   const [activeProvider, setActiveProvider] =
     useState<SourceControlProvider | null>(null);
-  // The GitHub dialog can only create an app, so an app that is already
-  // configured needs its own way to the connect stage.
   const githubAppConfigured = sourceControlSetup.providers.some(
     (candidate) =>
       candidate.provider === 'github' && candidate.configStepSatisfied,
@@ -134,13 +124,10 @@ export function SetupSessionSourceControlCardBody({
     activeProvider ??
     preferredProvider ??
     explicitlySelectedProvider ??
-    // A capability offer that names no provider passes neither of the above.
     sourceControlSetup.selectedProvider ??
     sourceControlSetup.runtimeConfiguredProvider ??
     sourceControlSetup.preselectedProvider;
   const canUseConfiguredApp = provider === 'github' && githubAppConfigured;
-  // Process environment values take precedence over saved ones, so a newly
-  // created app would not replace an app that uses any of them.
   const configuredAppUsesRuntimeEnv =
     canUseConfiguredApp &&
     sourceControlSetup.providers.some(
@@ -243,7 +230,6 @@ export function SetupSessionSourceControlCardBody({
       ) : stage === 'config' ? (
         <>
           {presentation === 'checklist' ? (
-            // The checklist stays open, so another provider can be chosen.
             <SetupSessionActionCardActions onBack={() => setStage('provider')}>
               {configureActions}
             </SetupSessionActionCardActions>
@@ -275,7 +261,6 @@ export function SetupSessionSourceControlCardBody({
         </>
       ) : (
         <SourceControlConnection
-          // A capability offer can name a provider other than the saved choice.
           sourceControlSetup={{
             ...sourceControlSetup,
             selectedProvider: provider,

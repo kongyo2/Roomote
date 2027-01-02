@@ -95,8 +95,6 @@ export function writeSharedWorkspaceAgentsFile({
     return false;
   }
 
-  // An on-demand workspace starts with no checkouts but still needs the
-  // guidance that tells the agent how to get one.
   if (Object.keys(repoPaths).length === 0 && !onDemandRepositories) {
     return false;
   }

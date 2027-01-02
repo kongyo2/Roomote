@@ -16,7 +16,6 @@ type TaskRobotIconContextValue = {
   onOpenTask?: (taskId: string) => void;
 };
 
-// The sizes of Avatar, for the animated picture that Avatar cannot hold.
 const LIVE_SIZES = {
   xs: 'size-5',
   sm: 'size-6',
@@ -61,7 +60,6 @@ export function TaskRobotIcon({
   sessionId?: string | null;
   orderedTaskIds?: readonly string[];
   size?: 'xs' | 'sm' | 'md';
-  /** Animates the character. Set it only while the task's run is active. */
   live?: boolean;
 }) {
   const context = useTaskRobotIconContext();
@@ -84,7 +82,6 @@ export function TaskRobotIcon({
         data-task-robot-icon={iconId}
       >
         <picture>
-          {/* An animated image cannot be paused, so it is not loaded here. */}
           <source
             media="(prefers-reduced-motion: reduce)"
             srcSet={getTaskRobotIconPath(iconId)}

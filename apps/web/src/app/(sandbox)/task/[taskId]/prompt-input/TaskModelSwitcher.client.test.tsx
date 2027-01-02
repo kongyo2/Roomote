@@ -58,8 +58,6 @@ const taskRun = {
 describe('TaskModelSwitcher', () => {
   beforeEach(() => {
     useMutationMock.mockReturnValue({ mutate: vi.fn(), isPending: false });
-    // Role defaults are gated on the popover being open, so the closed chip
-    // renders before that query has any data.
     useQueryMock.mockReturnValue({ data: undefined });
   });
 

@@ -139,8 +139,6 @@ export async function recordLlmUsage(
     totalTokens,
     contextTokens,
     costMicroUsd: clampOptionalCostMicroUsd(input.costMicroUsd),
-    // The database column is a text column; its generated type can lag this
-    // forward-compatible usage contract.
     costSource: costSource as
       | 'opencode_message'
       | 'litellm_gateway'

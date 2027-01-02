@@ -258,7 +258,6 @@ describe('parseHostNested', () => {
     it('should require a port name after the outer ID', () => {
       const innerTaskId = '3579x1khed4zp';
       const outerTaskId = '20imtw24sm6hv';
-      // No port name after outer ID
       const host = `${innerTaskId}-${outerTaskId}.preview.roomote.run`;
 
       const result = parseHostNested(host);
@@ -269,7 +268,6 @@ describe('parseHostNested', () => {
     it('should reject invalid port name characters', () => {
       const innerTaskId = '3579x1khed4zp';
       const outerTaskId = '20imtw24sm6hv';
-      // Underscore in port name is invalid in DNS
       const host = `${innerTaskId}-web-${outerTaskId}-my_port.preview.roomote.run`;
 
       const result = parseHostNested(host);

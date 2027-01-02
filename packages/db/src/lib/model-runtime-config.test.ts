@@ -36,9 +36,6 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('./environment-variables', async (importOriginal) => {
-  // Keep the real resolveDeploymentEnvVar: it reads through the mocked db
-  // and encryption modules above, and isBrainProviderConfigured exercises
-  // that persisted-settings path for real.
   const actual =
     await importOriginal<typeof import('./environment-variables')>();
 
@@ -1132,8 +1129,6 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
       deploymentEnvVars: {},
     });
 
-    // The OAuth record must stay on the control plane; the marker tells the
-    // worker to rebase the openai provider onto the gateway instead.
     expect(env).not.toHaveProperty('OPENCODE_AUTH_CONTENT');
     expect(env.R_INFERENCE_GATEWAY_CHATGPT).toBe('1');
   });
@@ -1255,17 +1250,13 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
 
     const env = await resolveSandboxModelRuntimeEnv({
       runtimeEnv: {},
-      // No XAI_API_KEY: subscription alone must cover the gateway path.
       deploymentEnvVars: {},
     });
 
     expect(mockGetFreshXaiAccessToken).toHaveBeenCalled();
-    // OAuth record stays on the control plane; marker drives worker rebase.
     expect(env).not.toHaveProperty('OPENCODE_AUTH_CONTENT');
     expect(env).not.toHaveProperty('XAI_API_KEY');
     expect(env.R_INFERENCE_GATEWAY_XAI).toBe('1');
-    // Advertise XAI_API_KEY in served keys so the worker rebases xai even
-    // when only the subscription is connected.
     expect(env.R_INFERENCE_GATEWAY_KEYS?.split(',')).toContain('XAI_API_KEY');
   });
 
@@ -1302,8 +1293,6 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
       deploymentEnvVars: {},
     });
 
-    // OpenCode's xAI provider is API-key shaped: inject the access token as
-    // XAI_API_KEY and never ship the refresh token or oauth JSON.
     expect(env.XAI_API_KEY).toBe('xai-oauth-access-only');
     expect(env).not.toHaveProperty('OPENCODE_AUTH_CONTENT');
   });
@@ -1324,7 +1313,6 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
       deploymentEnvVars: { XAI_API_KEY: 'sk-byok-key' },
     });
 
-    // Match gateway precedence: subscription wins when connected.
     expect(env.XAI_API_KEY).toBe('xai-oauth-access-only');
   });
 
@@ -1370,8 +1358,6 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
       });
 
       expect(env).not.toHaveProperty('ANTHROPIC_API_KEY');
-      // The worker builds the gateway URL from its own platform URL; the
-      // resolver only advertises which keys it is serving.
       expect(env).not.toHaveProperty('R_INFERENCE_GATEWAY_URL');
       expect(env.R_INFERENCE_GATEWAY_KEYS).toBe('ANTHROPIC_API_KEY');
     });
@@ -1387,10 +1373,6 @@ describe('resolveEffectiveModelRuntimeEnv', () => {
     });
 
     it('advertises only configured covered keys, not every set covered key', async () => {
-      // OpenAI is not a configured role model, so even though OPENAI_API_KEY is
-      // set it is neither served nor advertised — the dequeue redaction keys
-      // off the advertised set, so a stray OPENAI_API_KEY the deployment set
-      // for its own code survives into the sandbox.
       const env = await resolveSandboxModelRuntimeEnv({
         runtimeEnv: {},
         deploymentEnvVars: {
@@ -1608,9 +1590,6 @@ describe('managed Roomote inference key', () => {
   });
 
   it('never materializes the Roomote key from the process environment', async () => {
-    // The hosting-injected variable is a delivery mechanism only: setup
-    // imports it into Settings storage, and deleting that stored key must
-    // disable the provider even while hosting keeps injecting the variable.
     mockDeploymentSettingsFindFirst.mockResolvedValue({
       runtimeModelConfig: { roomoteModel: 'roomote/openai/gpt-5.6-luna' },
       taskModelSettings: null,
@@ -1643,8 +1622,6 @@ describe('managed Roomote inference key', () => {
   });
 
   it('resolveModelProviderEnvValue resolves the Roomote key from storage only', async () => {
-    // The runtime env value is hosting's delivery mechanism, not a live
-    // credential: only the imported Settings row counts.
     await expect(
       resolveModelProviderEnvValue(['R_TRIAL_OPENROUTER_API_KEY'], {
         runtimeEnv: {
@@ -1690,9 +1667,6 @@ describe('isBrainProviderConfigured', () => {
   });
 
   it('is never satisfied by the general task provider keys', async () => {
-    // Nearly every deployment has one of these to run tasks. Counting them
-    // would activate the Brain everywhere the templates generate the gateway
-    // token, which is the auto-activation bug this predicate exists to close.
     vi.stubEnv('OPENROUTER_API_KEY', 'sk-or-general');
     vi.stubEnv('OPENAI_API_KEY', 'sk-general');
 
@@ -1719,8 +1693,6 @@ describe('isBrainProviderConfigured', () => {
     await expect(isBrainProviderConfigured()).resolves.toBe(true);
     await expect(isBrainProviderConfigured()).resolves.toBe(true);
 
-    // The second call answers from cache; only the first resolution may have
-    // touched persisted settings at all.
     expect(
       mockEnvironmentVariablesFindMany.mock.calls.length,
     ).toBeLessThanOrEqual(1);
@@ -1761,7 +1733,6 @@ describe('isBrainEnabled', () => {
   });
 
   it('treats a missing brainEnabled column value as no stored choice', async () => {
-    // Rows written before the column existed select as null.
     mockDeploymentSettingsFindFirst.mockResolvedValue({ brainEnabled: null });
     vi.stubEnv('R_BRAIN_OPENAI_API_KEY', 'sk-brain');
 

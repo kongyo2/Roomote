@@ -126,11 +126,6 @@ function estimateDecodedBase64Bytes(base64: string): number {
   return Math.max(0, Math.floor((normalized.length * 3) / 4) - padding);
 }
 
-/**
- * POST /api/tasks/:taskId/describe_video
- *
- * Describe a task-local video attachment without exposing the API key to the sandbox.
- */
 export async function describeVideo(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

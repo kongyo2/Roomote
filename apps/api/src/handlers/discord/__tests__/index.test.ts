@@ -272,8 +272,6 @@ const IMAGE_ATTACHMENT = {
   url: 'https://cdn.discordapp.com/attachments/context.png',
 };
 
-// Fast mode always answers linked-human text messages, so task-orchestration
-// tests use attachment-only messages (no text for Fast mode to answer).
 function attachmentMessage(overrides: Record<string, unknown> = {}) {
   return message({
     content: '',
@@ -648,8 +646,6 @@ describe('Discord Gateway event handler', () => {
       channelId: 'channel-1',
       messageId: 'message-1',
     });
-    // The fast thread anchors on the real reacted-on message, not the
-    // synthesized event id.
     expect(mocks.createThreadFromMessage).toHaveBeenCalledWith({
       channelId: 'channel-1',
       messageId: 'message-1',
@@ -1955,7 +1951,6 @@ describe('Discord Gateway event handler', () => {
     );
 
     expect(response.status).toBe(200);
-    // Full setup instructions go to DM; the channel only gets a short ack.
     expect(mocks.createDirectMessage).toHaveBeenCalledWith('discord-user-1');
     expect(mocks.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1963,9 +1958,6 @@ describe('Discord Gateway event handler', () => {
         text: expect.stringContaining('/link'),
       }),
     );
-    // The pending claim expires quickly so a crashed claimant cannot wedge
-    // the slot for the full dedupe window; only confirmed delivery holds it
-    // for 24h.
     expect(mocks.redisSet).toHaveBeenCalledWith(
       'discord:account-link-dm:discord-user-1',
       'pending',
@@ -1989,7 +1981,6 @@ describe('Discord Gateway event handler', () => {
 
   it('skips the duplicate link DM when one went out recently and still acks in channel', async () => {
     mocks.findMappedUserId.mockResolvedValue(null);
-    // Dedupe slot already holds a confirmed delivery.
     mocks.redisSet.mockResolvedValue(null);
     mocks.redisGet.mockResolvedValue('sent');
     mocks.getChannel.mockResolvedValue({
@@ -2023,7 +2014,6 @@ describe('Discord Gateway event handler', () => {
 
   it('waits for an in-flight link DM before acknowledging it as sent', async () => {
     mocks.findMappedUserId.mockResolvedValue(null);
-    // Another path already claimed the pending slot.
     mocks.redisSet.mockResolvedValue(null);
     mocks.redisGet
       .mockResolvedValueOnce('pending')
@@ -2084,8 +2074,6 @@ describe('Discord Gateway event handler', () => {
         ),
       );
 
-      // Still pending after the wait window — keep the event so the Gateway can
-      // retry instead of lying that a DM went out.
       expect(response.status).toBe(503);
       expect(mocks.reply).not.toHaveBeenCalled();
       expect(mocks.createDirectMessage).not.toHaveBeenCalled();
@@ -2101,7 +2089,6 @@ describe('Discord Gateway event handler', () => {
       async (message: string) => `${message} Ask an admin for an invite.`,
     );
     mocks.findMappedUserId.mockResolvedValue(null);
-    // Redis down: the mention flow fails open so the user is not left silent.
     mocks.redisSet.mockRejectedValue(new Error('redis unavailable'));
     mocks.getChannel.mockResolvedValue({
       id: 'channel-1',
@@ -2169,8 +2156,6 @@ describe('Discord Gateway event handler', () => {
 
     expect(response.status).toBe(200);
     expect(mocks.postMessage).not.toHaveBeenCalled();
-    // The failed delivery releases the dedupe slot so a later attempt can
-    // retry once the user unblocks DMs.
     expect(mocks.redisDel).toHaveBeenCalledWith(
       'discord:account-link-dm:discord-user-1',
     );
@@ -2217,8 +2202,6 @@ describe('Discord Gateway event handler', () => {
     );
 
     expect(response.status).toBe(503);
-    // The slot is released before the rethrow so the Gateway retry can send
-    // the DM instead of skipping it as a duplicate.
     expect(mocks.redisDel).toHaveBeenCalledWith(
       'discord:account-link-dm:discord-user-1',
     );
@@ -2334,8 +2317,6 @@ describe('Discord Gateway event handler', () => {
   });
 
   it('ignores unlinked task-thread messages without a bot mention', async () => {
-    // Same as Slack: drive-by chat in a task thread from an unlinked user
-    // should not get a "link your account" nudge.
     mocks.findMappedUserId.mockResolvedValue(null);
     mocks.findActiveRun.mockResolvedValue({
       id: 23,
@@ -2396,7 +2377,6 @@ describe('Discord Gateway event handler', () => {
     expect(mocks.channelAutoStart).toHaveBeenCalledWith(
       expect.objectContaining({ botUserId: 'bot-1' }),
     );
-    // Consumed entirely by auto-start: no mention gating, no reply, no launch.
     expect(mocks.reply).not.toHaveBeenCalled();
   });
 
@@ -2420,7 +2400,6 @@ describe('Discord Gateway event handler', () => {
     );
 
     expect(response.status).toBe(200);
-    // The auto-start hook saw it (and declined) before the mention requirement.
     expect(mocks.channelAutoStart).toHaveBeenCalledTimes(1);
     await expect(response.json()).resolves.toEqual(
       expect.objectContaining({ ignored: 'not_task_entry' }),
@@ -2569,7 +2548,6 @@ describe('Discord Gateway event handler', () => {
     expect(mocks.findActiveRun).not.toHaveBeenCalled();
     expect(mocks.queueMessage).not.toHaveBeenCalled();
     expect(mocks.addReaction).not.toHaveBeenCalled();
-    // A DM keeps one conversation, so no thread is opened.
     expect(mocks.createTaskThread).not.toHaveBeenCalled();
     expect(mocks.answerFast).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2625,9 +2603,6 @@ describe('Discord Gateway event handler', () => {
         initialText: expect.stringContaining('Build a fresh dashboard'),
       }),
     );
-    // The slash command is acknowledged with a public pointer (the Gateway
-    // defers /new publicly); the answer itself lands in the new thread, not
-    // the invoking channel.
     expect(mocks.reply).toHaveBeenCalledWith(
       expect.objectContaining({
         interaction: { interaction, interactionDeferred: true },
@@ -2755,7 +2730,6 @@ describe('Discord Gateway event handler', () => {
     );
 
     expect(response.status).toBe(200);
-    // Match Slack: stay in the tagged thread. Only `/new` opens a sibling.
     expect(mocks.createThreadFromMessage).not.toHaveBeenCalled();
     expect(mocks.answerFast).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -3038,8 +3012,6 @@ describe('Discord Gateway event handler', () => {
     );
 
     expect(response.status).toBe(200);
-    // The replayed reaction summon enters the fast agent anchored on the
-    // reacted-on message, matching direct reaction entry.
     expect(mocks.getMessage).toHaveBeenCalledWith({
       channelId: 'channel-1',
       messageId: 'message-target',

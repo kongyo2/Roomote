@@ -16,24 +16,6 @@ import {
   type OAuthRequestOptions,
 } from './oauth';
 
-/**
- * OAuth context for a custom MCP server, deployment or personal, resolved
- * from its `custom:<serverId>` connection id. `ownerUserId` is null for a
- * deployment server; for a personal one it is the only member who may
- * authorize or use the connection.
- *
- * Everything here differs from the catalog path on purpose:
- * - The server URL comes from the database row, not MCP_INTEGRATIONS.
- * - Every protocol fetch goes through the SSRF-guarded fetch, because both
- *   the operator URL and the discovery chain (WWW-Authenticate hints,
- *   authorization_servers lists) are untrusted.
- * - Discovered AS metadata is persisted on the row and pinned: refreshes use
- *   the stored token_endpoint rather than re-discovering per refresh, which
- *   also prevents a custom URL that equals a catalog URL from picking up the
- *   catalog's pinned endpoints.
- * - Manual client credentials (for servers without dynamic registration)
- *   take precedence over stored DCR clients.
- */
 export interface CustomMcpAuthTarget {
   serverId: string;
   ownerUserId: string | null;
@@ -87,12 +69,6 @@ export async function resolveCustomMcpAuthTarget(
   };
 }
 
-/**
- * The pinned AS metadata for a custom server, discovering and persisting it
- * on first use. Re-discovery happens only when nothing is stored — a
- * Reconnect clears the stored copy (the update command resets it whenever
- * the URL or auth mode changes).
- */
 export async function ensureCustomMcpServerMetadata(
   target: CustomMcpAuthTarget,
   signal?: AbortSignal,
@@ -114,19 +90,11 @@ export async function ensureCustomMcpServerMetadata(
   return metadata;
 }
 
-/** RFC 6749 §5.2 codes that mean the grant or client itself is dead. */
 const DEFINITIVE_OAUTH_ERROR_CODES: ReadonlySet<string> = new Set([
   'invalid_grant',
   'invalid_client',
 ]);
 
-/**
- * True when a token-endpoint failure means the grant itself is dead
- * (revoked, expired beyond recovery, or the client is no longer valid), as
- * opposed to a transient outage where retrying with the stale token is the
- * kinder behavior. Decided on the structured error code the token endpoint
- * returned; a 5xx, proxy error page, or network failure never qualifies.
- */
 export function isDefinitiveOAuthRejection(error: unknown): boolean {
   return (
     error instanceof OAuthTokenRequestError &&

@@ -30,23 +30,9 @@ function deriveStatus(task: Task, job: TaskRun | null): string {
     return job.status;
   }
 
-  // Terminal task state ('completed' | 'failed' | 'canceled') is authoritative
-  // once set; 'active' means no terminal transition has been recorded yet.
   return task.state === 'active' ? 'pending' : task.state;
 }
 
-/**
- * Fetches the domain-level data required to build a Slack task unfurl.
- *
- * This function loads the task and its related entities from the database
- * using Drizzle ORM, applies sensible fallbacks for missing data, and normalizes
- * the result into a {@link TaskUnfurlData} object.
- *
- * Returned timestamps are expressed as UNIX epoch seconds.
- *
- * @param taskId - ID of the task being unfurled.
- * @returns A {@link TaskUnfurlData} object when the task exists; otherwise `null`.
- */
 export async function fetchTaskDataForUnfurl(
   taskId: string,
 ): Promise<TaskUnfurlData | null> {
@@ -88,9 +74,6 @@ export async function fetchTaskDataForUnfurl(
       taskWithRelations.actorDisplayName ||
       'Unknown User';
 
-    // Look up the Slack user ID for the creator if we have a user ID.
-    // Join with slackInstallations to ensure we get the mapping for the
-    // currently active Slack installation (handles org reinstalls with different teams).
     let createdBySlackUserId: string | undefined;
 
     if (creatorUser?.id) {

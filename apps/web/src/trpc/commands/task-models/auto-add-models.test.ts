@@ -34,7 +34,6 @@ describe('buildAutoAddedTaskModelSettings', () => {
         (model) => getTaskModelProviderId(model.id) === 'anthropic',
       ),
     ).toBe(true);
-    // The static curated list plus the provider default model, all enabled.
     expect(result!.taskModelSettings.models?.map((model) => model.id)).toEqual(
       expect.arrayContaining([
         ...ANTHROPIC.suggestedTaskModels.map((suggestion) => suggestion.id),
@@ -120,7 +119,6 @@ describe('buildAutoAddedTaskModelSettings', () => {
 
     const modelIds = result!.taskModelSettings.models?.map((model) => model.id);
 
-    // OpenRouter defaults survive; unusable direct-OpenAI defaults do not.
     expect(modelIds).toContain(DEFAULT_TASK_MODEL_ID);
     expect(modelIds).not.toContain('openai/gpt-5.6-terra');
     expect(modelIds).toEqual(
@@ -154,8 +152,6 @@ describe('buildAutoAddedTaskModelSettings', () => {
   });
 
   it('does not resurrect removed Bedrock models when the key is re-saved', () => {
-    // amazon-bedrock serves `bedrock-mantle/` model ids: the guard must
-    // match on the model-id prefix derived from the provider's own models.
     expect(
       buildAutoAddedTaskModelSettings({
         provider: getSetupModelProvider('amazon-bedrock'),
@@ -176,8 +172,6 @@ describe('buildAutoAddedTaskModelSettings', () => {
   });
 
   it('does not resurrect a removed Grok 4.6 model when the subscription re-authenticates', () => {
-    // xai-subscription serves `xai/` model ids: the "provider already has
-    // models" guard must match on the model-id prefix, not the catalog id.
     expect(
       buildAutoAddedTaskModelSettings({
         provider: XAI_SUBSCRIPTION,
@@ -537,7 +531,6 @@ describe('collectConnectedTaskModelProviderIds', () => {
     expect(connected.has('openrouter')).toBe(true);
     expect(connected.has('anthropic')).toBe(true);
     expect(connected.has('chatgpt')).toBe(true);
-    // A ChatGPT subscription serves openai/ model ids.
     expect(connected.has('openai')).toBe(true);
     expect(connected.has('google')).toBe(false);
   });
@@ -551,7 +544,6 @@ describe('collectConnectedTaskModelProviderIds', () => {
     });
 
     expect(connected.has('xai-subscription')).toBe(true);
-    // SuperGrok serves xai/ model ids, same alias pattern as ChatGPT→openai.
     expect(connected.has('xai')).toBe(true);
   });
 

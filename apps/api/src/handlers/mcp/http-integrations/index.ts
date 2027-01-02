@@ -30,7 +30,6 @@ import {
   loadHttpIntegrationsConfig,
 } from './broker';
 
-/** Refusal reasons the caller may see; none carries a request value. */
 const SHAREABLE_INTEGRATION_REFUSALS = new Set([
   'method_not_allowed',
   'credential_echo',
@@ -39,7 +38,6 @@ const SHAREABLE_INTEGRATION_REFUSALS = new Set([
 ]);
 
 export function createHttpIntegrationsMcp() {
-  // Only operator integrations require a startup manifest; integration keys are live.
   const config = Env.R_HTTP_INTEGRATIONS_ENABLED
     ? loadHttpIntegrationsConfig()
     : { integrations: [] };
@@ -250,8 +248,6 @@ export function createHttpIntegrationsMcp() {
               ),
             );
           } catch (error) {
-            // A few refusal reasons are safe to name (they carry no request
-            // values) and let the caller fix the call instead of retrying.
             const reason = integrationFailureReason(error);
             const named = SHAREABLE_INTEGRATION_REFUSALS.has(reason)
               ? ` (reason: ${reason})`

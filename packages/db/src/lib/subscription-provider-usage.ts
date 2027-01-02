@@ -41,7 +41,6 @@ const usageProviders = [
   fetchZaiCodingPlanUsage,
 ] as const;
 
-/** Fetch usage from every configured provider, omitting unavailable responses. */
 export async function getSubscriptionProviderUsage(
   options: UsageFetchOptions = {},
 ): Promise<SubscriptionProviderUsage[]> {

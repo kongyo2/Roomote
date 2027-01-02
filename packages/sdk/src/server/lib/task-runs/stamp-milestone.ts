@@ -21,16 +21,6 @@ const milestoneColumns = {
   firstAssistantOutputAt: taskRuns.firstAssistantOutputAt,
 } as const;
 
-/**
- * Stamp a task run timing milestone exactly once.
- *
- * Uses `WHERE <field> IS NULL` so retries and duplicate first-token envelopes
- * do not overwrite the initial transition time. Safe to call concurrently:
- * the DB enforces the single-write invariant.
- *
- * Optionally also sets `launchMode` (typically alongside `provisionStartedAt`).
- * `launchMode` uses COALESCE so it is only written on the first stamp.
- */
 export async function stampTaskRunMilestone(input: {
   runId: number;
   field: TaskRunMilestoneField;

@@ -223,17 +223,12 @@ function buildPrBodyAttributionLine({
     taskSurface === 'teams' ||
     taskSurface === 'telegram' ||
     taskSurface === 'discord' ||
-    // Email threads have no public permalink, so agentmail gets the chat
-    // phrasing with no conversation link.
     taskSurface === 'agentmail';
   const taskLinkLabel = isChatSurface ? 'the web UI' : 'View the session';
   const taskLink = safeTaskUrl
     ? `[${taskLinkLabel}](${safeTaskUrl})`
     : undefined;
 
-  // Resolve the originating conversation link for chat surfaces. Slack is
-  // preferred via the exact permalink resolved at launch time; Telegram and
-  // Teams are reconstructed from the persisted conversation ids.
   let conversationLink: string | undefined;
   if (taskSurface === 'slack') {
     conversationLink = safeSlackConversationUrl
@@ -299,22 +294,8 @@ export function getWorkspaceInstructions(
   repoFullNames?: string[],
   _conflictResolverLabel?: string,
   options: {
-    /**
-     * All-repositories workspaces index the deployment's repositories in
-     * `REPOSITORIES.md` at the workspace root and check them out through
-     * the `clone_repository` tool instead of cloning every one at setup.
-     */
     repositoriesOnDemand?: boolean;
-    /** Scoped workspaces prepare selected repositories first but can check out
-     * other authorized repositories without provisioning another environment. */
     additionalRepositoriesOnDemand?: boolean;
-    /**
-     * Blank slate workspaces start with nothing checked out. When the
-     * deployment has source control connected they carry the same
-     * `REPOSITORIES.md` index and `clone_repository` tool as an
-     * all-repositories workspace; otherwise the sandbox has no
-     * source-control credentials at all.
-     */
     blankSlate?: boolean;
   } = {},
 ): string {
@@ -502,12 +483,10 @@ Diff is too large to display. Use the appropriate git commands to incrementally 
 
   const lines = diff.split('\n');
 
-  // Determine truncation based on line limit
   const lineLimitExceeded = lineLimit !== undefined && lines.length > lineLimit;
   let displayLines = lineLimitExceeded ? lines.slice(0, lineLimit) : lines;
   let displayDiff = displayLines.join('\n');
 
-  // Further truncate based on character limit if needed
   let charLimitExceeded = false;
   if (displayDiff.length > charLimit) {
     charLimitExceeded = true;
@@ -516,7 +495,7 @@ Diff is too large to display. Use the appropriate git commands to incrementally 
     for (let i = 0; i < displayLines.length; i++) {
       const line = displayLines[i];
       if (line === undefined) continue;
-      const lineLength = line.length + (i < displayLines.length - 1 ? 1 : 0); // +1 for newline
+      const lineLength = line.length + (i < displayLines.length - 1 ? 1 : 0);
       if (charCount + lineLength > charLimit) {
         displayLines = displayLines.slice(0, i);
         break;
@@ -526,7 +505,6 @@ Diff is too large to display. Use the appropriate git commands to incrementally 
     displayDiff = displayLines.join('\n');
   }
 
-  // Generate truncation note
   let truncationNote = '';
   if (charLimitExceeded) {
     const remainingLines = lines.length - displayLines.length;
@@ -574,12 +552,10 @@ Diff is too large to display. Use the appropriate git commands to incrementally 
 
   const lines = diff.split('\n');
 
-  // Determine truncation based on line limit
   const lineLimitExceeded = lineLimit !== undefined && lines.length > lineLimit;
   let displayLines = lineLimitExceeded ? lines.slice(0, lineLimit) : lines;
   let displayDiff = displayLines.join('\n');
 
-  // Further truncate based on character limit if needed
   let charLimitExceeded = false;
   if (displayDiff.length > charLimit) {
     charLimitExceeded = true;
@@ -588,7 +564,7 @@ Diff is too large to display. Use the appropriate git commands to incrementally 
     for (let i = 0; i < displayLines.length; i++) {
       const line = displayLines[i];
       if (line === undefined) continue;
-      const lineLength = line.length + (i < displayLines.length - 1 ? 1 : 0); // +1 for newline
+      const lineLength = line.length + (i < displayLines.length - 1 ? 1 : 0);
       if (charCount + lineLength > charLimit) {
         displayLines = displayLines.slice(0, i);
         break;
@@ -598,7 +574,6 @@ Diff is too large to display. Use the appropriate git commands to incrementally 
     displayDiff = displayLines.join('\n');
   }
 
-  // Generate truncation note
   let truncationNote = '';
   if (charLimitExceeded) {
     const remainingLines = lines.length - displayLines.length;
@@ -964,15 +939,6 @@ export async function getPrSha({
     conditions.push(ne(taskRuns.id, currentRunId));
   }
 
-  // Anchor on a run's own payload headSha, immutable once launched. The
-  // linkage row's prSha is NOT a reliable anchor: a sync launched onto the
-  // existing review task updates that shared row to the incoming head
-  // before this query runs, so reading it through a sibling run returns
-  // the new head as the "previous" one — the sync then sees
-  // last_review_sha == current_head_sha and reports no new commits despite
-  // real pushes (observed on live sync reviews, 2026-08-27). Follow-up runs
-  // carry no payload headSha, so pick the newest sibling that has one; the
-  // linkage prSha is only a last resort when no run recorded a head.
   const payloadHeadSha = sql<string | null>`${taskRuns.payload}->>'headSha'`;
   const [anchored] = await db
     .select({ headSha: payloadHeadSha })
@@ -1067,11 +1033,6 @@ Someone mentioned you in the following manual comment:
   }
 }
 
-/**
- * Formats Slack thread context for inclusion in prompts.
- * If the mention occurred in a thread, includes the full conversation history
- * to provide context for the AI's response.
- */
 export function formatSlackThreadContext({
   threadMessages,
   ts,
@@ -1102,14 +1063,6 @@ export function formatSlackThreadContext({
   return [threadContext, replyingTo].filter(Boolean).join('\n\n');
 }
 
-/**
- * Formats a list of changed files as a markdown bullet list.
- * If limit is specified and the list exceeds it, truncates with a summary.
- *
- * @param changedFiles - Array of file paths
- * @param limit - Optional maximum number of files to display
- * @returns Formatted markdown string
- */
 export function formatChangedFiles(
   changedFiles: string[],
   limit?: number,
@@ -1135,13 +1088,6 @@ export function formatChangedFiles(
 
 const DIFF_FILE_SECTION_HEADER = /^diff --git a\/.+ b\/(.+)$/;
 
-/**
- * Restrict a unified diff to only the per-file sections whose target path is
- * in `allowedFiles`. Used to intersect a "since last review" range diff
- * (which, after a rebase, contains commits pulled in from the base branch)
- * with the pull request's authoritative Files Changed set, so the reviewer
- * never sees — and cannot flag — code the PR does not actually touch.
- */
 export function filterUnifiedDiffToFiles(
   diff: string,
   allowedFiles: Iterable<string>,
@@ -1165,8 +1111,6 @@ export function filterUnifiedDiffToFiles(
     }
   }
 
-  // No `diff --git` headers at all — not a per-file unified diff we can
-  // safely filter (e.g. an empty or truncated diff). Leave it untouched.
   if (!sawSectionHeader) {
     return diff;
   }
@@ -1174,31 +1118,13 @@ export function filterUnifiedDiffToFiles(
   return kept.join('\n');
 }
 
-/**
- * Resolve the reviewable delta for a sync re-review, scoped to the pull
- * request's own changes.
- *
- * The since-last-review compare range (`sha...currentHead`) uses three-dot
- * semantics, so after a rebase it carries base-branch commits — and even for a
- * file the PR also touches, that file's range section contains base-branch
- * hunks that are outside the PR's `base...head` Files Changed. So the range is
- * used only to identify *which* PR files changed since the last review; the
- * diff content presented for review comes from the PR's authoritative
- * `base...head` diff (`gh pr diff`), which never contains base-branch hunks.
- *
- * Both diff fetches return `{ diff: undefined, changedFiles: [] }` on failure
- * or a too-large diff, so failure is treated as "inspect manually" (keep the
- * delta), never as "no changes".
- */
 export function resolveScopedSyncReviewDelta({
   sameHeadAsLastReview,
   pullRequestDiff,
   rangeDiff,
 }: {
   sameHeadAsLastReview: boolean;
-  /** The PR's authoritative `base...head` diff (`gh pr diff`). */
   pullRequestDiff: { diff: string | undefined; changedFiles: string[] };
-  /** The three-dot `sha...currentHead` since-last-review compare range. */
   rangeDiff: { diff: string | undefined; changedFiles: string[] };
 }): {
   pullRequestFilesAvailable: boolean;
@@ -1215,8 +1141,6 @@ export function resolveScopedSyncReviewDelta({
     };
   }
 
-  // Without the authoritative PR diff we cannot scope; fall back to the raw
-  // range and let the reviewer inspect rather than dropping everything.
   if (pullRequestDiff.diff === undefined) {
     return {
       pullRequestFilesAvailable: false,
@@ -1229,8 +1153,6 @@ export function resolveScopedSyncReviewDelta({
   const pullRequestDiffText = pullRequestDiff.diff;
   const pullRequestChangedFileSet = new Set(pullRequestDiff.changedFiles);
 
-  // Range read failed: we cannot tell which PR files are new since the last
-  // review, so present the full authoritative PR diff for manual inspection.
   if (rangeDiff.diff === undefined) {
     return {
       pullRequestFilesAvailable: true,
@@ -1240,7 +1162,6 @@ export function resolveScopedSyncReviewDelta({
     };
   }
 
-  // PR files that appear in the since-last-review range.
   const changedFiles = rangeDiff.changedFiles.filter((file) =>
     pullRequestChangedFileSet.has(file),
   );

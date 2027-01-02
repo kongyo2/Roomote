@@ -154,7 +154,6 @@ export function SessionWakeupList({
     .join('|');
   const notifyDue = useEffectEvent(() => onDue?.());
   useEffect(() => {
-    // Refetch once on crossing zero, not on every tick while delivery is late.
     if (dueOccurrences) notifyDue();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Effect Events are non-reactive.
   }, [dueOccurrences]);

@@ -15,13 +15,6 @@ import { recordFastAgentConversationMessageBestEffort } from './fast-agent-provi
 import { deliverFastAgentSessionVideos } from './fast-agent-session-videos';
 import { buildFastAgentSlackReplyBodyBlocks } from './fast-agent-slack-reply-blocks';
 
-/**
- * Streams a Fast reply into a Slack thread with Slack's message streaming
- * API, then rewrites the finished message into the same body the reply
- * would have been posted with (quote, markdown block, sticky footer).
- * Streaming outside a DM needs the recipient; callers without a Slack user
- * for the sender do not offer a stream.
- */
 export function createSlackFastReplyStream(params: {
   slack: Pick<
     SlackNotifier,
@@ -39,7 +32,6 @@ export function createSlackFastReplyStream(params: {
   recipientUserId: string;
   sessionId: string;
   footerContext: FastSessionReplyFooterContext;
-  /** The pending quote a first reply leads with, cleared after delivery. */
   getQuote?: () => string | null;
   resolveImages?: (
     artifactIds: string[],
@@ -72,16 +64,12 @@ export function createSlackFastReplyStream(params: {
         ts: messageTs,
         markdownText: text,
       });
-      // The finish rewrites the whole message, so a lost append only costs
-      // liveness, never content.
       if (!appended) failed = true;
     },
     finish: async (reply) => {
       const ts = messageTs;
       if (!ts) return undefined;
       messageTs = null;
-      // Message completion (even a closeout) is not turn completion.
-      // The registered turn activity cleanup owns the final idle transition.
       const stopped = await params.slack.stopMessageStream({
         channel: params.channelId,
         ts,
@@ -123,8 +111,6 @@ export function createSlackFastReplyStream(params: {
         }
       };
       let updated = await updateBody(reply.message);
-      // Upload only after Slack accepts the visible reply. The transport deduplicates
-      // uploads if a failed fallback rewrite leaves delivery to postReply.
       const videoFallback =
         updated && reply.videoArtifactIds?.length
           ? await deliverFastAgentSessionVideos({
@@ -141,8 +127,6 @@ export function createSlackFastReplyStream(params: {
       }
       if (!updated) {
         if (videoFallback) {
-          // Keep the accepted text beside any successfully uploaded videos.
-          // The normal post path still needs to deliver the missing fallback.
           console.warn(
             `[Fast Agent] Slack did not accept the video fallback for streamed reply ${ts}; keeping the text reply while fallback delivery retries normally.`,
           );
@@ -158,9 +142,6 @@ export function createSlackFastReplyStream(params: {
           return undefined;
         }
 
-        // A failed stop can leave the stream temporarily ineligible for the
-        // canonical Block Kit rewrite. If the partial cannot be removed, retry
-        // in place before accepting a permanently footerless delivery.
         if (!stopped) {
           await params.slack.stopMessageStream({
             channel: params.channelId,

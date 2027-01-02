@@ -79,7 +79,6 @@ describe('NavbarHeader', () => {
 
     const home = screen.getByRole('link');
     expect(home).toHaveAttribute('href', '/');
-    // An inline link would add the descender of a text line below the mark.
     expect(home).toHaveClass('flex');
     const mark = screen.getByRole('img', { name: 'Roomote' });
     expect(mark).toHaveClass('text-primary');

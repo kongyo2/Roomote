@@ -15,12 +15,6 @@ import { redactWebhookPayload } from '../webhook-payload-redaction';
 const UNKNOWN_HANDLER_OUTCOME_ERROR =
   'Webhook handler outcome is unknown because a redelivery found its durable claim nonterminal; the handler was not replayed';
 
-/**
- * Records a webhook after executing the handler, setting status based on the response.
- * Uses INSERT ... ON CONFLICT DO NOTHING to atomically claim the deliveryId before
- * running the handler, ensuring true idempotency even under concurrent requests.
- * Handles both handler exceptions and database failures to ensure audit trail integrity.
- */
 export async function recordWebhook<T>(
   deliveryId: string,
   event: string,
@@ -28,10 +22,6 @@ export async function recordWebhook<T>(
   handler: () => Promise<WebhookResponse>,
   { provider = 'github' }: { provider?: SourceControlProvider } = {},
 ): Promise<void> {
-  // Atomically try to insert a placeholder record to claim this deliveryId.
-  // If the insert succeeds (returns a row), we "won" the race and should process.
-  // If it returns nothing (conflict on unique deliveryId), another request is
-  // already processing this webhook - skip handler execution for idempotency.
   let insertedRecord: { id: string } | undefined;
   let hadInsertError = false;
   try {
@@ -41,10 +31,7 @@ export async function recordWebhook<T>(
         deliveryId,
         provider,
         event,
-        // Only the stored copy is redacted; the handler still receives the
-        // original payload.
         payload: redactWebhookPayload(payload),
-        // No status timestamps set yet - will be updated after handler runs
       })
       .onConflictDoNothing()
       .returning({ id: webhooksTable.id });
@@ -59,8 +46,6 @@ export async function recordWebhook<T>(
       });
     }
   } catch (insertError) {
-    // Database error (not a conflict) - proceed with handler execution to prioritize
-    // availability over strict idempotency during transient database issues.
     hadInsertError = true;
     logApiOperationalEvent('error', 'source_control_webhook_persistence', {
       provider,
@@ -89,7 +74,6 @@ export async function recordWebhook<T>(
     );
   }
 
-  // Skip only if there was a conflict (not if there was a DB error)
   if (!hadInsertError && insertedRecord === undefined) {
     logApiOperationalEvent('info', 'source_control_webhook_admission', {
       provider,
@@ -98,8 +82,6 @@ export async function recordWebhook<T>(
       outcome: 'skipped',
       reason: 'duplicate_delivery',
     });
-    // A nonterminal duplicate can be in progress or missing its final audit update.
-    // Never replay it; the original handler can still overwrite this unknown result.
     try {
       const [recovered] = await db
         .update(webhooksTable)
@@ -163,7 +145,6 @@ export async function recordWebhook<T>(
       error instanceof Error ? error.message : error,
     );
 
-    // Handler threw an exception - record the failure
     response = {
       status: 'error',
       message:
@@ -184,7 +165,6 @@ export async function recordWebhook<T>(
     },
   );
 
-  // Update the placeholder record with the handler result (only if we successfully inserted one)
   if (insertedRecord) {
     try {
       await db
@@ -220,7 +200,6 @@ export async function recordWebhook<T>(
           phase: 'terminal_update',
         },
       );
-      // Log database update failure to prevent silent audit trail gaps
       console.error(
         `[recordWebhook] Failed to update webhook ${deliveryId} for event ${event}:`,
         updateError instanceof Error ? updateError.message : updateError,

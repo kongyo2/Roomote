@@ -68,8 +68,6 @@ describe('parseOpenRouterKeyBalance', () => {
 
 describe('fetchRoomoteCreditBalance', () => {
   it('uses the stored Roomote key against the OpenRouter balance endpoint', async () => {
-    // The hosting-injected env variable is a delivery mechanism only; the
-    // balance is read with the key setup imported into Settings storage.
     const fetchImpl = vi
       .fn()
       .mockResolvedValue(
@@ -84,8 +82,6 @@ describe('fetchRoomoteCreditBalance', () => {
     try {
       await expect(
         fetchRoomoteCreditBalance({
-          // Present at runtime, as on a hosted deployment: it must be the
-          // stored row, not this value, that reaches the balance endpoint.
           runtimeEnv: { R_TRIAL_OPENROUTER_API_KEY: 'env-delivery-value' },
           fetchImpl,
         }),

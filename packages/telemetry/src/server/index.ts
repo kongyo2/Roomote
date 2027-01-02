@@ -1,13 +1,3 @@
-/**
- * Server-side anonymous analytics capture and Ping service client.
- *
- * Design rules:
- * - Telemetry must never throw into product code paths and never block them.
- * - Events are droppable: no persistence, no retries, short timeouts.
- * - Nothing leaves the process unless the environment gate allows it, and
- *   analytics events additionally require a Roomote Cloud deployment.
- */
-
 import { Env, isRoomoteCloudEnabled } from '@roomote/env';
 import {
   db,
@@ -58,12 +48,6 @@ function isTruthyFlag(value: string | undefined): boolean {
   return normalized === '1' || normalized === 'true' || normalized === 'yes';
 }
 
-/**
- * Pure environment gate: telemetry (analytics and version checks alike) may
- * only leave production releases. Development and preview send nothing unless
- * force-enabled with an explicitly configured Ping endpoint. Builds without a
- * RELEASE_VERSION also stay silent unless force-enabled.
- */
 export function isTelemetryEnvAllowedFor(input: TelemetryEnvInput): boolean {
   if (isTruthyFlag(input.forceTelemetry)) {
     return input.appEnv === 'production' || Boolean(input.pingBaseUrl?.trim());
@@ -140,16 +124,10 @@ function getAppVersion(): string {
   );
 }
 
-/** Null when no Ping endpoint is configured, which means nothing is sent. */
 function getPingBaseUrl(): string | null {
   return Env.R_PING_BASE_URL?.replace(/\/+$/, '') ?? null;
 }
 
-/**
- * Whether anonymous analytics is active. Only Roomote Cloud deployments send
- * analytics; self-hosted deployments never do. A Ping endpoint must be
- * configured and the environment gate still applies.
- */
 export async function isAnonymousAnalyticsEnabled(
   cloudEnabled = isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED),
 ): Promise<boolean> {
@@ -170,10 +148,6 @@ async function postToPing(path: string, body: unknown): Promise<Response> {
   });
 }
 
-/**
- * Whether a confirmed platform issue report would be sent at all. Surfaces that
- * offer the action must check this, because retrying cannot fix a refusal.
- */
 export function canSubmitPlatformIssuesToPing(): boolean {
   return getPingBaseUrl() !== null && isTelemetryEnvAllowed();
 }
@@ -214,10 +188,6 @@ export async function submitPlatformIssueToPing(
   }
 }
 
-/**
- * In-memory fire-and-forget batch queue. Events are dropped when the queue
- * cannot be delivered; telemetry must never surface failures to callers.
- */
 const pendingEvents: PingEvent[] = [];
 let flushTimer: NodeJS.Timeout | null = null;
 let flushInFlight: Promise<void> | null = null;
@@ -257,7 +227,6 @@ async function deliverBatch(events: PingEvent[]): Promise<void> {
   }
 }
 
-/** Drains the queue. Never throws. */
 export async function flushTelemetry(): Promise<void> {
   if (flushInFlight) {
     await flushInFlight;
@@ -286,22 +255,12 @@ function enqueue(event: PingEvent): void {
 }
 
 export interface CaptureEventOptions {
-  /**
-   * Attribute the event to this user's anonymous analytics id. Without a
-   * userId the event is instance-level (distinct id = instance id).
-   */
   userId?: string;
   properties?: TelemetryEventProperties;
-  /** ISO-8601 override; defaults to now. */
   timestamp?: string;
   cloudEnabled?: boolean;
 }
 
-/**
- * Captures an anonymous analytics event. No-ops (and never throws) when
- * analytics is disabled, the event name is invalid, or ids cannot be
- * resolved.
- */
 export async function captureEvent(
   event: string,
   options: CaptureEventOptions = {},
@@ -337,7 +296,6 @@ export async function captureEvent(
   }
 }
 
-/** Captures an instance-level event (distinct id = instance analytics id). */
 export async function captureInstanceEvent(
   event: string,
   properties?: TelemetryEventProperties,
@@ -345,7 +303,6 @@ export async function captureInstanceEvent(
   return captureEvent(event, { properties });
 }
 
-/** Deployment-level activation events always use the anonymous instance id. */
 export async function captureActivationSetupCompleted(): Promise<void> {
   return captureInstanceEvent('activation_setup_completed');
 }
@@ -406,10 +363,6 @@ export async function captureActivationPrMerged(properties: {
   );
 }
 
-/**
- * Captures a terminal task outcome after its status transaction has committed.
- * Loading the run here keeps every terminal writer on one anonymous schema.
- */
 export async function captureTaskSettled(
   runId: number,
   outcome: 'completed' | 'failed' | 'canceled',
@@ -454,12 +407,6 @@ export async function captureTaskSettled(
   }
 }
 
-/**
- * Reads the latest published Roomote release from GitHub for the in-app
- * "update available" notice. Sends nothing to Roomote. Still env-gated so
- * development builds stay quiet. Returns `{ latestVersion: null }` when the
- * repository has no published release and null when the check fails.
- */
 export async function checkLatestVersion(): Promise<{
   latestVersion: string | null;
 } | null> {
@@ -501,10 +448,6 @@ export async function checkLatestVersion(): Promise<{
   }
 }
 
-/**
- * Sends the daily anonymous instance report. Never throws. Returns whether
- * the report was accepted.
- */
 export async function sendInstanceReport(
   report: Record<string, unknown>,
 ): Promise<boolean> {

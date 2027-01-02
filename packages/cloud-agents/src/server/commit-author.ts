@@ -15,17 +15,11 @@ import {
   users,
 } from '@roomote/db/server';
 
-/**
- * Git author identity used for commits made on behalf of a task.
- */
 export type ResolvedGitAuthor = {
   name: string;
   email: string;
 };
 
-/**
- * The persisted 5-column commit-author block stamped onto tasks at enqueue.
- */
 export type CommitAuthorSelection = {
   commitAuthorKind: CommitAuthorKind;
   commitAuthorUserId: string | null;
@@ -42,15 +36,7 @@ export type MatchedHumanActor = {
 
 export type EvaluateCommitAuthorInput = {
   initiator: TaskInitiator;
-  /**
-   * The linked user the initiator resolves to (initiator.userId or
-   * initiator.matchedUserId), enriched with their latest GitHub identity.
-   */
   matchedHumanActor: MatchedHumanActor | null;
-  /**
-   * Raw GitHub identity supplied by the launch for unlinked humans (e.g. the
-   * PR author on conflict-resolution or webhook-review launches).
-   */
   externalGithubIdentity?: {
     githubLogin?: string | null;
     githubUserId?: number | null;
@@ -62,16 +48,9 @@ export const ROOMOTE_GIT_AUTHOR: ResolvedGitAuthor = {
   email: 'roomote@roomote.dev',
 };
 
-/**
- * Display + git identity resolved from the persisted commit-author block on a
- * tasks row (commitAuthorKind/commitAuthorUserId/commitAuthorLogin/
- * commitAuthorExternalId/prAssigneeLogin).
- */
 export type ResolvedTaskCommitAuthor = {
   kind: CommitAuthorKind;
-  /** Human-readable display name; PRODUCT_NAME for roomote authorship. */
   displayName: string;
-  /** Source-control handle safe to publish, including its leading `@`. */
   publicDisplayName: string | null;
   githubLogin: string | null;
   prAssigneeLogin: string | null;
@@ -87,9 +66,6 @@ export const DEFAULT_ROOMOTE_COMMIT_AUTHOR: ResolvedTaskCommitAuthor = {
   gitAuthor: ROOMOTE_GIT_AUTHOR,
 };
 
-/**
- * Subset of the tasks row needed to resolve the effective commit author.
- */
 export type TaskCommitAuthorColumns = {
   commitAuthorKind: CommitAuthorKind | null;
   commitAuthorUserId: string | null;
@@ -112,18 +88,6 @@ function normalizeOptionalNumber(
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-/**
- * Evaluates the persisted commit-author block for a fresh task launch.
- *
- * Defaults:
- * - automation-initiated -> 'roomote'
- * - user-initiated with a linked user -> 'user' (+ their latest GitHub
- *   identity when available)
- * - user-initiated unlinked -> 'external' (with GitHub login + numeric id
- *   when the launch supplied one)
- *
- * The PR assignee defaults to the effective author's GitHub login.
- */
 export function evaluateCommitAuthor(
   input: EvaluateCommitAuthorInput,
 ): CommitAuthorSelection {
@@ -155,9 +119,6 @@ export function evaluateCommitAuthor(
     };
   }
 
-  // Unlinked human. Preserve any GitHub identity so their noreply commits
-  // survive; without one the git author falls back to Roomote at read time
-  // while the task still displays the external actor.
   const githubLogin = normalizeNullableString(
     input.externalGithubIdentity?.githubLogin,
   );
@@ -197,14 +158,6 @@ export async function findLatestGithubIdentityForUser(
   };
 }
 
-/**
- * Resolves the tasks commit-author block into display + git identity:
- * - 'roomote' (or unevaluated) -> Roomote / roomote@roomote.dev
- * - 'user' -> users row + latest GitHub mapping; noreply email when the
- *   mapping has both a login and a numeric id, Roomote fallback otherwise.
- * - 'external' -> `{externalId}+{login}@users.noreply.github.com`; Roomote
- *   fallback when the GitHub identity is incomplete.
- */
 export async function resolveTaskCommitAuthor(
   tx: DatabaseOrTransaction,
   task: TaskCommitAuthorColumns,
@@ -294,7 +247,6 @@ export async function resolveTaskCommitAuthor(
   };
 }
 
-/** Use the provider noreply identity only when its public handle is available. */
 export function resolvePublicGitAuthor(
   attribution: ResolvedTaskCommitAuthor,
 ): ResolvedGitAuthor {
@@ -304,10 +256,6 @@ export function resolvePublicGitAuthor(
     : ROOMOTE_GIT_AUTHOR;
 }
 
-/**
- * Resolves attribution for a live run. A linked participant owns their turns;
- * all ownerless or unlinked runs use the Roomote app identity.
- */
 export async function resolveRunCommitAuthor(
   tx: DatabaseOrTransaction,
   run: { taskId: string; actingUserId: string | null },
@@ -395,7 +343,6 @@ export async function resolveRunCommitAuthor(
   return DEFAULT_ROOMOTE_COMMIT_AUTHOR;
 }
 
-/** Resolves immutable launch attribution for audit and legacy PR cleanup. */
 export async function resolveLaunchTaskCommitAuthor(
   tx: DatabaseOrTransaction,
   taskId: string,

@@ -64,7 +64,6 @@ describe('resolveSafeTailFilePath', () => {
   });
 
   it('rejects /tmp-relative symlinks that resolve outside /tmp', () => {
-    // Create the target outside /tmp (workspace path), not under os.tmpdir().
     const dir = fs.mkdtempSync(path.join(process.cwd(), 'tail-path-escape-'));
     const outside = path.join(dir, 'secret.txt');
     fs.writeFileSync(outside, 'nope\n');

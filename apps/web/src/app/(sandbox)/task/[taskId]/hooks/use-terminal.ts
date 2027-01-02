@@ -3,14 +3,8 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 
-/**
- * Factory that returns a WebSocket URL given the current terminal dimensions.
- * Returning `null` signals that the connection is not ready yet.
- */
 export type GetWebSocketUrl = (cols: number, rows: number) => string | null;
 
-// The terminal is dark in both themes, and the library's own red, blue, magenta
-// and bright black are close to unreadable on it.
 const ANSI_COLORS = {
   red: '#f7929f',
   green: '#9dc08f',
@@ -25,13 +19,9 @@ const ANSI_COLORS = {
 };
 
 interface UseTerminalOptions {
-  /** Background color for the terminal (default: 'transparent') */
   backgroundColor?: string;
-  /** Command string to send as input once the WebSocket opens. */
   initialInput?: string;
-  /** Called when the shell process exits. */
   onSessionExit?: (exitCode: number) => void;
-  /** Called for every WebSocket message received from the server. */
   onMessage?: (message: {
     type: string;
     data?: string;
@@ -40,14 +30,6 @@ interface UseTerminalOptions {
   }) => void;
 }
 
-/**
- * Manages an xterm.js terminal connected to a remote server via WebSocket.
- *
- * The terminal and WebSocket are created once when `getWebSocketUrl` returns a
- * non-null value and persist across tab switches and panel toggles. When the
- * connection drops, the hook exposes `disconnected` and a `reconnect`
- * callback so the UI can show a manual reconnect button.
- */
 export function useTerminal(
   containerRef: React.RefObject<HTMLDivElement | null>,
   getWebSocketUrl: GetWebSocketUrl,
@@ -87,11 +69,9 @@ export function useTerminal(
     };
   }, []);
 
-  // Create terminal and WebSocket once when getWebSocketUrl returns a URL.
   useEffect(() => {
     const container = containerRef.current;
 
-    // Probe with dummy dimensions to check if the URL is available yet.
     if (!container || !getWebSocketUrl(80, 24)) {
       return;
     }
@@ -115,9 +95,7 @@ export function useTerminal(
     let initialInputSent = false;
     let resizeFrame: number | null = null;
 
-    // Helper to fit the terminal and notify the server of the new size.
     function fitAndResize() {
-      // FitAddon needs a visible, non-zero-size container.
       if (
         container === null ||
         container.offsetWidth === 0 ||
@@ -191,7 +169,6 @@ export function useTerminal(
             terminal.write(`\r\n[Error: ${msg.message}]\r\n`);
           }
         } catch {
-          // Malformed message, ignore.
           return;
         }
 
@@ -214,8 +191,6 @@ export function useTerminal(
 
     connectRef.current = connect;
 
-    // Defer terminal.open() and connect() until the container is visible.
-    // xterm.js cannot initialise its renderer in a zero-size container.
     function openIfReady() {
       if (
         opened ||
@@ -231,11 +206,8 @@ export function useTerminal(
       connect();
     }
 
-    // Defer into a rAF so React strict-mode's mount-cleanup-remount cycle
-    // doesn't create a WebSocket that is closed before it's established.
     const initialOpenFrame = requestAnimationFrame(() => openIfReady());
 
-    // Terminal input → WebSocket.
     const inputDisposable = terminal.onData((data) => {
       const ws = wsRef.current;
 
@@ -244,14 +216,11 @@ export function useTerminal(
       }
     });
 
-    // Resize handling — also triggers deferred open when container becomes visible.
     const resizeObserver = new ResizeObserver(() => {
       if (resizeFrame !== null) {
         return;
       }
 
-      // Fitting xterm mutates layout. Defer it outside the ResizeObserver
-      // callback and coalesce notifications to avoid observer feedback loops.
       resizeFrame = requestAnimationFrame(() => {
         resizeFrame = null;
 
@@ -265,7 +234,6 @@ export function useTerminal(
     });
     resizeObserver.observe(container);
 
-    // Cleanup.
     return () => {
       intentionalClose = true;
       connectRef.current = null;
@@ -284,8 +252,6 @@ export function useTerminal(
       terminalRef.current = null;
       fitAddonRef.current = null;
     };
-    // getWebSocketUrl is stored in a ref; the effect re-runs only when
-    // the factory starts/stops returning a URL (tested via the probe above).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backgroundColor, containerRef, !!getWebSocketUrl(80, 24)]);
 
@@ -322,7 +288,6 @@ export function useTerminal(
         return;
       }
 
-      // Focus is accepted only after `open()` has attached the DOM element.
       if (!terminal.element) {
         if (attempt < 10) {
           requestAnimationFrame(() => focusWhenReady(attempt + 1));

@@ -20,12 +20,7 @@ export type ChatReplyPurpose =
 
 interface ChatReplySatisfactionState {
   startedAtMs?: number;
-  /** Blocks nonterminal chat replies for channel-only launches when enabled. */
   suppressNonTerminalRepliesWithoutTurn?: boolean;
-  /**
-   * Set at launch when a channel-only task with no inbound turn must deliver a
-   * terminal closeout. Independent from suppressNonTerminalRepliesWithoutTurn.
-   */
   requiresTerminalCloseoutWithoutTurn?: boolean;
   parentThreadId?: string;
   currentTurnMessageTs?: string;
@@ -44,18 +39,9 @@ interface ChatReplySatisfactionState {
   terminalSatisfactionTool?: 'send_chat_reply' | 'report_to_parent_session';
   lastNonSlackWorkAfterTerminalAtMs?: number;
   lastSilenceReminderAtMs?: number;
-  /** Failed chat delivery attempts since the last successful post this turn. */
   deliveryFailureCount?: number;
   lastDeliveryFailureAtMs?: number;
-  /** Structured provider error code (e.g. Slack `not_in_channel`) from the latest failed delivery. */
   lastDeliveryFailureCode?: string;
-  /**
-   * Stamped when delivery to the bound chat channel has permanently failed:
-   * a non-retryable provider error, or the bounded attempt budget is spent.
-   * The stop and silence hooks treat this as the terminal outcome so the
-   * task can complete instead of being reminded into a closeout it has no
-   * way to deliver. Cleared by any later successful post or a new turn.
-   */
   terminalDeliveryFailureAtMs?: number;
 }
 
@@ -83,7 +69,6 @@ function isTeamsActivityId(value: unknown): boolean {
   return Boolean(trimmed && !trimmed.startsWith('web:') && !/\s/.test(trimmed));
 }
 
-/** A turn id that identifies a chat message across supported chat surfaces. */
 export function isChatTurnMessageTs(value: unknown): boolean {
   return (
     isSlackMessageTs(value) ||
@@ -177,11 +162,6 @@ export function recordChatTurnStart(input: {
   writeState(stateFilePath, state);
 }
 
-/**
- * Bounded budget of failed delivery attempts before the failure is treated
- * as terminal even without a structured non-retryable verdict. Keeps a task
- * whose channel fails with an unclassified error from retrying forever.
- */
 export const MAX_RETRYABLE_DELIVERY_FAILURES_BEFORE_TERMINAL = 3;
 
 export function hasTerminalChatReplyDeliveryFailure(
@@ -198,11 +178,6 @@ export function hasTerminalChatReplyDeliveryFailure(
   return typeof terminalAtMs === 'number' && Number.isFinite(terminalAtMs);
 }
 
-/**
- * Records a failed chat delivery attempt. When the failure is non-retryable,
- * or the bounded attempt budget is spent, stamps `terminalDeliveryFailureAtMs`
- * so the stop and silence hooks stop demanding an undeliverable closeout.
- */
 export function recordChatReplyDeliveryFailure(input: {
   retryable: boolean;
   providerErrorCode?: string;
@@ -301,10 +276,6 @@ export function recordChatReplySatisfaction(input: {
       ? input.replyPurpose
       : undefined,
     recordedAtMs: nowMs,
-    // A successful post proves the channel is deliverable again. Reactions
-    // do not: they go through reactions.add, not chat.postMessage, so a
-    // reaction succeeding must not re-arm closeout enforcement against a
-    // posting path that is still broken.
     ...(isLifecycleTextTool(input.tool)
       ? {
           deliveryFailureCount: undefined,
@@ -319,8 +290,6 @@ export function recordChatReplySatisfaction(input: {
           lastNonSlackWorkAfterSatisfactionAtMs: undefined,
         }
       : {}),
-    // A clarification reply is a terminal handoff like a closeout: the turn
-    // ends waiting on the user's answer, so ending after one is not silence.
     ...(isLifecycleTextTool(input.tool) &&
     (input.replyPurpose === 'closeout' ||
       input.replyPurpose === 'clarification') &&

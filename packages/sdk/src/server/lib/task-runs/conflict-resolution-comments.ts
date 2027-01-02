@@ -32,7 +32,6 @@ export async function getPersistedConflictResolutionCompletion(
   for (const message of messages) {
     if (
       message.eventType !== ACP_ENVELOPE_EVENT_TYPES.AssistantMessage ||
-      // A notice about a failed subagent, not the task's completion text.
       getSubagentModelsFailedFromMessageData(
         message.payload as Record<string, unknown> | null,
       )

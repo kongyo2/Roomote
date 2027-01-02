@@ -42,11 +42,6 @@ function judgeFileQuestion(
   };
 }
 
-/**
- * Evaluate independent repository criteria in one typed request. The caller
- * owns thresholds and repair policy; this function only returns the model's
- * closed-set Choice answers.
- */
 export async function evaluateJudgeFileCriteria(input: {
   taskId?: string;
   state: JudgeFileState;
@@ -95,7 +90,6 @@ export async function evaluateJudgeFileCriteria(input: {
   });
 }
 
-/** Shared Judgement protocol; credentials and model selection stay on the API. */
 export async function evaluateRepositoryJudgement(
   request: JudgeRequest,
   taskId?: string,

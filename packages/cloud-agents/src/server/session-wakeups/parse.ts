@@ -38,9 +38,6 @@ const UNIT_SECONDS: Record<string, number> = {
   days: 24 * 3600,
 };
 
-// Every pattern below runs on text whose whitespace has already been
-// collapsed to single spaces and whose length is capped by the contract, so
-// the patterns use literal single spaces and stay linear.
 const DURATION = String.raw`(\d+) ?(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)`;
 const DURATION_RE = new RegExp(`^${DURATION}$`, 'i');
 const IN_RE = new RegExp(`^(?:once )?in ${DURATION}$`, 'i');
@@ -50,7 +47,6 @@ const EVERY_RE = new RegExp(
   'i',
 );
 const CRON_RE = /^cron ((?:\S+ ){4}\S+)(?: (.*))?$/i;
-// A timezone token is anything that is not a modifier keyword or number.
 const MODIFIER_START_RE = /^(?:x ?\d*|\d+|for|until)$/i;
 const COUNT_RE =
   /^(?:x ?(\d+)|(\d+) ?(?:x|times|runs)|for (\d+) (?:runs|times))$/i;
@@ -71,10 +67,6 @@ function durationMinutes(amount: string, unit: string): number {
   return minutes;
 }
 
-/**
- * Split the trailing modifiers of an "every" schedule: any of "x3",
- * "3 times", "for 3 runs", and "until <iso>", in either order.
- */
 function parseModifiers(
   text: string,
   rest: string | undefined,
@@ -119,10 +111,6 @@ function parseModifiers(
   return { maxRuns, until };
 }
 
-/**
- * Parse the single schedule string the tool accepts into the normalized
- * stored schedule plus its caps, resolving relative delays against `now`.
- */
 export function parseSessionWakeupSchedule(
   input: string,
   options: { now: Date; defaultTimeZone: string },
@@ -183,8 +171,6 @@ export function parseSessionWakeupSchedule(
     return { ...normalized, ...caps };
   }
 
-  // A bare duration ("2m", "10 minutes") is ambiguous between a delay and a
-  // cadence; say so rather than guess.
   if (DURATION_RE.test(text)) {
     throw invalid(
       text,

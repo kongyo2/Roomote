@@ -32,9 +32,6 @@ export function DelegatedTaskCard({
     trpc.sandboxSession.byTaskId.queryOptions(
       { taskId },
       {
-        // The server only supplies refetchInterval during startup/snapshot
-        // fast-poll phases; its absence is NOT a settled signal. Keep polling
-        // until the run actually exits, then stop.
         refetchInterval: (query) => {
           const data = query.state.data;
           if (data?.refetchInterval) return data.refetchInterval;
@@ -62,7 +59,6 @@ export function DelegatedTaskCard({
     },
     onError: (error) => setCancelError(error.message),
   });
-  // byTaskId only returns a run to callers with execution access.
   const canStop =
     !!data?.taskRun &&
     runningRunStatuses.some((status) => status === data.taskRun.status);

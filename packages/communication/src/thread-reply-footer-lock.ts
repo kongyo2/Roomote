@@ -13,7 +13,6 @@ const RELEASE_LOCK_SCRIPT =
 export const THREAD_REPLY_FOOTER_LOCK_TIMEOUT_MESSAGE =
   'Timed out acquiring thread reply footer lock';
 
-/** Replies wait out provider edits; refreshes override attempts to try once. */
 export async function withThreadReplyFooterLock<T>(params: {
   lockKey: string;
   maxAcquireAttempts?: number;
@@ -84,7 +83,6 @@ export async function withThreadReplyFooterLock<T>(params: {
   throw new Error(THREAD_REPLY_FOOTER_LOCK_TIMEOUT_MESSAGE);
 }
 
-/** Background refreshes yield immediately instead of delaying a reply. */
 export async function tryThreadReplyFooterLock<T>(params: {
   lockKey: string;
   fn: (

@@ -18,10 +18,6 @@ import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/system';
 
-// ============================================================================
-// Types
-// ============================================================================
-
 export type AttachmentData =
   | (FileUIPart & { id: string })
   | (SourceDocumentUIPart & { id: string });
@@ -35,10 +31,6 @@ type AttachmentMediaCategory =
   | 'unknown';
 
 type AttachmentVariant = 'grid' | 'inline' | 'list';
-
-// ============================================================================
-// Utility Functions
-// ============================================================================
 
 const getMediaCategory = (data: AttachmentData): AttachmentMediaCategory => {
   if (data.type === 'source-document') {
@@ -72,10 +64,6 @@ const getAttachmentLabel = (data: AttachmentData): string => {
   return data.filename || (category === 'image' ? 'Image' : 'Attachment');
 };
 
-// ============================================================================
-// Contexts
-// ============================================================================
-
 interface AttachmentsContextValue {
   variant: AttachmentVariant;
 }
@@ -91,10 +79,6 @@ interface AttachmentContextValue {
 
 const AttachmentContext = createContext<AttachmentContextValue | null>(null);
 
-// ============================================================================
-// Hooks
-// ============================================================================
-
 const useAttachmentsContext = () =>
   useContext(AttachmentsContext) ?? { variant: 'grid' as const };
 
@@ -105,10 +89,6 @@ const useAttachmentContext = () => {
   }
   return ctx;
 };
-
-// ============================================================================
-// Attachments - Container
-// ============================================================================
 
 type AttachmentsProps = HTMLAttributes<HTMLDivElement> & {
   variant?: AttachmentVariant;
@@ -138,10 +118,6 @@ export const Attachments = ({
     </AttachmentsContext.Provider>
   );
 };
-
-// ============================================================================
-// Attachment - Item
-// ============================================================================
 
 type AttachmentProps = HTMLAttributes<HTMLDivElement> & {
   data: AttachmentData;
@@ -188,10 +164,6 @@ export const Attachment = ({
     </AttachmentContext.Provider>
   );
 };
-
-// ============================================================================
-// AttachmentPreview - Media preview
-// ============================================================================
 
 type AttachmentPreviewProps = HTMLAttributes<HTMLDivElement> & {
   fallbackIcon?: ReactNode;
@@ -273,10 +245,6 @@ export const AttachmentPreview = ({
   );
 };
 
-// ============================================================================
-// AttachmentInfo - Name and type display
-// ============================================================================
-
 type AttachmentInfoProps = HTMLAttributes<HTMLDivElement> & {
   showMediaType?: boolean;
 };
@@ -304,10 +272,6 @@ export const AttachmentInfo = ({
     </div>
   );
 };
-
-// ============================================================================
-// AttachmentRemove - Remove button
-// ============================================================================
 
 type AttachmentRemoveProps = ButtonAsButtonProps & {
   label?: string;

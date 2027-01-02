@@ -20,11 +20,6 @@ function extractRunId(auth: McpAuth): number | null {
   return 'runId' in auth.authContext ? auth.authContext.runId : null;
 }
 
-/**
- * Resolve the calling task from its run token and require it to be the
- * environment-bound verification task that explicitly targets this
- * environment.
- */
 async function resolveRecipeFinalizationCaller(
   auth: McpAuth,
   targetEnvironmentId: string,
@@ -58,13 +53,6 @@ async function resolveRecipeFinalizationCaller(
   return { taskId: taskRun.taskId };
 }
 
-/**
- * POST /api/mcp/environments/:id/recipe_resolution
- *
- * Worker-authenticated recipe finalization. The bound verification task
- * submits its resolved recipe; the dedicated database helper guards the
- * binding, fingerprints, and idempotency under a row lock.
- */
 export async function finalizeRecipeResolution(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

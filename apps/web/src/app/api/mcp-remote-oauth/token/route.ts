@@ -84,10 +84,6 @@ export async function POST(request: NextRequest) {
       getRemoteMcpOAuthClient(input.client_id),
     ]);
     if (!session) {
-      // The presented token is not the family's current token. If it is an
-      // already-rotated token, its replay revokes the entire session family
-      // per the OAuth 2.0 Security BCP (refresh token rotation with reuse
-      // detection); unknown or expired tokens are ignored.
       await revokeMcpOAuthRefresh(input.refresh_token, input.client_id);
       return oauthError('invalid_grant');
     }
@@ -113,8 +109,6 @@ export async function POST(request: NextRequest) {
     });
     const rotation = await rotateMcpOAuthRefresh(input.refresh_token, session);
     if (rotation.status !== 'ok') return oauthError('invalid_grant');
-    // Rotation already committed: renewal must not withhold the new token,
-    // since retrying the old token would revoke the session as a replay.
     try {
       await promoteRemoteMcpOAuthClient(session.clientId, session.userId);
     } catch {

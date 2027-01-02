@@ -15,18 +15,6 @@ type ElevenLabsCredentials = {
   voiceId: string;
 };
 
-/**
- * Resolves narration TTS credentials for the deployment.
- *
- * The admin-configured ElevenLabs integration (on the Integrations page) is
- * the primary source; the `R_ELEVENLABS_*` environment variables remain an
- * operator fallback. Returns undefined when neither is configured — the
- * feature is off and the endpoint 404s.
- *
- * The integration is credential-only: this control-plane resolver is its
- * single consumer, and the connection is deliberately excluded from agent
- * MCP config delivery, so the key never travels toward a task sandbox.
- */
 export async function resolveElevenLabsCredentials(): Promise<
   ElevenLabsCredentials | undefined
 > {

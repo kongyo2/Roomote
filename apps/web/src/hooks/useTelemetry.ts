@@ -6,13 +6,6 @@ import type { TelemetryEventProperties } from '@roomote/telemetry';
 
 import { useUser } from '@/hooks/useUser';
 
-/**
- * Capture arbitrary anonymous analytics events from client components.
- * No-ops (and never loads the tracker code) when the deployment has
- * anonymous analytics disabled.
- *
- * @public
- */
 export function useTelemetry() {
   const { user } = useUser();
   const enabled = user?.anonymousAnalyticsEnabled === true;

@@ -42,11 +42,6 @@ function normalizeSlackMessage(
   };
 }
 
-/**
- * Renders generic message buttons as one Block Kit actions block. Slack can
- * only render link buttons generically; callback buttons need a registered
- * interaction handler, so they are dropped here.
- */
 function buildSlackButtonActionsBlock(
   buttons: CommunicationMessageButton[][] | undefined,
 ): Record<string, unknown> | null {
@@ -109,8 +104,6 @@ export class SlackCommunicationProvider implements CommunicationProviderAdapter 
         alt_text: image.altText,
       })) ?? [];
     const actionsBlock = buildSlackButtonActionsBlock(input.buttons);
-    // Once any block is present Slack demotes `text` to notification fallback,
-    // so a text-plus-buttons message keeps its body via a section block.
     const bodyBlocks =
       input.blocks ??
       (actionsBlock && input.text

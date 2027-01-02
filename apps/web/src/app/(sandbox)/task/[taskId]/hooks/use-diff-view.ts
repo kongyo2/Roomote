@@ -21,7 +21,6 @@ export function useDiffView(enabled: boolean) {
     setRefreshVersion((version) => version + 1);
   }, [enabled]);
 
-  // Reset local state when switching sandbox client (different task/session).
   useEffect(() => {
     hasDataRef.current = false;
     setData(undefined);

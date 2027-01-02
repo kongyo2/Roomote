@@ -125,11 +125,6 @@ import { resolveAutomationResultSubtitle } from '../automation-result-metadata';
 const DEFAULT_LOCAL_R_APP_URL = 'http://localhost:13000';
 const DEFAULT_DEPLOYMENT_ID = 'default';
 
-/**
- * TaskRun + its owning task, as loaded by the terminal path. Side-effect helpers
- * read conversation cargo (channel bindings, requestedWorkKind, initiator)
- * from `task` and attempt-scoped state from the run row.
- */
 type FinishedRun = TaskRun & { task: Task };
 
 function getCustomAutomationIdFromPayload(payload: unknown): string | null {
@@ -236,7 +231,6 @@ export const finishRun = async ({
     | RunStatus.Canceled
     | RunStatus.Idle;
   error?: string;
-  /** Machine-readable failure category persisted alongside the error text. */
   errorCode?: TaskRunErrorCode;
 }) => {
   const run = await db.query.taskRuns.findFirst({
@@ -250,14 +244,6 @@ export const finishRun = async ({
 
   const task = run.task;
 
-  // Persist/report consistency for user-stopped runs: a stop request persisted
-  // on the row (cancelRequestedAt) means a Failed finalization is the fallout
-  // of a deliberate user stop — e.g. the sandbox died before the cancel
-  // completed. Normalize the status up front so EVERYTHING downstream agrees:
-  // the persisted run status, the derived tasks.state (the canonical read for
-  // task history, analytics, and unfurls), the lifecycle event, notifications,
-  // and GitHub-facing outcomes all see Canceled. The sanitized error is still
-  // written to the run's `error` column below for debugging.
   if (status === RunStatus.Failed && run.cancelRequestedAt != null) {
     console.log(
       `[finishRun] Persisting the failed finalization of run ${id} as canceled: a stop was requested at ${run.cancelRequestedAt.toISOString()}`,
@@ -324,12 +310,6 @@ export const finishRun = async ({
       })
       .where(eq(taskRuns.id, id));
 
-    // Derive the durable task state from all of the task's runs via the shared
-    // @roomote/db helper. This is one of several writers (cancel/dequeue/sleep/
-    // snapshot paths also sync); routing them all through the same derivation
-    // keeps siblings honest — an idle sibling keeps the task active, and a
-    // failed-bootstrap resume can't clobber an already-completed task. The run
-    // status was just written above, so it is visible to the derivation.
     await syncTaskStateFromRuns(tx, run.taskId);
 
     await markTaskStartParallelCountEndedAt(tx, {
@@ -375,17 +355,10 @@ export const finishRun = async ({
       createdAt: now,
     });
 
-    // Transactional outbox for Brain task memory: the event commits with the
-    // completion or not at all, so no completed task can silently skip
-    // memory ingestion. Deployments without a Brain never enqueue; skip
-    // rules and DLP live in the bullmq drainer, not here.
     if (status === RunStatus.Completed) {
       await maybeEnqueueBrainMemoryForCompletedRun(tx, id);
     }
 
-    // A Session-egress workload never outlives its run: retire every
-    // substitute and publish the revocation in the same transaction as the
-    // terminal status. Idle keeps the sandbox (and its workload) alive.
     if (status !== RunStatus.Idle) {
       await terminateCredentialEgressWorkloadsForRun(
         id,
@@ -437,13 +410,6 @@ export const finishRun = async ({
     }
   }
 
-  // Truthful snapshot state: a snapshot refresh that dies on any terminal
-  // path — spawn failure, worker crash before claiming, watchdog cleanup,
-  // user stop — must not leave the environment_snapshots row 'pending' (the
-  // settings UI renders pending as "Snapshotting…" until the next daily
-  // cycle). The guarded update only matches rows still pending for this run's
-  // claim, so a ready row (the last known-good snapshot a refresh
-  // deliberately preserves) is never overwritten.
   if (
     payloadKind === TaskPayloadKind.SnapshotEnvironment &&
     (status === RunStatus.Failed || status === RunStatus.Canceled)
@@ -489,11 +455,6 @@ export const finishRun = async ({
     }
   }
 
-  // Deterministic spawned-task feedback: when this run was launched by
-  // another task's run with notify-on-settle requested, deliver the outcome
-  // into that launching run's session (waking it if idle) so the parent
-  // never has to poll for it. Never throws. `run` was read before the
-  // transaction, so splice in the error that was just finalized.
   await notifySourceRunOnSettle(
     { ...run, error: sanitizedError ?? run.error },
     status,
@@ -522,21 +483,14 @@ export const finishRun = async ({
     status === RunStatus.Failed &&
     getCommunicationProviderFromTaskPayload(run.payload) === 'agentmail' &&
     Boolean(fastAgentParent);
-  // Most settles remain detached because parent processing must not block the
-  // child. Email failures await only durable event admission so the child can
-  // provide the existing idempotent fallback if that database write fails.
   const agentMailParentAdmissionFailed = awaitAgentMailFailureAdmission
     ? (await parentSettleNotification) === 'failed'
     : false;
   if (!awaitAgentMailFailureAdmission) {
     void parentSettleNotification;
   }
-  // The worker settles its own card on exit; this covers runs finalized
-  // here without one (reaper, failed bootstrap). Never throws.
   void settleLiveTaskMessageOnExit(run, status, run.task.title);
 
-  // Anonymous analytics (no-op unless enabled): terminal task outcome with
-  // non-identifying routing facts only.
   if (
     status === RunStatus.Completed ||
     status === RunStatus.Failed ||
@@ -545,9 +499,6 @@ export const finishRun = async ({
     void captureTaskSettled(run.id, status, errorCode);
   }
 
-  // A settled turn, whether the run stays up for follow-ups or ends here.
-  // Detached and best effort; the Memory outbox drainer repeats the check for
-  // a completed run, so a pass lost with this process is not lost for good.
   if (
     (status === RunStatus.Idle || status === RunStatus.Completed) &&
     run.payloadKind !== TaskPayloadKind.SnapshotEnvironment
@@ -598,14 +549,10 @@ export const finishRun = async ({
     }
   }
 
-  // GitHub PR review cleanup: reaction, check run, and stale summary comment.
-  // PR linkage and the GitHub-native identifiers live on task_pull_requests.
   if (task.workflow === 'pr_review') {
     await cleanupGithubPrReviewArtifacts(run, status);
   }
 
-  // Slack failure notification: post a thread reply when the run failed and
-  // was triggered from Slack (the task carries a Slack thread binding).
   if (status === RunStatus.Failed && task.slackThreadTs) {
     try {
       await sendSlackFailureNotification(run, channelProviderError);
@@ -618,8 +565,6 @@ export const finishRun = async ({
     }
   }
 
-  // Teams failure notification: post a thread reply when the run failed and
-  // was triggered from Teams (payload carries Teams communication metadata).
   if (
     status === RunStatus.Failed &&
     !task.slackThreadTs &&
@@ -636,8 +581,6 @@ export const finishRun = async ({
     }
   }
 
-  // Discord failure notification: keep failures inside the originating task
-  // thread/forum post using the provider-neutral payload coordinates.
   if (
     status === RunStatus.Failed &&
     !task.slackThreadTs &&
@@ -699,8 +642,6 @@ export const finishRun = async ({
     }
   }
 
-  // Linear failure notification: emit an error activity when the run failed
-  // and was triggered from Linear (the task carries a Linear session binding).
   if (status === RunStatus.Failed && task.linearSessionId) {
     try {
       await sendLinearFailureNotification(run, sanitizedError);
@@ -713,7 +654,6 @@ export const finishRun = async ({
     }
   }
 
-  // GitHub PR conflict resolution comment
   if (
     task.workflow === 'pr_conflict_resolve' &&
     (status === RunStatus.Completed || status === RunStatus.Failed)
@@ -777,11 +717,6 @@ async function cleanupTerminalRunResources(
   }
 }
 
-/**
- * Sleep, standby and snapshot completion write the terminal status directly
- * instead of calling finishRun, so they settle the review's GitHub artifacts
- * here. Never throws: the run is already completed when this is called.
- */
 export async function finalizeGithubPrReviewForExitedRun(
   runId: number,
 ): Promise<void> {
@@ -810,10 +745,6 @@ export async function finalizeGithubPrReviewForExitedRun(
   }
 }
 
-/**
- * Keep every direct completion writer on the same Brain activation guard.
- * The caller supplies its transaction so completion and enqueue stay atomic.
- */
 export async function maybeEnqueueBrainMemoryForCompletedRun(
   tx: Parameters<typeof maybeEnqueueBrainMemoryEvent>[0],
   runId: number,
@@ -823,13 +754,6 @@ export async function maybeEnqueueBrainMemoryForCompletedRun(
   }
 }
 
-/**
- * Flip this snapshot run's environment_snapshots row from 'pending' to
- * 'failed'. The match built from the run's payload attachment (or, for legacy
- * payloads, the run's createdAt upper bound) keeps the update scoped to the
- * claim this run owned: a row that already advanced — re-claimed by a newer
- * refresh, or 'ready' from a preserved last known-good snapshot — no-ops.
- */
 async function failPendingEnvironmentSnapshotForRun(
   run: FinishedRun,
 ): Promise<void> {
@@ -855,10 +779,6 @@ async function failPendingEnvironmentSnapshotForRun(
   });
 }
 
-/**
- * Returns the task's PR rows ordered by detection time. For PR-triggered
- * workflows the first row is the one inserted at enqueue.
- */
 async function findTaskPullRequests(
   taskId: string,
 ): Promise<TaskPullRequest[]> {
@@ -1006,14 +926,6 @@ async function cleanupGithubPrReviewArtifacts(
         }
       }
 
-      // GitHub PR review summary comment finalization (safety net).
-      // The review-code skill is responsible for patching the summary comment's
-      // in-progress status to a terminal result, but when it doesn't (the run
-      // failed before the agent ran, the agent skipped the update, or posted the
-      // result as a separate comment) the starting line stays forever. This
-      // ensures the comment reflects the terminal run outcome without clobbering
-      // a real agent completion (it only patches comments still showing an
-      // in-progress status line).
       if (status !== RunStatus.Idle) {
         let reviewSummary: {
           finalized: boolean;
@@ -1021,16 +933,12 @@ async function cleanupGithubPrReviewArtifacts(
           fetchFailed?: boolean;
           commentId?: number;
         } = { finalized: false };
-        // GitHub would not return the summary comment even on retry; the
-        // review's result exists but cannot be read right now.
         let summaryUnreadable = false;
 
         try {
           releaseLifecycleLock.signal.throwIfAborted();
           token = await createTaskRunGitHubToken(run);
           releaseLifecycleLock.signal.throwIfAborted();
-          // A user-stopped run arrives here already normalized to Canceled (see
-          // finishRun), so the review outcome maps naturally.
           const outcome =
             status === RunStatus.Completed
               ? 'completed'
@@ -1060,11 +968,6 @@ async function cleanupGithubPrReviewArtifacts(
           });
           releaseLifecycleLock.signal.throwIfAborted();
 
-          // The finalizer reads the summary through the gh CLI. A transient
-          // GitHub failure there used to be indistinguishable from a review
-          // that never published anything, and the check reported "result
-          // unavailable" for a review that had in fact passed. Read it again
-          // over REST before deciding anything.
           if (
             reviewSummary.fetchFailed &&
             status === RunStatus.Completed &&
@@ -1083,8 +986,6 @@ async function cleanupGithubPrReviewArtifacts(
             } else if (read.outcome === 'unreadable') {
               summaryUnreadable = true;
             }
-            // A missing comment (deleted, or a stale id) is a real absence of
-            // a review result and keeps the failing check.
           }
 
           if (reviewSummary.finalized) {
@@ -1100,7 +1001,6 @@ async function cleanupGithubPrReviewArtifacts(
           );
         }
 
-        // A published verdict must not be overwritten by teardown.
         if (checkRunId && !checkAlreadyCompleted) {
           try {
             releaseLifecycleLock.signal.throwIfAborted();
@@ -1111,9 +1011,6 @@ async function cleanupGithubPrReviewArtifacts(
               summary: string;
             } = summaryUnreadable
               ? {
-                  // Not a failure of the review: the run completed and its
-                  // summary comment exists, GitHub just would not serve it.
-                  // A failure here would block merges on a GitHub hiccup.
                   conclusion: 'neutral',
                   title: 'Roomote review result could not be read',
                   summary:
@@ -1185,13 +1082,6 @@ async function cleanupGithubPrReviewArtifacts(
 const REVIEW_SUMMARY_READ_ATTEMPTS = 3;
 const REVIEW_SUMMARY_READ_BASE_DELAY_MS = 500;
 
-/**
- * REST fallback for the review summary comment after the gh CLI read failed.
- * Bounded retries with backoff cover the transient GitHub errors that were
- * turning passed reviews into "review result unavailable" checks. A 404 is
- * not transient: the summary comment was deleted or the stored id is stale,
- * and the check keeps failing because there is no result to inspect.
- */
 async function readReviewSummaryWithRetry(input: {
   token: string;
   owner: string;
@@ -1219,8 +1109,6 @@ async function readReviewSummaryWithRetry(input: {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (isMissingCommentError(error)) {
-        // GitHub answered and the comment is gone: no amount of retrying
-        // brings back a review result, and the check must keep failing.
         console.error(
           `[finishRun] Review summary comment ${input.commentId} for run ${input.runId} no longer exists: ${message}`,
         );
@@ -1242,10 +1130,6 @@ async function readReviewSummaryWithRetry(input: {
   return { outcome: 'unreadable' };
 }
 
-/**
- * GitHub's definitive "this comment does not exist" answers. Everything else
- * (network, 429, 5xx, aborted request) is treated as transient.
- */
 function isMissingCommentError(error: unknown): boolean {
   const status =
     error && typeof error === 'object' && 'status' in error
@@ -1276,11 +1160,6 @@ function hasReachedTaskRuntime(run: TaskRun): boolean {
   );
 }
 
-/**
- * Post a failure notice back into the originating Teams conversation when a
- * Teams-launched run fails. Mirrors the Slack failure notification path using
- * the provider-neutral communication metadata on the task payload.
- */
 async function sendTeamsFailureNotification(
   run: FinishedRun,
   error?: string,
@@ -1397,16 +1276,6 @@ async function sendTelegramFailureNotification(
   );
 }
 
-/**
- * Post the terminal failure result back into the originating email
- * conversation when an email-launched run fails. Mirrors the Telegram path:
- * same result-text composition (failure text, error details, task link), no
- * reactions, no typing indicators, no topic-name updates. The adapter
- * resolves the actual reply anchor and recipient from the durable
- * agentmail_conversations row; the payload thread id is the INTERNAL
- * conversation id. The Idempotency-Key is stable per run so a finish-run
- * retry can never double-send the email.
- */
 async function sendAgentMailFailureNotification(
   run: FinishedRun,
   error?: string,
@@ -1506,13 +1375,6 @@ async function sendDiscordFailureNotification(
   );
 }
 
-/**
- * Handle Slack cleanup and any required failure handoff when a run fails.
- * Resolves the active Slack installation for the org, extracts the channel
- * from the task's channel bindings, removes stale controls from the started
- * message, then posts either setup onboarding guidance or a retryable generic
- * failure message back into the Slack thread.
- */
 async function sendSlackFailureNotification(
   run: FinishedRun,
   error?: string,
@@ -1760,9 +1622,6 @@ async function maybeSendSlackQuestionChannelInvite(
       ? slackUserMapping.updatedAt
       : slackInstallation.updatedAt;
 
-  // Completed tasks initiated by this user with a known work kind. State and
-  // requestedWorkKind live on tasks; completion time is the terminal run's
-  // completedAt.
   const completedTaskRows = await db
     .select({
       taskId: tasks.id,
@@ -1889,11 +1748,6 @@ function buildCommunicationWebPathUrl(
   return url.toString();
 }
 
-/**
- * Emit a Linear error activity when a run fails.
- * Resolves the active Linear installation for the org, obtains a valid
- * access token, and emits an error event to the session.
- */
 async function sendLinearFailureNotification(
   run: FinishedRun,
   error?: string,

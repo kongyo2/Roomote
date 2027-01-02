@@ -61,26 +61,11 @@ import {
 const DEFAULT_OPENCODE_STRUCTURED_OUTPUT_RETRY_COUNT = 2;
 const NON_TASK_SESSION_ABORT_TIMEOUT_MS = 5_000;
 const NON_TASK_USAGE_EVENT_BARRIER_TIMEOUT_MS = 1_000;
-// After an instance refresh the pending permission asks are read again; the
-// new instance may still be settling, so a failed read is retried briefly.
 const PENDING_PERMISSION_LOOKUP_RETRIES = 3;
 const PENDING_PERMISSION_LOOKUP_RETRY_DELAY_MS = 200;
 const NON_TASK_USAGE_RECONCILE_TIMEOUT_MS = 5_000;
 type NonTaskModelRuntimeEnv = Partial<Record<string, string | undefined>>;
 
-/**
- * Ordinary non-task sessions produce text or structured output only; no tool
- * may run by default. Fast explicitly opts into its isolated native-tool
- * directory and allowlist through generateTrackedNonTaskTextInOpenCodeSession.
- * The leased servers already deny built-in tools via their config
- * (`withDeniedToolPermissions` in opencode-runtime), and this per-session
- * ruleset keeps a stale or externally configured server
- * (`OPENCODE_SDK_SERVER_URL`) equally locked down.
- *
- * Enumerated per tool rather than a `*` wildcard: a wildcard rule also
- * strips the internal mechanism OpenCode uses for `format: json_schema`
- * structured output, breaking every structured routing call.
- */
 const NON_TASK_SESSION_PERMISSIONS: PermissionRuleset = Object.keys(
   NON_TASK_TOOL_PERMISSION_DENIALS,
 ).map((permission) => ({ permission, pattern: '*', action: 'deny' }));
@@ -90,9 +75,6 @@ export const FAST_AGENT_SESSION_PERMISSIONS: PermissionRuleset = Object.keys(
 ).map((permission) => ({
   permission,
   pattern: '*',
-  // `task` is the only OpenCode built-in Fast exposes. In particular,
-  // `webfetch` remains denied here as well as in the generated agent filter:
-  // it would otherwise issue model-selected requests from the control plane.
   action: permission === 'task' ? 'allow' : 'deny',
 }));
 
@@ -104,22 +86,6 @@ export const FAST_AGENT_SESSION_TOOL_FILTER: Record<string, boolean> =
     ]),
   );
 
-/**
- * Default per-prompt tool filter: disable every registered tool — including MCP or
- * plugin tools an externally configured server (`OPENCODE_SDK_SERVER_URL`)
- * may define, which the enumerated permission denials cannot name — except
- * OpenCode's internal `StructuredOutput` tool, which fulfils
- * `format: json_schema`.
- *
- * The exact-name exception is deliberate: the `*` glob alone also removes
- * `StructuredOutput` and breaks structured calls. If a future OpenCode
- * release renames that internal tool, structured calls fail loudly ("Model
- * did not produce structured output") rather than any tool becoming
- * executable — this filter fails closed. Fast supplies a separate explicit
- * allowlist on its generated primary-agent config. Fast prompts persist only
- * the explicit built-in denials above, never a wildcard that OpenCode would
- * inherit into task-created child sessions.
- */
 const NON_TASK_SESSION_TOOL_DISABLES: Record<string, boolean> = {
   '*': false,
   StructuredOutput: true,
@@ -127,12 +93,6 @@ const NON_TASK_SESSION_TOOL_DISABLES: Record<string, boolean> = {
 
 let nonTaskSessionDirectory: string | undefined;
 
-/**
- * Sessions run in an empty scratch directory instead of the service's own
- * working directory (the deployment's application code), so even a tool that
- * slips past the permission layers has nothing to read or write, and OpenCode
- * skips indexing the whole repository for a title-generation call.
- */
 function resolveNonTaskSessionDirectory(): string {
   nonTaskSessionDirectory ??= mkdtempSync(join(tmpdir(), 'roomote-non-task-'));
   return nonTaskSessionDirectory;
@@ -209,19 +169,10 @@ interface GenerateTrackedNonTaskBaseParams extends NonTaskInferenceTrackingInput
   system?: string;
   model?: string;
   modelRole?: 'primary' | 'small' | 'orchestration' | 'audioVideo';
-  /** Explicit reasoning-effort override applied to the resolved model. */
   reasoningEffort?: ReasoningEffort;
   maxOutputTokens?: number;
-  /** null uses the finite platform maximum; a prompt cannot disable safety. */
   timeoutMs?: number | null;
-  /**
-   * OpenCode retries some provider failures internally before the prompt
-   * request settles. Long-running, user-visible callers such as Fast Mode can
-   * subscribe to those retry transitions instead of appearing hung until the
-   * outer timeout fires.
-   */
   onProviderRetry?: (event: NonTaskProviderRetryEvent) => void | Promise<void>;
-  /** Stop OpenCode's own provider retry loop at this attempt count. */
   maxProviderRetryAttempts?: number;
 }
 
@@ -233,7 +184,6 @@ export type NonTaskProviderRetryEvent = {
 
 export interface GenerateTrackedNonTaskTextParams extends GenerateTrackedNonTaskBaseParams {
   files?: NonTaskPromptFile[];
-  /** Exact execution attempt for run-token-backed model role overrides. */
   taskRunId?: number;
   requiredInputModality?: NonTaskInputModality;
 }
@@ -284,11 +234,6 @@ export interface GenerateTrackedNonTaskObjectParams<
   structuredOutputRetryCount?: number;
 }
 
-/**
- * An intentionally in-memory reference to an OpenCode conversation. Callers
- * may reuse it while their process is warm, but must be able to bootstrap a
- * replacement when the helper server no longer recognizes the id.
- */
 export type NonTaskOpenCodeSession = {
   id?: string;
 };
@@ -306,15 +251,9 @@ export type NonTaskOpenCodeCompletedMessage = {
   sessionId: string;
   createdAtMs: number | null;
   completedAtMs: number | null;
-  /** Provider usage OpenCode attached to the message, when reported. */
   tokens?: NonTaskOpenCodeMessageTokens;
 };
 
-/**
- * How long each step before the OpenCode prompt request took. Lets callers
- * separate server spawn, session validation, and session creation from the
- * model's own latency.
- */
 export type NonTaskOpenCodePromptSetupTiming = {
   serverLeaseMs: number;
   sessionValidateMs?: number;
@@ -363,13 +302,10 @@ export type NonTaskOpenCodeTaskPart = {
   agentType?: string;
 };
 
-/** A streamed assistant text part from the parent OpenCode session. */
 export type NonTaskOpenCodeAssistantText = {
   messageId: string;
   partId: string;
-  /** Full text of the part so far, when the event carries it. */
   text?: string;
-  /** Text appended since the previous update, when only a delta is known. */
   delta?: string;
   completed: boolean;
 };
@@ -388,7 +324,6 @@ export type NonTaskOpenCodeNativeSessionOptions = {
     message: NonTaskOpenCodeCompletedMessage,
   ) => Promise<void> | void;
   onPromptStarted?: (setup: NonTaskOpenCodePromptSetupTiming) => void;
-  /** Called with the leased server's base URL before the prompt starts. */
   onServerLeased?: (url: string) => void;
   onNativeSteerReady?: (steer: NonTaskOpenCodeNativeSteer) => void;
   onNativeSteerClosed?: () => void;
@@ -397,21 +332,12 @@ export type NonTaskOpenCodeNativeSessionOptions = {
   onParentTaskPartUpdated?: (
     part: NonTaskOpenCodeTaskPart,
   ) => Promise<void> | void;
-  /** Live assistant text from the parent session, part by part. */
   onAssistantTextUpdated?: (text: NonTaskOpenCodeAssistantText) => void;
-  /**
-   * Native permission ask for the session tree (parent and helper
-   * subagents). Fire-and-forget: the handler owns the decision wait and the
-   * eventual reply through the supplied helpers; errors must be absorbed by
-   * the handler so an approval failure never rejects the prompt stream.
-   */
   onPermissionAsked?: (
     ask: NonTaskOpenCodePermissionAsk,
     helpers: NonTaskOpenCodePermissionAskHelpers,
   ) => void;
-  /** See the matching option on the prompt runner. */
   disposeInstanceBeforeSession?: { completed: boolean };
-  /** See the matching option on the prompt runner. */
   reconnectFailedMcpServers?: boolean;
   permission?: PermissionRuleset;
   promptOnlySubagents?: boolean;
@@ -421,7 +347,6 @@ export type NonTaskOpenCodeNativeSessionOptions = {
   validateSession?: boolean;
 };
 
-/** Upper bound on one attempt to deliver a native permission reply. */
 export const PERMISSION_REPLY_TIMEOUT_MS = 10_000;
 
 type PermissionReplyClient = {
@@ -438,16 +363,6 @@ type PermissionReplyClient = {
   };
 };
 
-/**
- * Deliver one native permission reply without ever waiting on OpenCode
- * indefinitely. The approval decision is already committed when this runs
- * and no lock is held across it, so bounding it only bounds how long the
- * paused call waits on an unresponsive server. A reply is keyed by the
- * request id and a repeat for an already-answered request changes nothing,
- * so one retry is safe and covers a reply that was dropped in transit. A
- * second failure throws, so the caller can fail the ask closed instead of
- * assuming it landed; the decision record stays as committed.
- */
 export async function replyToPermissionAsk(
   client: PermissionReplyClient,
   sessionDirectory: string,
@@ -456,10 +371,6 @@ export async function replyToPermissionAsk(
   message?: string,
   timeoutMs: number = PERMISSION_REPLY_TIMEOUT_MS,
 ): Promise<{ error?: unknown }> {
-  // The SDK reports a failed request as a resolved `{ error }` rather than a
-  // rejection, so both shapes count as a failed attempt. Treating a returned
-  // error as delivered would leave the native ask pending while the caller
-  // believes it landed, and its reject fallback would never run.
   const attempt = async () => {
     const result = await client.permission.reply(
       {
@@ -480,7 +391,6 @@ export async function replyToPermissionAsk(
   }
 }
 
-/** A native permission reply that could not be delivered after its retry. */
 export class PermissionReplyFailedError extends Error {
   readonly cause: unknown;
 
@@ -490,7 +400,6 @@ export class PermissionReplyFailedError extends Error {
   }
 }
 
-/** One native OpenCode `permission.asked` event, normalized for consumers. */
 export interface NonTaskOpenCodePermissionAsk {
   requestId: string;
   sessionId: string;
@@ -499,7 +408,6 @@ export interface NonTaskOpenCodePermissionAsk {
   callId?: string;
 }
 
-/** Bounded OpenCode client operations handed to permission-ask consumers. */
 export interface NonTaskOpenCodePermissionAskHelpers {
   fetchCallArgs: (input: {
     sessionId: string;
@@ -513,7 +421,6 @@ export interface NonTaskOpenCodePermissionAskHelpers {
           input?: unknown;
           status?: unknown;
         }>;
-        /** Completed tool results earlier in the paused call's turn. */
         readContent?: string;
       }
     | undefined
@@ -525,13 +432,6 @@ export interface NonTaskOpenCodePermissionAskHelpers {
   ) => Promise<void>;
 }
 
-/**
- * Find the paused tool call in an OpenCode transcript, with the tool results
- * the agent read earlier in the same turn (since the last user message), so
- * Auto can judge whether the call follows an instruction planted in them.
- * Under code mode the paused part is the outer `execute` call; its metadata
- * carries the child tool calls with their structured inputs.
- */
 export function findPausedOpenCodeToolCall(
   messages: ReadonlyArray<{ info?: unknown; parts?: ReadonlyArray<unknown> }>,
   callId: string,
@@ -608,7 +508,6 @@ export class NonTaskOpenCodePromptError extends Error {
   constructor(
     public readonly providerError: unknown,
     label: string,
-    /** The prompt ended at the caller's `maxProviderRetryAttempts`. */
     public readonly retriesExhausted = false,
   ) {
     super(`${label}: ${formatOpenCodeSdkError(providerError)}`, {
@@ -679,8 +578,6 @@ function normalizeParentOpenCodeTextPart(
   const messageId = asString(part.messageID);
   if (!partId || !messageId) return undefined;
   const time = asRecord(part.time);
-  // Verbatim, never trimmed: a boundary space belongs to the reply text and
-  // the next delta is appended directly after it.
   return {
     messageId,
     partId,
@@ -690,11 +587,6 @@ function normalizeParentOpenCodeTextPart(
   };
 }
 
-/**
- * Newer OpenCode servers stream text through a dedicated
- * `message.part.delta` event that the pinned SDK does not type yet; the
- * matching `message.part.updated` still carries the full text on completion.
- */
 function isOpenCodeTextPartDeltaEvent(
   event: { type: string; properties?: unknown },
   parentSessionId: string,
@@ -1043,10 +935,6 @@ async function resolveNonTaskModelRuntime(
   let resolvedModelRuntimeEnv: NonTaskModelRuntimeEnv = {};
 
   try {
-    // Provider credentials resolve from the role models, so an explicit
-    // model rides in as the primary role: otherwise a provider no role model
-    // uses never gets its Settings-stored key and fails with
-    // ProviderAuthError before a request is made.
     resolvedModelRuntimeEnv = await resolveEffectiveModelRuntimeEnv(
       requestedModel
         ? {
@@ -1124,35 +1012,19 @@ async function resolveNonTaskModelRuntime(
   }
 
   return {
-    // The prompt must address the same runtime provider id the helper
-    // server's config registered (Bedrock Mantle GPT ids run under
-    // `bedrock-mantle-openai`), mirroring the task worker's rewrite.
     model: toBedrockMantleRuntimeModelId(resolvedModel),
     catalogModelId: resolvedModel,
-    // Keep the deployment coding fallback before an orchestration or explicit
-    // session model temporarily takes over R_MODEL in selectedRuntimeEnv.
     visionModel:
       resolvedModelRuntimeEnv.R_VISION_MODEL ?? resolvedModelRuntimeEnv.R_MODEL,
     audioVideoModel:
       resolvedModelRuntimeEnv.R_AUDIO_VIDEO_MODEL ??
       resolvedModelRuntimeEnv.R_MODEL ??
       asString(parseOpenCodeConfigJson(readOpenCodeDebugConfig()).model),
-    // An explicit model rides into the server lease env as the primary role
-    // model so the config builder registers its provider — the deployment's
-    // role models may not include it, and an unregistered Bedrock (or
-    // OpenAI-compatible) id fails with ProviderModelNotFoundError before any
-    // request is made. The lease cache keys on env, so distinct explicit
-    // models get their own servers instead of colliding.
     resolvedModelRuntimeEnv: selectedRuntimeEnv,
     reasoningEffort,
   };
 }
 
-/**
- * Resolve the deployment helper model once through the same role path used by
- * ordinary non-task calls. `catalogModelId` stays in the task-model namespace
- * so callers can look up metadata even when OpenCode rewrites its runtime id.
- */
 export async function resolveNonTaskHelperModel(): Promise<{
   model: string;
   catalogModelId: string;
@@ -1169,12 +1041,6 @@ export async function resolveNonTaskHelperModel(): Promise<{
   };
 }
 
-/**
- * Options passed to `client.session.prompt` on top of the shared session/model
- * wiring the helper supplies (`sessionID`, `directory`, `model`). Callers
- * provide the request-specific fields: `system`, `parts`, and, for structured
- * calls, `format`.
- */
 type NonTaskSdkPromptOptions = {
   system?: string;
   format?: {
@@ -1194,28 +1060,13 @@ type NonTaskSdkPromptOptions = {
   >;
 };
 
-/** The model a call is sent to, by its runtime id and its task-model id. */
 type NonTaskSelectedModel = { model: string; catalogModelId: string };
 
-/**
- * Returns the first candidate model whose OpenCode provider catalog entry
- * accepts `modality` input and produces text output, or undefined when none
- * does. Leases (or reuses) the helper server for `env` for the lookup.
- */
 async function findModelSupportingInputModality(input: {
   env: NonTaskModelRuntimeEnv;
   modality: NonTaskInputModality;
   candidates: Array<string | undefined>;
   defaultFirstCandidateOnUnknown?: boolean;
-  /**
-   * When no candidate has positive modality metadata, fall back to the first
-   * candidate whose metadata is merely unknown instead of declaring the
-   * modality unsupported. Catalog metadata is absent for newly released
-   * models and defaulted to text-only for custom OpenAI-compatible providers,
-   * so absence is not proof the model rejects the input; the inference call
-   * itself remains the authority. An explicit `false` from a cataloged
-   * provider still counts as known-unsupported.
-   */
   allowUnknownModalityFallback?: boolean;
   timeoutMs?: number | null;
 }): Promise<string | undefined> {
@@ -1267,9 +1118,6 @@ async function findModelSupportingInputModality(input: {
       const inputCapability = model?.capabilities.input[input.modality];
 
       if (
-        // Custom and newly released models often omit modality metadata. Let
-        // the session model try the input unless the catalog explicitly says
-        // no; helper candidates still require positive support metadata.
         (index === 0 &&
           input.defaultFirstCandidateOnUnknown &&
           (inputCapability !== false ||
@@ -1284,11 +1132,6 @@ async function findModelSupportingInputModality(input: {
         unknownModalityCandidate === undefined &&
         (inputCapability !== false ||
           generatedOpenAiCompatibleProviderIds.has(providerID)) &&
-        // The helper contract is modality input plus text output. Unknown
-        // output metadata is tolerated like unknown input metadata, but a
-        // model explicitly marked as not producing text is known-unsupported
-        // regardless of provider — an explicit declaration on a custom
-        // OpenAI-compatible provider is user config, not defaulted metadata.
         model?.capabilities.output.text !== false
       ) {
         unknownModalityCandidate = candidate;
@@ -1301,11 +1144,6 @@ async function findModelSupportingInputModality(input: {
   }
 }
 
-/**
- * Picks the model for a call that may need `requiredInputModality`.
- * `fallbackModel` restricts the choice to that model: widening it again would
- * route the call back to the model that just failed.
- */
 async function resolveModelForInputModality(
   params: GenerateTrackedNonTaskTextParams,
   runtime: {
@@ -1368,11 +1206,6 @@ async function resolveModelForInputModality(
   };
 }
 
-/**
- * Resolves an override only for callers that explicitly supply task context.
- * Automatic communication attachment transcription omits task context and
- * therefore uses deployment audio/video configuration.
- */
 async function resolveTaskAudioVideoModelOverride(
   taskId?: string | null,
   taskRunId?: number,
@@ -1395,18 +1228,6 @@ async function resolveTaskAudioVideoModelOverride(
   return taskRun?.payload.modelRoleOverrides?.audioVideo;
 }
 
-/**
- * How a native (Fast) session should receive input of a given modality.
- *
- * `direct`: the session model accepts the modality itself, so the files ride
- * along as prompt parts. `helper`: the session model cannot read the input;
- * the session keeps running on its own model while a helper inspects the
- * files. Image helpers use the deployment Vision model, then the helper model,
- * then the coding model. Audio and video use only the Audio and video model.
- * The session model is never swapped for the modality. This is the same
- * split tasks use, where a hidden visual subagent reads images for a coding
- * model that cannot.
- */
 export type NonTaskInputModalityDelivery =
   | { delivery: 'direct'; model: string }
   | {
@@ -1421,7 +1242,6 @@ export async function resolveNonTaskInputModalityDelivery(params: {
   model?: string;
   modelRole?: 'primary' | 'small' | 'orchestration' | 'audioVideo';
   reasoningEffort?: ReasoningEffort;
-  /** Exclude a session model that has already rejected this modality. */
   skipSessionModel?: boolean;
   timeoutMs?: number | null;
 }): Promise<NonTaskInputModalityDelivery> {
@@ -1512,13 +1332,6 @@ export function isNonTaskImageInputUnsupportedError(error: unknown): boolean {
 const MCP_STATUS_TIMEOUT_MS = 45_000;
 const MCP_RECONNECT_TIMEOUT_MS = 30_000;
 
-/**
- * Reconnect every MCP server the directory's OpenCode instance reports as
- * failed. Reading the status also bootstraps the instance when it is not
- * cached yet, so a server that fails during that bootstrap is retried here
- * too. Never throws: a server that still cannot connect stays absent from
- * this turn, exactly as before.
- */
 async function reconnectFailedOpenCodeMcpServers(
   client: ReturnType<typeof createOpencodeClient>,
   directory: string,
@@ -1554,8 +1367,6 @@ async function reconnectFailedOpenCodeMcpServers(
   );
   if (failed.length === 0) return;
 
-  // OpenCode answers a connect with success even when the attempt leaves the
-  // server failed, so the outcome is read back from the status map instead.
   await Promise.all(
     failed.map(async ([name]) => {
       try {
@@ -1584,14 +1395,6 @@ async function reconnectFailedOpenCodeMcpServers(
   );
 }
 
-/**
- * Shared OpenCode SDK plumbing for non-task inference: leases a managed SDK
- * server, wires the abort/timeout controller, creates a session, and issues the
- * prompt. Provider errors from either the event stream or prompt result are
- * normalized before returning, so callers receive the same structured cause
- * regardless of which transport settles first. Successful calls return the raw
- * prompt payload for structured-object extraction or plain-text joining.
- */
 async function runNonTaskSdkPrompt(
   params: GenerateTrackedNonTaskBaseParams,
   runtime: {
@@ -1605,7 +1408,6 @@ async function runNonTaskSdkPrompt(
     ephemeral?: boolean;
     env?: Partial<Record<string, string>>;
     onPromptStarted?: (setup: NonTaskOpenCodePromptSetupTiming) => void;
-    /** Called with the leased server's base URL before the prompt starts. */
     onServerLeased?: (url: string) => void;
     onNativeSteerReady?: (steer: NonTaskOpenCodeNativeSteer) => void;
     onNativeSteerClosed?: () => void;
@@ -1628,23 +1430,7 @@ async function runNonTaskSdkPrompt(
       ask: NonTaskOpenCodePermissionAsk,
       helpers: NonTaskOpenCodePermissionAskHelpers,
     ) => void;
-    /**
-     * Dispose the directory's cached OpenCode instance before any session
-     * call, so its agent/tool state is rebuilt from the freshly written
-     * config. Sessions and transcripts persist on disk; only the in-memory
-     * instance cache is dropped. The shared object's `completed` flag is set
-     * on success (including "nothing cached to dispose") so the caller can
-     * retry the refresh on a later turn when the dispose genuinely failed.
-     */
     disposeInstanceBeforeSession?: { completed: boolean };
-    /**
-     * Reconnect any MCP server the directory's OpenCode instance reports as
-     * failed before the prompt. OpenCode never retries a failed MCP client
-     * for the lifetime of its instance, so one slow or briefly unreachable
-     * server at instance bootstrap would otherwise stay missing from every
-     * later turn in that directory. Best-effort: failures are logged and the
-     * prompt proceeds.
-     */
     reconnectFailedMcpServers?: boolean;
     permission?: PermissionRuleset;
     preserveReasoning?: boolean;
@@ -1789,12 +1575,6 @@ async function runNonTaskSdkPrompt(
       );
     }
     const permissionAskHelpers: NonTaskOpenCodePermissionAskHelpers = {
-      // Native asks identify the paused call (messageID/callID) but carry no
-      // arguments. Recover them from the asking session's own transcript so
-      // the approval surface can show a redacted view of exactly what is
-      // about to run. Under code mode the paused part is the outer `execute`
-      // call; its metadata carries the child tool calls with their
-      // structured inputs, so consumers can still show the real arguments.
       fetchCallArgs: async ({ sessionId: askSessionId, callId }) => {
         if (!callId) return undefined;
         const result = await client.session.messages({
@@ -1818,14 +1598,10 @@ async function runNonTaskSdkPrompt(
               error instanceof PermissionReplyFailedError ? error.cause : error,
             )}`,
           );
-          // Propagate: the approval bridge rejects the ask when a claimed
-          // `once` cannot be delivered, so the session is never left paused.
           throw error;
         }
       },
     };
-    // One ask is relayed once, however it is learned of: its event, or the
-    // pending list read after the event stream had to be reopened.
     const relayedPermissionAskIds = new Set<string>();
     const relayPermissionAsk = (ask: {
       id: string;
@@ -1932,7 +1708,6 @@ async function runNonTaskSdkPrompt(
             },
           })
         : Promise.resolve();
-      // Reject and abort locally immediately, then persist the durable latch.
       const error = new Error(AGENT_SAFETY_STOP_TEXT);
       rejectSessionError(error);
       abortController.abort(error);
@@ -2008,14 +1783,7 @@ async function runNonTaskSdkPrompt(
     let eventMonitor: Promise<void> | undefined;
     const observedAssistantMessageIds = new Set<string>();
     const completedAssistantMessageIds = new Set<string>();
-    // Reasoning parts stream deltas under the same `field: "text"`; only
-    // parts announced as text parts are reply text.
     const assistantTextPartIds = new Set<string>();
-    // The event stream is always watched, even when the caller wants no
-    // callbacks: OpenCode retries an account out of credits like a rate
-    // limit, and only its retry status reveals that before the prompt
-    // settles. Without it a helper call or credential validation would sit
-    // through OpenCode's whole backoff, or time out, instead of failing fast.
     try {
       const subscribeStartedAtMs = Date.now();
       const subscribeToEvents = () =>
@@ -2033,18 +1801,11 @@ async function runNonTaskSdkPrompt(
           );
           return (await subscribeToEvents()).stream;
         },
-        // Without a stream nothing can answer an ask, so the prompt stops
-        // rather than wait on one.
         onResubscribeFailed: (error) => {
           rejectSessionError(
             new NonTaskOpenCodePromptError(error, promptErrorLabel),
           );
         },
-        // An ask raised while no stream was open was never relayed, and the
-        // reopened stream will not repeat it. The lookup can fail while the
-        // new instance is still settling, so it is retried; if the pending
-        // asks cannot be read at all, the prompt fails here rather than wait
-        // on an ask nobody will answer.
         onResubscribed: async () => {
           if (!options.onPermissionAsked) return;
           for (let attempt = 0; ; attempt += 1) {
@@ -2153,11 +1914,8 @@ async function runNonTaskSdkPrompt(
               const assistantText = normalizeParentOpenCodeTextPart(
                 event.properties.part,
                 sessionId,
-                // Older servers attach the streamed delta to this event.
                 typeof streamedDelta === 'string' ? streamedDelta : undefined,
               );
-              // Parts carry no role; the user prompt's own text part must
-              // never read as reply text.
               if (
                 assistantText &&
                 observedAssistantMessageIds.has(assistantText.messageId)
@@ -2242,10 +2000,6 @@ async function runNonTaskSdkPrompt(
               event.properties.sessionID === sessionId &&
               event.properties.status.type === 'retry'
             ) {
-              // OpenCode retries an exhausted account like a rate limit,
-              // and its status carries only the provider message. No retry
-              // can succeed until the account is topped up, so end the
-              // prompt instead of reporting a temporary error.
               if (
                 isAgentSafetyStop(event.properties.status.message) ||
                 isInferenceCreditsExhaustedError(
@@ -2275,9 +2029,6 @@ async function runNonTaskSdkPrompt(
                     : {}),
                 });
               } catch (error) {
-                // Retry reporting is auxiliary. A transient Slack or Discord
-                // post failure must not stop observation of the provider's
-                // eventual session error.
                 console.warn(
                   `[NonTaskProviderUsage] OpenCode provider retry reporter failed: ${formatOpenCodeSdkError(error)}`,
                 );
@@ -2303,10 +2054,6 @@ async function runNonTaskSdkPrompt(
                 return;
               }
             } else if (event.type === 'permission.asked') {
-              // Permission asks are owned by the consumer (decision wait
-              // and native reply), never by this monitor: a consumer
-              // failure must not reject the prompt stream, and the pause
-              // itself is the intended behavior.
               relayPermissionAsk(event.properties);
             } else if (
               event.type === 'session.error' &&
@@ -2336,8 +2083,6 @@ async function runNonTaskSdkPrompt(
           `OpenCode subagent session discovery is unavailable: ${formatOpenCodeSdkError(error)}`,
         );
       }
-      // Retry reporting is additive. Keep the prompt path available if an
-      // older externally configured OpenCode server cannot stream events.
       if (!eventAbortController.signal.aborted) {
         console.warn(
           `[NonTaskProviderUsage] Could not subscribe to OpenCode events: ${formatOpenCodeSdkError(error)}`,
@@ -2359,8 +2104,6 @@ async function runNonTaskSdkPrompt(
         },
         { signal: abortController.signal },
       );
-      // promptAsync has no owned completion contract. Leave native steering
-      // unavailable so human follow-ups use the durable whole-turn queue.
       let promptResult: Awaited<typeof promptRequest>;
       try {
         promptResult = await Promise.race([promptRequest, sessionError]);
@@ -2411,9 +2154,6 @@ async function runNonTaskSdkPrompt(
               `[NonTaskProviderUsage] OpenCode final message for session ${sessionId} has no parent id; intermediate parent usage cannot be reconciled for this turn.`,
             );
           }
-          // Reconciliation must stay cancellable and bounded: a wedged
-          // OpenCode server would otherwise hold the leased server (and the
-          // caller's already-generated answer) behind unsignaled fetches.
           const reconcileAbortController = new AbortController();
           const reconcileTimeout = setTimeout(() => {
             reconcileAbortController.abort(
@@ -2432,11 +2172,6 @@ async function runNonTaskSdkPrompt(
             });
           }
           try {
-            // Child sessions are enumerated from the server rather than from
-            // event-stream bookkeeping so a mid-turn stream failure cannot
-            // hide subagent usage, and they are bounded to sessions created
-            // in the current turn so a warm shared conversation's historical
-            // usage is never re-recorded under the current requester.
             const reconcileSessionIds = new Set([
               sessionId,
               ...sessionsCreatedThisTurn,
@@ -2534,9 +2269,6 @@ async function runNonTaskSdkPrompt(
 
       return promptResult.data;
     } catch (error) {
-      // Aborting the HTTP request does not guarantee that an OpenCode server
-      // stopped its model turn. Explicitly cancel it before the session or a
-      // leased server is reused for a bounded retry.
       const sessionAbortController = new AbortController();
       const sessionAbortTimeout = setTimeout(() => {
         sessionAbortController.abort();
@@ -2560,10 +2292,6 @@ async function runNonTaskSdkPrompt(
       abortController.signal.removeEventListener('abort', abortEventMonitor);
       eventAbortController.abort();
       void eventMonitor?.catch(() => undefined);
-      // Usage writes started by the event monitor must settle before the
-      // prompt call returns or throws — on either path an in-flight write
-      // would otherwise race process shutdown. The loop re-snapshots because
-      // the monitor can add entries while earlier ones are being awaited.
       let awaitedUsageRecordings = 0;
       while (awaitedUsageRecordings < usageRecordings.size) {
         const pendingUsageRecordings = [...usageRecordings.values()];
@@ -2705,13 +2433,6 @@ export async function generateTrackedNonTaskText(
   return text;
 }
 
-/**
- * Whether a failed fallback attempt moves on to the next configured model. A
- * provider error or a prompt timeout does. Errors raised before a provider was
- * asked, such as a failed OpenCode start or unsupported audio or video, end the
- * call, and the fallback classifier cannot tell them from a provider error
- * without an HTTP status.
- */
 function shouldTryNextControlPlaneFallback(error: unknown): boolean {
   if (isAgentSafetyStop(error instanceof Error ? error.message : error))
     return false;
@@ -2733,7 +2454,6 @@ async function runControlPlaneWithFallback<T>(
     usingFallback: boolean,
     model: string,
   ) => Promise<T>,
-  /** Resolves the model to call when it can differ from the role's own. */
   selectModel: (
     runtime: Awaited<ReturnType<typeof resolveNonTaskModelRuntime>>,
     usingFallback: boolean,
@@ -2780,8 +2500,6 @@ async function runControlPlaneWithFallback<T>(
         const calledModels = [activeModel];
         const unsupportedModels: string[] = [];
         let lastError = error;
-        // Each fallback gets one attempt, which bounds how long a helper call
-        // can hold up its caller.
         while (fallback) {
           runtime = await resolveNonTaskModelRuntime(
             fallback.modelId,
@@ -2805,8 +2523,6 @@ async function runControlPlaneWithFallback<T>(
               fallbackError instanceof NonTaskInputModalityUnsupportedError &&
               fallbackError.modality === 'image'
             ) {
-              // Image calls use the helper list, whose models may only read
-              // text. Such an entry is skipped without being called.
               unsupportedModels.push(fallback.modelId);
             } else if (shouldTryNextControlPlaneFallback(fallbackError)) {
               lastError = fallbackError;
@@ -2819,7 +2535,6 @@ async function runControlPlaneWithFallback<T>(
             ]);
           }
         }
-        // Callers classify the error itself, so the models are named here.
         if (calledModels.length > 1) {
           console.warn(
             `[NonTaskProviderUsage] All configured models failed: ${calledModels.join(', ')}`,
@@ -2848,9 +2563,6 @@ export async function generateTrackedNonTaskTextInOpenCodeSession(
     params.model,
     params.modelRole,
   );
-  // A native session always runs on its own model. Callers decide up front,
-  // via resolveNonTaskInputModalityDelivery, whether attached files ride along
-  // as prompt parts or are inspected by a helper model instead.
   const model = runtime.model;
   options.onModelResolved?.(model);
   const data = await runNonTaskSdkPrompt(
@@ -3063,11 +2775,6 @@ export function classifyNonTaskInferenceError(
   Extract<NonTaskInferenceValidationResult, { success: false }>,
   'message' | 'reason' | 'retryable'
 > {
-  // OpenCode surfaces provider rejections as `{name, data: {message,
-  // statusCode, responseBody}}`. The status code is authoritative when
-  // present — provider wording varies too much for substring matching to be
-  // the primary signal (Anthropic says "API key is invalid.", which no
-  // keyword list reliably catches).
   const inferenceError = unwrapNonTaskInferenceError(error);
   const record =
     inferenceError && typeof inferenceError === 'object'
@@ -3097,10 +2804,6 @@ export function classifyNonTaskInferenceError(
     };
   }
 
-  // An account out of credits or quota outranks the provider's own retry
-  // flag: ChatGPT and OpenAI send it as a retryable 429, and OpenCode's retry
-  // cap turns it into a generic rejection. Neither a retry nor a fresh
-  // session can succeed until the account is topped up.
   if (isInferenceCreditsExhaustedError(inferenceError)) {
     return {
       message:
@@ -3111,8 +2814,6 @@ export function classifyNonTaskInferenceError(
   }
 
   if (isInferenceErrorExplicitlyNonRetryable(inferenceError)) {
-    // SDKs also mark a 401 non-retryable, but it identifies the credentials
-    // as the problem, so it keeps its specific reason.
     if (statusCode === 401) {
       return {
         message: 'The inference provider rejected these credentials.',
@@ -3127,9 +2828,6 @@ export function classifyNonTaskInferenceError(
     };
   }
 
-  // Failures inside Roomote's own validation helper (the managed OpenCode
-  // server) must not read as provider failures — the candidate credentials
-  // were never exercised.
   if (
     detail.includes('opencode sdk server') ||
     detail.includes('spawn opencode') ||
@@ -3143,10 +2841,6 @@ export function classifyNonTaskInferenceError(
     };
   }
 
-  // OpenCode normalizes HTML 403 responses from provider gateways and WAFs
-  // into this error. These are distinct from structured credential failures:
-  // the same request can succeed when routed through a healthy edge shortly
-  // afterward, so Fast may recover with its bounded outer retry.
   if (gatewayBlocked) {
     return {
       message: 'The inference provider gateway blocked the request.',
@@ -3304,10 +2998,6 @@ export function classifyNonTaskInferenceError(
     };
   }
 
-  // Remaining structured 4xx responses (400, 413, 422, …) are client errors:
-  // resending the same request cannot recover them. 408 stays retryable as a
-  // timeout; 401/403/404/429 were classified above, and every 402 except
-  // OpenRouter's in-flight budget hold by the credits check.
   if (
     statusCode !== undefined &&
     statusCode >= 400 &&
@@ -3321,8 +3011,6 @@ export function classifyNonTaskInferenceError(
     };
   }
 
-  // OpenCode's retry status carries only the provider's message, so a server
-  // error has to be recognized by its text as well as by its status code.
   if (
     (statusCode !== undefined && statusCode >= 500) ||
     detail.includes('server error') ||
@@ -3346,17 +3034,10 @@ export function classifyNonTaskInferenceError(
   };
 }
 
-/**
- * Values to remove from a validation failure before it is logged: every env
- * value, plus the OAuth tokens inside the auth content, which a provider can
- * echo on their own. Longest first, so a short value cannot break up a token
- * before that token is matched.
- */
 function collectValidationRedactions(
   runtimeEnv: Partial<Record<string, string>>,
 ): string[] {
   const values = Object.entries(runtimeEnv).flatMap(([name, value]) =>
-    // A non-secret on/off flag; redacting it would only blank out digits.
     name === CHATGPT_FAST_MODE_ENV_VAR_NAME ? [] : [value],
   );
 
@@ -3378,16 +3059,6 @@ function collectValidationRedactions(
     .sort((a, b) => b.length - a.length);
 }
 
-/**
- * Qualifies candidate inference credentials through the same restricted
- * OpenCode provider wiring used for control-plane model calls. This is
- * deliberately not a Roomote task: it creates no work item or sandbox, runs
- * in the empty non-task directory, and exposes no executable tools.
- *
- * Candidate env values are sent only to a managed helper process. Reusing an
- * operator-supplied OpenCode server would validate that server's credentials
- * instead of the submitted values, so this path explicitly bypasses it.
- */
 export async function validateNonTaskInference(params: {
   model: string;
   runtimeEnv: Partial<Record<string, string>>;
@@ -3404,10 +3075,6 @@ export async function validateNonTaskInference(params: {
     resolvedModelRuntimeEnv: {
       ...params.runtimeEnv,
       R_MODEL: configuredModel,
-      // Validation must exercise the model-backed provider config the task
-      // runtime builds for this model. An operator-supplied OpenCode config
-      // predates the provider being connected and would fail the canary with
-      // ProviderModelNotFound.
       OPENCODE_CONFIG_CONTENT: '',
     },
   };
@@ -3417,13 +3084,6 @@ export async function validateNonTaskInference(params: {
       throw new Error('ProviderModelNotFound: model must use provider/model');
     }
 
-    // The prompt timeout only starts after the helper server lease. The
-    // lease is already bounded by its own start timeout, and this deadline
-    // aborts the session/prompt phase, keeping the save mutation to roughly
-    // one timeoutMs of wall clock — while always awaiting the call to
-    // completion. Returning before the call settles (a race) would let a
-    // slow-starting validation discover an invalid key after the save
-    // already went through.
     const deadlineController = new AbortController();
     const deadlineTimer = setTimeout(() => {
       deadlineController.abort(
@@ -3490,13 +3150,6 @@ export async function validateNonTaskInference(params: {
       'The inference provider rejected the validation request.',
     );
 
-    // The sanitized result hides the provider detail from the UI on purpose;
-    // keep the detail in the server log so misclassifications stay
-    // diagnosable. Provider rejections can echo the submitted credential
-    // ("invalid API key sk-..."), so every candidate credential is redacted
-    // from the detail before it reaches the log.
-    // Every non-empty value is redacted, even implausibly short ones — a
-    // noisier log line is preferable to leaking any real token.
     let detail = formatOpenCodeSdkError(error);
     for (const value of collectValidationRedactions(params.runtimeEnv)) {
       detail = detail.split(value).join('[redacted]');

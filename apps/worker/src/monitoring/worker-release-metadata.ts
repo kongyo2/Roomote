@@ -58,13 +58,6 @@ function resolveWorkerReleaseChannel(
   return appEnv === 'preview' ? 'preview' : 'stable';
 }
 
-/**
- * Mirrors `buildWorkerReleaseTag` in
- * `packages/compute-providers/src/sandbox/worker-release-selection.ts`.
- * This stays duplicated because the worker cannot import compute-providers
- * without pulling in heavy controller-side dependencies such as the Vercel
- * Sandbox SDK.
- */
 function inferWorkerReleaseTagFromVersion(
   version: string | undefined,
   env: NodeJS.ProcessEnv,

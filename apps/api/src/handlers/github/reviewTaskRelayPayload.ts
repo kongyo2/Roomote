@@ -36,12 +36,6 @@ export async function getReviewTaskRelayPayload({
   branchName: string;
   prBody?: string | null;
   reviewerSettings?: PrReviewSettings | null;
-  /**
-   * The reviewing repository's row id; when present, the review is attached
-   * to the session of the task that opened the PR, pinned to this exact
-   * connected repository so another instance's same-named repository can
-   * never supply the session.
-   */
   repositoryId?: string | null;
   host?: string | null;
 }): Promise<{
@@ -70,9 +64,6 @@ export async function getReviewTaskRelayPayload({
     };
   }
 
-  // A PR opened by a session-delegated task pulls its review into that same
-  // session, so the review shows up as a task there instead of spawning an
-  // unrelated one. The lookup is pinned to the reviewing repository row.
   const originParent: FastAgentParent | null = repositoryId
     ? await getPrOriginFastAgentParent({
         repository,

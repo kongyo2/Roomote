@@ -79,7 +79,6 @@ describe('postSetupMcpRecommendationsToSlack', () => {
       { id: 'work-item-2' },
     ]);
     onConflictDoNothingMock.mockResolvedValue(undefined);
-    // Root post, then one per card.
     postMessageMock
       .mockResolvedValueOnce('root-ts')
       .mockResolvedValueOnce('card-ts-1')
@@ -101,7 +100,6 @@ describe('postSetupMcpRecommendationsToSlack', () => {
     expect(result.posted).toBe(true);
     expect(result.trackedMessages).toBe(2);
 
-    // First insert = work_items (kind mcp_recommendation), one per card.
     const workItemValues = insertValuesMock.mock.calls[0]?.[0] as Array<
       Record<string, unknown>
     >;
@@ -112,7 +110,6 @@ describe('postSetupMcpRecommendationsToSlack', () => {
     expect(workItemValues.map((v) => v.title)).toEqual(['Sentry', 'Linear']);
     expect(workItemValues.every((v) => v.sourceTaskId === 'task-1')).toBe(true);
 
-    // Second insert = tracked_messages suggestion_card rows.
     const trackedValues = insertValuesMock.mock.calls[1]?.[0] as Array<
       Record<string, unknown>
     >;
@@ -129,7 +126,6 @@ describe('postSetupMcpRecommendationsToSlack', () => {
       dedupeKey: 'C123:card-ts-2',
       workItemId: 'work-item-2',
     });
-    // Multi-card dedupe keys are distinct (no UNIQUE(kind,dedupeKey) collision).
     expect(new Set(trackedValues.map((v) => v.dedupeKey)).size).toBe(2);
     expect(onConflictDoNothingMock).toHaveBeenCalledTimes(1);
   });

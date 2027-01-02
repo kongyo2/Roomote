@@ -3,13 +3,6 @@ import { and, db, eq, sql, trackedMessages } from '@roomote/db/server';
 
 import { apiLogger } from '../../logging';
 
-/**
- * Shared lifecycle helpers for the setup-onboarding starter-suggestion
- * posts. Every chat surface (Slack, Telegram, Teams) uses the same tracked
- * rows in `tracked_messages` (kind `suggestion_card`) for dedup and launch
- * claims; only the message shape differs per surface. The launch state
- * machine lives on the backing `work_items` row referenced by `workItemId`.
- */
 export const SETUP_ONBOARDING_SUGGESTION_TYPE = 'setup_onboarding' as const;
 
 export const MAX_SETUP_SUGGESTIONS = 5;
@@ -20,12 +13,6 @@ export type SetupSuggestionSummary = {
   brief: string;
 };
 
-/**
- * One post per source task across every surface: when any surface already
- * tracked messages for this task, the fan-out is done. Setup-onboarding
- * suggestion cards carry `metadata.suggestionType = 'setup_onboarding'` and
- * `metadata.suggestionKey = '<sourceTaskId>:<suggestionId>'`.
- */
 export async function hasTrackedSetupSuggestionMessages(
   sourceTaskId: string,
 ): Promise<boolean> {
@@ -82,13 +69,6 @@ export async function insertSetupSuggestionMessageRows(
     });
 }
 
-/**
- * Tracked rows for surfaces that deliver all ideas inside one message
- * (Telegram, Teams). All suggestions share one message, but the suggestion id
- * suffix on `messageTs` keeps `(kind, dedupeKey)` unique so every tracked row
- * survives the batch insert. `workItemId` is the suggestion's backing
- * `work_items` row; reaction/button launches CAS its status.
- */
 export function buildSharedMessageSuggestionRows({
   surface,
   messageId,
@@ -114,10 +94,6 @@ export function buildSharedMessageSuggestionRows({
   }));
 }
 
-/**
- * Numbered idea lines appended below the inline intro on single-message
- * surfaces.
- */
 export function buildInlineSuggestionIdeaLines(
   suggestions: SetupSuggestionSummary[],
 ): string[] {
@@ -127,10 +103,6 @@ export function buildInlineSuggestionIdeaLines(
   );
 }
 
-/**
- * Schedule the 24h suggested-tasks follow-up for a surface with shared
- * best-effort logging; a scheduling failure never fails the suggestion post.
- */
 export async function scheduleSuggestedTasksFollowupBestEffort({
   surfaceLabel,
   sourceTaskId,

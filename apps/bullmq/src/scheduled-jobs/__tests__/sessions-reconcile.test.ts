@@ -49,8 +49,6 @@ describe('sessionsReconcileJob', () => {
   });
 
   it('adopts orphan Fast conversations during steady-state reconciliation', async () => {
-    // Complete (or advance) the one-time backfill first so the next run takes
-    // the steady-state reconciliation path.
     await sessionsReconcileJob();
     await sessionsReconcileJob();
 
@@ -104,13 +102,10 @@ describe('sessionsReconcileJob', () => {
   });
 
   it('continues past a poisoned row during steady-state reconciliation', async () => {
-    // Ensure the backfill is complete so the steady-state path runs.
     await sessionsReconcileJob();
     await sessionsReconcileJob();
 
     const user = await userFactory.create();
-    // A surface value the sessions check constraint rejects makes
-    // ensureSessionForFastConversation throw for this row only.
     const [poisoned] = await db
       .insert(fastAgentConversations)
       .values({
@@ -145,9 +140,6 @@ describe('sessionsReconcileJob', () => {
         .where(eq(sessions.fastConversationId, poisoned!.id)),
     ).resolves.toHaveLength(0);
 
-    // A failed adoption must NOT advance the reconcile watermark, so the
-    // failed row stays inside the next run's scan window instead of being
-    // stranded past the cutoff once the failure clears.
     const watermarkBefore = await db.query.sessionBackfillState.findFirst({
       where: eq(sessionBackfillState.key, 'unified-sessions-reconcile-v1'),
     });
@@ -167,8 +159,6 @@ describe('sessionsReconcileJob', () => {
     await sessionsReconcileJob();
     await sessionsReconcileJob();
 
-    // 101 orphans: one full batch plus one. A full batch must NOT advance
-    // the watermark, so the next run still sees (and adopts) the remainder.
     const user = await userFactory.create();
     const rows = await db
       .insert(fastAgentConversations)
@@ -200,7 +190,6 @@ describe('sessionsReconcileJob', () => {
     const wedged = await sessionFactory.create({
       cachedStatus: 'active',
       respondingUntil: new Date(Date.now() - 60_000),
-      // Old activity keeps it clear of the recent-activity refresh window.
       activityAt: 100,
     });
 

@@ -49,27 +49,13 @@ interface StartOpenCodeServerHarnessOptions {
       }
     >
   >;
-  /**
-   * Picks the model a role continues on after its active model failed, or null
-   * when none is left for the current request.
-   */
   resolveNextFallback?: (
     role: TaskModelRole,
     activeModelId: string,
   ) => ModelFallbackEntry | null;
-  /** Lists the models a role used in the current request, active one last. */
   getTriedModels?: (role: TaskModelRole, activeModelId: string) => string[];
   developerInstructionsContent?: string;
-  /**
-   * Invoked when the OpenCode server subprocess exits while the task was not
-   * being cancelled — the death certificate for post-mortems. Observer-only:
-   * failures inside the callback must not affect the harness lifecycle.
-   */
   onUnexpectedExit?: (certificate: OpenCodeExitCertificate) => void;
-  /**
-   * Observer-only diagnostic breadcrumb for rare OpenCode runtime failures
-   * that need durable post-mortem outside the sandbox log surface.
-   */
   onDiagnostic?: (input: {
     kind: string;
     message: string;
@@ -189,8 +175,6 @@ export async function startOpenCodeServerHarness({
   const log = createPrefixedLogger(logger, '[opencode-server]');
   const port = await getAvailableLocalPort();
   const toolApprovals = await fetchTaskToolApprovals(log);
-  // The tools behind every native key an ask may name, incl. the servers
-  // Auto mode gates as a whole.
   const toolApprovalTools = toolApprovals
     ? await resolveTaskToolsForAsks({
         mcpServers,
@@ -254,9 +238,6 @@ export async function startOpenCodeServerHarness({
     });
 
     if (onUnexpectedExit) {
-      // The certificate needs the process's last words, not its first: these
-      // readers stay attached for the whole subprocess lifetime, independent
-      // of the startup URL wait and its listener lifecycle.
       const stdoutTailReader = readline.createInterface({
         input: subprocess.stdout,
         crlfDelay: Infinity,

@@ -76,8 +76,6 @@ export async function bindLateSlackThreadToTask(params: {
   });
 
   await db.transaction(async (tx) => {
-    // Channel bindings live on the tasks row now; only bind when no thread
-    // has been bound yet (first writer wins).
     const boundTasks = await tx
       .update(tasks)
       .set({
@@ -87,13 +85,10 @@ export async function bindLateSlackThreadToTask(params: {
       .where(and(eq(tasks.id, params.taskId), isNull(tasks.slackThreadTs)))
       .returning({ id: tasks.id });
 
-    // Another reply already bound a thread for this task; keep its metadata.
     if (boundTasks.length === 0) {
       return;
     }
 
-    // Keep run payloads in sync for consumers that read Slack routing
-    // metadata from the payload (prompt assembly, callbacks).
     await tx
       .update(taskRuns)
       .set({
@@ -101,8 +96,6 @@ export async function bindLateSlackThreadToTask(params: {
       })
       .where(eq(taskRuns.taskId, params.taskId));
 
-    // A work item names the automation that queued it, which is more specific
-    // than the launching automation, so it wins when both are available.
     const workItemAutomationKey = params.automationWorkItemId
       ? await resolveWorkItemAutomationKey(tx, params.automationWorkItemId)
       : null;
@@ -146,8 +139,6 @@ export async function postLateBoundWorkItemFailureMessage(params: {
 
   await params.slack.postMessage({
     channel: params.channelId,
-    // Resolve an existing investigation thread instead of opening a new
-    // channel-level root when the launch came from an announced run.
     ...(params.threadTs ? { thread_ts: params.threadTs } : {}),
     text,
     unfurl_links: false,

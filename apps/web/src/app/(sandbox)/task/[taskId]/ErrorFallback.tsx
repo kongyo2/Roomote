@@ -78,11 +78,6 @@ export function ConnectionStatusBanner({ session }: { session: TaskSession }) {
     return null;
   }
 
-  // Sleep transitions tear down the live connection on purpose while the job
-  // status still reads as interactive, so a dropped connection here is not a
-  // failure. Suppress only while the transcript renders its "Going to sleep"
-  // row (snapshot in progress or already taken) so the page never goes
-  // statusless: `sleepRequestedAt`-only teardowns keep the banner.
   if (isTaskRunSnapshotting(session.taskRun) || session.taskRun?.snapshotId) {
     return null;
   }

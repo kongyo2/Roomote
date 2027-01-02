@@ -1,5 +1,3 @@
-// pnpm exec dotenvx run -f .env.test -- pnpm --filter @roomote/worker exec vitest run src/workspace/__tests__/workspace-manager-environment-commands.test.ts
-
 import { WorkspaceManager } from '../workspace-manager';
 import type { ExecutionResult } from '../../command-executor';
 

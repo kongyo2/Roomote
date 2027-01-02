@@ -70,16 +70,6 @@ function applyHarnessModelOverrides<T extends TaskSpec>(
   };
 }
 
-/**
- * Resolves the reasoning effort a launch-time model override should run
- * with. Overrides do not match the worker's per-role reasoning env vars
- * (those are scoped to the models each role was configured with), so
- * without this the override would run with no reasoning configured at all.
- * Inherits the deployment's coding-role level, falling back to the coding
- * default; models whose catalog metadata reports no configurable reasoning
- * get none (unknown support keeps the default, matching the runtime-env
- * resolution).
- */
 function resolveOverrideTaskReasoningEffort(options: {
   modelId: string;
   deploymentTaskModelSettings?: TaskModelSettings | null;
@@ -102,12 +92,6 @@ function resolveOverrideTaskReasoningEffort(options: {
         DEFAULT_MODEL_ROLE_REASONING_EFFORTS.coding);
 }
 
-/**
- * Stamps `payload.reasoningEffort` for a launch that selected a model
- * override, so the worker can apply a reasoning level to the override
- * model. Explicit per-task efforts (for example from the public launch
- * API) always win.
- */
 function applyOverrideTaskReasoningEffort<T extends TaskSpec>(
   task: T,
   options: {

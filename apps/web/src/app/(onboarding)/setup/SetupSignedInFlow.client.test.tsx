@@ -202,7 +202,6 @@ describe('SetupSignedInFlow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
-    // The client test setup replaces window.location with a plain object.
     vi.spyOn(window.history, 'replaceState').mockImplementation(
       (_state, _unused, url) => {
         window.location.search = new URL(
@@ -493,7 +492,6 @@ describe('SetupSignedInFlow', () => {
       expect(queryClient.getQueryState(['setup.sessionStatus'])?.status).toBe(
         'error',
       );
-      // The same element, so nothing typed in the step is lost.
       expect(shown).toBeInTheDocument();
       expect(mocks.router.replace).not.toHaveBeenCalled();
     },
@@ -599,7 +597,6 @@ describe('SetupSignedInFlow', () => {
 
   it.each([
     ['', flowStatus({ satisfied: true, setupCompletedAt: COMPLETED_AT })],
-    // The flow status can predate completion.
     [' with a stale flow status', flowStatus({ modelProvider: 'chatgpt' })],
   ])('goes Home once setup is complete%s', async (_name, status) => {
     window.history.replaceState({}, '', '/setup?token=setup-token');
@@ -677,7 +674,6 @@ describe('SetupSignedInFlow', () => {
     expect(window.location.search).toBe('');
     expectNothingStarted();
 
-    // The step that saved the provider can still move on afterwards.
     act(() => mocks.router.push('/setup?step=env-vars'));
     await waitFor(() => expect(window.location.search).toBe(''));
     expect(screen.getByText(QUESTION)).toBeInTheDocument();

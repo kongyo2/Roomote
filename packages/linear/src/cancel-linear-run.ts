@@ -13,25 +13,12 @@ import { captureTaskSettled } from '@roomote/telemetry/server';
 import type { ActiveLinearTaskRunResult } from './types';
 import { clearLinearMessageQueue } from './queue-linear-message';
 
-/**
- * Result of canceling a Linear run
- */
 export interface CancelLinearTaskRunResult {
   success: boolean;
   runId?: number;
   error?: string;
 }
 
-/**
- * Cancel an active Linear run and clear its message queue.
- *
- * This is called when a user sends a "stop" signal from Linear to halt
- * agent work immediately. The run status is set to Canceled and any
- * pending messages in the queue are cleared.
- *
- * Note: Lock release is handled by the controller when it detects the
- * run status change. This function only updates the database status.
- */
 export async function cancelLinearTaskRun(
   activeRun: ActiveLinearTaskRunResult,
   sessionId: string,
@@ -39,7 +26,6 @@ export async function cancelLinearTaskRun(
   const { id: runId } = activeRun;
 
   try {
-    // Verify the run exists
     const run = await db.query.taskRuns.findFirst({
       where: eq(taskRuns.id, runId),
     });
@@ -52,7 +38,6 @@ export async function cancelLinearTaskRun(
       };
     }
 
-    // Update the run status to Canceled
     const endedAt = new Date();
 
     const canceledRun = await db.transaction(async (tx) => {
@@ -87,7 +72,6 @@ export async function cancelLinearTaskRun(
       void captureTaskSettled(canceledRun.id, RunStatus.Canceled);
     }
 
-    // Clear any pending messages in the queue
     await clearLinearMessageQueue(runId);
 
     console.log(

@@ -72,8 +72,6 @@ const sessionModelSelectionSchema = z.object({
   reasoningEffort: z.enum(REASONING_EFFORT_VALUES).optional(),
 });
 
-// Ordinary Sessions remain collaborative; custom automation history is private
-// to the current automation owner and deployment admins.
 export async function findAccessibleSession(
   sessionId: string,
   auth: McpAuth,
@@ -92,9 +90,6 @@ export async function findAccessibleSession(
     .limit(1);
   if (session) return session;
 
-  // Session pages retain persisted Fast conversation UUIDs as alternate
-  // identifiers. Resolve those links here too, including conversations whose
-  // backfill has not created the canonical Session row yet.
   const [alternate] = await db
     .select({
       conversationId: fastAgentConversations.id,
@@ -126,7 +121,6 @@ export async function findAccessibleSession(
     db,
     alternate.conversationId,
   );
-  // Re-check the canonical row after a lazy backfill attaches its tasks.
   const [accessible] = await db
     .select()
     .from(sessions)

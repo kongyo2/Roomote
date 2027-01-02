@@ -58,21 +58,9 @@ export function AuthForm({
   passwordResetAvailable = false,
 }: {
   enabledProviders?: AuthProvider[];
-  /**
-   * Whether the visitor is allowed to create an account with email and
-   * password (they arrived with a usable invite, or the deployment is
-   * bootstrapping). Provider buttons stay available either way so existing
-   * users can sign in; the server enforces invite/org-membership checks for
-   * new accounts on every method.
-   */
   canSignUp?: boolean;
   inviteRole?: UserRole | null;
   hideModeSwitchMessage?: boolean;
-  /**
-   * Server-determined notice shown above the form (e.g. an invitation is no
-   * longer valid). Stays visible across sign-in attempts, unlike the
-   * per-attempt error state.
-   */
   noticeMessage?: string | null;
   accountLinkHelpText?: string | null;
   passwordResetAvailable?: boolean;

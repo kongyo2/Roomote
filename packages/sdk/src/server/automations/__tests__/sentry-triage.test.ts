@@ -14,7 +14,6 @@ const {
   mockLoadAutomationThreadFeedbackReport: vi.fn(),
 }));
 
-// Capture the triage config so buildScanTask is directly callable.
 vi.mock('../scheduled-triage-runner', () => ({
   createScheduledTriageJob: (config: unknown) => config,
 }));

@@ -310,8 +310,6 @@ describe('attachDockerEgressPolicy', () => {
     expect(routeScript).toContain(
       'no supported iptables backend (nft, legacy, or default)',
     );
-    // Upgrades must heal netns state left by controllers that blackholed the
-    // gateway route in retained standby workers.
     expect(routeScript).toContain(
       'ip route del blackhole "$gateway/32" 2>/dev/null || true',
     );
@@ -337,8 +335,6 @@ describe('attachDockerEgressPolicy', () => {
         .find((args) => args[0] === 'run');
       const routeScript = helperRun?.at(-1);
       expect(routeScript).toBeTruthy();
-      // `sh -n` parses without executing; a syntax error here would make every
-      // sandbox spawn fail inside the egress helper container.
       await expect(
         execFileAsync('sh', ['-n', '-c', routeScript!]),
       ).resolves.toBeTruthy();
@@ -729,7 +725,6 @@ describe('cleanupStaleDockerSandboxes', () => {
       ['network', 'rm', failingNetwork],
       expect.anything(),
     );
-    // The failing network must not stop later networks from being reconciled.
     expect(runDocker).toHaveBeenCalledWith(
       ['network', 'rm', orphanedNetwork],
       expect.anything(),
@@ -953,7 +948,6 @@ describe('docker spawn error wrapping', () => {
       ['exec', '-e', 'AUTH_TOKEN=super-secret', 'c', 'true'],
       raw,
     );
-    // Mirrors apps/controller docker() throw site: sanitized message, no cause.
     const thrown = new Error(message);
 
     expect(thrown.message).toContain('AUTH_TOKEN=<redacted>');

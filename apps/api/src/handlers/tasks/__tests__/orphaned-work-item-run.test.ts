@@ -1,7 +1,3 @@
-// The orphaned-run cancel note helper must NEVER throw: the callers embed its
-// note into the loud lost-finalize warn, and a cancel failure must not mask
-// that warn (the orphan diagnosis matters more than the cleanup).
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { cancelTaskRunDirectMock } = vi.hoisted(() => ({

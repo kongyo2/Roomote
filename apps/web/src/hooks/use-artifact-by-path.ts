@@ -21,8 +21,6 @@ export function useArtifactByPath(
   return useQuery({
     ...trpc.artifacts.byPath.queryOptions(input, {
       enabled: !!owner && !!path,
-      // Versioned artifact URLs are valid for one hour. Keep cached detail
-      // responses fresh long enough to reuse content and the media cache.
       staleTime:
         version === undefined ? undefined : VERSIONED_ARTIFACT_STALE_TIME_MS,
     }),

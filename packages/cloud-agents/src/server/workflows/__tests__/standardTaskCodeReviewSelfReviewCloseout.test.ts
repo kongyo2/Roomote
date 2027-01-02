@@ -214,7 +214,6 @@ describe('Standard Task code-review self-review closeout', () => {
       codeReviewReviewOnCommit: true,
       codeReviewReviewDraftPrs: false,
       sourceControlProvider: 'github',
-      // default prAction is draft delivery
     });
 
     expect(harnessInstructions).toContain('<code_review_self_review_closeout>');
@@ -241,8 +240,6 @@ describe('Standard Task code-review self-review closeout', () => {
       prAction: 'create',
     });
 
-    // `$create-draft-pr` can still override to a non-eligible draft, so keep
-    // decision guidance without hard-appending a forced promise.
     expect(harnessInstructions).toContain('<code_review_self_review_closeout>');
     expect(harnessInstructions).toContain(
       'Judge from the PR you actually opened or refreshed (including after explicit `$create-pr` / `$create-draft-pr` overrides)',

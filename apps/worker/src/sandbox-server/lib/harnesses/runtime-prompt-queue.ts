@@ -52,10 +52,6 @@ export class RuntimePromptQueue {
     clientMessageId?: string;
     source?: string;
   }): string {
-    // Hidden platform follow-ups reuse one clientMessageId per logical
-    // notification (e.g. the PR re-review prompt for a run), so a newer
-    // enqueue supersedes the queued one instead of stacking duplicates.
-    // User-visible messages are never replaced.
     const replaceIndex =
       isHiddenPlatformPrompt(prompt) && prompt.clientMessageId
         ? this.queuedMessages.findIndex(

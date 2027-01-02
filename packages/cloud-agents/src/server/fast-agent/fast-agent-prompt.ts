@@ -34,10 +34,6 @@ import { buildRoomoteReleaseIdentifier } from '../../release-version';
 import { buildUserPersonalizationInstructions } from '../user-personalization';
 import type { TaskCommunicationTriageHint } from './fast-agent-task-communication-triage';
 
-/**
- * Voice-mode instructions stay in the cached system prompt. A trusted marker
- * in the turn prompt activates them without rebuilding the system prompt.
- */
 function buildVoiceModeInstructions(): string {
   return `## Voice Calls
 When the current input begins with the platform-generated \`<voice_mode active="true" />\` marker, that message was spoken on a voice call and your reply will be reported aloud by the call's voice rather than shown as a chat message. Apply these rules only on a marked turn:
@@ -48,11 +44,6 @@ When the current input begins with the platform-generated \`<voice_mode active="
 - If you need a decision from the person, ask one clear question.`;
 }
 
-/**
- * Active repositories are listed independently of environments: a deployment
- * with connected source control and no environments would otherwise show the
- * model no repository names at all.
- */
 function formatActiveRepositoriesForPrompt(
   activeRepositories: ActiveRepositoryCatalog | null | undefined,
 ): string {
@@ -377,11 +368,7 @@ export function buildFastAgentSystemPrompt({
   userIsAdmin = false,
 }: {
   availableEnvironments: RoutableEnvironment[];
-  /** Active connected repositories, mapped to an environment or not. `null`
-   * means the lookup failed; `undefined` means the caller did not try. */
   activeRepositories?: ActiveRepositoryCatalog | null;
-  /** Bounded authorized skills already discovered for this turn. `null` means
-   * discovery failed; `undefined` means the caller did not try. */
   availableSkills?: FastAgentPromptSkillCatalog | null;
   availableTaskModels?: TaskModelOption[];
   defaultTaskModelId?: string;
@@ -397,30 +384,18 @@ export function buildFastAgentSystemPrompt({
   platformEventKind?: FastAgentPlatformEventKind;
   automationLaunchCriteriaRequired?: boolean;
   automationLaunchCriteriaExperimentEnabled?: boolean;
-  /** The delegated task settling in this event ran for a custom automation, so
-   * this closeout is that run's report. */
   automationReport?: boolean;
-  /** Judgment-model triage of the delegated task update in this event. */
   taskCommunicationTriage?: TaskCommunicationTriageHint;
-  /** Task updates reach this Session through judgment-model triage, so the
-   * own-task check only watches for stuck work. */
   taskCommunicationTriageEnabled?: boolean;
   retryTaskStartAvailable?: boolean;
   allowSilentAmbientReply?: boolean;
   peerDirectedTurn?: boolean;
-  /**
-   * The surface's judgment model found this unmentioned message addressed to
-   * Roomote; silence stays available only for sign-offs and explicit asks.
-   */
   addressedToRoomote?: boolean;
   implicitAutomationOffersEnabled?: boolean;
   releaseVersion?: string;
   commitSha?: string;
   appEnv?: string;
-  /** Trusted structured setup facts injected into every setup-session turn.
-   * Contains readiness facts and catalog metadata only — never credentials. */
   setupSnapshot?: string;
-  /** True only for the active conversational setup session. */
   setupSession?: boolean;
   serviceCredentialToolsEnabled?: boolean;
   addRemoteMcpEnabled?: boolean;
@@ -431,7 +406,6 @@ export function buildFastAgentSystemPrompt({
   } | null;
   globalAgentInstructions?: string | null;
   workspaceRoutingRules?: WorkspaceRoutingSettings['rules'];
-  /** Privacy of the Session this turn belongs to. */
   privacy?: 'shared' | 'private';
   codingModelRoutingRules?: CodingModelRoutingRule[];
   rAnalysisPreflight?: {
@@ -441,7 +415,6 @@ export function buildFastAgentSystemPrompt({
     compatibleEnvironmentId?: string;
   };
   userIsAdmin?: boolean;
-  /** @deprecated GitHub availability is derived from availableIntegrations. */
   hasGitHubTools?: boolean;
 }): string {
   const platformEvent = turnSource === 'platform_event';

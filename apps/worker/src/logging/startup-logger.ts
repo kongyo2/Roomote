@@ -11,21 +11,6 @@ import { captureWorkerException } from '../monitoring/sentry';
 
 import type { StartupLogger, WorkerLogSink } from './types';
 
-/**
- * Creates a {@link StartupLogger} that separates user-facing output from
- * internal debug messages during the worker startup phase.
- *
- * Both channels write to stdout so all output is captured in the Vercel
- * Sandbox log pipeline. The Startup UI filters lines prefixed with
- * `[debug]` to show only curated, user-facing messages.
- *
- * Call {@link StartupLogger.setFilePath} once the workspace path is known
- * to also persist all output (buffered + future) to the harness log file.
- *
- * - `userLog` – curated messages shown in the Startup UI (plain stdout).
- * - `debug` – internal operational messages prefixed with `[debug]`
- *   (stdout, hidden from users by the UI filter).
- */
 export function createStartupLogger(options?: {
   sink?: WorkerLogSink;
 }): StartupLogger {
@@ -126,7 +111,6 @@ export function createStartupLogger(options?: {
     setFilePath: (path: string) => {
       filePath = path;
 
-      // Flush buffered lines.
       if (buffer.length > 0) {
         const content = buffer.map((line) => `${line}\n`).join('');
         const runtimeContext = getWorkerRuntimeContext();

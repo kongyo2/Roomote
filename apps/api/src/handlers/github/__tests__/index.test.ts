@@ -254,7 +254,6 @@ describe('github webhook router', () => {
   let app: Hono;
 
   beforeEach(async () => {
-    // Fresh module per test so the module-level webhook-secret cache resets.
     vi.resetModules();
     registeredHandlers.clear();
     webhooksConstructorParams.length = 0;
@@ -953,8 +952,6 @@ describe('github webhook router', () => {
       payload,
       'delivery-skipped-pr-comment',
     );
-    // The skip list suppresses unsolicited automations only; the mention
-    // handler decides whether this comment addressed the app.
     expect(mockHandlePrComment).toHaveBeenCalledWith(payload);
   });
 
@@ -1480,12 +1477,10 @@ describe('github webhook router', () => {
         body: JSON.stringify({ ref: 'refs/heads/main' }),
       });
 
-    // Miss is not cached: the next delivery re-resolves and succeeds.
     expect((await request()).status).toBe(401);
     expect((await request()).status).toBe(200);
     expect((await request()).status).toBe(200);
 
-    // One miss + one successful resolve; the third delivery hit the cache.
     expect(mockResolveDeploymentEnvVar).toHaveBeenCalledTimes(2);
   });
 });

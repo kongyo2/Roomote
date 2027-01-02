@@ -27,7 +27,6 @@ vi.mock('@roomote/db/server', () => ({
         })),
       })),
     })),
-    // One DISTINCT ON query returns every linked task's latest run.
     selectDistinctOn: vi.fn((...args: unknown[]) => {
       latestRunsQuery.selectDistinctOn(...args);
       return {

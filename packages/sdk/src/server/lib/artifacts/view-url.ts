@@ -1,9 +1,5 @@
 export type ArtifactViewOwner = { taskId: string } | { sessionId: string };
 
-/**
- * Builds the authenticated standalone artifact viewer URL. Keep this shape in
- * sync with getStandaloneArtifactViewUrl in apps/web.
- */
 export function buildStandaloneArtifactViewUrl(
   baseUrl: string,
   owner: ArtifactViewOwner,

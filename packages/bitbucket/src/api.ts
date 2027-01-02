@@ -38,8 +38,6 @@ const BITBUCKET_WEBHOOK_EVENTS = [
   'pullrequest:comment_created',
   'pullrequest:comment_updated',
   'repo:push',
-  // CI Failure Triage: Bitbucket Pipelines posts commit statuses; failures are
-  // filtered in the webhook handler.
   'repo:commit_status_created',
   'repo:commit_status_updated',
 ] as const;
@@ -239,7 +237,6 @@ export function stripUuidBraces(value: string): string {
   return value.replace(/^\{|\}$/g, '');
 }
 
-/** Encode a Bitbucket UUID path segment, preserving braces when present. */
 export function encodeBitbucketUuid(uuid: string): string {
   const trimmed = uuid.trim();
   if (!trimmed) {
@@ -249,10 +246,6 @@ export function encodeBitbucketUuid(uuid: string): string {
   return encodeURIComponent(`{${bare}}`);
 }
 
-/**
- * Host of the deployment-configured Bitbucket base URL (bitbucket.org).
- * Manual Run matches repository `host` against this.
- */
 export async function resolveBitbucketInstanceHost(): Promise<string> {
   return hostFromBaseUrl(await resolveBitbucketBaseUrl()).toLowerCase();
 }
@@ -420,8 +413,6 @@ async function requestBitbucketJson<T>({
     ...(body ? { body: JSON.stringify(body) } : {}),
   };
   let response = await fetchImpl(url, init);
-  // Bitbucket's PR diff is a documented redirect. Permit one same-repository
-  // hash diff only, never arbitrary provider links or automatic redirects.
   if (pullRequestDiff && response.status === 302) {
     await response.body?.cancel();
     const location = response.headers.get('location');
@@ -625,11 +616,6 @@ export async function listBitbucketRepositories({
     fetchImpl,
   });
 
-  // Bitbucket removed all cross-workspace listings on April 14, 2026
-  // (changelog CHANGE-2770): GET /2.0/repositories?role=..., /2.0/workspaces,
-  // and /2.0/user/permissions/workspaces all return 410 Gone. The only
-  // supported membership enumeration is the newer GET /2.0/user/workspaces;
-  // repositories must then be listed per workspace.
   const workspaceSlugs: string[] = [];
   let workspacesUrl: string | null = buildBitbucketApiUrl(
     auth.apiBaseUrl,
@@ -1468,7 +1454,6 @@ export type BitbucketPullRequestDetails = z.infer<
   typeof bitbucketPullRequestDetailsSchema
 >;
 
-/** Fetches a pull request by repository full name and number. */
 export async function getBitbucketPullRequest({
   repositoryFullName,
   pullRequestNumber,
@@ -1510,7 +1495,6 @@ export async function getBitbucketPullRequest({
   return data;
 }
 
-/** Replaces the body of an existing pull request comment. */
 export async function updateBitbucketPullRequestComment({
   repositoryFullName,
   pullRequestNumber,
@@ -1585,12 +1569,10 @@ const boundedSearchMatchSchema = z
 export type BitbucketBoundedPage<T> = { values: T[]; hasMore: boolean };
 export type BitbucketRepositoryClientOptions = {
   repositoryFullName: string;
-  /** Fresh OAuth token supplied by the authenticated handler for this call. */
   token: string;
   fetchImpl?: typeof fetch;
 };
 
-/** Fixed-cloud, fixed-repository operations; never follows response links. */
 export function createBitbucketRepositoryClient(
   options: BitbucketRepositoryClientOptions,
 ) {

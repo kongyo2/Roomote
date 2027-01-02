@@ -52,11 +52,6 @@ async function approvedPublicOrigin(
   return origin;
 }
 
-/**
- * Conservative whole-body suppression for exact and common encoded echoes.
- * Arbitrary upstream transformations, partial leaks, hashes, and covert channels
- * cannot be universally redacted. Only approve an origin trusted with the secret.
- */
 export function redactEcho(
   body: string,
   secret: string,
@@ -83,7 +78,6 @@ export function redactEcho(
     ]) {
       needles.add(variant.toLowerCase());
     }
-    // Match complete secret-only base64 groups even inside an encoded JSON/header envelope.
     for (let offset = 0; offset < 3; offset++) {
       const encoded = Buffer.concat([Buffer.alloc(offset), bytes]).toString(
         'base64',
@@ -177,10 +171,6 @@ export async function createServiceCredential(
       const origin = normalizedApprovedOrigin(pending.origin);
       if (pending.headerName !== 'authorization' && pending.headerPrefix !== '')
         throw new Error(ERROR);
-      // Write-capable policy needs explicit consent: the approving client must
-      // echo the exact prepared method set. Older clients that never show it
-      // cannot approve such a grant, and a successful key entry alone never
-      // widens an approval beyond GET/HEAD.
       if (
         !isReadOnlyMethodPolicy(pending.allowedMethods) &&
         JSON.stringify(input.allowedMethods ?? null) !==
@@ -197,7 +187,6 @@ export async function createServiceCredential(
         throw new Error(ERROR);
     });
   } catch {
-    // Never retain causes: Drizzle errors may include bound plaintext values.
     throw new Error(ERROR);
   }
 }
@@ -234,7 +223,6 @@ export async function revokeServiceCredential(
   }
 }
 
-/** Settings: integrations visible to the member, with an all-grants admin view. */
 export async function listIntegrations(userId: string) {
   try {
     return await listUserIntegrations(userId, { includeAllForAdmin: true });
@@ -243,7 +231,6 @@ export async function listIntegrations(userId: string) {
   }
 }
 
-/** Settings: policy and key together from the owner; the same checks as an approved key. */
 export async function createIntegration(
   userId: string,
   rawArgs: unknown,
@@ -265,7 +252,6 @@ export async function createIntegration(
       throw new Error(ERROR);
     return await insertUserIntegration(userId, { ...input, origin });
   } catch {
-    // Never retain causes: Drizzle errors may include bound plaintext values.
     throw new Error(ERROR);
   }
 }

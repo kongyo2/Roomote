@@ -15,11 +15,6 @@ interface ListRepositoriesParams {
   limit?: number | null;
 }
 
-/**
- * List the repositories this task may check out. Runs through the sandbox
- * server in this same sandbox, which owns the run's repository scope and the
- * checkout state, so the answer always matches what `clone_repository` allows.
- */
 export async function handleListRepositories(
   params: ListRepositoriesParams,
   config: RoomoteConfig,
@@ -44,7 +39,6 @@ export async function handleListRepositories(
   });
 
   try {
-    // Models that fill every optional argument send null for the unused ones.
     return jsonResult(
       await client.commands.listRepositories.query({
         ...(query ? { query } : {}),

@@ -135,8 +135,6 @@ import {
 import { appendAccountLinkHelpText } from '../account-link-help.js';
 import { continueSessionAttentionReply } from '../tasks/continue-session-attention-reply.js';
 
-// Deep-link payload used by the group "link account" button: tapping
-// https://t.me/<bot>?start=link opens the bot's DM with "/start link".
 const TELEGRAM_LINK_START_PAYLOAD = 'link';
 
 type TelegramWebhookVariables = {
@@ -450,8 +448,6 @@ telegram.post('/', async (c) => {
     return c.json({ ok: true, ignored: 'unsupported_update' });
   }
 
-  // Account linking: a bare link code (or /start <code> from the deep link)
-  // binds the sender's Telegram identity to their Roomote user.
   const messageText = message.text?.trim() ?? '';
   const startPayload = /^\/start(?:@[A-Za-z0-9_]+)?\s+(\S+)$/u.exec(
     messageText,
@@ -459,9 +455,6 @@ telegram.post('/', async (c) => {
   const linkCodeCandidate = startPayload ?? messageText;
 
   if (isTelegramPrivateChat(message) && isTelegramLinkCode(linkCodeCandidate)) {
-    // A follow-up to a running task could theoretically match the code
-    // pattern; when the chat has an active task run, let the normal queue path
-    // handle the message instead of intercepting it.
     const linkMetadata = getTelegramUpdateCommunicationMetadata(update);
     const activeRunForLinkChat = await findActiveTelegramTaskRun({
       chatId: linkMetadata.communicationChannelId,
@@ -489,8 +482,6 @@ telegram.post('/', async (c) => {
           userId: linkedUserId,
         });
       } catch (error) {
-        // The code was already consumed via GETDEL; put it back so a
-        // transient DB error does not force the user to regenerate.
         await restoreTelegramLinkCode(linkCodeCandidate, linkedUserId);
         apiLogger.error(
           `[telegram] Failed to store Telegram user mapping for chat ${chatId}: ${error instanceof Error ? error.message : String(error)}`,
@@ -525,15 +516,10 @@ telegram.post('/', async (c) => {
     return c.json({ ok: true, ignored: 'unsupported_update' });
   }
 
-  // Attribution requires a linked sender: an unlinked Telegram user is never
-  // treated as some other Roomote user. `senderUserId` is null until the
-  // sender links their own account.
   const senderUserId = await resolveTelegramSenderUserId(
     message.from ? String(message.from.id) : undefined,
   );
 
-  // The group "link account" button deep-links here with "/start link":
-  // reply with linking instructions instead of treating "link" as a task.
   if (
     isTelegramPrivateChat(message) &&
     startPayload === TELEGRAM_LINK_START_PAYLOAD
@@ -551,9 +537,6 @@ telegram.post('/', async (c) => {
     return c.json({ ok: true, linkNudged: true });
   }
 
-  // A bare /start is Telegram's "open the bot" gesture, so greet the sender
-  // even before they have linked an account — unlinked senders still need the
-  // welcome and account-linking guidance.
   if (isTelegramStartCommand(update) || isTelegramHelpCommand(update)) {
     if (senderUserId) {
       await captureTelegramPrimaryChatBestEffort({
@@ -576,10 +559,6 @@ telegram.post('/', async (c) => {
   const { botToken, botUsername } = await resolveTelegramRuntimeCredentials();
 
   if (!senderUserId) {
-    // Nudge the sender to link instead of silently dropping their message.
-    // In groups, reply only when the sender explicitly addressed the bot,
-    // and rate-limit per sender and per chat so the nudge cannot be used to
-    // make the bot spam the group.
     if (isTelegramPrivateChat(message)) {
       await postTelegramMessageBestEffort({
         chatId: String(message.chat.id),
@@ -662,10 +641,6 @@ telegram.post('/', async (c) => {
     threadId: metadata.communicationThreadId,
   };
 
-  // `/new` is an explicit "start a fresh task" signal. In a plain chat (or an
-  // existing topic), the next message after completion would otherwise resume
-  // the previous snapshot. This command skips that resume path and, when
-  // topics are available, creates a new task topic.
   const newTaskCommand = getTelegramNewTaskCommand(update, {
     botUsername: botUsername ?? undefined,
   });
@@ -995,8 +970,6 @@ telegram.post('/', async (c) => {
     });
   }
 
-  // `/new` opens a fresh conversation even while a task is running here; it
-  // is handled below. Other messages continue the active run.
   if (activeRun && !newTaskCommand) {
     c.set('operationalFields', {
       ...c.get('operationalFields'),
@@ -1007,7 +980,6 @@ telegram.post('/', async (c) => {
       return c.json({ ok: true, ignored: 'unsupported_update' });
     }
 
-    // Prefer structured request_user_input answers over plain follow-ups.
     if (queuedMessage.userId && queuedMessage.text?.trim()) {
       const { tryHandleTelegramRequestUserInputMessage } =
         await import('./request-user-input.js');
@@ -1048,8 +1020,6 @@ telegram.post('/', async (c) => {
       }
     }
 
-    // Trusted pre-queue actor switch; see acting-user-sync.ts. The worker
-    // only runs the queued turn as this sender if the server actor matches.
     await syncActingUserForInboundMessage({
       logContext: 'telegram.activeRunMessage',
       runId: activeRun.id,
@@ -1065,13 +1035,10 @@ telegram.post('/', async (c) => {
       outcome: 'persisted',
       reason: 'active_run_queue',
     });
-    // A typed reply supersedes any pending PR review offers in the chat.
     retireTelegramPrReviewOffersBestEffort({
       chatId: conversation.chatId,
       threadId: conversation.threadId ?? null,
     });
-    // Track the latest inbound user message id so later outbound replies quote
-    // the most recent user message instead of the original launch message.
     await setLatestInboundMessageId(
       'telegram',
       activeRun.id,
@@ -1115,8 +1082,6 @@ telegram.post('/', async (c) => {
     isTelegramTaskEntryUpdate(update, {
       botUsername: botUsername ?? undefined,
     }) || Boolean(repliedToAutomationReport);
-  // Only task-owned topics are explicit Roomote conversations. A user-owned
-  // forum topic still requires a group @mention before an old task resumes.
   const completedRunCandidate = repliedToAutomationReport
     ? repliedToAutomationReport.status === RunStatus.Completed &&
       repliedToAutomationReport.snapshotId &&
@@ -1144,8 +1109,6 @@ telegram.post('/', async (c) => {
   }
 
   if (newTaskCommand) {
-    // The command detection already isolated the request text; use it as the
-    // task description instead of the generically stripped message text.
     queuedMessage.text = newTaskCommand.text;
   }
 
@@ -1161,7 +1124,6 @@ telegram.post('/', async (c) => {
         metadata,
       });
 
-      // A typed reply supersedes any pending PR review offers in the chat.
       retireTelegramPrReviewOffersBestEffort({
         chatId: conversation.chatId,
         threadId: conversation.threadId ?? null,
@@ -1227,9 +1189,6 @@ telegram.post('/', async (c) => {
   let topicRootMessageId: string | undefined;
 
   if (newTaskCommand) {
-    // `/new` opens a fresh conversation. Where Telegram supports topics it
-    // gets its own topic beside the current one; a plain private chat keeps
-    // one conversation, so the request simply joins it.
     const needsPrivateTopicCapability = isTelegramPrivateChat(message);
     const createTopic = shouldCreateTelegramTaskTopic({
       chatType: message.chat.type,
@@ -1280,8 +1239,6 @@ telegram.post('/', async (c) => {
         topicRootMessageId = topicRootMessage.messageId;
       }
     } else if (!isTelegramPrivateChat(message)) {
-      // No topic support in this group: the command message anchors a
-      // conversation of its own, the way any fresh group mention does.
       providerConversationId = queuedMessage.ts;
     }
   }
@@ -1329,9 +1286,6 @@ telegram.post('/', async (c) => {
       ? metadata.communicationThreadId
       : undefined);
   if (managedTopicThreadId) {
-    // A forum topic's service-message id is also its thread id. Persisting it
-    // distinguishes Roomote-created/implicit topics from user-owned topics on
-    // every later Fast turn without adding provider-specific session state.
     await recordFastAgentConversationMessageBestEffort({
       sessionId: session.id,
       conversation: fastConversation,

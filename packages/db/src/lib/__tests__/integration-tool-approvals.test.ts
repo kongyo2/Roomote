@@ -167,7 +167,6 @@ describe('integration tool policies', () => {
     expect(
       policies.find((policy) => policy.toolName === 'post_to_channel')?.mode,
     ).toBe('reject');
-    // Resetting to the default removes the row instead of storing `allow`.
     await upsertIntegrationToolPolicy({
       integrationId: 'mockslack',
       toolName: 'post_to_channel',
@@ -307,7 +306,6 @@ describe('insertIntegrationToolApproval', () => {
     const first = await insert();
     const second = await insert();
     expect(second.approvalId).toBe(first.approvalId);
-    // Concurrent duplicate events for the same native request also collapse.
     const results = await Promise.all(
       Array.from({ length: 4 }, () => insert()),
     );
@@ -441,7 +439,6 @@ describe('Jira tool rename compatibility', () => {
   it('preserves legacy deployment/personal policies, resolves conflicts strictly, and edits both names', async () => {
     const userId = await user();
     try {
-      // Simulate settings saved before the rename, plus a conflicting new row.
       await db.insert(integrationToolPolicies).values([
         { integrationId: 'jira', toolName: oldName, mode: 'ask' },
         { integrationId: 'jira', toolName: newName, mode: 'always_allow' },
@@ -650,11 +647,9 @@ describe('auto-approved reservations', () => {
         },
       });
 
-    // No rejection yet: the guarded claim succeeds.
     const before = await reserve(call.toolName);
     await expect(guarded(before.approvalId, call.toolName)).resolves.toBe(true);
 
-    // The owner rejects a call to the tool while another is reserved.
     const reserved = await reserve(call.toolName);
     const rejected = await insertPending(context);
     await decideIntegrationToolApproval(context, {
@@ -668,7 +663,6 @@ describe('auto-approved reservations', () => {
       (await getIntegrationToolApproval(reserved.approvalId))?.status,
     ).toBe('cancelled');
 
-    // Another tool is unaffected.
     const other = await reserve('other_tool');
     await expect(guarded(other.approvalId, 'other_tool')).resolves.toBe(true);
   });
@@ -709,7 +703,6 @@ describe('auto-approved reservations', () => {
     const pending = await insertPending(context);
 
     let claim: Promise<boolean> | undefined;
-    // The owner's rejection is mid-transaction when Auto tries to claim.
     await db.transaction(async (tx) => {
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${`integration-tool-rejection:${sessionId}:${call.integrationId}:${call.toolName}`}, 0))`,
@@ -753,8 +746,6 @@ describe('auto-approved reservations', () => {
         argsSummary: call.args,
       },
     );
-    // Unrelayed: the row is an ordinary approved decision, never a terminal
-    // auto_approved record yet.
     expect(reservation.status).toBe('approved');
     await expect(
       claimAutoApprovedIntegrationToolApproval({
@@ -765,7 +756,6 @@ describe('auto-approved reservations', () => {
     expect(
       (await getIntegrationToolApproval(reservation.approvalId))?.status,
     ).toBe('auto_approved');
-    // A second claim matches nothing: the reservation is terminal.
     await expect(
       claimAutoApprovedIntegrationToolApproval({
         approvalId: reservation.approvalId,
@@ -801,7 +791,6 @@ describe('auto-rejected audit rows', () => {
     expect(row?.decidedByUserId).toBeNull();
     expect(row?.decidedAt).not.toBeNull();
     expect(row?.autoEvaluation).toMatchObject({ recommendation: 'ask' });
-    // Terminal: nothing can claim, decide, or cancel it into a run.
     await expect(
       claimAutoApprovedIntegrationToolApproval({
         approvalId: denial.approvalId,
@@ -970,13 +959,11 @@ describe("claiming a task's approved call", () => {
         argsFingerprint: fingerprint(input.args ?? call.args),
       });
 
-    // Asked but not yet answered.
     await expect(claim()).resolves.toBe(false);
     await decideIntegrationToolApproval(
       { sessionId, userId },
       { approvalId: approval.approvalId, decision: 'approved' },
     );
-    // Other arguments and other tasks never ride on this approval.
     await expect(claim({ args: { channel: 'C999' } })).resolves.toBe(false);
     const otherTask = await taskFactory.create();
     await expect(claim({ taskId: otherTask.id })).resolves.toBe(false);
@@ -1165,8 +1152,6 @@ describe('listRecentIntegrationToolApprovalOutcomes', () => {
       ]),
     );
 
-    // A task also sees what its owner decided on its own calls, and never
-    // what they decided for another task of the session.
     const otherTask = await taskFactory.create();
     const otherTaskApproval = await insertIntegrationToolApproval(context, {
       ...call,
@@ -1304,7 +1289,6 @@ describe('Auto suspension for a session', () => {
     await expect(suspendIntegrationToolAutoForSession(sessionId)).resolves.toBe(
       true,
     );
-    // Only the first caller stops it, so the notice is posted once.
     await expect(suspendIntegrationToolAutoForSession(sessionId)).resolves.toBe(
       false,
     );
@@ -1331,7 +1315,6 @@ describe('Auto for a session', () => {
       getIntegrationToolAutoForSession({ sessionId, userId }),
     ).resolves.toEqual({ enabled: false, suspended: false });
 
-    // Only the owner can change it, or even see it.
     await expect(
       setIntegrationToolAutoForSession({
         sessionId,
@@ -1379,7 +1362,6 @@ describe('Auto for a session', () => {
       getIntegrationToolAutoForSession({ sessionId, userId }),
     ).resolves.toEqual({ enabled: true, suspended: true });
 
-    // Turning it off leaves the stop in place; turning it on lifts it.
     await setIntegrationToolAutoForSession({
       sessionId,
       userId,
@@ -1420,8 +1402,6 @@ describe('integration tool session overrides', () => {
       decision: 'approved_for_session',
     });
 
-    // The paused call still relays through the ordinary approved → consumed
-    // path; the override only affects later asks.
     expect(decided.status).toBe('approved');
     expect(
       await listIntegrationToolSessionOverrides(context.sessionId),
@@ -1481,7 +1461,6 @@ describe('integration tool session overrides', () => {
         argsSummary: { channel: 'C123', apiKey: 'sk-live' },
       },
     );
-    // The reservation is unrelayed until the bridge claims it atomically.
     await claimAutoApprovedIntegrationToolApproval({
       approvalId: reservation.approvalId,
       requesterUserId: userId,

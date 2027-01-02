@@ -107,7 +107,6 @@ it('binds email-change links to their issuing user after the old address is regi
       )?.email,
     ).toBe(nextEmail);
     const replacement = await signup(oldEmail);
-    // Replay without a session, as in the advisory; never receive the replacement's session.
     const replay = await handleAuthRequest(new Request(staleLink));
     expect(replay.headers.get('location')).toContain('error=');
     const session = await request('get-session', undefined, cookies(replay));

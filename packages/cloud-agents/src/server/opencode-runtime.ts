@@ -69,8 +69,6 @@ const OPENCODE_SDK_SERVER_HOSTNAME = '127.0.0.1';
 const OPENCODE_SDK_SERVER_READY_POLL_INTERVAL_MS = 100;
 const OPENCODE_SDK_SERVER_READY_FETCH_TIMEOUT_MS = 1_000;
 
-// This helper runtime supports coding, helper and media models, not harness
-// subagent roles. Order also preserves reasoning and variant alias precedence.
 const NON_TASK_OPENCODE_MODEL_ROLES = [
   'coding',
   'helper',
@@ -88,13 +86,6 @@ function buildModelBackedOpenCodeConfigContent(
     return undefined;
   }
 
-  // OpenRouter variant models (`:nitro`, `:free`, ...) are rewritten to their
-  // catalog base model and mapped back to the variant through provider model
-  // aliases below, because OpenCode rejects model IDs its catalog does not
-  // contain. Bedrock Mantle GPT ids are rewritten onto their dedicated
-  // OpenAI-compatible provider first, mirroring the task worker — without the
-  // rewrite (and the provider registrations below) a Bedrock helper model
-  // fails with ProviderModelNotFoundError before any request is made.
   const variantAliases = new Map<string, OpenRouterVariantModelAlias>();
   const roleConfig = Object.fromEntries(
     NON_TASK_OPENCODE_MODEL_ROLES.map((role) => {
@@ -134,9 +125,6 @@ function buildModelBackedOpenCodeConfigContent(
   } = roleConfig;
   const model = roleConfig.coding.model!;
 
-  // Reasoning levels are configured per default-model role, so they are only
-  // applied to the exact model each role was configured with. The coding
-  // model takes precedence when both roles share a model.
   let providerReasoningConfig: Record<string, unknown> = {};
 
   if (modelReasoningEffort) {
@@ -207,18 +195,11 @@ function buildModelBackedOpenCodeConfigContent(
       : providerReasoningConfig,
     configuredModelIds,
   );
-  // Same Bedrock provider registrations the task worker applies: OpenCode's
-  // catalog knows neither Mantle endpoint, and the native provider does not
-  // read the deployment's bearer token on its own.
   const providerConfig = mergeAmazonBedrockProviderConfig(
     mergeBedrockMantleProviderConfig(
       mergeBedrockMantleOpenAiProviderConfig(
         mergeOpenAiCompatibleProviderConfig(
-          // Kimi for Coding is registered in full rather than left to
-          // OpenCode's runtime catalog, which has renamed the provider id.
           mergeKimiForCodingProviderConfig(
-            // Providers whose key OpenCode would not find under the env var
-            // its catalog names (Z.AI, Z.AI Coding Plan, OpenCode Go).
             mergeCatalogProviderCredentialConfig(
               mergeOpenRouterVariantAliasModels(
                 providerModelConfig,
@@ -258,17 +239,6 @@ function buildModelBackedOpenCodeConfigContent(
   });
 }
 
-/**
- * Per-tool permission denials for the non-task helper servers, covering
- * every tool OpenCode's permission config enumerates.
- *
- * Deliberately the enumerated object form, NOT the blanket `"deny"` string:
- * OpenCode fulfils `format: json_schema` structured output through an
- * internal mechanism that a blanket denial (or a wildcard session rule)
- * strips along with the real tools, which silently breaks every structured
- * routing call while plain-text calls keep working. The object form denies
- * only the listed tools and leaves that mechanism available.
- */
 export const NON_TASK_TOOL_PERMISSION_DENIALS = {
   read: 'deny',
   edit: 'deny',
@@ -280,9 +250,6 @@ export const NON_TASK_TOOL_PERMISSION_DENIALS = {
   external_directory: 'deny',
   todowrite: 'deny',
   question: 'deny',
-  // OpenCode's built-in fetch executes on this control-plane host and only
-  // validates the URL scheme. Keep it denied until requests are isolated or
-  // every DNS resolution and redirect hop is constrained to public networks.
   webfetch: 'deny',
   websearch: 'deny',
   lsp: 'deny',
@@ -359,15 +326,6 @@ function buildRestrictedNonTaskConfig(
   };
 }
 
-/**
- * Config keys forwarded to non-task helper servers. Everything else is
- * dropped: OpenCode config can introduce or re-enable tools through several
- * other keys (`mcp` servers, `plugin`, `agent`/`mode` overrides, global
- * `tools` toggles), and any tool from those sources would fall outside
- * {@link NON_TASK_TOOL_PERMISSION_DENIALS}. Allowlisting model/provider
- * selection keeps the server's toolset exactly the built-in one, which the
- * enumerated denials fully cover.
- */
 const NON_TASK_CONFIG_ALLOWED_KEYS = [
   'model',
   'small_model',
@@ -376,25 +334,6 @@ const NON_TASK_CONFIG_ALLOWED_KEYS = [
   'enabled_providers',
 ] as const;
 
-/**
- * Reduce a config content string to the model/provider allowlist plus the
- * non-task tool denials.
- *
- * The servers this module spawns exist only for non-task inference — task
- * titles, routing, and Fast answers — and deny tools by default. Fast may opt
- * into controlled prompt-only subagents, but their own configs retain the full
- * denial set. Without this, OpenCode's default `build`
- * agent auto-approves edit/bash in server mode, and an instruction-shaped
- * prompt (a task description saying "add some dinosaurs") can cause the
- * control plane to edit its own working directory.
- *
- * Operator-supplied `permission` entries never survive, not even for tools
- * outside the enumerated list: unknown entries imply tool sources the
- * allowlist already strips, and allows for built-in tools must not win.
- * Malformed config fails closed to a permission-only config: every non-task
- * call passes its model explicitly, so dropping model-backed defaults keeps
- * text generation working while never booting a server with tools enabled.
- */
 function toRestrictedNonTaskConfigContent(
   configContent: string | undefined,
   options: NonTaskOpenCodeRuntimeOptions = {},
@@ -426,12 +365,6 @@ function toRestrictedNonTaskConfigContent(
       }
     }
 
-    // Structured non-task output (`format: json_schema`) forces tool choice,
-    // and Amazon Bedrock rejects thinking combined with forced tool use, so
-    // title/summary/routing helpers strip reasoning. Fast native sessions use
-    // plain text with their own tool bridge and retain the explicitly selected
-    // orchestration reasoning level. Apply this to the merged config so an
-    // operator-supplied OPENCODE_CONFIG_CONTENT follows the same policy.
     if (
       !options.preserveReasoning &&
       restricted.provider &&
@@ -457,11 +390,6 @@ function toRestrictedNonTaskConfigContent(
   }
 }
 
-/**
- * Merges the Bedrock provider registrations for the env's role models into an
- * operator-supplied config content string. Malformed content is returned
- * unchanged — `toRestrictedNonTaskConfigContent` already fails it closed.
- */
 function mergeBedrockRegistrationsIntoConfigContent(
   configContent: string,
   env: NodeJS.ProcessEnv,
@@ -624,14 +552,6 @@ export function buildOpenCodeCliEnv(
     }
   }
 
-  // Settings-only credentials (the Roomote trial key) must never be inherited
-  // from the process environment: the injected variable is only hosting's
-  // delivery mechanism, and honoring it here would keep the trial working in
-  // helper model processes after an operator deleted the stored key to
-  // disable it. The legitimate value, when the trial is active, arrives via
-  // `extraEnv` from the persisted-store resolver. Stripped before the
-  // model-backed config builder below so the value cannot reach provider
-  // config content either.
   for (const envVarName of SETTINGS_ONLY_MODEL_PROVIDER_ENV_VAR_NAMES) {
     if (extraEnv?.[envVarName] === undefined) {
       delete env[envVarName];
@@ -657,10 +577,6 @@ export function buildOpenCodeCliEnv(
       env.OPENCODE_CONFIG_CONTENT = modelBackedConfigContent;
     }
   } else {
-    // Operator-supplied config skips the model-backed builder, but the role
-    // models still need their Bedrock providers registered — otherwise a
-    // Bedrock helper model fails with ProviderModelNotFoundError whenever a
-    // deployment also sets OPENCODE_CONFIG_CONTENT.
     env.OPENCODE_CONFIG_CONTENT = mergeBedrockRegistrationsIntoConfigContent(
       env.OPENCODE_CONFIG_CONTENT,
       env,
@@ -675,9 +591,6 @@ export function buildOpenCodeCliEnv(
     }
   }
 
-  // Applied unconditionally, after any operator-supplied config content is
-  // selected, so custom OPENCODE_CONFIG_CONTENT cannot introduce tools
-  // (mcp/plugin/agent config) or re-enable built-in ones.
   env.OPENCODE_CONFIG_CONTENT = toRestrictedNonTaskConfigContent(
     env.OPENCODE_CONFIG_CONTENT,
     options,
@@ -693,24 +606,14 @@ export function buildOpenCodeCliEnv(
     );
   }
 
-  // Do not inherit or accept disabled-provider credentials in helper model
-  // processes, including callers that bypass the task dequeue path.
   for (const envVarName of DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES) {
     delete env[envVarName];
   }
 
-  // OPENCODE_COMMAND may route through `bash -lc`. An inherited BASH_ENV is
-  // sourced after Bash receives this sanitized environment and could restore
-  // credentials from a stale shared env file. Helper launches already receive
-  // an explicit environment, so they must not source ambient shell state.
   delete env.BASH_ENV;
 
-  // Last, so nothing above can reintroduce them: the helper does not use the
-  // launching service's own configuration.
   scrubOpenCodeHelperEnv(env, extraEnv);
 
-  // An OAuth loader can replace the SDK fetch and ignore baseURL entirely.
-  // Keep direct auth for ordinary sessions, never gateway-bound task helpers.
   if (isTaskHelperGatewayEnv(extraEnv)) delete env.OPENCODE_AUTH_CONTENT;
 
   return env;
@@ -724,8 +627,6 @@ function isTaskHelperGatewayEnv(
   );
 }
 
-/** Task-associated control-plane helpers use the same admission boundary as
- * sandbox children. Dedicated leases prevent cross-task credential/config reuse. */
 export function rebaseTaskHelperInference(
   content: string,
   env: Partial<Record<string, string | undefined>>,
@@ -736,7 +637,6 @@ export function rebaseTaskHelperInference(
   for (const model of [config.model, config.small_model]) {
     if (typeof model === 'string') ids.add(model.split('/')[0]!);
   }
-  // Only the selected helper model is needed; exclude ambient role models.
   const selected = env.R_MODEL?.split('/')[0];
   if (selected) ids.add(selected);
   for (const id of ids) {
@@ -752,8 +652,6 @@ export function rebaseTaskHelperInference(
     const existing = asRecord(providers[id]) ?? {};
     providers[id] = {
       ...existing,
-      // As in the sandbox provider config, activate Copilot before OpenCode's
-      // custom-loader pass so GPT-5+ models use /responses, not /chat/completions.
       ...(id === 'github-copilot'
         ? { env: ['ROOMOTE_TASK_INFERENCE_TOKEN'] }
         : {}),
@@ -825,10 +723,6 @@ function signalProcessTree(proc: ChildProcess, signal: NodeJS.Signals): void {
     return;
   }
 
-  // Servers are spawned detached into their own process group, so signaling
-  // the negative pid reaches the whole group — including the real opencode
-  // process when OPENCODE_COMMAND routes the spawn through a shell wrapper,
-  // where `proc` is only the shell.
   try {
     process.kill(-proc.pid, signal);
   } catch {
@@ -847,23 +741,8 @@ function stopChildProcess(proc: ChildProcess): void {
   }, 2_000).unref();
 }
 
-/**
- * Every spawned OpenCode SDK server process, cached or still starting.
- * Entries remove themselves on exit. Used by the shutdown hooks so no
- * server can outlive the parent process — before this registry existed,
- * dev-watch restarts of the API orphaned the servers to launchd where
- * they leaked 300-650MB each.
- */
 const liveOpenCodeSdkServerProcs = new Set<ChildProcess>();
 
-/**
- * Immediately kills every live OpenCode SDK server process group. Uses
- * SIGKILL because this runs while the parent is dying (process 'exit' or a
- * terminating signal): the event loop is about to stop, so the usual
- * SIGTERM-then-SIGKILL escalation timer would never fire, and an ignored
- * SIGTERM would recreate the orphan leak. The servers are stateless
- * localhost inference caches, so a hard kill loses nothing.
- */
 export function killOpenCodeSdkServerProcessesForShutdown(): void {
   for (const proc of liveOpenCodeSdkServerProcs) {
     signalProcessTree(proc, 'SIGKILL');
@@ -1038,8 +917,6 @@ async function startManagedOpenCodeSdkServer(
     `--port=${port}`,
   ]);
   const env = buildOpenCodeCliEnv(extraEnv, options);
-  // Do not delete the service's shared auth.json: unrelated sessions still use
-  // it. Give this managed lease an empty auth store, overriding caller paths.
   const taskDataHome = isTaskHelperGatewayEnv(extraEnv)
     ? mkdtempSync(join(tmpdir(), 'roomote-task-helper-data-'))
     : undefined;
@@ -1052,10 +929,6 @@ async function startManagedOpenCodeSdkServer(
       console.warn('[OpenCode] Could not clean up isolated task-helper data.');
     }
   };
-  // OpenCode blocks its first request on an `@opencode-ai/plugin` registry
-  // install into each config directory it loads; a fresh container after a
-  // deploy paid that in full (minutes, or a 300s timeout). Copy the
-  // image-baked install into place first so that check no-ops.
   try {
     seedOpenCodePluginDependenciesForEnv(env);
   } catch (error) {
@@ -1070,8 +943,6 @@ async function startManagedOpenCodeSdkServer(
     proc = spawn(command.command, command.args, {
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
-      // Own process group, so shutdown can signal the entire tree (shell
-      // wrappers included) via the negative pid.
       detached: true,
     });
   } catch (error) {
@@ -1285,9 +1156,6 @@ class OpenCodeSdkServerPool {
         released = true;
         server.activeLeases = Math.max(0, server.activeLeases - 1);
 
-        // One-shot callers (credential validation) hold candidate secrets in
-        // the server env and never reuse it, so the process must die with the
-        // lease instead of idling out the TTL.
         if (ephemeral && server.activeLeases === 0) {
           this.close(server);
           return;
@@ -1308,11 +1176,6 @@ class OpenCodeSdkServerPool {
       killOpenCodeSdkServerProcessesForShutdown();
     });
 
-    // A terminating signal with no handler kills Node without running
-    // 'exit' hooks, which is exactly what dev watchers (`node --watch`,
-    // `tsx watch`) and pm2 send on restart — the historical orphan path.
-    // Kill the servers first, then re-deliver the signal so the default
-    // termination still happens unless another handler owns shutdown.
     for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
       process.once(signal, () => {
         killOpenCodeSdkServerProcessesForShutdown();
@@ -1340,24 +1203,11 @@ const sharedOpenCodeSdkServerPool = new OpenCodeSdkServerPool();
 
 export function leaseOpenCodeSdkServer(params: {
   env?: Partial<Record<string, string | undefined>>;
-  /**
-   * Close the managed server as soon as the last lease is released instead
-   * of caching it for the idle TTL. For one-shot calls whose env carries
-   * candidate secrets that must not outlive the request.
-   */
   ephemeral?: boolean;
-  /** Preserve configured model reasoning for plain-text Fast native sessions. */
   preserveReasoning?: boolean;
-  /** Expose Roomote's controlled prompt-only subagents to sessions. */
   promptOnlySubagents?: boolean;
-  /** Override reasoning only for the model selected by this request. */
   reasoningOverride?: { model: string; effort: ReasoningEffort };
   startTimeoutMs: number;
-  /**
-   * Whether an operator-supplied OpenCode server may serve the request.
-   * Credential validation disables this so candidate env values necessarily
-   * reach the process that performs the provider request.
-   */
   useConfiguredServer?: boolean;
 }): Promise<OpenCodeSdkServerLease> {
   return sharedOpenCodeSdkServerPool.lease(params);

@@ -21,7 +21,6 @@ vi.mock('./env', () => ({
 vi.mock('./access-policy', () => ({
   isNewAuthUserEmailAllowed: async () => true,
   isSignInAllowedByAccessPolicy: async () => true,
-  // Stop after the real session lookup; admission is covered separately.
   evaluateSignInAccess: async () => ({ allowed: false }),
 }));
 vi.mock('./invite-context', () => ({
@@ -48,8 +47,6 @@ describe('browser session renewal with real Better Auth, Next cookies and Postgr
     });
   }
 
-  // HTML document renders have no RSC header. Use Next's actual read-only
-  // render phase and mutable Route Handler phase, not a mocked cookie setter.
   async function inRequest<T>(
     phase: 'render' | 'action',
     callback: () => Promise<T>,

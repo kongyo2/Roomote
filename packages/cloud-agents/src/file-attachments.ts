@@ -208,8 +208,6 @@ export function isRoomoteImageAttachment(input: {
   filename?: string;
   mimeType?: string;
 }): boolean {
-  // SVG is supported as an attachment, but not as inline prompt image input.
-  // Downstream model paths reject it, so keep it eligible for text extraction.
   if (isRoomotePromptImageMimeType(input.mimeType)) {
     return true;
   }

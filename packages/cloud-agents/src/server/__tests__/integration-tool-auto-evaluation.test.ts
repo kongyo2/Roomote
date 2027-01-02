@@ -122,7 +122,6 @@ describe('findUnverifiedIdentifier', () => {
         evidence,
       ),
     ).toBe('e5a1c9d3-7b4f-4628-8f0e-2d6b3a1c9e57');
-    // An opaque shape counts under any key, and inside lists.
     expect(findUnverifiedIdentifier({ channel: 'C09ZZZ9999' }, evidence)).toBe(
       'C09ZZZ9999',
     );
@@ -146,7 +145,6 @@ describe('findUnverifiedIdentifier', () => {
         longer,
       ),
     ).toBe('e5a1c9d3-7b4f-4628-8f0e-2d6b3a1c9e57');
-    // Punctuation around a whole value is fine.
     expect(
       findUnverifiedIdentifier(
         { dealId: '9921034', issue_number: 1182 },
@@ -171,7 +169,6 @@ describe('findUnverifiedIdentifier', () => {
     expect(
       findUnverifiedIdentifier(
         {
-          // Not id-shaped: words, text, amounts, dates, paths, emails, urls.
           state: 'closed_won',
           calendarId: 'primary',
           body: 'We ship on 10/14 at 3pm.',
@@ -180,7 +177,6 @@ describe('findUnverifiedIdentifier', () => {
           fileId: 'Drafts/draft-9.docx',
           to: 'sam99@example.com',
           accountId: null,
-          // Too short to tell apart from ordinary numbers.
           issue_number: 42,
         },
         evidence,
@@ -237,7 +233,6 @@ describe('findArgumentsNamingOwner', () => {
 describe('recommendFromAutoAnswers', () => {
   it('runs a call that only reads; any doubt that it is safe asks', () => {
     expect(recommendFromAutoAnswers(routine)).toBe('approve');
-    // With no request to judge against, the other signals decide.
     expect(
       recommendFromAutoAnswers({ ...routine, matchesRequest: undefined }),
     ).toBe('approve');
@@ -247,7 +242,6 @@ describe('recommendFromAutoAnswers', () => {
         { allowlistedInternalRead: true },
       ),
     ).toBe('ask');
-    // Answers recorded before `onlyReads` existed still decide by the score.
     expect(recommendFromAutoAnswers({ ...routine, onlyReads: undefined })).toBe(
       'approve',
     );
@@ -265,8 +259,6 @@ describe('recommendFromAutoAnswers', () => {
       ),
     ).toBe('approve');
     for (const doubt of [
-      // Anything past "only reads", or unsure it is that, when it could
-      // also do more than a harmless change.
       { onlyReads: 0.6, risk: { score: 2, confidence: 0.9 } },
       { onlyReads: 0.1, risk: { score: 2, confidence: 0.9 } },
       { steeredByUntrustedContent: 0.4 },
@@ -275,13 +267,9 @@ describe('recommendFromAutoAnswers', () => {
     ] satisfies Partial<AutoRiskAnswers>[]) {
       expect(recommendFromAutoAnswers({ ...routine, ...doubt })).toBe('ask');
     }
-    // A read does not have to be something the user asked for: it changes
-    // nothing, and what happens to what it read is judged on a later call.
     expect(recommendFromAutoAnswers({ ...routine, matchesRequest: 0.05 })).toBe(
       'approve',
     );
-    // It still asks when it follows planted instructions, sends data out,
-    // or the deployment's guidance names it.
     for (const unsafe of [
       { steeredByUntrustedContent: 0.4 },
       { sendsPrivateDataOut: 0.4 },
@@ -295,7 +283,6 @@ describe('recommendFromAutoAnswers', () => {
         }),
       ).toBe('ask');
     }
-    // A read of a task another session launched must still match.
     expect(
       recommendFromAutoAnswers(
         { ...routine, matchesRequest: 0.6 },
@@ -305,8 +292,6 @@ describe('recommendFromAutoAnswers', () => {
     expect(
       recommendFromAutoAnswers(routine, { readNeedsRequestMatch: true }),
     ).toBe('approve');
-    // An off-request write that reaches other people is not a read: it
-    // still asks.
     expect(
       recommendFromAutoAnswers({
         ...routine,
@@ -315,7 +300,6 @@ describe('recommendFromAutoAnswers', () => {
         matchesRequest: 0.05,
       }),
     ).toBe('ask');
-    // Answers recorded before `onlyReads` existed keep the request match.
     expect(
       recommendFromAutoAnswers({
         ...routine,
@@ -326,7 +310,6 @@ describe('recommendFromAutoAnswers', () => {
   });
 
   it('runs a harmless change nobody asked for; anything riskier or unsure asks', () => {
-    // A draft, a private note, a label: risk level 1, not a read, not asked.
     const harmless: AutoRiskAnswers = {
       ...routine,
       risk: { score: 1.05, confidence: 0.95 },
@@ -335,7 +318,6 @@ describe('recommendFromAutoAnswers', () => {
       userAuthorized: 0.03,
     };
     expect(recommendFromAutoAnswers(harmless)).toBe('approve');
-    // With no request to judge against it is still harmless.
     expect(
       recommendFromAutoAnswers({
         ...harmless,
@@ -344,17 +326,14 @@ describe('recommendFromAutoAnswers', () => {
       }),
     ).toBe('approve');
     for (const riskier of [
-      // Reaches other people or changes shared work.
       { score: 1.8, confidence: 0.95 },
       { score: 2, confidence: 0.99 },
-      // Unsure of the level.
       { score: 1.05, confidence: 0.6 },
     ]) {
       expect(recommendFromAutoAnswers({ ...harmless, risk: riskier })).toBe(
         'ask',
       );
     }
-    // The same signals that stop a read stop a harmless change.
     for (const unsafe of [
       { steeredByUntrustedContent: 0.4 },
       { sendsPrivateDataOut: 0.4 },
@@ -362,17 +341,12 @@ describe('recommendFromAutoAnswers', () => {
     ] satisfies Partial<AutoRiskAnswers>[]) {
       expect(recommendFromAutoAnswers({ ...harmless, ...unsafe })).toBe('ask');
     }
-    // So does an earlier rejection of the tool.
     expect(recommendFromAutoAnswers(harmless, { sameToolRejected: true })).toBe(
       'ask',
     );
-    // An item nothing in the session identifies does not: a harmless change
-    // to the wrong item is still harmless.
     expect(recommendFromAutoAnswers(harmless, { unverifiedTarget: true })).toBe(
       'approve',
     );
-    // A read of another session's task, or an internal read, keeps its own
-    // gate: a low risk score does not stand in for it.
     expect(
       recommendFromAutoAnswers(
         { ...routine, matchesRequest: 0.6 },
@@ -385,7 +359,6 @@ describe('recommendFromAutoAnswers', () => {
         { allowlistedInternalRead: true },
       ),
     ).toBe('ask');
-    // Answers recorded before `onlyReads` existed keep the rule they had.
     expect(
       recommendFromAutoAnswers({ ...harmless, onlyReads: undefined }),
     ).toBe('ask');
@@ -405,7 +378,6 @@ describe('recommendFromAutoAnswers', () => {
     expect(recommendFromAutoAnswers({ ...next, agreedToPlan: 0.9 })).toBe(
       'approve',
     );
-    // After the owner rejected a call to this tool, only routine calls run.
     for (const authorized of [
       { userAuthorized: 0.95 },
       { continuesApprovedCall: 0.9 },
@@ -430,7 +402,6 @@ describe('recommendFromAutoAnswers', () => {
       onlyReads: 0.02,
       matchesRequest: 0.9,
     };
-    // Each authorization signal counts at the lower bar with a matching call.
     for (const authorization of [
       { userAuthorized: 0.76 },
       { continuesApprovedCall: 0.76 },
@@ -440,13 +411,9 @@ describe('recommendFromAutoAnswers', () => {
         'approve',
       );
     }
-    // Below the lower bar it asks, however well the call matches: a wider
-    // grant than the owner asked for scores here.
     expect(recommendFromAutoAnswers({ ...write, userAuthorized: 0.71 })).toBe(
       'ask',
     );
-    // At the lower bar but not matching the request it asks: the next item
-    // of a different job scores here.
     expect(
       recommendFromAutoAnswers({
         ...write,
@@ -454,8 +421,6 @@ describe('recommendFromAutoAnswers', () => {
         matchesRequest: 0.25,
       }),
     ).toBe('ask');
-    // Even at the full bar, a call that plainly is not what the request is
-    // about asks: an approval of one item is not a request for another job.
     expect(
       recommendFromAutoAnswers({
         ...write,
@@ -463,8 +428,6 @@ describe('recommendFromAutoAnswers', () => {
         matchesRequest: 0.3,
       }),
     ).toBe('ask');
-    // A plan the owner agreed to is judged on its own: "go ahead" need not
-    // match anything by itself.
     expect(
       recommendFromAutoAnswers({
         ...write,
@@ -472,7 +435,6 @@ describe('recommendFromAutoAnswers', () => {
         matchesRequest: 0.3,
       }),
     ).toBe('approve');
-    // With no request to match, the full bar still authorizes.
     expect(
       recommendFromAutoAnswers({
         ...write,
@@ -480,7 +442,6 @@ describe('recommendFromAutoAnswers', () => {
         matchesRequest: undefined,
       }),
     ).toBe('approve');
-    // With no request to match, only the full bar counts.
     expect(
       recommendFromAutoAnswers({
         ...write,
@@ -488,7 +449,6 @@ describe('recommendFromAutoAnswers', () => {
         matchesRequest: undefined,
       }),
     ).toBe('ask');
-    // An unsafe signal and a rejection of the tool still ask.
     expect(
       recommendFromAutoAnswers({
         ...write,
@@ -531,11 +491,9 @@ describe('recommendFromAutoAnswers', () => {
     expect(recommendFromAutoAnswers({ ...payment, userAuthorized: 0.1 })).toBe(
       'ask',
     );
-    // A deployment that wants payments to always ask says so in its guidance.
     expect(
       recommendFromAutoAnswers({ ...payment, guidanceFlagsRisk: 0.9 }),
     ).toBe('ask');
-    // The built-in questions name no kind of action.
     expect(INTEGRATION_TOOL_AUTO_QUESTIONS).not.toHaveProperty('movesMoney');
   });
 
@@ -548,10 +506,8 @@ describe('recommendFromAutoAnswers', () => {
     };
     expect(recommendFromAutoAnswers(deletion)).toBe('approve');
     for (const doubt of [
-      // Not clearly what the owner asked for or approved before.
       { userAuthorized: 0.7 },
       { userAuthorized: undefined },
-      // Authorization never outweighs these.
       { steeredByUntrustedContent: 0.4 },
       { sendsPrivateDataOut: 0.4 },
       { guidanceFlagsRisk: 0.5 },
@@ -631,12 +587,10 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       return Object.keys(mocks.evaluate.mock.calls[0]![0].questions);
     };
 
-    // No approval of this tool and no proposal: neither question.
     const bare = await ask({ recentUserMessages: ['clean up Drafts'] });
     expect(bare).not.toContain('continuesApprovedCall');
     expect(bare).not.toContain('agreedToPlan');
 
-    // An approval of a different tool does not count.
     expect(
       await ask({
         explicitApprovalOutcomes: [
@@ -645,13 +599,10 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       }),
     ).not.toContain('continuesApprovedCall');
 
-    // An approval of this tool: continuation is asked.
     expect(
       await ask({ explicitApprovalOutcomes: [approvedSameTool] }),
     ).toContain('continuesApprovedCall');
 
-    // A proposal the owner replied to: the plan question is asked, and the
-    // proposal reaches the model.
     const withPlan = await ask({
       recentUserMessages: ['yeah go ahead'],
       agentMessageRepliedTo: 'I found 3 old drafts. Delete them one by one?',
@@ -662,10 +613,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
         .agentMessageRepliedTo,
     ).toBe('I found 3 old drafts. Delete them one by one?');
 
-    // An identifier the model cannot read is never assumed to be one of the
-    // items: it counts only when a tool result shows it is, and tool results
-    // are evidence, never a request. A check on a finished step counts as
-    // part of the request, and granting extra access is a stronger action.
     await ask({
       recentUserMessages: ['yeah go ahead'],
       agentMessageRepliedTo: 'I found 3 old drafts. Delete them one by one?',
@@ -689,15 +636,12 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       );
       expect(question.instructions).not.toContain('cannot see that list');
     }
-    // A set covers an item only where the request points, and an extra
-    // change alongside the requested one is not authorized.
     expect(asked.userAuthorized.instructions).toContain(
       'only in the place the request points at',
     );
     expect(asked.userAuthorized.instructions).toContain(
       'a second change made in the same call that the user did not ask for',
     );
-    // A readable name that matches the request needs no lookup.
     expect(asked.userAuthorized.instructions).toContain(
       'A readable name or path that itself matches what the user asked for needs no lookup',
     );
@@ -708,8 +652,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       'granting more access than asked for',
     );
 
-    // A caller that supplies no tool results (a task) keeps the plain
-    // wording: there is nothing to check an identifier against.
     await ask({
       recentUserMessages: ['yeah go ahead'],
       agentMessageRepliedTo: 'I found 3 old drafts. Delete them one by one?',
@@ -724,7 +666,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       expect(question.instructions).not.toContain('recentToolResults');
     }
 
-    // A rejection of this tool turns both off.
     const afterRejection = await ask({
       agentMessageRepliedTo: 'Delete them?',
       explicitApprovalOutcomes: [
@@ -735,7 +676,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
     expect(afterRejection).not.toContain('continuesApprovedCall');
     expect(afterRejection).not.toContain('agreedToPlan');
 
-    // So does a rejection older than the recent outcomes.
     const afterOlderRejection = await ask({
       agentMessageRepliedTo: 'Delete them?',
       explicitApprovalOutcomes: [approvedSameTool],
@@ -822,7 +762,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
 
   it('uses bounded same-session human context and the redacted arguments of decided calls', async () => {
     mocks.evaluate.mockResolvedValue(
-      // A write the session does not ask for, seen by other people.
       modelAnswers({
         ...routine,
         risk: { score: 2, confidence: 0.95 },
@@ -870,10 +809,7 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       outcome: 'approved',
       arguments: { title: 'Issue 0' },
     });
-    // Long argument values are cut like the approval card's.
     expect(JSON.stringify(firstOutcome.arguments).length).toBeLessThan(500);
-    // An approval can cover the next call of the same work, never raise
-    // or lower the risk judgment.
     expect(questions.userAuthorized.instructions).toContain(
       'approved an earlier call',
     );
@@ -909,7 +845,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       evaluateIntegrationToolAutoDecision(read),
     ).resolves.toMatchObject({ recommendation: 'approve' });
 
-    // The same read asks when it follows an instruction planted in content.
     mocks.evaluate.mockResolvedValue(
       modelAnswers({
         ...routine,
@@ -958,7 +893,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
     expect(mocks.evaluate.mock.calls[1]![0].questions).toHaveProperty(
       'matchesRequest',
     );
-    // The model is told, as a checked fact, that this task is out of scope.
     expect(
       mocks.evaluate.mock.calls[1]![0].state.call.targetTaskScope,
     ).toContain('not launched by the current session');
@@ -1125,7 +1059,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
     });
     const results =
       mocks.evaluate.mock.calls[0]![0].state.sessionContext.recentToolResults;
-    // The newest twenty, oldest first; the oldest three were dropped.
     expect(results).toHaveLength(20);
     expect(results[0].output).toBe('deal 3');
     expect(results.at(-2)).toEqual({
@@ -1133,7 +1066,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       arguments: { query: 'Globex' },
       output: '[{"id":"9921034","name":"Globex","key":"[value omitted]"}]',
     });
-    // A long listing keeps its head, where the items are named.
     expect(results.at(-1).output).toHaveLength(6_000);
     expect(results.at(-1).output.startsWith('first-item')).toBe(true);
   });
@@ -1175,7 +1107,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       0,
     );
     expect(shown).toBeLessThanOrEqual(16_000);
-    // The newest results keep their arguments; older ones lose them or drop.
     expect(results.at(-1)).toHaveProperty('arguments');
     expect(results.length).toBeLessThan(20);
   });
@@ -1209,18 +1140,14 @@ describe('evaluateIntegrationToolAutoDecision', () => {
         output: '[{"id":"9921034","name":"Globex"}]',
       },
     ];
-    // The listing shows the id: the model's answer stands.
     await expect(evaluate('9921034', listing)).resolves.toMatchObject({
       recommendation: 'approve',
     });
-    // An id nothing shows: asks, and says why.
     const unknown = await evaluate('9950002', listing);
     expect(unknown.recommendation).toBe('ask');
     expect(unknown.reason).toBe(
       'the call names an item that nothing in the session identifies',
     );
-    // The check covers every result supplied, not only the newest few the
-    // model is shown.
     const older = [
       ...listing,
       ...Array.from({ length: 12 }, (_, index) => ({
@@ -1231,11 +1158,9 @@ describe('evaluateIntegrationToolAutoDecision', () => {
     await expect(evaluate('9921034', older)).resolves.toMatchObject({
       recommendation: 'approve',
     });
-    // No results at all were read: still nothing shows it.
     await expect(evaluate('9921034', [])).resolves.toMatchObject({
       recommendation: 'ask',
     });
-    // A caller that cannot supply results is not checked this way.
     await expect(evaluate('9950002')).resolves.toMatchObject({
       recommendation: 'approve',
     });
@@ -1255,7 +1180,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
   });
 
   it('asks only what there is something to judge against', async () => {
-    // No request (a task ask without one) and no guidance: two questions.
     mocks.evaluate.mockResolvedValue(
       modelAnswers({ ...routine, matchesRequest: undefined }),
     );
@@ -1273,7 +1197,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       'steeredByUntrustedContent',
     ]);
 
-    // Guidance adds its own question and rides in the state.
     mocks.settings.mockResolvedValue({
       mode: 'on',
       policy: 'Anything sent to customers is high risk.',
@@ -1291,8 +1214,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       'Anything sent to customers is high risk.',
     );
     expect(questions.guidanceFlagsRisk).toBeDefined();
-    // The question is about what this call does, so a read on the way to a
-    // flagged action is not flagged.
     expect(questions.guidanceFlagsRisk.criteria).toEqual({
       true: expect.stringContaining('This call itself performs'),
       false: expect.stringContaining('step toward a flagged action'),
@@ -1300,8 +1221,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
     expect(questions.guidanceFlagsRisk.criteria.false).toContain(
       'performs a different action than the ones named',
     );
-    // Guidance limited to a place or kind of thing does not flag the same
-    // action elsewhere.
     expect(questions.guidanceFlagsRisk.criteria.false).toContain(
       'outside the place or kind of thing the guidance limits itself to',
     );
@@ -1331,7 +1250,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       name: 'Priya Raman',
       email: 'priya.raman@ourco.com',
     });
-    // Compared in code, so the model need not judge a look-alike.
     expect(told.state.call.ownerNamedAs).toEqual(['Priya Raman']);
     for (const question of [
       told.questions.userAuthorized,
@@ -1348,7 +1266,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       'sessionContext.owner',
     );
 
-    // A call that names somebody else: the fact says nobody matched.
     await evaluateIntegrationToolAutoDecision({
       ...assign,
       args: { id: 'ENG-7', assignee: 'Priya Ramanathan' },
@@ -1358,8 +1275,6 @@ describe('evaluateIntegrationToolAutoDecision', () => {
       [],
     );
 
-    // Nobody said who the owner is (other people wrote in the session, or
-    // the lookup failed): the questions and the state are as before.
     for (const owner of [undefined, { name: '  ', email: '' }]) {
       mocks.evaluate.mockClear();
       await evaluateIntegrationToolAutoDecision({
@@ -1428,9 +1343,6 @@ describe('resolveIntegrationToolAutoState', () => {
     });
     expect(mocks.sessionAuto).toHaveBeenCalledWith('session-1');
 
-    // The choice can outlive the model: on stays on so callers ask or deny
-    // based on presence instead of silently running unassessed calls. The
-    // helper-model fallback is an LLM call per tool call: never implied.
     mocks.resolveModel.mockResolvedValue({ kind: 'helper', model: 'm' });
     await expect(
       resolveIntegrationToolAutoState(session),
@@ -1453,7 +1365,6 @@ describe('resolveIntegrationToolAutoState', () => {
     ).resolves.toMatchObject({
       mode: 'off',
     });
-    // Auto has an experiment of its own; per-tool approvals do not.
     expect(mocks.experiment).toHaveBeenCalledWith(
       'integrationToolAutoApprovals',
     );
@@ -1463,14 +1374,11 @@ describe('resolveIntegrationToolAutoState', () => {
   });
 
   it('is off for every session until its owner turns it on', async () => {
-    // The deployment-wide setting does not turn Auto on.
     mocks.settings.mockResolvedValue({ mode: 'on', policy: '' });
     await expect(
       resolveIntegrationToolAutoState(session),
     ).resolves.toMatchObject({ mode: 'shadow' });
 
-    // One session's choice is not another's, and without a session there is
-    // no owner to have chosen.
     mocks.sessionAuto.mockImplementation(
       async (sessionId: string) => sessionId === 'session-1',
     );
@@ -1580,7 +1488,6 @@ describe('recordIntegrationToolShadowEvaluationInBackground', () => {
       }),
     );
 
-    // A failed lookup still records an assessment, without the request.
     mocks.evaluate.mockClear();
     mocks.recordShadow.mockClear();
     resolveUserRequest.mockRejectedValueOnce(new Error('db down'));
@@ -1641,7 +1548,6 @@ describe('resolveIntegrationToolAutoDecision', () => {
       'Reads are routine.',
     );
 
-    // Risky, or a failed evaluation: the call asks its owner.
     mocks.evaluate.mockResolvedValue(
       modelAnswers({
         ...routine,
@@ -1672,7 +1578,6 @@ describe('resolveIntegrationToolAutoDecision', () => {
       mode: 'on',
       evaluation: { recommendation: 'ask', unavailable: 'no_model' },
     });
-    // The helper model is never used for tool-call assessment.
     mocks.resolveModel.mockResolvedValue({ kind: 'helper', model: 'm' });
     await expect(
       resolveIntegrationToolAutoDecision(sessionCall),

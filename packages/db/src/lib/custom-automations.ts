@@ -32,7 +32,6 @@ export {
   CUSTOM_AUTOMATION_PROMPT_MAX_LENGTH,
 };
 
-/** Stale launch claims older than this may be reclaimed by a later launcher. */
 export const CUSTOM_AUTOMATION_LAUNCH_STALE_CLAIM_MS = 10 * 60 * 1000;
 
 export type CustomAutomationWriteInput = {
@@ -42,16 +41,11 @@ export type CustomAutomationWriteInput = {
   resultPriority?: AutomationResultPriority;
   scheduleMode: CustomAutomationScheduleMode;
   cronExpression?: string | null;
-  /** Optional provider/model launch override; null uses the deployment default. */
   model?: string | null;
-  /** Optional reasoning override for the selected model. */
   reasoningEffort?: ReasoningEffort | null;
   environmentId: string;
-  /** Full destination target, or {} when the automation has no report destination. */
   target: OptionalAutomationTarget;
-  /** Optional typed criteria evaluated before automation work starts. */
   runWhen?: CustomAutomationRunWhen | null;
-  /** Optional natural-language gate evaluated before automation work starts. */
   launchCriteria?: string | null;
   createdByUserId?: string | null;
 };
@@ -230,7 +224,6 @@ export async function getCustomAutomationById(
   return row ?? null;
 }
 
-/** Returns the decrypted webhook bearer token for trusted server callers. */
 export async function getCustomAutomationWebhookToken(
   id: string,
   client: DatabaseOrTransaction = db,
@@ -267,7 +260,6 @@ export async function getCustomAutomationWebhookState(
     : null;
 }
 
-/** Stores a new encrypted webhook token or revokes the current one. */
 export async function setCustomAutomationWebhookToken(
   id: string,
   token: string | null,
@@ -281,10 +273,6 @@ export async function setCustomAutomationWebhookToken(
   return updated.length > 0;
 }
 
-/**
- * Ensures one encrypted webhook token exists despite concurrent enable calls.
- * Returns the persisted token (including another request's winning token).
- */
 export async function ensureCustomAutomationWebhookToken(
   id: string,
   token: string,
@@ -308,11 +296,6 @@ export async function ensureCustomAutomationWebhookToken(
   return current?.enabled ? current.token : null;
 }
 
-/**
- * Atomically replaces an enabled automation's active webhook token. Returning
- * null means the webhook was disabled, the automation was disabled, or it was
- * deleted before the rotation acquired its row lock.
- */
 export async function rotateCustomAutomationWebhookToken(
   id: string,
   token: string,
@@ -460,7 +443,6 @@ export async function updateCustomAutomation(
       noRepositories,
       executionMode,
       target: input.target,
-      // Disabling the automation also revokes its external trigger URL.
       ...(!input.enabled ? { webhookSecret: null } : {}),
       updatedAt: new Date(),
     })
@@ -490,12 +472,6 @@ export async function recordCustomAutomationRunOutcome(
     error?: string | null;
     lastLaunchedTaskId?: string | null;
     lastRunAt?: Date | 'skip';
-    /**
-     * When finalizing a claimed launch (success or failure after claim), pass
-     * the fencing token so a reclaimed claim cannot be stomped by a slow
-     * first launcher. Omit for pre-claim bookkeeping updates that must not
-     * touch launchClaimedAt / lastLaunchedTaskId.
-     */
     launchClaimedAt?: Date;
   },
 ): Promise<boolean> {
@@ -550,12 +526,6 @@ export async function recordCustomAutomationRunOutcome(
   return updated.length > 0;
 }
 
-/**
- * Atomically claim a custom automation launch. Succeeds only when no other
- * launcher holds a fresh claim. Completed claims do not block later scheduled
- * runs, even if the previously launched task still appears active.
- * Returns the claim fencing token (`launchClaimedAt`) on success, or null.
- */
 export async function tryClaimCustomAutomationLaunch(
   id: string,
   expectedLastRunAt: Date | null,
@@ -620,9 +590,6 @@ export function getCustomAutomationFrequency(
     : 'off';
 }
 
-/**
- * Returns true when the previously launched task is still active.
- */
 export async function isCustomAutomationPreviousRunActive(
   automation: Pick<CustomAutomation, 'lastLaunchedTaskId'>,
   client: DatabaseOrTransaction = db,

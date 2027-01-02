@@ -73,18 +73,9 @@ const VERCEL_PROJECT_TAB_PATH_REGEX = new RegExp(
   `^/(?!(?:${VERCEL_PUBLIC_SITE_ROOT_SEGMENT_PATTERN})(?:/|$))[^/]+/[^/]+/(?:analytics|deployments|domains|functions|logs|observability|settings|storage|usage)(?:/|$)`,
 );
 
-// Zero product surfaces: capability pages (/c/<id>), the service directory
-// (/browse), and the wallet/profile page. The bare homepage also matches — a
-// pasted zero.xyz root link still reads as "about Zero" — but deep marketing
-// pages (/faq, /security, /getlisted, ...) do not.
 const ZERO_APP_PATH_REGEX = /^\/(?:c|browse|profile)(?:\/|$)/;
 const HOMEPAGE_PATH_REGEX = /^\/$/;
 
-// X app surfaces that signal "this task is about X content": post permalinks
-// (/<username>/status/<id>), search/explore, and /i/ product paths (lists,
-// communities, spaces). Bare profile URLs are one path segment and would
-// swallow unrelated x.com pages, so they deliberately do not match. Matched
-// against a lowercased pathname.
 const X_POST_PATH_REGEX = /^\/[a-z0-9_]{1,15}\/status\/\d+/;
 const X_APP_PATH_REGEX =
   /^\/(?:search|explore)(?:\/|$)|^\/i\/(?:lists|communities|spaces)\//;

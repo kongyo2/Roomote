@@ -86,7 +86,6 @@ describe('GitHub MCP native enable_pull_request_auto_merge', () => {
     };
   }
 
-  /** Queue of GraphQL responses for the pre/post-mutation target reads. */
   let targetReads: unknown[];
 
   beforeAll(async () => {

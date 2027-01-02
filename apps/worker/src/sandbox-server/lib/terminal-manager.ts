@@ -1,8 +1,5 @@
 import type { WebSocket } from 'ws';
 
-/**
- * Messages sent from the client (browser) to the server.
- */
 interface ClientMessage {
   type: 'input' | 'resize';
   data?: string;
@@ -10,9 +7,6 @@ interface ClientMessage {
   rows?: number;
 }
 
-/**
- * Messages sent from the server to the client (browser).
- */
 interface ServerMessage {
   type: 'output' | 'exit' | 'error';
   data?: string;
@@ -20,11 +14,6 @@ interface ServerMessage {
   message?: string;
 }
 
-/**
- * Lazily loaded node-pty module. Loaded on first terminal connection rather
- * than at module import time so setup() can ensure the native binary is ready
- * before terminals are used.
- */
 let ptyModule: typeof import('node-pty') | null = null;
 
 async function getPty(): Promise<typeof import('node-pty')> {
@@ -41,7 +30,6 @@ function send(ws: WebSocket, msg: ServerMessage) {
   }
 }
 
-// Use a generic type for PTY process to avoid importing node-pty at the top level.
 interface PtyProcess {
   onData(callback: (data: string) => void): { dispose(): void };
   onExit(callback: (e: { exitCode: number }) => void): { dispose(): void };
@@ -56,18 +44,9 @@ interface Session {
   exitDisposable: { dispose(): void };
 }
 
-/**
- * Manages pseudo-terminal sessions and bridges them to WebSocket connections.
- */
 export class TerminalManager {
   private sessions = new Map<string, Session>();
 
-  /**
-   * @param workingDirectory - The working directory for terminal sessions.
-   * @param userEnv - Explicit env or getter for terminal sessions. When
-   *   provided, replaces process.env to prevent worker infrastructure vars from
-   *   leaking to user shells.
-   */
   constructor(
     private workingDirectory: string,
     private userEnv?: Record<string, string> | (() => Record<string, string>),
@@ -86,7 +65,6 @@ export class TerminalManager {
       200,
     );
 
-    // Kill any existing session with this ID before creating a new one.
     this.killSession(sessionId);
 
     let pty: typeof import('node-pty');
@@ -99,7 +77,6 @@ export class TerminalManager {
       return;
     }
 
-    // Track the latest terminal size for this session.
     let currentCols = cols;
     let currentRows = rows;
 
@@ -148,7 +125,6 @@ export class TerminalManager {
 
     spawnShell();
 
-    // WebSocket → PTY.
     ws.on('message', (raw) => {
       try {
         const msg: ClientMessage = JSON.parse(raw.toString());

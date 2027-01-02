@@ -54,8 +54,6 @@ interface UseSandboxLiveConnectionOptions {
   };
 }
 
-// tRPC owns the websocket primitive; this hook owns the Roomote-specific
-// connection target refresh and store/query-cache sync around that transport.
 export function useSandboxLiveConnection({
   taskId,
   runId,
@@ -264,9 +262,6 @@ export function useSandboxLiveConnection({
           phase: retryPlan.phase,
           reason: closeReason,
         });
-        // Auto-recovery restarts the retry chain indefinitely, so report each
-        // disconnection episode only once; repeats would just duplicate the
-        // same Sentry event and warning every recovery cycle.
         const alreadyReported = retryStateRef.current.hasReportedExhaustion;
         retryStateRef.current = markSandboxReconnectExhaustionReported(
           retryStateRef.current,
@@ -590,9 +585,6 @@ export function useSandboxLiveConnection({
     [restartTransport, store, syncSessionAfterLiveTargetLoss],
   );
 
-  // An exhausted retry budget would otherwise leave the page disconnected
-  // until the user clicks Reconnect, even after transient client-side blips
-  // like laptop sleep or a network switch.
   useEffect(
     () =>
       startSandboxLiveAutoRecovery({

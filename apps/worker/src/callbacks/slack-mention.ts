@@ -314,8 +314,6 @@ async function handleRequestUserInput(
     return;
   }
 
-  // OpenCode streams the question tool before options land. Skip the empty
-  // shell so Slack only shows the real structured prompt.
   if (isOpenCodeQuestionPlaceholderRequest(event.request)) {
     return;
   }
@@ -668,7 +666,6 @@ async function removeSlackAckReaction(
 }
 
 function getSlackConversation(taskRun: TaskRun) {
-  // For SlackAppMention jobs, channel and thread_ts are in the payload.
   if (taskRun.payloadKind === TaskPayloadKind.SlackAppMention) {
     const { channel, thread_ts } = taskRun.payload as TaskPayload<
       typeof TaskPayloadKind.SlackAppMention
@@ -681,8 +678,6 @@ function getSlackConversation(taskRun: TaskRun) {
     return { channel, thread_ts };
   }
 
-  // For SnapshotResume runs with Slack metadata, channel and thread_ts are
-  // copied onto the resume payload when the resume is enqueued.
   const resumeThreadTs =
     taskRun.payloadKind === TaskPayloadKind.SnapshotResume
       ? getSlackThreadTsFromTaskPayload(taskRun.payload)

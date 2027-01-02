@@ -4,7 +4,6 @@ import { and, asc, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { taskArtifacts, tasks } from '../schema';
 
-// Exact reads include incomplete upload metadata; latest reads only serve uploads.
 function artifactVersionCondition(version: number | undefined) {
   return version !== undefined
     ? eq(taskArtifacts.version, version)
@@ -24,7 +23,6 @@ export async function listLatestTaskArtifacts(input: {
     whereConditions.push(eq(taskArtifacts.artifactType, input.artifactType));
   }
 
-  // Rank in SQL while retaining the existing first-upload ordering per path.
   const rankedArtifacts = db
     .select({
       ...getTableColumns(taskArtifacts),

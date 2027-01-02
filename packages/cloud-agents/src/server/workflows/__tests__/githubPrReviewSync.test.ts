@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/cloud-agents test src/server/workflows/__tests__/githubPrReviewSync.test.ts
-
 import * as utils from '../utils';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -177,16 +175,12 @@ No actionable issues found.
   });
 
   describe('resolveScopedSyncReviewDelta unit tests', () => {
-    // The PR's authoritative base...head diff: only its own hunk for the
-    // shared file (a base-branch hunk on that same file is NOT here).
     const prSectionDiff = [
       'diff --git a/apps/web/src/pr.ts b/apps/web/src/pr.ts',
       '@@ -10 +10 @@',
       '-const pr = 1;',
       '+const pr = 2;',
     ].join('\n');
-    // The three-dot range after a rebase: the shared PR file section also
-    // carries a base-branch hunk, plus an unrelated base-only file.
     const rebaseRangeDiff = [
       'diff --git a/apps/web/src/pr.ts b/apps/web/src/pr.ts',
       '@@ -1 +1 @@',
@@ -212,8 +206,6 @@ No actionable issues found.
       });
 
       expect(result.changedFiles).toEqual(['apps/web/src/pr.ts']);
-      // The PR's own hunk is shown; the base-branch hunk on the same file and
-      // the unrelated base-only file are both excluded.
       expect(result.diff).toContain('const pr = 2;');
       expect(result.diff).not.toContain('base_touched_shared');
       expect(result.diff).not.toContain('apps/api/src/base.ts');
@@ -245,7 +237,6 @@ No actionable issues found.
           diff: prSectionDiff,
           changedFiles: ['apps/web/src/pr.ts'],
         },
-        // fetch failure / too-large: helper returns undefined diff, empty files
         rangeDiff: { diff: undefined, changedFiles: [] },
       });
 

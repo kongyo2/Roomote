@@ -102,9 +102,6 @@ export async function publishCommunicationRequestUserInput(params: {
     answers: existingForEdit?.answers,
   });
 
-  // Email renders options as signed one-click answer links; chat providers
-  // use callback buttons. Teams has no callback-button intake yet and keeps
-  // options in the text body.
   const agentMailMessage =
     provider === 'agentmail'
       ? await buildAgentMailRequestUserInputMessage({
@@ -152,12 +149,8 @@ export async function publishCommunicationRequestUserInput(params: {
   }
 
   if (!promptMessageId) {
-    // channelId is always the chat/conversation destination. threadId is
-    // only reply/topic scope (Telegram topics, Discord threads, Teams reply).
     const posted = await adapter.postMessage({
       channelId,
-      // For agentmail, threadId carries the internal conversation id the
-      // adapter resolves its durable reply route from.
       ...(threadId &&
       (provider === 'discord' ||
         provider === 'telegram' ||
@@ -174,8 +167,6 @@ export async function publishCommunicationRequestUserInput(params: {
       provider === 'agentmail'
         ? { textFormat: 'markdown' as const }
         : {}),
-      // A re-publish of the same question (worker restart, snapshot resume)
-      // must not send the recipient a second question email.
       ...(provider === 'agentmail'
         ? {
             idempotencyKey: `agentmail:${conversationId}:rui:${params.request.requestId}:${currentQuestionIndex}`,

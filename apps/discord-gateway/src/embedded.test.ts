@@ -73,8 +73,6 @@ describe('startDiscordGatewaySupervisor', () => {
     expect(consoleError).toHaveBeenCalledWith(
       '[discord-gateway] supervisor stopped unexpectedly: gateway unavailable',
     );
-    // The host is told (so it can page) and the shared status reflects that
-    // Discord ingestion has stopped, instead of only a console line.
     expect(onFatal).toHaveBeenCalledWith(error);
     expect(mocks.statusUpdate).toHaveBeenCalledWith(
       expect.objectContaining({

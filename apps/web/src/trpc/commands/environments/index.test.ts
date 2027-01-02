@@ -31,8 +31,6 @@ const {
   ]),
   mockUpdateEnvironmentDefinition: vi.fn(),
   mockBeginEnvironmentVerification: vi.fn(),
-  // Active verification run seen inside the retry critical section. Each entry
-  // is returned by the locked transaction's active-run lookup.
   mockActiveVerificationRuns: [] as Array<{ taskId: string }>,
 }));
 
@@ -76,7 +74,6 @@ vi.mock('@roomote/db/server', () => ({
     _environmentId: string,
     mutation: (tx: unknown) => Promise<unknown>,
   ) => {
-    // Provide a transaction whose active-run lookup returns the seeded rows.
     const activeRunQuery = {
       innerJoin: () => ({
         where: () => ({
@@ -271,8 +268,6 @@ describe('startEnvironmentDefinitionTaskCommand', () => {
     const enqueueInput = mockEnqueueTask.mock.calls[0]?.[0] as {
       task: { payload: { description: string } };
     };
-    // Only the empty repo appears in the bootstrap list; acme/web has
-    // commits, so the list ends right after acme/api.
     expect(enqueueInput.task.payload.description).toContain(
       'These repositories are brand new and have no commits yet:\n- acme/api\n\nFor each empty repository',
     );
@@ -296,9 +291,6 @@ describe('retryEnvironmentVerificationCommand', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockActiveVerificationRuns.length = 0;
-    // The command registers the attempt through enqueueTask's
-    // afterCreateInTransaction hook, so the mock must invoke it (with a stub
-    // transaction) to exercise registration.
     mockEnqueueTask.mockImplementation(
       async (
         _input: unknown,
@@ -358,7 +350,6 @@ describe('retryEnvironmentVerificationCommand', () => {
 
   it('rejects when a verification task is already active', async () => {
     mockEnvironmentLookup();
-    // A verification run is already active inside the locked critical section.
     mockActiveVerificationRuns.push({ taskId: 'task-active' });
 
     await expect(
@@ -375,10 +366,6 @@ describe('retryEnvironmentVerificationCommand', () => {
     mockEnvironmentLookup();
     mockEnvironmentLookup();
 
-    // Model the advisory lock's serialization: the first retry through the
-    // critical section sees no active run and enqueues, and its registration
-    // (via afterCreateInTransaction) makes the attempt active for the second
-    // retry.
     let attempt = 0;
     mockEnqueueTask.mockImplementation(
       async (
@@ -396,8 +383,6 @@ describe('retryEnvironmentVerificationCommand', () => {
           id: `run-verify-${attempt}`,
         };
         await options?.afterCreateInTransaction?.({}, taskRun);
-        // After the first enqueue+register, a subsequent critical section sees
-        // the active run and must reject before enqueueing again.
         mockActiveVerificationRuns.push({ taskId: `task-verify-${attempt}` });
         return taskRun;
       },

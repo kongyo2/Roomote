@@ -19,58 +19,23 @@ const environmentEnvMapSchema = z
     }
   });
 
-/**
- * Command
- */
-
 export const COMMAND_DEFAULT_TIMEOUT = 600;
 export const COMMAND_RETRY_DELAY_MS = 1_000;
 
 export const commandSchema = z.object({
   name: z.string().min(1, 'Command name is required'),
   run: z.string().min(1, 'Command run is required'),
-  /**
-   * Environment variables to set for this command.
-   * These will be merged with process.env and any env vars passed to the executor.
-   * Command-specific env vars take precedence over global ones.
-   * @example { NODE_ENV: 'production', API_KEY: 'secret' }
-   */
   env: environmentEnvMapSchema.optional(),
   working_dir: z.string().optional(),
   cwd: z.string().optional(),
   timeout: z.number().positive().default(COMMAND_DEFAULT_TIMEOUT),
-  /**
-   * Number of additional attempts for a failing command line.
-   * Retries use a fixed 1-second delay and should only be used for
-   * commands that are safe to run again.
-   * @default 0
-   * @example 4
-   */
   retries: z.number().int().min(0).optional(),
   continue_on_error: z.boolean().default(false),
-  /**
-   * Run the command in the background.
-   * Environment repository commands are supervised by PM2 so long-running
-   * app processes restart after crashes; internal service setup may use a
-   * lighter detached shell launcher.
-   * Use with `logfile` to capture output.
-   * @default false
-   * @example true
-   */
   detached: z.boolean().optional(),
-  /**
-   * Path to write stdout and stderr when running in detached mode.
-   * Only used when `detached: true`.
-   * @example '/tmp/server.log'
-   */
   logfile: z.string().optional(),
 });
 
 export type Command = z.infer<typeof commandSchema>;
-
-/**
- * Service - defines services that can be started in sandbox environments
- */
 
 export const serviceNames = [
   'redis6',
@@ -102,11 +67,6 @@ function filterLegacyServices(
     : undefined;
 }
 
-/**
- * ServiceConfig - can be either a simple service name or an object with name and optional port
- * @example 'redis7' - use default port
- * @example { name: 'postgres16', port: 5433 } - use custom port
- */
 export const serviceConfigSchema = z.union([
   serviceNameSchema,
   z.object({
@@ -117,10 +77,6 @@ export const serviceConfigSchema = z.union([
 
 export type ServiceConfig = z.infer<typeof serviceConfigSchema>;
 
-/**
- * Docker projects run customer-owned Docker Compose or Dockerfile services
- * inside the task sandbox after their repository has been prepared.
- */
 const dockerProjectNameSchema = z
   .string()
   .min(1, 'Docker project name is required')
@@ -146,9 +102,7 @@ const dockerProjectRelativePathSchema = z
   );
 
 export const dockerProjectPortSchema = z.object({
-  /** Name of an entry in the environment's top-level `ports` list. */
   named_port: z.string().min(1),
-  /** Compose service that owns the container port. Omitted for Dockerfiles. */
   service: z.string().min(1).optional(),
   container_port: z.number().int().min(1).max(65535),
 });
@@ -198,11 +152,6 @@ export type DockerfileDockerProject = z.infer<
 >;
 export type DockerProject = z.infer<typeof dockerProjectSchema>;
 
-/**
- * Normalize a configured Docker project name into the Compose project name
- * the worker uses (`--project-name`). Shared with the web app so both sides
- * derive identical log file paths.
- */
 export function toComposeProjectName(name: string): string {
   return `roomote-${name}`
     .toLowerCase()
@@ -213,18 +162,10 @@ export function toComposeProjectName(name: string): string {
 
 export const DOCKER_PROJECT_LOGS_DIR = '/tmp/roomote-docker-projects';
 
-/**
- * Well-known sandbox path of a Docker project's log file. The worker writes
- * Compose startup output, failure diagnostics, and a live `docker compose
- * logs --follow` stream here; the web Logs panel tails it by this path.
- */
 export function getDockerProjectLogFilePath(name: string): string {
   return `${DOCKER_PROJECT_LOGS_DIR}/${toComposeProjectName(name)}.log`;
 }
 
-/**
- * Default ports for each service.
- */
 export const serviceDefaultPorts: Record<ServiceName, number> = {
   redis6: 6379,
   redis7: 6379,
@@ -234,13 +175,10 @@ export const serviceDefaultPorts: Record<ServiceName, number> = {
   mysql8: 3306,
   mariadb10: 3306,
   clickhouse: 9000,
-  codeserver: 0, // Legacy compatibility only. Removed at runtime.
-  aws: 0, // CLI tool, no port needed.
+  codeserver: 0,
+  aws: 0,
 };
 
-/**
- * ServiceInfo - runtime information about a started service.
- */
 export interface ServiceInfo {
   name: ServiceName;
   port: number;
@@ -249,37 +187,16 @@ export interface ServiceInfo {
   envVars: Record<string, string>;
 }
 
-/**
- * EnvironmentRepositoryConfig
- */
-
 const toolVersionsSchema = z.record(z.string().min(1), z.string().min(1));
 
 export const environmentRepositoryConfigSchema = z.object({
-  /**
-   * Repository full name as stored in the repositories table. GitHub and
-   * Gitea use owner/repo; GitLab subgroups and Azure DevOps
-   * (organization/project/repo) produce three or more segments.
-   */
   repository: z
     .string()
     .regex(
       /^[^/]+(?:\/[^/]+)+$/,
       'Must be a slash-separated repository full name such as owner/repo',
     ),
-  /**
-   * Branch to checkout for this repository.
-   * If not specified, uses the repository's default branch.
-   * @example 'main'
-   * @example 'feature/my-feature'
-   */
   branch: gitBranchNameSchema.optional(),
-  /**
-   * Repo-local tool-version fallbacks to install via mise for this repository.
-   * Checked-in repo tool config stays authoritative; these entries only fill
-   * missing tools for this repo without replacing repo-owned pins.
-   * @example { node: "20.11.0", python: "3.12.1" }
-   */
   tool_versions: toolVersionsSchema.optional(),
   commands: z.array(commandSchema).optional(),
 });
@@ -381,35 +298,14 @@ export function assertNoReservedEnvironmentPorts(
   }
 }
 
-/**
- * Converts a port name to a URL-safe slug for use in preview-proxy subdomain.
- * Port names use uppercase with underscores (e.g., MY_APP), but URLs must be
- * DNS-safe and only accept lowercase with hyphens (e.g., my-app).
- *
- * @example portNameToSlug('MY_APP') => 'my-app'
- * @example portNameToSlug('WEB') => 'web'
- */
 export function portNameToSlug(name: string): string {
   return name.toLowerCase().replaceAll('_', '-');
 }
 
-/**
- * Converts a URL port slug back to a storage key.
- * URL slugs are lowercase with hyphens; storage keys are uppercase with underscores.
- * This is the inverse of portNameToSlug().
- *
- * @example slugToPortKey('my-app') => 'MY_APP'
- * @example slugToPortKey('web') => 'WEB'
- */
 export function slugToPortKey(slug: string): string {
   return slug.replaceAll('-', '_').toUpperCase();
 }
 
-/**
- * MCP server config sections that can be declared in environment config.
- * This mirrors the JSON shape used by MCP configs and is intentionally
- * constrained to transports supported by the worker runtime.
- */
 const environmentMcpServerStreamableHttpInputSchema = z.object({
   url: z.string().min(1),
   headers: z.record(z.string(), z.string()).optional(),
@@ -446,16 +342,6 @@ export const environmentMcpServerConfigSchema = z.union([
   environmentMcpServerStdioSchema,
 ]);
 
-/**
- * Every operator-supplied string in an MCP entry is serialized verbatim into
- * the harness config, where both substitution engines resolve references
- * against the sandbox environment.
- *
- * Map *keys* are serialized just as literally as their values, and OpenCode
- * substitutes over the whole config text, so a reference in a header name or
- * an environment variable name leaks exactly as readily as one in a value.
- * Collect keys and values alike.
- */
 function collectMcpConfigStrings(config: EnvironmentMcpServerConfig): string[] {
   if ('command' in config) {
     return [
@@ -501,10 +387,6 @@ export type EnvironmentMcpServerConfig = z.infer<
   typeof environmentMcpServerConfigSchema
 >;
 export type EnvironmentMcpServers = z.infer<typeof environmentMcpServersSchema>;
-
-/**
- * EnvironmentConfig
- */
 
 const environmentSkillSourceSchema = z
   .string()
@@ -690,30 +572,9 @@ export const environmentConfigSchema = z
   .object({
     name: z.string().min(1).max(100),
     description: z.string().max(500).optional(),
-    /**
-     * Initial URL for the shared preview/browser surface.
-     * When omitted, the preview path opens `about:blank`.
-     * Supports absolute URLs and `about:blank`.
-     * @example 'http://127.0.0.1:3000'
-     * @example 'https://example.com/dashboard'
-     * @example 'about:blank'
-     */
     initialUrl: environmentInitialUrlSchema.optional(),
-    /**
-     * Instructions for LLM agents working in this environment.
-     * These are included in the startup environment-instructions block delivered
-     * through the harness system prompt to provide environment-specific context,
-     * guidelines, or constraints.
-     * @example "This is a monorepo. The frontend is in packages/web and the API is in packages/api."
-     */
     agentInstructions: z.string().max(10000).optional(),
     repositories: z.array(environmentRepositoryConfigSchema).default([]),
-    /**
-     * Tool versions to install via mise at the shared workspace root.
-     * Useful for workspace-root commands and as a broad fallback for repos
-     * that do not already pin a given tool locally.
-     * @example { node: "22.14.0", python: "3.12.1" }
-     */
     tool_versions: toolVersionsSchema.optional(),
     env: environmentEnvMapSchema.optional(),
     services: z
@@ -721,33 +582,9 @@ export const environmentConfigSchema = z
       .optional()
       .transform(filterLegacyServices)
       .optional(),
-    /**
-     * Customer-owned Docker Compose projects or Dockerfiles to start after
-     * their repositories have been prepared.
-     */
     docker_projects: z.array(dockerProjectSchema).optional(),
-    /** On-demand recipe environment, resolved through a trusted worker. */
     environment_recipe: environmentRecipeSchema.optional(),
-    /**
-     * Optional sandbox OIDC targets for this environment.
-     * Tokens are minted by Roomote, written into the sandbox filesystem, and
-     * refreshed externally while the sandbox stays active.
-     *
-     * @example
-     * oidc:
-     *   aws:
-     *     role_arn: arn:aws:iam::123456789012:role/example
-     *   custom:
-     *     - audience: my-audience
-     *       token_file: /home/roomote/.roomote/oidc/custom/token
-     */
     oidc: environmentOidcSchema.optional(),
-    /**
-     * Named preview ports for human-facing application URLs.
-     * Each port gets an authenticated shareable URL in
-     * `ROOMOTE_<NAME>_PREVIEW_URL`. `ROOMOTE_<NAME>_HOST` points to that same
-     * URL for proxied ports and to the direct machine URL for unproxied ports.
-     */
     ports: z
       .array(namedPortSchema)
       .refine(
@@ -755,88 +592,15 @@ export const environmentConfigSchema = z
         `Exceeds port limits: max ${MAX_PROXIED_PORTS} proxied ports, max ${MAX_NON_PROXIED_PORTS} non-proxied ports`,
       )
       .optional(),
-    /**
-     * @deprecated Ignored. Live previews are always enabled; availability is
-     * determined by the preview runtime configuration and `ports`. Kept
-     * parseable so stored configs that still contain it remain valid.
-     */
     previews_enabled: z.boolean().optional(),
-    /**
-     * Optional custom MCP servers for this environment.
-     * These are merged into built-in MCPs when the worker starts a task,
-     * enabling environment-specific integrations and tools.
-     *
-     * @example
-     * mcpServers:
-     *   linear:
-     *     url: https://mcp.linear.app/mcp
-     */
     mcpServers: environmentMcpServersSchema.optional(),
-    /**
-     * Optional installable skills for this environment.
-     * Each source is installed during worker setup with:
-     * `npx skills add <owner/repo> -g -y` (all skills), or:
-     * `npx skills add <owner/repo> --skill <name> --skill <name> -g -y`.
-     *
-     * Keys must be in owner/repo format.
-     *
-     * @example
-     * skills:
-     *   dbt-labs/dbt-agent-skills: all
-     *   anthropics/skills:
-     *     - frontend-design
-     *   vercel-labs/agent-skills:
-     *     - web-design-guidelines
-     */
     skills: z
       .record(environmentSkillSourceSchema, environmentSkillSelectionSchema)
       .optional(),
-    /**
-     * Optional inline manual skills for this environment.
-     * Each entry is rendered into `<skill-name>/SKILL.md` and installed during
-     * worker setup with `npx skills add <local-path> -g --all --copy`.
-     *
-     * @example
-     * manualSkills:
-     *   - name: my-manual-skill
-     *     description: Adds custom Roomote behavior.
-     *     content: |
-     *       # My Manual Skill
-     *
-     *       Custom instructions.
-     */
     manualSkills: environmentManualSkillsSchema.optional(),
-    /**
-     * Enable header-based auth bypass for this environment.
-     * When set to `true`, Roomote may generate a random bypass value when an
-     * exposed authenticated preview port needs one.
-     * When set to a string (min 8 chars), that literal value is used as the
-     * bypass secret when a bypass is needed.
-     * When omitted, defaults to auto generation when an eligible surface exists.
-     * When set to `false`, auth bypass is explicitly disabled.
-     *
-     * The bypass header name defaults to `x-bypass-roomote-auth` but can be
-     * overridden via `auth_bypass_header_name` for nested Roomote stacks.
-     *
-     * @default auto when needed
-     * @example true - auto-generate a random bypass value when needed
-     * @example false - explicitly disable auth bypass
-     * @example "my-webhook-secret-123" - use a fixed bypass secret
-     */
     auth_bypass_header: z
       .union([z.literal(true), z.literal(false), z.string().min(8).max(256)])
       .optional(),
-    /**
-     * Custom header name for the auth bypass mechanism.
-     * Defaults to `x-bypass-roomote-auth` when not specified.
-     * Override this for nested Roomote stacks where each layer needs
-     * a distinct header name to avoid stripping each other's bypass header.
-     *
-     * Must be a valid HTTP header name (RFC 7230): one or more token characters
-     * (alphanumeric plus `!#$%&'*+-.^_``|~`).
-     *
-     * @example 'x-bypass-inner-auth'
-     */
     auth_bypass_header_name: z
       .string()
       .min(1)
@@ -1132,5 +896,4 @@ export function getPrimaryPortFromConfig(
   return ports.find((port) => port.primary === true) ?? ports[0];
 }
 
-// Export constants for use in other modules
 export { MAX_SANDBOX_PORTS, MAX_NON_PROXIED_PORTS, MAX_PROXIED_PORTS };

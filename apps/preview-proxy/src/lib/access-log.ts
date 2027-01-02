@@ -14,11 +14,6 @@ export interface AccessLogContext {
   logged?: boolean;
 }
 
-/**
- * Create an access log context for an HTTP request.
- * Attaches `finish` and `close` listeners on `res` so a single structured
- * log line is emitted once the response completes (or the client disconnects).
- */
 export function createAccessLog(
   req: IncomingMessage,
   res: ServerResponse,
@@ -77,10 +72,6 @@ function emitAccessLog(ctx: AccessLogContext, res: ServerResponse): void {
   logger.info(fields, 'access');
 }
 
-/**
- * Emit a WebSocket access log entry. WebSocket upgrades don't have a
- * `ServerResponse`, so this is called explicitly at each return point.
- */
 export function emitWsAccessLog(
   req: IncomingMessage,
   fields: {

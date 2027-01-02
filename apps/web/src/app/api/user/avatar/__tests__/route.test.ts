@@ -74,8 +74,6 @@ function makeFile(bytes: number[], type: string, name = 'avatar.png'): File {
   return new File([new Uint8Array(bytes)], name, { type });
 }
 
-// The transaction callback runs both column updates. Each test sets up
-// transactionMock to either await the callback (success) or throw (failure).
 function mockTransactionSuccess() {
   transactionMock.mockImplementation(
     async (cb: (tx: unknown) => Promise<unknown>) => {

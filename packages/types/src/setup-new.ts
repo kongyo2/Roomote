@@ -7,30 +7,13 @@ import {
 } from './setup-auth-config';
 import type { SourceControlProvider } from './source-control';
 
-/**
- * Pre-runtime task phase used while first-time hosted compute provisioning is
- * still creating the selected provider's deployment-wide worker artifact.
- * Runs in this phase are persisted but deliberately not placed on the
- * controller queue until provisioning succeeds.
- */
 export const WAITING_FOR_SANDBOX_PROVIDER_TASK_PHASE =
   'waiting_for_sandbox_provider' as const;
 
-/**
- * Progress of a setup-time worker base-image provisioning run (an E2B
- * template build, Daytona snapshot registration, Blaxel image build, or Azure
- * disk image bake). The run
- * executes detached in the web process after the provider's config is
- * saved, so a `building` entry older than
- * {@link SETUP_COMPUTE_PROVISIONING_STALE_MS} is treated as failed (the
- * process likely restarted mid-run) and the UI offers a retry.
- */
 export type SetupNewComputeProvisioningState = {
   status: 'building' | 'succeeded' | 'failed';
-  /** Worker runtime contract used to build this provider artifact. */
   runtimeSchemaVersion: number;
   imageRef: string;
-  /** Provider-side artifact reference (template, snapshot, or image ref). */
   templateRef: string | null;
   error: string | null;
   startedAt: string;
@@ -49,11 +32,6 @@ export function isSetupNewComputeProvisioningStale(
   );
 }
 
-/**
- * Read-time view of the persisted provisioning state: a stale `building`
- * entry is presented as failed so the UI offers a retry instead of spinning
- * forever after a web-process restart killed the detached run.
- */
 export function presentSetupNewComputeProvisioning(
   state: SetupNewComputeProvisioningState | null | undefined,
   now: number = Date.now(),
@@ -74,12 +52,6 @@ export function presentSetupNewComputeProvisioning(
   return state;
 }
 
-/**
- * Providers whose worker base image can be provisioned during setup, mapped
- * to the SetupNewState field that tracks the run. The persisted field names
- * are historical (`e2bTemplateBuild` predates the generalization) and must
- * not change without migrating in-flight state.
- */
 export const SETUP_COMPUTE_PROVISIONING_STATE_FIELDS = {
   e2b: 'e2bTemplateBuild',
   daytona: 'daytonaSnapshotBuild',
@@ -96,13 +68,9 @@ export type AutomationRecommendation = {
   enabled: boolean;
   lastRunTaskId: string | null;
   automationId: string | null;
-  /** Whether setup or an explicit Home action created the automation. */
   applied?: boolean;
-  /** Set while a durable initial-run job owns this recommendation. */
   initialRunClaimedAt?: string | null;
-  /** Set immediately before the initial-run job starts dispatching work. */
   initialRunDispatchAttemptedAt?: string | null;
-  /** Terminal marker preventing a paid initial run from being repeated. */
   initialRunTerminalAt?: string | null;
 };
 
@@ -122,7 +90,6 @@ export type AutomationRecommendationBatch = {
   errorCode: string | null;
   recommendations: AutomationRecommendation[];
   dismissed: boolean;
-  /** Whether setup has applied the selected recommendation settings. */
   applicationState?: AutomationRecommendationApplicationState;
 };
 
@@ -139,7 +106,6 @@ export const SETUP_STARTER_TASK_IDS = [
 
 export type SetupStarterTaskId = (typeof SETUP_STARTER_TASK_IDS)[number];
 
-/** Persisted setup workflow contract for in-progress session compatibility. */
 export const SETUP_SESSION_WORKFLOW_VERSION = 1 as const;
 
 export function isSetupStarterTaskId(
@@ -151,18 +117,10 @@ export function isSetupStarterTaskId(
   );
 }
 
-/**
- * Linkage between deployment setup and the persisted conversational setup
- * session. This deliberately stays a small additive JSON shape so
- * existing deployments need no migration and checklist state stays derived.
- */
 export type SetupNewSetupSession = {
   workflowVersion: number;
-  /** Missing on pre-discovery sessions; null means the optional conversation is pending. */
   integrationDiscoveryCompletedAt?: string | null;
-  /** Missing on older sessions; null means source control is still undecided. */
   sourceControlSkippedAt?: string | null;
-  /** Unified (canonical) session ID shown in routes and transcript. */
   sessionId: string;
   startedAt: string;
   starterTaskSelection: {
@@ -186,12 +144,6 @@ export function createSetupNewSetupSession(input: {
   };
 }
 
-/**
- * Parse and normalize a persisted setup-session linkage. Returns null for
- * absent or malformed values so older JSON without setup metadata, partially
- * written rows, or corrupt payloads degrade to a fresh session instead of
- * breaking setup.
- */
 export function normalizeSetupNewSetupSession(
   value: unknown,
 ): SetupNewSetupSession | null {
@@ -231,8 +183,6 @@ export function normalizeSetupNewSetupSession(
   }
 
   return {
-    // Sessions created before workflow versioning shipped use the original
-    // contract. Future versions can migrate or deliberately preserve them.
     workflowVersion:
       typeof record.workflowVersion === 'number' &&
       Number.isSafeInteger(record.workflowVersion) &&
@@ -263,31 +213,16 @@ export function normalizeSetupNewSetupSession(
   };
 }
 
-/**
- * How the administrator chose to continue first-run setup. `finished` records
- * that setup was ended explicitly rather than by the guided conversation.
- */
 export const SETUP_MODES = ['guided', 'manual', 'finished'] as const;
 
 export type SetupMode = (typeof SETUP_MODES)[number];
 
-/**
- * The stored setup choice. It lives under `setup_mode` in
- * `deployment_settings.metadata`, not in {@link SetupNewState}: several
- * writers replace that whole object and could erase a concurrent choice.
- */
 export type SetupModeChoice = {
   mode: SetupMode;
-  /** ISO time of the choice. */
   chosenAt: string;
-  /** The setup session linked when the choice was made, if any. */
   setupSessionId: string | null;
 };
 
-/**
- * Parse a persisted setup choice. Returns null when nothing valid is stored,
- * which means no choice yet or state from before the choice existed.
- */
 export function normalizeSetupModeChoice(
   value: unknown,
 ): SetupModeChoice | null {
@@ -308,14 +243,8 @@ export function normalizeSetupModeChoice(
   };
 }
 
-/** Where first-run setup currently stands. Always derived, never stored. */
 export type SetupProgressMode = 'choice' | 'guided' | 'manual' | 'completed';
 
-/**
- * Derive the current setup mode. A live setup session without a stored choice
- * is guided, so setups started before the choice existed continue unchanged.
- * Guided setup whose session was deleted returns to the choice.
- */
 export function resolveSetupProgressMode(input: {
   setupCompleted: boolean;
   choice: Pick<SetupModeChoice, 'mode'> | null;
@@ -366,12 +295,6 @@ export type SetupNewState = {
   slackTeamId: string | null;
   slackChannel: string | null;
   slackThreadTs: string | null;
-  /**
-   * Provider-neutral record of the chat surface that received the setup
-   * kickoff (Slack DM, Telegram primary chat, or Teams primary
-   * conversation). The legacy Slack fields above stay populated for Slack
-   * handoffs; these fields are the source of truth for non-Slack surfaces.
-   */
   chatHandoffProvider: CommunicationProvider | null;
   chatHandoffChannelId: string | null;
   chatHandoffThreadId: string | null;
@@ -385,19 +308,7 @@ export type SetupNewState = {
   azureDiskImageBuild: SetupNewComputeProvisioningState | null;
   lastInteractedByUserId: string | null;
   automationRecommendations: AutomationRecommendationBatch | null;
-  /**
-   * Conversational setup session linkage. Optional for backward
-   * compatibility with deployments whose persisted state predates the
-   * conversational setup flow; normalization supplies null.
-   */
   setupSession: SetupNewSetupSession | null;
-  /**
-   * When the hosting-injected Roomote inference key was imported from the
-   * process environment into encrypted Settings storage. One-shot: once
-   * stamped, the env value is never imported again, so deleting the Roomote
-   * inference provider (its stored key) disables the trial permanently even
-   * though the hosting platform keeps delivering the variable.
-   */
   trialInferenceKeyImportedAt: string | null;
 };
 
@@ -434,11 +345,6 @@ export function createEmptySetupNewState(): SetupNewState {
   };
 }
 
-/**
- * True when the setup kickoff reached a chat surface (legacy Slack fields or
- * the provider-neutral handoff fields), meaning onboarding progress flows
- * through that conversation rather than only the `/setup` task panel.
- */
 export function hasSetupChatHandoffDestination(
   state: Pick<SetupNewState, 'slackChannel' | 'chatHandoffChannelId'>,
 ): boolean {

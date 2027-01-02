@@ -11,11 +11,6 @@ import {
 import type { SlackInteractivePayload } from './types';
 import { postSlackInteractiveResponse } from './interactive-response';
 
-/**
- * Button handlers for the manager-channel MCP setup nudge. New nudges are no
- * longer posted (the router that detected setup requirements is gone), but
- * buttons on messages already in Slack still land here.
- */
 export const MANAGER_MCP_SETUP_CONFIGURE_ACTION_ID =
   'manager_mcp_setup_configure';
 export const MANAGER_MCP_SETUP_NO_THANKS_ACTION_ID =

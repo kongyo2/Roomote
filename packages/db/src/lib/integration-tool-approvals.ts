@@ -39,10 +39,6 @@ import {
   users,
 } from '../schema';
 
-/**
- * How long the requester has to answer an approval before it fails closed.
- * Short enough that a stalled turn does not wait on a forgotten card.
- */
 export const INTEGRATION_TOOL_APPROVAL_WINDOW_MINUTES = 10;
 
 export class IntegrationToolApprovalUnavailableError extends Error {
@@ -54,7 +50,6 @@ export class IntegrationToolApprovalUnavailableError extends Error {
   }
 }
 
-/** Stable JSON: object keys sorted recursively so equal calls hash equally. */
 function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
@@ -115,13 +110,6 @@ function approvalMetadata(
   };
 }
 
-/**
- * The deployment and personal policy tables share one shape and one set of
- * rules: rows with mode `allow` are not stored, so deleting the row restores
- * the default and "reset to default" is the same write as "remove policy".
- * Only `ask` and `reject` rows exist. A store names the table, the rows it
- * owns, and the columns only that table has.
- */
 function deploymentPolicyStore(updatedByUserId?: string) {
   const table = integrationToolPolicies;
   return {
@@ -173,10 +161,7 @@ async function upsertPolicy(
   ) {
     return upsertPolicies(store, { ...input, toolNames: [input.toolName] });
   }
-  // Both tables have every column this writes; the store supplies the rest.
   const table = store.table as typeof integrationToolPolicies;
-  // The default has no row; every stored choice, Always allow included, is a
-  // person's decision that Auto mode leaves alone.
   if (input.mode === 'allow') {
     await db
       .delete(table)
@@ -254,15 +239,10 @@ async function upsertPolicies(
     .onConflictDoUpdate({ target: store.conflictTarget, set: changes });
 }
 
-/**
- * Every deployment policy, for both the admin settings surface and the
- * per-turn permission compilation.
- */
 export function listIntegrationToolPolicies() {
   return listPolicies(deploymentPolicyStore());
 }
 
-/** Configure one tool's deployment-wide approval mode. */
 export function upsertIntegrationToolPolicy(input: {
   integrationId: string;
   toolName: string;
@@ -272,7 +252,6 @@ export function upsertIntegrationToolPolicy(input: {
   return upsertPolicy(deploymentPolicyStore(input.updatedByUserId), input);
 }
 
-/** Configure many tools for one integration in a single database statement. */
 export function upsertIntegrationToolPolicies(input: {
   integrationId: string;
   toolNames: string[];
@@ -282,16 +261,10 @@ export function upsertIntegrationToolPolicies(input: {
   return upsertPolicies(deploymentPolicyStore(input.updatedByUserId), input);
 }
 
-/** One user's personal policies. */
 export function listIntegrationToolUserPolicies(userId: string) {
   return listPolicies(userPolicyStore(userId));
 }
 
-/**
- * Configure one tool's approval mode for the user's own Sessions. It layers
- * on the deployment policy and never loosens it; see
- * `resolveStricterIntegrationToolPolicyMode`.
- */
 export function upsertIntegrationToolUserPolicy(input: {
   userId: string;
   integrationId: string;
@@ -301,7 +274,6 @@ export function upsertIntegrationToolUserPolicy(input: {
   return upsertPolicy(userPolicyStore(input.userId), input);
 }
 
-/** Configure many tools for one user's integration in one statement. */
 export function upsertIntegrationToolUserPolicies(input: {
   userId: string;
   integrationId: string;
@@ -327,13 +299,6 @@ async function requireSessionOwner(
   return owner;
 }
 
-/**
- * Insert the pending approval for one native permission request, or return
- * the identical open one: a repeated event for the same native request must
- * not stack duplicate cards or let a second decision authorize anything. The
- * partial unique index on (session, native request) for pending rows makes
- * this atomic under concurrent inserts.
- */
 export async function insertIntegrationToolApproval(
   context: { sessionId: string; userId: string },
   input: {
@@ -342,9 +307,7 @@ export async function insertIntegrationToolApproval(
     nativeRequestId: string;
     argsFingerprint: string;
     argsSummary: unknown;
-    /** Set when a task's agent asked; see `claimTaskIntegrationToolCall`. */
     taskId?: string;
-    /** The decision model's view under Auto mode, when already known. */
     autoEvaluation?: IntegrationToolAutoEvaluation;
   },
 ): Promise<IntegrationToolApprovalMetadata> {
@@ -402,7 +365,6 @@ export async function insertIntegrationToolApproval(
   });
 }
 
-/** Pending approvals the requester may still answer; expired rows fail closed and are hidden. */
 export async function listPendingIntegrationToolApprovals(context: {
   sessionId: string;
   userId: string;
@@ -422,12 +384,6 @@ export async function listPendingIntegrationToolApprovals(context: {
   return rows.map(approvalMetadata);
 }
 
-/**
- * Whose calls a decision lookup covers: the session's own agent, or with
- * `taskId` that agent and the one task. A task sees what its owner decided
- * for the session and for the task itself, never for the session's other
- * tasks.
- */
 function decidedCallScope(taskId: string | undefined): SQL | undefined {
   return taskId
     ? or(
@@ -437,26 +393,15 @@ function decidedCallScope(taskId: string | undefined): SQL | undefined {
     : isNull(integrationToolApprovalRequests.taskId);
 }
 
-/**
- * Recent decisions made by the session owner on that session's own calls,
- * with the redacted arguments the owner saw. Auto reads an approval as
- * covering a later call that plainly continues the same work (the next file
- * of the same cleanup), and a rejection as a reason to ask again. Calls by
- * the session's tasks are excluded unless `taskId` names one, and
- * model-generated Auto outcomes always are: only a person's own decisions
- * count.
- */
 export async function listRecentIntegrationToolApprovalOutcomes(context: {
   sessionId: string;
   userId: string;
-  /** Also include the owner's decisions on this task's calls. */
   taskId?: string;
 }): Promise<
   Array<{
     integrationId: string;
     toolName: string;
     outcome: 'approved' | 'rejected';
-    /** The redacted arguments the owner saw on the card. */
     arguments: unknown;
   }>
 > {
@@ -491,17 +436,11 @@ export async function listRecentIntegrationToolApprovalOutcomes(context: {
   }));
 }
 
-/**
- * Whether the session owner rejected any call to this tool in the session.
- * The recent outcomes above are bounded, so Auto checks this separately to
- * keep a rejection in force for the rest of the session.
- */
 export async function hasRejectedIntegrationToolInSession(context: {
   sessionId: string;
   userId: string;
   integrationId: string;
   toolName: string;
-  /** Also count the owner's rejections of this task's calls. */
   taskId?: string;
 }): Promise<boolean> {
   const [row] = await db
@@ -530,7 +469,6 @@ export async function hasRejectedIntegrationToolInSession(context: {
   return row !== undefined;
 }
 
-/** Executor-side read while waiting for the requester's decision. */
 export async function getIntegrationToolApproval(
   approvalId: string,
   database: DatabaseOrTransaction = db,
@@ -540,16 +478,10 @@ export async function getIntegrationToolApproval(
   });
 }
 
-/**
- * Serializes a rejection of a session's tool with Auto's claim of a call to
- * the same tool: whichever commits first is the one the other sees.
- */
 async function lockToolRejections(
   tx: DatabaseOrTransaction,
   tool: { sessionId: string; integrationId: string; toolName: string },
 ): Promise<void> {
-  // Keep the existing lock keys for rolling upgrades, in a stable order so
-  // calls under either provider name serialize without deadlocking.
   for (const toolName of [
     ...getIntegrationMcpToolAliases(tool.integrationId, tool.toolName),
   ].sort()) {
@@ -559,11 +491,6 @@ async function lockToolRejections(
   }
 }
 
-/**
- * Requester-only decision. The conditional update is the whole authority
- * check: wrong approver, already-decided (duplicate response), and expired
- * rows all match zero rows and fail closed.
- */
 export async function decideIntegrationToolApproval(
   context: { sessionId: string; userId: string },
   input: {
@@ -573,8 +500,6 @@ export async function decideIntegrationToolApproval(
 ): Promise<IntegrationToolApprovalMetadata> {
   return db.transaction(async (tx) => {
     if (input.decision === 'rejected') {
-      // Taken before the rejection is written and held until it commits, so
-      // an Auto claim of the same tool either finishes first or sees it.
       const [target] = await tx
         .select({
           integrationId: integrationToolApprovalRequests.integrationId,
@@ -614,9 +539,6 @@ export async function decideIntegrationToolApproval(
     if (!row) {
       throw new IntegrationToolApprovalUnavailableError('approval_not_found');
     }
-    // "Don't ask again this session": the same authority check that accepted
-    // this decision also records the session-scoped allow, so the override
-    // can only ever come from the requester answering a real ask.
     if (input.decision === 'approved_for_session') {
       await upsertSessionOverride(tx, {
         sessionId: context.sessionId,
@@ -630,11 +552,6 @@ export async function decideIntegrationToolApproval(
   });
 }
 
-/**
- * Claim an unrelayed `approved` row for relay: only an `approved`, unclaimed
- * row moves to its terminal claimed status, so a double click, a second
- * replica, or a restarted process can never relay the same decision twice.
- */
 async function claimApprovedIntegrationToolApproval(
   input: { approvalId: string; requesterUserId: string },
   claimedStatus: 'consumed' | 'auto_approved',
@@ -644,8 +561,6 @@ async function claimApprovedIntegrationToolApproval(
   },
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    // Taken before the claim, so the claim's check reads after any
-    // conflicting decision that already holds the lock has committed.
     await guard?.lock(tx);
     const [row] = await tx
       .update(integrationToolApprovalRequests)
@@ -666,12 +581,6 @@ async function claimApprovedIntegrationToolApproval(
   });
 }
 
-/**
- * Record that the approved decision was relayed to the native runtime and the
- * call resumed exactly once. Only an approved, unclaimed row transitions, so
- * a second relay attempt or a late relay after cancellation matches zero
- * rows and the caller fails the native ask closed instead.
- */
 export async function markIntegrationToolApprovalConsumed(input: {
   approvalId: string;
   requesterUserId: string;
@@ -679,7 +588,6 @@ export async function markIntegrationToolApprovalConsumed(input: {
   return claimApprovedIntegrationToolApproval(input, 'consumed');
 }
 
-/** Record the decision model's view of an Ask first call under Auto mode. */
 export async function recordIntegrationToolAutoEvaluation(
   approvalId: string,
   autoEvaluation: IntegrationToolAutoEvaluation,
@@ -690,7 +598,6 @@ export async function recordIntegrationToolAutoEvaluation(
     .where(eq(integrationToolApprovalRequests.id, approvalId));
 }
 
-/** Lazily fail an unanswered window closed; safe to call on any pending row. */
 export async function expireIntegrationToolApproval(
   approvalId: string,
 ): Promise<void> {
@@ -740,11 +647,6 @@ async function upsertSessionOverride(
     });
 }
 
-/**
- * Every override in one session for per-turn rule compilation. Session-scoped
- * by construction: no caller can read or apply another session's rows through
- * this.
- */
 export async function listIntegrationToolSessionOverrides(
   sessionId: string,
 ): Promise<IntegrationToolSessionOverrideMetadata[]> {
@@ -765,11 +667,6 @@ export async function listIntegrationToolSessionOverrides(
   );
 }
 
-/**
- * Stop Auto for one session: from now on its default tools ask a person.
- * Returns true only for the call that stopped it, so the notice is posted
- * once even when several calls fail at the same time.
- */
 export async function suspendIntegrationToolAutoForSession(
   sessionId: string,
 ): Promise<boolean> {
@@ -786,12 +683,6 @@ export async function suspendIntegrationToolAutoForSession(
   return rows.length > 0;
 }
 
-/**
- * Turn Auto on or off for one session, as its owner. Turning it on also
- * lifts an earlier stop (see `suspendIntegrationToolAutoForSession`), so the
- * owner can start Auto again once calls can be assessed. Returns false when
- * the session is not this user's.
- */
 export async function setIntegrationToolAutoForSession(input: {
   sessionId: string;
   userId: string;
@@ -813,10 +704,6 @@ export async function setIntegrationToolAutoForSession(input: {
   return rows.length > 0;
 }
 
-/**
- * Auto's state for one session, as its owner sees it. Null when the session
- * is not this user's.
- */
 export async function getIntegrationToolAutoForSession(input: {
   sessionId: string;
   userId: string;
@@ -839,10 +726,6 @@ export async function getIntegrationToolAutoForSession(input: {
     : null;
 }
 
-/**
- * Whether the session owner has Auto on for this session. Off for a session
- * that does not exist: Auto never runs without an owner's choice.
- */
 export async function isIntegrationToolAutoEnabledForSession(
   sessionId: string,
 ): Promise<boolean> {
@@ -854,7 +737,6 @@ export async function isIntegrationToolAutoEnabledForSession(
   return row?.enabled === true;
 }
 
-/** Whether Auto has stopped for this session; see `suspendIntegrationToolAutoForSession`. */
 export async function isIntegrationToolAutoSuspendedForSession(
   sessionId: string,
 ): Promise<boolean> {
@@ -866,11 +748,6 @@ export async function isIntegrationToolAutoSuspendedForSession(
   return row?.suspendedAt != null;
 }
 
-/**
- * Audit row for an ask the bridge relayed without a card because the
- * requester already chose "don't ask again this session" for the tool. It is
- * born terminal, so no later decision or relay can ever claim it.
- */
 export async function insertAutoApprovedIntegrationToolApproval(
   context: { sessionId: string; userId: string },
   input: {
@@ -879,23 +756,13 @@ export async function insertAutoApprovedIntegrationToolApproval(
     nativeRequestId: string;
     argsFingerprint: string;
     argsSummary: unknown;
-    /** Set when a task's agent asked; see `claimTaskIntegrationToolCall`. */
     taskId?: string;
-    /** The decision model's view under Auto mode, when already known. */
     autoEvaluation?: IntegrationToolAutoEvaluation;
-    /**
-     * Who approved: the requester through an earlier "don't ask again this
-     * session", or Auto mode's decision model, which leaves no decider.
-     */
     decidedBy?: 'requester' | 'model';
   },
 ): Promise<IntegrationToolApprovalMetadata> {
   return db.transaction(async (tx) => {
     const owner = await requireSessionOwner(tx, context);
-    // The row starts as an unrelayed `approved` decision, exactly like a
-    // requester click: the bridge claims it with a conditional transition
-    // before relaying, so a mid-turn disable sweep cancels it instead of
-    // leaving a terminal auto_approved record for a call that never ran.
     const [row] = await tx
       .insert(integrationToolApprovalRequests)
       .values({
@@ -919,12 +786,6 @@ export async function insertAutoApprovedIntegrationToolApproval(
   });
 }
 
-/**
- * Audit row for a call Auto mode denied: born terminal `auto_rejected`, so
- * no later decision or relay can ever run it, and the model's assessment is
- * recorded beside the denial. `decidedByUserId` stays null: the decision
- * model denied, not a person.
- */
 export async function insertAutoRejectedIntegrationToolApproval(
   context: { sessionId: string; userId: string },
   input: {
@@ -933,9 +794,7 @@ export async function insertAutoRejectedIntegrationToolApproval(
     nativeRequestId: string;
     argsFingerprint: string;
     argsSummary: unknown;
-    /** Set when a task's agent asked; see `claimTaskIntegrationToolCall`. */
     taskId?: string;
-    /** The decision model's assessment, or why it could not assess. */
     autoEvaluation: IntegrationToolAutoEvaluation;
   },
 ): Promise<IntegrationToolApprovalMetadata> {
@@ -964,21 +823,9 @@ export async function insertAutoRejectedIntegrationToolApproval(
   });
 }
 
-/**
- * Atomically claim an unrelayed auto-approval for relay: only an `approved`,
- * unclaimed row transitions to terminal `auto_approved`. A row that is no
- * longer claimable makes this return false and the caller rejects the native
- * ask instead of executing, so no auto_approved record ever exists for a call
- * that did not run.
- */
 export async function claimAutoApprovedIntegrationToolApproval(input: {
   approvalId: string;
   requesterUserId: string;
-  /**
-   * Fail the claim if the requester has rejected a call to this tool in the
-   * session. The claim and rejections of the tool share a lock, so a
-   * rejection that commits before the claim is never missed.
-   */
   unlessToolRejected?: {
     sessionId: string;
     integrationId: string;
@@ -1018,7 +865,6 @@ export async function claimAutoApprovedIntegrationToolApproval(input: {
       : undefined,
   );
   if (!claimed && tool) {
-    // A reservation that lost to a rejection never runs; close it.
     await db
       .update(integrationToolApprovalRequests)
       .set({ status: 'cancelled' })
@@ -1032,13 +878,6 @@ export async function claimAutoApprovedIntegrationToolApproval(input: {
   return claimed;
 }
 
-/**
- * A task's gated call, at the integration proxy: claim the Session owner's
- * approval of this exact call. The agent's native ask is advisory inside a
- * sandbox, so the proxy is what makes Ask first real for a task: a call runs
- * only by consuming an approved row for the same task, tool, and arguments,
- * once.
- */
 export async function claimTaskIntegrationToolCall(input: {
   taskId: string;
   argsFingerprint: string;
@@ -1058,8 +897,6 @@ export async function claimTaskIntegrationToolCall(input: {
             input.argsFingerprint,
           ),
           eq(integrationToolApprovalRequests.status, 'approved'),
-          // An approval answers the ask that was open then, not a call the
-          // agent makes much later with the same arguments.
           gt(
             integrationToolApprovalRequests.decidedAt,
             sql`clock_timestamp() - ${INTEGRATION_TOOL_APPROVAL_WINDOW_MINUTES} * interval '1 minute'`,
@@ -1070,7 +907,6 @@ export async function claimTaskIntegrationToolCall(input: {
       .limit(1)
       .for('update', { skipLocked: true });
     if (!approved) return false;
-    // A decision nobody made is Auto mode's; its consumed row reads as such.
     await tx
       .update(integrationToolApprovalRequests)
       .set({ status: approved.decidedByUserId ? 'consumed' : 'auto_approved' })
@@ -1079,11 +915,6 @@ export async function claimTaskIntegrationToolCall(input: {
   });
 }
 
-/**
- * A recorded risk assessment of a call Auto mode did not decide: while Auto
- * is off, calls to default tools are assessed in the background and kept
- * here so the model's judgment can be checked against real traffic.
- */
 export async function recordIntegrationToolShadowEvaluation(input: {
   userId: string | null;
   taskId: string | null;

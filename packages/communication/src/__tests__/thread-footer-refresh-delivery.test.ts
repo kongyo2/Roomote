@@ -183,7 +183,7 @@ describe('current footer refresh serialization', () => {
       ...params,
       clearPreviousFooter: clearOwn,
       postReplyWithFooter: async () => {
-        store.delete(params.lockKey); // A's lease expires while its provider call is pending.
+        store.delete(params.lockKey);
         await deliverManagedThreadReplyFooter({
           ...params,
           clearPreviousFooter: vi.fn().mockResolvedValue(undefined),
@@ -202,7 +202,7 @@ describe('current footer refresh serialization', () => {
     expect(clearOwn).toHaveBeenCalledWith(
       expect.objectContaining({ messageId: 'orphan', textWithoutFooter: 'A' }),
     );
-    expect(schedule).toHaveBeenCalledTimes(2); // Original and competitor, never orphan.
+    expect(schedule).toHaveBeenCalledTimes(2);
     warning.mockRestore();
   });
 
@@ -271,7 +271,6 @@ describe('current footer refresh serialization', () => {
             assertLock: async () => {
               await assertLock();
               successfulAssertion();
-              // Expire A's lease after GET succeeds, before A's pointer mutation.
               store.set(lockKey, 'competitor-owner');
               await write(competitor);
             },
@@ -359,7 +358,7 @@ describe('current footer refresh serialization', () => {
     activity.settled = true;
     expect(await tick()).toBe('gone');
     expect(forget).toHaveBeenCalledWith(target);
-    expect(await read()).toEqual(record); // Settling never touches the carrier.
+    expect(await read()).toEqual(record);
   });
 
   it('unregisters after editing a settled footer, but not while a reply owns the thread', async () => {
@@ -429,7 +428,7 @@ describe('current footer refresh serialization', () => {
       );
       expect((await read())?.refresh?.footerText).toBe(footer);
     }
-    expect(schedule).toHaveBeenCalledTimes(1); // refresh does not extend the carrier TTL
+    expect(schedule).toHaveBeenCalledTimes(1);
   });
 
   it('does not edit unchanged, missing or unresolvable carriers or scan history', async () => {

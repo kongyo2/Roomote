@@ -1,7 +1,3 @@
-// Frozen test-only excerpt from packages/communication/src/redact-secrets.ts
-// at 518f4f3074d5c69c9eb790e317352434cc5c60b8. Keep this baseline unchanged:
-// shallow CI checkouts and source archives must not need Git history to test it.
-/** Worker-safe and self-contained so the same sanitizer can run in the tool hook. */
 export function redactToolData<T>(
   value: T,
   secretValues: readonly string[] = [],
@@ -50,8 +46,6 @@ export function redactToolData<T>(
     }
     return (
       text
-        // Environment-file names need not look like credentials. Keep names,
-        // but mask values, including multiline quotes and diagnostic line prefixes.
         .replace(
           /^([\t ]*(?:\d+(?:[\t ]*[:|][\t ]*|[\t ]+))?(?:export[\t ]+)?[A-Za-z_][\w.-]*[\t ]*=[\t ]*)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\r\n]*)/gm,
           '$1[redacted]',

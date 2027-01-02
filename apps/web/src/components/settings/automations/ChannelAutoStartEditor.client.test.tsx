@@ -61,8 +61,6 @@ describe('ChannelAutoStartEditor', () => {
       },
     );
 
-    // Editing a non-channel field must preserve the persisted channel ids so
-    // the server keeps resolving those rows by id rather than by name.
     expect(onRowsChange).toHaveBeenCalledWith([
       {
         provider: 'slack' as const,
@@ -99,8 +97,6 @@ describe('ChannelAutoStartEditor', () => {
       target: { value: '#bugs-triage' },
     });
 
-    // A changed channel invalidates the persisted id, so it must be dropped and
-    // re-resolved from the new name on save.
     expect(onRowsChange).toHaveBeenCalledWith([
       {
         provider: 'slack' as const,

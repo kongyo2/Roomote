@@ -1,6 +1,5 @@
 import type { TaskModelOption } from '@roomote/types';
 
-/** Roles come from authenticated surfaces/canonical events, never message text. */
 export type ModelRequestMessage = {
   role: 'user' | 'assistant' | 'tool' | 'untrusted';
   text: string;
@@ -69,7 +68,6 @@ function modelsIn(text: string, aliases: readonly ModelAlias[]): string[] {
   return [...ids];
 }
 
-/** Pasted JSON/arrays are opaque data even when fields imitate classifier state. */
 function removeStructuredData(text: string): string {
   let result = '';
   for (let i = 0; i < text.length; i++) {
@@ -110,7 +108,6 @@ function removeStructuredData(text: string): string {
   return result;
 }
 
-/** Strip structurally marked material; prose intent belongs to the classifier. */
 export function cleanModelRequestProse(
   text: string,
   models: readonly TaskModelOption[],
@@ -143,7 +140,6 @@ export function cleanModelRequestProse(
     .trim();
 }
 
-/** Canonical human prose and preceding assistant questions are distinct lanes. */
 export function prepareModelRequestLanes(
   messages: readonly ModelRequestMessage[],
   models: readonly TaskModelOption[],
@@ -180,9 +176,6 @@ export function prepareModelRequestLanes(
         .findIndex((clause) => clause.endsWith('?'));
       const index = fromEnd < 0 ? -1 : clauses.length - 1 - fromEnd;
       const context = clauses[index - 1] ?? '';
-      // A catalog identity copied from this turn's tool data cannot supply
-      // the referent of an assistant pronoun. Directly named questions remain
-      // separate evidence for semantic ownership, as do explicit human asks.
       const toolContext = modelsIn(context, aliases).some((id) =>
         toolIds.has(id),
       );
@@ -202,7 +195,6 @@ export function prepareModelRequestLanes(
   return { humanMessages, exchanges };
 }
 
-/** Retain every human boundary and preceding visible question for replay. */
 export function snapshotModelRequestDialogue(
   messages: readonly ModelRequestMessage[],
   models: readonly TaskModelOption[],

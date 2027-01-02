@@ -1,13 +1,3 @@
-/**
- * Browser-side anonymous analytics tracker.
- *
- * This module is only ever loaded through a dynamic import guarded by the
- * deployment's anonymous-analytics gate (see TelemetryProvider and
- * useTelemetry): when analytics is disabled, none of this code reaches the
- * browser. Events are relayed to the app backend (`/api/telemetry`), which
- * enforces the gate again server-side before forwarding to Ping.
- */
-
 import {
   MAX_TELEMETRY_BATCH_SIZE,
   PAGEVIEW_EVENT,
@@ -101,12 +91,6 @@ function installLifecycleListeners(): void {
   });
 }
 
-/**
- * Queues an arbitrary anonymous analytics event. Only callable from code
- * paths already guarded by the analytics gate (see useTelemetry).
- *
- * @public
- */
 export function capture(
   event: string,
   properties?: TelemetryEventProperties,
@@ -127,11 +111,6 @@ export function capture(
   scheduleFlush();
 }
 
-/**
- * Tracks a page view for the given concrete pathname. The path is reduced
- * to a route pattern (and the query string dropped unless allowlisted)
- * before it is queued.
- */
 export function trackPageview(rawPathname: string, rawSearch: string): void {
   const { path, search } = normalizePath(rawPathname, rawSearch);
   const properties: TelemetryEventProperties = { path };

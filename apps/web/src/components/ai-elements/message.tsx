@@ -60,10 +60,6 @@ export const Message = ({
   </div>
 );
 
-// ---------------------------------------------------------------------------
-// MessageTimestamp – inline label for use inside MessageActions
-// ---------------------------------------------------------------------------
-
 function getTimeSincePrevious(
   previousTs: number,
   currentTs: number,
@@ -169,10 +165,8 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      // Shared styles
       'flex min-w-0 max-w-full flex-col gap-2 overflow-hidden',
       'text-sm',
-      // Assistant messages
       'group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground',
       className,
     )}
@@ -180,7 +174,6 @@ export const MessageContent = ({
   >
     <div
       className={cn(
-        // User messages
         'group-[.is-user]:w-auto group-[.is-user]:px-5 group-[.is-user]:py-3 group-[.is-user]:mb-1',
         'group-[.is-user]:rounded-xl group-[.is-user]:border-none',
         'group-[.is-user]:bg-info-soft group-[.is-user]:text-foreground',
@@ -251,11 +244,6 @@ export const MessageCopyButton = ({
   <CopyIconButton content={content} tooltip="Copy" {...props} />
 );
 
-/**
- * Messages longer than this are not eligible for the "Use for new task" action
- * because percent-encoding inflates the content well beyond common URL length
- * limits, causing silent navigation failures.
- */
 const MAX_NEW_TASK_CONTENT_LENGTH = 5_000;
 
 type MessageNewTaskButtonProps = Omit<
@@ -375,7 +363,6 @@ export const MessageBranchContent = ({
     [children],
   );
 
-  // Use useEffect to update branches when they change.
   useEffect(() => {
     if (branches.length !== childrenArray.length) {
       setBranches(childrenArray);
@@ -407,7 +394,6 @@ export const MessageBranchSelector = ({
 }: MessageBranchSelectorProps) => {
   const { totalBranches } = useMessageBranch();
 
-  // Don't render if there's only one branch
   if (totalBranches <= 1) {
     return null;
   }

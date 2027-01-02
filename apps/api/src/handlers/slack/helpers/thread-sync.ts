@@ -37,12 +37,6 @@ export async function getIsSlackDiverged(params: {
     return true;
   }
 
-  // Out-of-band bot replies (for example background PR review-feedback
-  // notifications) are posted outside the task's agent session, so the
-  // session has no record of them even though they are the latest bot
-  // message in the thread. Treat them as diverged so the follow-up prompt
-  // re-surfaces the reply via <replying_to> instead of assuming the session
-  // already knows what it said.
   if (trackedBotReply.outOfBand) {
     return true;
   }

@@ -320,8 +320,6 @@ async function loadJudgmentState(sessionId: string): Promise<{
   const state: JudgmentState = {
     evaluationTime,
     latestVisibleUserMessageAt,
-    // The current develop baseline has no persisted manual-status contract;
-    // keep the model-state slot explicit for the separate status source.
     manualStatusChangedAt: session.manualStatusSetAt?.toISOString() ?? null,
     sessionOrigin: {
       kind: session.ownerKind,
@@ -341,8 +339,6 @@ async function loadJudgmentState(sessionId: string): Promise<{
     goalStatus: session.goalStatus,
   };
 
-  // Keep the newest evidence; discard oldest message text first if the whole
-  // structured state exceeds the fixed request budget.
   while (
     state.recentMessages.length > 0 &&
     JSON.stringify(state).length > MAX_CONTEXT_CHARS

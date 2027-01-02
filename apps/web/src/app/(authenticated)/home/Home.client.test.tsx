@@ -454,7 +454,6 @@ describe('Home', () => {
     const heading = screen.getByRole('heading', { name: "Let's cook!" });
     const picture = heading.parentElement?.querySelector('img');
 
-    // Without an accessible name the picture is not announced.
     expect(picture).toHaveAttribute('alt', '');
     expect(picture).toHaveAttribute(
       'src',
@@ -466,7 +465,6 @@ describe('Home', () => {
 
   it('offers the tool approvals mode in the composer, starting in Run', async () => {
     const { unmount } = render(<NewTaskForm initialPrompt="First prompt" />);
-    // Not offered outside the experiment.
     expect(
       screen.queryByRole('button', { name: /^Tool approvals/ }),
     ).not.toBeInTheDocument();
@@ -678,7 +676,6 @@ describe('Home', () => {
     expect(mockToastError).not.toHaveBeenCalled();
     expect(mockStartFastSession).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
-    // The modal dialog aria-hides the composer; check the raw value.
     expect(document.querySelector('textarea')?.value).toBe(
       'Summarize this plan',
     );
@@ -937,7 +934,6 @@ describe('Home', () => {
 
     expect(mockToastError).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
-    // The modal dialog aria-hides the composer; check the raw value.
     expect(document.querySelector('textarea')?.value).toBe(
       'Summarize this plan',
     );
@@ -989,7 +985,6 @@ describe('Home', () => {
       screen.queryByText('Stream closed before head was received'),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // Editing the composer after the failure must not change what Retry sends.
     fireEvent.change(screen.getByRole('textbox', { name: 'Task prompt' }), {
       target: { value: 'Edited draft' },
     });
@@ -1105,7 +1100,6 @@ describe('Home', () => {
         }),
       );
     });
-    // No call is opened on the home page itself; the Session page owns it.
     expect(voiceState.start).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith('/sessions/fast-session-1?voice=1');
   });

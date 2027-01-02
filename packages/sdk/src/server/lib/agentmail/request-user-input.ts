@@ -11,14 +11,6 @@ import {
   buildAgentMailRuiAnswerUrl,
 } from './rui-answer-links';
 
-/**
- * request_user_input over email: the prompt is one email whose options are
- * button-styled one-click answer links (signed tokens; the claim stays
- * atomic), with a free-text reply as the always-available fallback. Buttons
- * render only for single-question prompts with options — the same restriction
- * the chat callback intake enforces — and multi-question prompts fall back to
- * reply-per-line text.
- */
 export async function buildAgentMailRequestUserInputMessage(params: {
   conversationId: string;
   requestId: string;

@@ -72,10 +72,6 @@ function counts(entry: LocationReport) {
   return { scanned, current, migrated, unreadable, notEncrypted, conflicts };
 }
 
-/**
- * Seeds pre-rotation data: everything is written while OLD_KEY is the only
- * key, as a deployment would have stored it before rotating.
- */
 async function seedPreRotationData() {
   const [user, otherUser] = await Promise.all([
     userFactory.create(),
@@ -84,19 +80,16 @@ async function seedPreRotationData() {
 
   useKeys({ ENCRYPTION_KEY: OLD_KEY });
 
-  // encryptedText column: two rows on the old key.
   await db.insert(userApiKeys).values([
     { userId: user.id, provider: 'anthropic', apiKey: 'sk-old-anthropic' },
     { userId: user.id, provider: 'openai', apiKey: 'sk-old-openai' },
   ]);
 
-  // encryptedJson column.
   await db.insert(environmentVariables).values({
     name: 'ROTATION_TEST_VAR',
     value: 'env-secret',
   });
 
-  // Composite primary key table.
   const [conversation] = await db
     .insert(fastAgentConversations)
     .values({
@@ -114,7 +107,6 @@ async function seedPreRotationData() {
     learnFromConversations: true,
   });
 
-  // Manual ciphertext in jsonb fields plus encryptedText token columns.
   const [connection] = await db
     .insert(mcpConnections)
     .values({
@@ -128,8 +120,6 @@ async function seedPreRotationData() {
       refreshToken: 'mcp-refresh-token',
     })
     .returning({ id: mcpConnections.id });
-  // A number beyond JavaScript's safe-integer range must survive the in-SQL
-  // jsonb rewrite untouched.
   await db.execute(
     sql`UPDATE mcp_connections SET auth_config = jsonb_set(auth_config, '{accountNumber}', '9007199254740993'::jsonb) WHERE id = ${connection!.id}`,
   );
@@ -161,7 +151,6 @@ async function seedPreRotationData() {
 
   resetSecretProvider();
 
-  // A row already on the new key and a row encrypted with an unrelated key.
   useKeys({ ENCRYPTION_KEY: NEW_KEY });
   await db.insert(userApiKeys).values({
     userId: otherUser.id,
@@ -182,7 +171,6 @@ async function seedPreRotationData() {
     sql`UPDATE user_api_keys SET api_key = ${foreignCiphertext} WHERE id = ${unreadable!.id}`,
   );
 
-  // Legacy plaintext in an encrypted column (pre-encryption leftover).
   await db.execute(
     sql`INSERT INTO environment_variables (name, value) VALUES ('ROTATION_TEST_PLAIN', '"plain-value"')`,
   );
@@ -198,8 +186,6 @@ async function seedPreRotationData() {
 
 describe('reencryptSecrets', () => {
   beforeEach(async () => {
-    // The suite shares one database across files, so clear the tables whose
-    // counts these tests assert on.
     await db.delete(userApiKeys);
     await db.delete(environmentVariables);
     await db.delete(fastAgentPersonalizationSnapshots);
@@ -233,7 +219,6 @@ describe('reencryptSecrets', () => {
         (entry) => entry.table === 'fast_agent_personalization_snapshots',
       )?.primaryKey,
     ).toEqual(['conversation_id', 'user_id']);
-    // Plain jsonb columns with manual ciphertext are listed explicitly.
     expect(
       listEncryptedLocations().map((entry) => `${entry.table}.${entry.column}`),
     ).toEqual(
@@ -251,7 +236,6 @@ describe('reencryptSecrets', () => {
 
     useRotatedKeys();
 
-    // Dry run: counts what would change and writes nothing.
     const dryRun = await reencryptSecrets({ dryRun: true, batchSize: 1 });
 
     expect(dryRun.dryRun).toBe(true);
@@ -283,7 +267,6 @@ describe('reencryptSecrets', () => {
         .map((row) => keyOf(row.apiKey!)),
     ).toEqual(expect.arrayContaining(['previous', 'previous', 'current']));
 
-    // Real run, in small batches to exercise keyset paging.
     const live = await reencryptSecrets({ batchSize: 1 });
 
     expect(live.dryRun).toBe(false);
@@ -292,7 +275,6 @@ describe('reencryptSecrets', () => {
     expect(live.remainingOnPreviousKey).toBe(0);
     expect(location(live, 'user_api_keys', 'api_key').unreadable).toBe(1);
 
-    // Every readable value now opens with the current key alone.
     useKeys({ ENCRYPTION_KEY: NEW_KEY });
 
     const apiKeys = await db.query.userApiKeys.findMany();
@@ -305,7 +287,6 @@ describe('reencryptSecrets', () => {
     expect(readable.every((row) => keyOf(row.apiKey!) === 'current')).toBe(
       true,
     );
-    // Unreadable values are left exactly as they were.
     expect(apiKeys.find((row) => row.id === seeded.unreadableId)?.apiKey).toBe(
       seeded.foreignCiphertext,
     );
@@ -373,7 +354,6 @@ describe('reencryptSecrets', () => {
       decryptWithKeyGeneration(stdioServer!.stdio!.env!.API_TOKEN!).plaintext,
     ).toBe('stdio-secret');
 
-    // Idempotent: a second run finds nothing left to migrate.
     useRotatedKeys();
     const again = await reencryptSecrets();
     expect(again.totals.migrated).toBe(0);
@@ -385,9 +365,6 @@ describe('reencryptSecrets', () => {
   });
 
   it('migrates readable values in a row that also holds an unreadable one', async () => {
-    // Two headers on one server: one only the previous key opens, one
-    // neither key opens. The row must not hide the pending previous-key
-    // value behind its unreadable status.
     const previousHeader = encryptWith(OLD_KEY, 'Bearer still-readable');
     const foreignHeader = encryptWith(OTHER_KEY, 'Bearer lost');
     const [server] = await db
@@ -435,10 +412,8 @@ describe('reencryptSecrets', () => {
       plaintext: 'Bearer still-readable',
       key: 'current',
     });
-    // The unreadable value is left byte-for-byte as it was.
     expect(stored!.headers!['X-Lost']).toBe(foreignHeader);
 
-    // Nothing left on the previous key now; the unreadable value remains.
     useRotatedKeys();
     const again = await reencryptSecrets({
       dryRun: true,
@@ -462,8 +437,6 @@ describe('reencryptSecrets', () => {
 
     useRotatedKeys();
 
-    // Simulate a concurrent application write landing between the read and
-    // the compare-and-swap rewrite: the writer's value must win.
     const concurrentValue = encrypt('sk-written-concurrently');
     const dialect = new PgDialect();
     const racingDb = {

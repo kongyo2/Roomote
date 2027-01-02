@@ -1549,7 +1549,6 @@ describe('PromptInput ghost suggestion', () => {
     fireEvent.keyDown(textarea, { key: 'Tab', code: 'Tab' });
 
     expect(textarea).toHaveValue('Add a regression test for that');
-    // Once accepted, the ghost hint disappears and the default placeholder returns.
     expect(
       screen.queryByRole('button', { name: 'Insert suggested message' }),
     ).not.toBeInTheDocument();
@@ -1605,7 +1604,6 @@ describe('PromptInput ghost suggestion', () => {
     expect(
       screen.queryByRole('button', { name: 'Insert suggested message' }),
     ).not.toBeInTheDocument();
-    // Tab must not overwrite user-authored text.
     fireEvent.keyDown(screen.getByPlaceholderText(/Message agent/i), {
       key: 'Tab',
       code: 'Tab',
@@ -1630,8 +1628,6 @@ describe('PromptInput ghost suggestion', () => {
       />,
     );
 
-    // Same cached suggestion, but a running agent must fall back to the
-    // default placeholder and disable the query.
     expect(
       screen.queryByPlaceholderText('Add a regression test for that'),
     ).not.toBeInTheDocument();
@@ -1652,9 +1648,6 @@ describe('PromptInput ghost suggestion', () => {
       expect(sandboxSendPromptMutateMock).toHaveBeenCalled();
     });
 
-    // The composer is empty and idle again, but the consumed suggestion must
-    // not come back: the cached query still holds it until the next history
-    // bucket.
     expect(
       screen.queryByPlaceholderText('Add a regression test for that'),
     ).not.toBeInTheDocument();
@@ -1701,8 +1694,6 @@ describe('PromptInput ghost suggestion', () => {
       input: { historyRevision: 200 },
     });
 
-    // A user message alone must not advance the revision: only a completed
-    // agent turn regenerates the suggestion.
     history = [
       ...history,
       {

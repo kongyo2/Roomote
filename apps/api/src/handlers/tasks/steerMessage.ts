@@ -7,11 +7,6 @@ import { steerMessageToTask } from './sendMessageToTask';
 import { sendMessageToFastSessionForUser } from './fastSessionCommunication';
 import { prepareMessageAttachments } from './messageAttachments';
 
-/**
- * POST /api/tasks/:taskId/steer_message
- *
- * Send a follow-up message to a running Roomote task, steering when possible.
- */
 export async function steerMessage(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

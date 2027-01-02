@@ -24,7 +24,6 @@ export async function POST(request: NextRequest) {
   }
 
   await bootstrapWebRuntimeEnv();
-  // Adopt a legacy refresh family before revoking it through the same lifecycle.
   await getMcpOAuthRefresh(parsed.data.token);
   await revokeMcpOAuthRefresh(parsed.data.token, parsed.data.client_id);
   return new NextResponse(null, {

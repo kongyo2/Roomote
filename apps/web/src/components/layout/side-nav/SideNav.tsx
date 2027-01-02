@@ -174,7 +174,6 @@ export const SideNav = () => {
           : 'w-12 items-start',
       )}
     >
-      {/* Logo */}
       {isSideNavExpanded ? (
         <div className="flex w-full items-center justify-between gap-3 px-2 py-1 shrink-0">
           <Link
@@ -228,7 +227,6 @@ export const SideNav = () => {
         </Tooltip>
       )}
 
-      {/* Nav items — pinned to top */}
       <div className="mt-4 flex w-full shrink-0 flex-col gap-4">
         <SideNavGroup>
           {visibleNavSections.home.map(renderNavItem)}

@@ -1,4 +1,3 @@
-// Hoist mock functions so they're available inside vi.mock factories.
 const {
   mockEnvironmentSnapshotsFindMany,
   mockEnvironmentSnapshotsFindFirst,
@@ -17,8 +16,6 @@ const {
   mockEnqueueTask: vi.fn(),
 }));
 
-// findActiveSnapshotRefreshJob's select().from().innerJoin().where()
-// .orderBy().limit() chain; always resolves to "no active run".
 function makeSelectChain() {
   const chain: Record<string, unknown> = {};
 
@@ -95,8 +92,6 @@ function makeClaim(environmentId: string) {
 describe('refreshSnapshotsJob launch pacing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // No snapshot rows: every environment becomes a
-    // 'missing_default_provider_snapshot' candidate that wants a launch.
     mockEnvironmentSnapshotsFindMany.mockResolvedValue([]);
     mockEnvironmentSnapshotsFindFirst.mockResolvedValue(undefined);
     mockResolveDefaultComputeProvider.mockResolvedValue('modal');
@@ -122,17 +117,13 @@ describe('refreshSnapshotsJob launch pacing', () => {
 
     const jobPromise = refreshSnapshotsJob();
 
-    // The first launch happens immediately, without any pacing delay.
     await vi.advanceTimersByTimeAsync(0);
     expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
 
-    // The second candidate reserves its pending claim BEFORE the pacing
-    // sleep, so concurrent claimants are locked out during the wait.
     expect(
       mockClaimPendingEnvironmentSnapshotForAttachment,
     ).toHaveBeenCalledTimes(2);
 
-    // The second launch waits out the full spacing interval.
     await vi.advanceTimersByTimeAsync(SNAPSHOT_REFRESH_LAUNCH_SPACING_MS - 1);
     expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -141,15 +132,12 @@ describe('refreshSnapshotsJob launch pacing', () => {
     await vi.advanceTimersByTimeAsync(SNAPSHOT_REFRESH_LAUNCH_SPACING_MS);
     expect(mockEnqueueTask).toHaveBeenCalledTimes(3);
 
-    // No trailing sleep after the last candidate: the job settles without
-    // advancing the clock any further.
     await jobPromise;
   });
 
   it('finishes without sleeping when there is a single candidate', async () => {
     mockEnvironmentsFindMany.mockResolvedValue([makeEnvironment('env-1')]);
 
-    // Real timers: a stray pacing sleep would blow the test timeout.
     await refreshSnapshotsJob();
 
     expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
@@ -195,8 +183,6 @@ describe('refreshSnapshotsJob launch pacing', () => {
       makeEnvironment('env-2'),
       makeEnvironment('env-3'),
     ]);
-    // env-1 launches; env-2 and env-3 already hold a fresh pending claim, so
-    // their skip check fires before any pacing sleep.
     mockEnvironmentSnapshotsFindFirst
       .mockResolvedValueOnce(undefined)
       .mockResolvedValue({
@@ -204,7 +190,6 @@ describe('refreshSnapshotsJob launch pacing', () => {
         updatedAt: new Date(),
       });
 
-    // Real timers: a trailing pacing sleep would blow the test timeout.
     await refreshSnapshotsJob();
 
     expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
@@ -216,9 +201,6 @@ describe('refreshSnapshotsJob launch pacing', () => {
       makeEnvironment('env-2'),
       makeEnvironment('env-3'),
     ]);
-    // env-1 claims and launches; env-2 and env-3 lose their claim (e.g. the
-    // admin snapshot command got there first). The claim precedes pacing, so
-    // the lost claims skip without ever sleeping.
     mockClaimPendingEnvironmentSnapshotForAttachment
       .mockImplementationOnce(
         async (_db: unknown, params: { environmentId: string }) =>
@@ -226,7 +208,6 @@ describe('refreshSnapshotsJob launch pacing', () => {
       )
       .mockResolvedValue(null);
 
-    // Real timers: a pacing sleep for a lost claim would blow the test timeout.
     await refreshSnapshotsJob();
 
     expect(mockEnqueueTask).toHaveBeenCalledTimes(1);
@@ -238,10 +219,8 @@ describe('refreshSnapshotsJob launch pacing', () => {
       makeEnvironment('env-2'),
       makeEnvironment('env-3'),
     ]);
-    // Every claim is already held elsewhere, so no launches happen at all.
     mockClaimPendingEnvironmentSnapshotForAttachment.mockResolvedValue(null);
 
-    // Real timers: any pacing sleep for a skip would blow the test timeout.
     await refreshSnapshotsJob();
 
     expect(mockEnqueueTask).not.toHaveBeenCalled();

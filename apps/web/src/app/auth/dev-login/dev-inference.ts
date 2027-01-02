@@ -18,10 +18,6 @@ import {
 const DEV_LOGIN_PROVIDER_ID = 'openrouter';
 const DEV_LOGIN_PROVIDER_ENV_VAR_NAME = 'OPENROUTER_API_KEY';
 
-/**
- * Give local dev-login a complete setup state without inventing a usable
- * credential. Existing provider credentials or model choices always win.
- */
 export async function ensureDevLoginInferenceSetup(userId: string) {
   await db.transaction(async (tx) => {
     await tx
@@ -85,8 +81,6 @@ export async function ensureDevLoginInferenceSetup(userId: string) {
       .onConflictDoNothing({ target: environmentVariables.name })
       .returning({ id: environmentVariables.id });
 
-    // A concurrent provider save won the unique-key race. Never pair its
-    // credential with model settings chosen by this development-only path.
     if (inserted.length === 0) {
       return;
     }

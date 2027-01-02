@@ -6,18 +6,6 @@ import {
   INFERENCE_GATEWAY_REGION_PATTERN,
 } from './inference-gateway';
 
-/**
- * Amazon Bedrock OpenCode wiring shared by the task worker and the non-task
- * helper servers. OpenCode's catalog knows the native `amazon-bedrock`
- * provider but none of the Bedrock Mantle endpoints, and none of the three
- * read the deployment's bearer-token credential on their own — so a Bedrock
- * model id from deployment settings only resolves once these helpers have
- * rewritten it and registered its provider in the OpenCode config. The worker
- * has always done this for task execution; helper servers must apply the same
- * alignment or Bedrock-configured helper models fail with
- * ProviderModelNotFoundError before any request is made.
- */
-
 type RuntimeEnv = Readonly<Record<string, string | undefined>>;
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -57,14 +45,6 @@ function collectModelIdsForPrefix(
   ];
 }
 
-/**
- * Bedrock Mantle serves GPT models through its OpenAI-compatible endpoint
- * (Responses API), not the Anthropic Messages endpoint the `bedrock-mantle`
- * provider targets. Rewrite `bedrock-mantle/openai.*` — and the equivalent
- * native spelling `amazon-bedrock/openai.*` — onto the dedicated
- * `bedrock-mantle-openai` provider that
- * {@link mergeBedrockMantleOpenAiProviderConfig} registers.
- */
 export function toBedrockMantleRuntimeModelId(modelId: string): string {
   const mantlePrefix = `${BEDROCK_MANTLE_OPENCODE_PROVIDER_ID}/openai.`;
   const nativePrefix = `${AMAZON_BEDROCK_OPENCODE_PROVIDER_ID}/openai.`;
@@ -84,11 +64,6 @@ export function toBedrockMantleRuntimeModelId(modelId: string): string {
   return modelId;
 }
 
-/**
- * Registers the `bedrock-mantle` provider (Anthropic Messages endpoint) for
- * any selected `bedrock-mantle/...` model, wiring the region-scoped base URL
- * and the deployment's bearer token.
- */
 export function mergeBedrockMantleProviderConfig(
   providerConfig: Record<string, unknown>,
   runtimeEnv: RuntimeEnv,
@@ -138,11 +113,6 @@ export function mergeBedrockMantleProviderConfig(
   };
 }
 
-/**
- * Registers the `bedrock-mantle-openai` provider for any selected
- * `bedrock-mantle-openai/...` model (the rewrite target of
- * {@link toBedrockMantleRuntimeModelId}).
- */
 export function mergeBedrockMantleOpenAiProviderConfig(
   providerConfig: Record<string, unknown>,
   runtimeEnv: RuntimeEnv,
@@ -168,8 +138,6 @@ export function mergeBedrockMantleOpenAiProviderConfig(
     ...providerConfig,
     [BEDROCK_MANTLE_OPENAI_OPENCODE_PROVIDER_ID]: {
       ...existingProvider,
-      // Mantle GPT models support the OpenAI Responses API, not Chat
-      // Completions. The native provider selects the Responses transport.
       npm: '@ai-sdk/openai',
       name: 'Amazon Bedrock',
       options: {
@@ -193,11 +161,6 @@ export function mergeBedrockMantleOpenAiProviderConfig(
   };
 }
 
-/**
- * Registers bearer-token credentials and model entries on OpenCode's native
- * `amazon-bedrock` provider for any selected `amazon-bedrock/...` model. The
- * catalog knows the provider, but not the deployment's credential.
- */
 export function mergeAmazonBedrockProviderConfig(
   providerConfig: Record<string, unknown>,
   runtimeEnv: RuntimeEnv,

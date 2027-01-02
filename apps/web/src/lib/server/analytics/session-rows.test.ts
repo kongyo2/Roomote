@@ -23,7 +23,6 @@ describe('getSessionAnalyticsRows', () => {
     isAdmin: true,
   } as UserAuthSuccess;
 
-  // createdAt is database-generated, so backdate it after insert.
   async function createSessionAt(createdAt: Date) {
     const session = await sessionFactory.create();
     await db
@@ -46,17 +45,12 @@ describe('getSessionAnalyticsRows', () => {
 
   it('applies a day-aligned cutoff for finite time periods', async () => {
     const now = new Date('2026-07-16T16:00:00.000Z');
-    // Inside the window in every timezone.
     const recentSession = await createSessionAt(
       new Date('2026-07-15T12:00:00.000Z'),
     );
-    // After the naive `now - 7 * 24h` instant (2026-07-09T16:00:00Z) but
-    // before the day-aligned `startOfDay(subDays(now, 6))` cutoff, so it is
-    // excluded once buckets align with getExpectedBuckets.
     const boundarySession = await createSessionAt(
       new Date('2026-07-09T20:00:00.000Z'),
     );
-    // Far outside the window.
     const oldSession = await createSessionAt(
       new Date('2026-07-01T12:00:00.000Z'),
     );
@@ -143,7 +137,6 @@ describe('getSessionAnalyticsRows', () => {
       key: 'no',
       label: 'no',
     });
-    // Rows stay one-per-session despite the sessionTasks join.
     expect(rows.filter((row) => row.id === sessionWithTasks.id)).toHaveLength(
       1,
     );

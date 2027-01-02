@@ -7,7 +7,6 @@ import {
 export const CUSTOM_SKILL_MAX_DOCUMENT_BYTES = 64 * 1024;
 export const CUSTOM_SKILL_MAX_COUNT = 128;
 
-/** Safe legacy filesystem segment; new instance names use the stricter schema below. */
 export function isSafeSkillName(name: string): boolean {
   return /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(name);
 }

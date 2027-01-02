@@ -8,12 +8,6 @@ import {
   repositories,
 } from '../schema';
 
-/**
- * Collapse a set of repository providers to the single provider they all
- * share, or `undefined` when the set is empty or spans multiple providers.
- * `undefined` means "ambiguous or none" — callers treat it as "leave the
- * provider unstamped and fall back downstream", never as an error.
- */
 function toSingleProvider(
   providers: SourceControlProvider[],
 ): SourceControlProvider | undefined {
@@ -128,7 +122,6 @@ async function resolveProvidersByFullNames(
   return toRepositoryProviderMap(rows, fullNames, sourceControlHost);
 }
 
-/** Resolve the provider and host for one exact repository, or fail closed. */
 export async function resolveRepositorySourceControl(
   dbOrTx: DatabaseOrTransaction,
   fullName: string,
@@ -226,7 +219,6 @@ async function resolveAllRepositoriesProviders(
     : {};
 }
 
-/** Resolve repository full names to providers in workspace order. */
 export async function resolveWorkspaceRepositoryProviders(
   dbOrTx: DatabaseOrTransaction,
   workspace: TaskWorkspace,
@@ -253,16 +245,6 @@ export async function resolveWorkspaceRepositoryProviders(
   }
 }
 
-/**
- * Whether a workspace needs source-control credentials to start. A persisted
- * environment with no configured repositories is equivalent to a Blank slate
- * for credential purposes, even though its task payload still carries the
- * environment id so the worker can load the environment configuration.
- *
- * Missing environments fail closed toward requiring credentials; the caller's
- * existing provider-resolution fallback remains responsible for diagnosing an
- * invalid or incomplete workspace.
- */
 export async function workspaceRequiresSourceControlCredentials(
   dbOrTx: DatabaseOrTransaction,
   workspace: TaskWorkspace,
@@ -365,10 +347,6 @@ async function resolveWorkspaceRepositoryRows(
   return selected;
 }
 
-/**
- * Whether every repository in a workspace is known private. Missing or
- * ambiguous repository rows return false so attribution fails toward privacy.
- */
 export async function workspaceAllowsPrivateAttribution(
   dbOrTx: DatabaseOrTransaction,
   workspace: TaskWorkspace,
@@ -377,7 +355,6 @@ export async function workspaceAllowsPrivateAttribution(
   return rows?.every((repository) => repository.private === true) ?? false;
 }
 
-/** Whether every known repository can use a handle from the same provider. */
 export async function workspaceUsesOnlySourceControlProvider(
   dbOrTx: DatabaseOrTransaction,
   workspace: TaskWorkspace,
@@ -391,16 +368,6 @@ export async function workspaceUsesOnlySourceControlProvider(
   );
 }
 
-/**
- * Resolve the single source-control provider a launch's workspace belongs to,
- * so the task payload can carry an explicit `sourceControlProvider`. Handles
- * every workspace shape (single repo, repo set, environment, all repositories).
- *
- * Returns `undefined` when the provider is ambiguous (spans multiple providers)
- * or unknown (no matching repositories). This never throws — callers that
- * require a resolved provider validate the returned repository map before
- * enqueue, while legacy callers may leave the scalar provider unstamped.
- */
 export async function resolveWorkspaceSourceControlProvider(
   dbOrTx: DatabaseOrTransaction,
   workspace: TaskWorkspace,
@@ -412,7 +379,6 @@ export async function resolveWorkspaceSourceControlProvider(
   return toSingleProvider(Object.values(repositoryProviders));
 }
 
-/** Resolve one exact repository host for attribution, or fail closed. */
 export async function resolveWorkspaceSourceControlHost(
   dbOrTx: DatabaseOrTransaction,
   workspace: TaskWorkspace,

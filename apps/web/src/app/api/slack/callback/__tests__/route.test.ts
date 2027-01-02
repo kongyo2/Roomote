@@ -73,9 +73,6 @@ describe('GET /api/slack/callback', () => {
       redirectPath: '/setup?step=slack',
     });
 
-    // In containerized deployments the Next.js standalone server binds to
-    // 0.0.0.0 and echoes it back in request.url; the redirect must land on
-    // the configured public URL instead.
     const response = await GET(
       new NextRequest(
         `http://0.0.0.0:3000/api/slack/callback?code=oauth-code&state=${encodeURIComponent(state)}`,

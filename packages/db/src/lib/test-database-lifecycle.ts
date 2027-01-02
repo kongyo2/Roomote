@@ -13,8 +13,6 @@ const lifecycleStateKey = Symbol.for('roomote.test-database-lifecycles');
 const lifecycleProcess = process as typeof process & {
   [lifecycleStateKey]?: Map<string, Promise<ActiveLifecycle>>;
 };
-// Vitest can evaluate setup modules separately in one process. Every module
-// must share both the pending setup and its ownership count.
 const activeLifecycles = (lifecycleProcess[lifecycleStateKey] ??= new Map());
 
 async function createTestDatabaseLifecycle(databaseUrl: string) {
@@ -158,8 +156,6 @@ export async function setupTestDatabaseLifecycle(databaseUrl: string) {
     lifecycle.references -= 1;
     if (lifecycle.references > 0) return;
 
-    // A new setup must not join a lifecycle whose final teardown has begun.
-    // Its fresh connection waits for this lifecycle's advisory lock instead.
     if (activeLifecycles.get(databaseUrl) === lifecyclePromise) {
       activeLifecycles.delete(databaseUrl);
     }

@@ -719,8 +719,6 @@ describe('MockTelegramServer', () => {
     };
     expect(update.update_id).toBeGreaterThan(0);
     expect(update.message.text).toBe('/new fix the flaky login test');
-    // Entities are computed the way real Telegram stamps them, so the
-    // handler's bot_command detection works against injected updates.
     expect(update.message.entities).toEqual([
       { type: 'bot_command', offset: 0, length: 4 },
     ]);
@@ -740,7 +738,6 @@ describe('MockTelegramServer', () => {
     };
     expect(secondUpdate.update_id).toBeGreaterThan(update.update_id);
 
-    // Inbound messages are recorded so /mock/state shows the full transcript.
     const userMessages = (server.getState().messages ?? []).filter(
       (m) => !m.from.is_bot && m.text === 'thanks!',
     );

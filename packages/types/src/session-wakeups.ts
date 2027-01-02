@@ -1,38 +1,16 @@
 import { z } from 'zod';
 
-/**
- * Session wakeups let a Fast conversation schedule a message back to itself.
- * When a wakeup fires, the platform injects a `scheduled_wakeup` event into
- * the same conversation and the agent handles it as a normal turn with the
- * full conversation still in context. A one-shot wakeup is a reminder; a
- * recurring wakeup is a monitor.
- *
- * The tool takes the schedule as one short string ("in 2m", "every 10m x3",
- * "cron 0 9 * * 1-5 America/New_York") rather than a structured union.
- * Models fill every optional structured field with placeholders, and each
- * rejected placeholder costs a retry; a single required string has nothing to
- * pad.
- */
-
 export const SESSION_WAKEUP_NAME_MAX_LENGTH = 80;
 export const SESSION_WAKEUP_NAME_MIN_LENGTH = 3;
 export const SESSION_WAKEUP_PROMPT_MAX_LENGTH = 4_000;
 export const SESSION_WAKEUP_PROMPT_MIN_LENGTH = 10;
 export const SESSION_WAKEUP_SCHEDULE_MAX_LENGTH = 160;
-/** Active wakeups one conversation may hold at once. */
 export const MAX_ACTIVE_SESSION_WAKEUPS = 10;
 export const SESSION_WAKEUP_MIN_INTERVAL_MINUTES = 1 / 60;
-/** Seven days. */
 export const SESSION_WAKEUP_MAX_INTERVAL_MINUTES = 7 * 24 * 60;
-/**
- * Recurring wakeups tighter than this must carry a run count or an end time,
- * so a tight polling loop cannot run forever.
- */
 export const SESSION_WAKEUP_UNCAPPED_MIN_INTERVAL_MINUTES = 5;
-/** Thirty days. A one-shot wakeup may not be scheduled further out. */
 export const SESSION_WAKEUP_MAX_ONCE_HORIZON_MINUTES = 30 * 24 * 60;
 export const SESSION_WAKEUP_MAX_RUNS_LIMIT = 1_000;
-/** A recurring wakeup whose turns fail this many times in a row is retired. */
 export const SESSION_WAKEUP_MAX_CONSECUTIVE_FAILURES = 5;
 
 export const SESSION_WAKEUP_STATUSES = [
@@ -50,8 +28,6 @@ export const SESSION_WAKEUP_REPORT_POLICIES = [
 export type SessionWakeupReportPolicy =
   (typeof SESSION_WAKEUP_REPORT_POLICIES)[number];
 
-// Keep the persisted minute fields; whole seconds have a canonical fractional
-// minute representation, so equivalent units retain the same dedupe identity.
 const durationMinutesSchema = (maximum: number) =>
   z
     .number()
@@ -63,13 +39,11 @@ const durationMinutesSchema = (maximum: number) =>
       'Duration must be a whole number of seconds.',
     );
 
-/** The normalized schedule persisted with a wakeup. */
 export const sessionWakeupScheduleSchema = z.discriminatedUnion('mode', [
   z
     .object({
       mode: z.literal('once'),
       at: z.string(),
-      // Stable relative identity for retries; at remains the firing time.
       inMinutes: durationMinutesSchema(
         SESSION_WAKEUP_MAX_ONCE_HORIZON_MINUTES,
       ).optional(),
@@ -193,7 +167,6 @@ export const MANAGE_WAKEUPS_TOOL = {
   },
 } as const;
 
-/** Tool-facing view of a wakeup row. */
 export type SessionWakeupSummary = {
   id: string;
   name: string;
@@ -215,13 +188,8 @@ export type SessionWakeupSummary = {
 export const FAST_AGENT_SCHEDULED_WAKEUP_EVENT_TYPE =
   'scheduled_wakeup' as const;
 
-/**
- * The parent event a firing wakeup admits into its conversation. The prompt
- * is repeated here so the turn does not depend on the row still existing.
- */
 export const fastAgentScheduledWakeupEventSchema = z.object({
   type: z.literal(FAST_AGENT_SCHEDULED_WAKEUP_EVENT_TYPE),
-  /** `${wakeupId}:${runNumber}`; one admission per occurrence. */
   eventId: z.string().min(1),
   wakeupId: z.string().min(1),
   name: z.string().min(1),

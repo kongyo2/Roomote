@@ -51,7 +51,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default single slider
 export const Default: Story = {
   args: {
     defaultValue: [50],
@@ -61,7 +60,6 @@ export const Default: Story = {
   },
 };
 
-// Single slider with custom range
 export const CustomRange: Story = {
   render: () => (
     <div className="w-[300px] space-y-6">
@@ -85,7 +83,6 @@ export const CustomRange: Story = {
   ),
 };
 
-// Range slider (multiple thumbs)
 export const RangeSlider: Story = {
   render: () => (
     <div className="w-[300px] space-y-6">
@@ -107,7 +104,6 @@ export const RangeSlider: Story = {
   ),
 };
 
-// Different step sizes
 export const StepSizes: Story = {
   render: () => (
     <div className="w-[300px] space-y-6">
@@ -139,7 +135,6 @@ export const StepSizes: Story = {
   ),
 };
 
-// Disabled state
 export const Disabled: Story = {
   render: () => (
     <div className="w-[300px] space-y-6">
@@ -157,7 +152,6 @@ export const Disabled: Story = {
   ),
 };
 
-// Controlled slider with value display
 export const Controlled: Story = {
   render: () => {
     const [value, setValue] = useState([50]);
@@ -188,7 +182,6 @@ export const Controlled: Story = {
   },
 };
 
-// Vertical orientation
 export const Vertical: Story = {
   render: () => (
     <div className="flex gap-8 h-[200px]">
@@ -208,7 +201,6 @@ export const Vertical: Story = {
   ),
 };
 
-// Multiple sliders with different widths
 export const Sizes: Story = {
   render: () => (
     <div className="space-y-6">
@@ -232,7 +224,6 @@ export const Sizes: Story = {
   ),
 };
 
-// Real-world examples
 export const Examples: Story = {
   render: () => {
     const [brightness, setBrightness] = useState([70]);
@@ -242,7 +233,6 @@ export const Examples: Story = {
 
     return (
       <div className="w-[350px] space-y-6">
-        {/* Brightness control */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-sm font-medium flex items-center gap-2">
@@ -274,7 +264,6 @@ export const Examples: Story = {
           <Slider value={brightness} onValueChange={setBrightness} />
         </div>
 
-        {/* Volume control */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-sm font-medium flex items-center gap-2">
@@ -297,7 +286,6 @@ export const Examples: Story = {
           <Slider value={volume} onValueChange={setVolume} />
         </div>
 
-        {/* Playback speed */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-sm font-medium flex items-center gap-2">
@@ -327,7 +315,6 @@ export const Examples: Story = {
           />
         </div>
 
-        {/* Zoom level */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-sm font-medium flex items-center gap-2">
@@ -364,7 +351,6 @@ export const Examples: Story = {
   },
 };
 
-// Color picker example
 export const ColorPicker: Story = {
   render: () => {
     const [rgb, setRgb] = useState({ r: [128], g: [128], b: [128] });
@@ -426,7 +412,6 @@ export const ColorPicker: Story = {
   },
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     defaultValue: [50],

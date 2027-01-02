@@ -16,23 +16,10 @@ interface CachedRelease {
   archive: Buffer;
 }
 
-/**
- * In-memory cache keyed by version string.
- * Typically holds 1-2 entries (~5MB each).
- */
 const cache = new Map<string, CachedRelease>();
 
-/**
- * In-flight fetch promises keyed by version string (or "__latest__" for
- * unversioned requests). Prevents redundant concurrent downloads when the
- * controller processes multiple jobs at startup.
- */
 const inflight = new Map<string, Promise<CachedRelease>>();
 
-/**
- * Internal fetch-and-cache logic, called once per cache miss. Concurrent
- * callers share the same promise via the `inflight` map in `getWorkerRelease`.
- */
 async function fetchAndCache(
   selection?: Partial<WorkerReleaseSelection>,
   onLog?: SandboxLogFn,
@@ -43,8 +30,6 @@ async function fetchAndCache(
     version: metadata.version,
   });
 
-  // Check cache with the resolved version (handles the "latest" -> specific
-  // version case, and races where another inflight request cached it first).
   const cached = cache.get(resolvedKey);
 
   if (cached) {
@@ -71,21 +56,11 @@ async function fetchAndCache(
   return entry;
 }
 
-/**
- * Returns a worker release archive, using the in-memory cache when possible.
- * Concurrent requests for the same channel/version selection share a single
- * in-flight fetch to avoid redundant ~5MB downloads at startup.
- *
- * @returns The version string and the archive as a Buffer.
- */
 export async function getWorkerRelease(
   selection?: Partial<WorkerReleaseSelection>,
   onLog?: SandboxLogFn,
 ): Promise<CachedRelease> {
   const resolvedSelection = normalizeWorkerReleaseSelection(selection);
-  // Deduplicate concurrent in-flight requests. Callers requesting the same
-  // version (or both requesting "latest") will await the same promise instead
-  // of each starting their own download.
   const key = getWorkerReleaseSelectionCacheKey(resolvedSelection);
   const cached = resolvedSelection.version ? cache.get(key) : undefined;
 
@@ -111,9 +86,6 @@ export async function getWorkerRelease(
   }
 }
 
-/**
- * Clears the in-memory release cache. Primarily useful for testing.
- */
 export function clearWorkerReleaseCache(): void {
   cache.clear();
   inflight.clear();

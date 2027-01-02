@@ -1,15 +1,5 @@
 import { formatReactionEmojiForDisplay } from '@roomote/communication/reaction-emoji';
 
-/**
- * Markdown → Slack `rich_text` conversion for surfaces that take a
- * rich_text entity instead of a `markdown` block (task and automation cards).
- * Covers the inline and block syntax agents actually emit: `**bold**`, italic,
- * strikethrough, inline code, links, bullet/numbered lists, headings, and
- * fenced code blocks. Anything else stays literal text. `__bold__` is
- * deliberately not supported: agent prose mentions Python dunders
- * (`__init__`) far more often than it uses that bold form.
- */
-
 export type SlackRichTextStyle = {
   bold?: boolean;
   italic?: boolean;
@@ -48,7 +38,6 @@ type SlackRichTextConversionOptions = {
   angleBracketLinkDestinations?: boolean;
 };
 
-// Rich-text text elements do not apply Slack's `:name:` markdown parsing.
 const SLACK_EMOJI_SHORTCODE_PATTERN = /:[a-z0-9_+-]+(?:::[a-z0-9_+-]+)*:/giu;
 
 function normalizeKnownSlackEmojiShortcodes(text: string): string {
@@ -61,10 +50,6 @@ function normalizeKnownSlackEmojiShortcodes(text: string): string {
 const MAX_INLINE_LINK_LABEL_LENGTH = 500;
 const MAX_INLINE_LINK_URL_LENGTH = 2_000;
 
-// Markdown links are scanned separately because link labels can contain
-// balanced or escaped square brackets. Every repetition here is bounded so a
-// pathological message (for example a long run of "<http://|") cannot make
-// matching superlinear.
 const INLINE_PATTERN =
   /(`[^`\n]{1,500}`)|(\*\*[^*\n]{1,500}?\*\*)|(~~[^~\n]{1,500}?~~)|(<(?:https?:\/\/)[^>\s|]{1,2000}(?:\|[^>\n]{1,500})?>)|(\b(?:https?:\/\/)[^\s<>)]{1,2000})|((?<![\w*])\*(?!\s)[^*\n]{1,500}?(?<!\s)\*(?![\w*]))|((?<![\w_])_(?!\s)[^_\n]{1,500}?(?<!\s)_(?![\w_]))/g;
 
@@ -250,8 +235,6 @@ function findNextMarkdownLink(
   return null;
 }
 
-// Sentence punctuation that ends a bare URL belongs to the prose, not the
-// link: "see https://a.io/docs." must not link to "docs.".
 const BARE_URL_TRAILING_PUNCTUATION = new Set([
   '.',
   ',',
@@ -300,8 +283,6 @@ export function convertMarkdownInlineToRichText(
     if (!normalizedValue) {
       return;
     }
-    // Adjacent plain text (for example the punctuation trimmed off a bare
-    // URL and the prose that follows it) becomes one element.
     const previous = elements[elements.length - 1];
     if (
       previous?.type === 'text' &&
@@ -500,7 +481,7 @@ export function convertMarkdownToRichText(
         code.push(lines[index]!);
         index += 1;
       }
-      index += 1; // closing fence (or end of input)
+      index += 1;
       preservePendingParagraph();
       elements.push({
         type: 'rich_text_preformatted',

@@ -17,12 +17,6 @@ import { postToBrain } from './brain-outbox-drain';
 
 const BRAIN_MAINTENANCE_TIMEOUT_MS = 60 * 60 * 1000;
 const BRAIN_DAILY_DIGEST_STATE_ID = 'roomote-daily-digest';
-/**
- * Records the UTC day the built-in maintenance cycle was last submitted.
- * The scheduler retries this job on failure, and synthesis failures are
- * rethrown after the submission so they stay visible; without this marker
- * every retry would queue another full cycle over the whole corpus.
- */
 const BRAIN_AUTOPILOT_STATE_ID = 'roomote-autopilot-cycle';
 const BRAIN_DAILY_DIGEST_INITIAL_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 const BRAIN_DAILY_DIGEST_INGESTION_LAG_MS = 60 * 60 * 1000;
@@ -220,8 +214,6 @@ function mergeEvidenceBatches(
   let evidenceChars = 0;
   const maxBatchLength = Math.max(0, ...batches.map((batch) => batch.length));
 
-  // Round-robin preserves gbrain's ranking inside each source family while
-  // preventing the largest namespace from consuming the entire prompt.
   for (let index = 0; index < maxBatchLength; index++) {
     for (const batch of batches) {
       const candidate = batch[index];
@@ -387,7 +379,6 @@ function extractInlineSourceCitations(answer: string): string[] {
   return [...new Set([...citations].map((match) => match[1]!))];
 }
 
-/** `[[slug]]` links, the form the generated pages' Sources sections use. */
 function extractWikiLinks(content: string): string[] {
   const links = content.matchAll(/\[\[([^\s[\]]+\/[^\s[\]]+)\]\]/g);
 
@@ -398,7 +389,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Remove `[slug]` and `[[slug]]` references to the given slugs. */
 function stripCitations(answer: string, slugs: string[]): string {
   let stripped = answer;
 
@@ -421,18 +411,6 @@ function collectCitedSources(synthesis: GbrainSynthesis): string[] {
   ];
 }
 
-/**
- * Synthesize with the citation contract enforced in the cheapest honest
- * way. The allow-list is the evidence handed to the model, and the model
- * does drift from it: it cites a neighbouring slug (`github/…/207` for the
- * `prs/…/207` page it was given) or mixes a run id across tasks. Failing the
- * whole job for that, as this used to, let the scheduler's retries re-run
- * every search and re-queue the maintenance cycle, three times on a bad
- * night. Instead: one corrective pass that names the exact violations
- * (prompt clarity first), then, if the model still strays, drop the
- * offending citations and keep the digest — an uncited sentence costs less
- * than no digest — and fail only when nothing citable survives.
- */
 async function synthesizeWithVerifiedCitations(input: {
   label: 'daily digest' | 'weekly synthesis';
   systemPrompt: string;
@@ -655,9 +633,6 @@ export async function runBrainWeeklySynthesis(
   const firstDate = weekStart.toISOString().slice(0, 10);
   const currentDate = until.toISOString().slice(0, 10);
 
-  // Monday's daily page already contains everything available for the week.
-  // Start the cross-day synthesis on Tuesday, then overwrite the same ISO-week
-  // page as the week develops.
   if (firstDate === currentDate) {
     return null;
   }
@@ -724,15 +699,10 @@ export async function runBrainWeeklySynthesis(
     }
   }
 
-  // A one-day weekly page adds no information beyond the daily digest.
   if (evidence.length < 2) {
     return null;
   }
 
-  // The digests are the evidence, but each one is itself full of citations
-  // to the pages it drew on, and a model reading "[slack/…]" inside a digest
-  // will naturally cite it. Those sources ARE in the evidence handed over,
-  // so they are accepted; the prompt still steers toward the digest slug.
   const eligibleSlugs = new Set(
     evidence.flatMap((page) => [
       page.slug,
@@ -770,19 +740,12 @@ export async function runBrainDailyDigest(
   now = new Date(),
 ): Promise<BrainPage | null> {
   const state = await getBrainSyncState(db, BRAIN_DAILY_DIGEST_STATE_ID);
-  // Collectors run every 15 minutes and the outbox drains every minute. Keep
-  // the digest cutoff well behind both, then reopen the previous hour on the
-  // next run so a transaction that committed around the boundary is seen.
   const until = new Date(now.getTime() - BRAIN_DAILY_DIGEST_INGESTION_LAG_MS);
   const since = state?.watermark
     ? new Date(
         new Date(state.watermark).getTime() - BRAIN_DAILY_DIGEST_OVERLAP_MS,
       )
     : new Date(until.getTime() - BRAIN_DAILY_DIGEST_INITIAL_LOOKBACK_MS);
-  // Roomote collectors intentionally write date-only effective dates. gbrain's
-  // lower bound is strict, so start one millisecond before midnight on the
-  // first eligible UTC date. This includes that date without admitting the
-  // whole prior day. parseSearch remains the client-side authority as well.
   const retrievalSince = justBeforeUtcDate(since);
   const retrievalUntil = until.toISOString();
   const candidateBatches: DailyDigestEvidence[][] = [];
@@ -813,9 +776,6 @@ export async function runBrainDailyDigest(
     return null;
   }
 
-  // Compose the exact bounded evidence set instead of asking the model to run
-  // a second retrieval pass. That preserves per-family coverage and makes the
-  // citation allow-list deterministic.
   const synthesis = await synthesizeDailyDigest(candidates, since, until);
   const page = buildDailyDigestPage({
     synthesis,
@@ -836,18 +796,7 @@ export async function runBrainDailyDigest(
   return page;
 }
 
-/**
- * Ask gbrain's durable Postgres worker to run one built-in maintenance cycle.
- * Roomote owns the clock so hosted and self-hosted deployments behave alike;
- * gbrain owns the maintenance algorithm and its cycle locking.
- */
 export async function brainMaintenanceJob(): Promise<void> {
-  // Provider-agnostic, like the collector/outbox gate: a Brain with a
-  // configured embedder is a real Brain, and the digest's synthesis rides the
-  // deployment's helper model through the inference gateway, so no
-  // OpenAI/OpenRouter key is required. If a deployment somehow cannot
-  // synthesize at all, the nightly digest errors for that night (already
-  // caught below) rather than the whole Brain being dark.
   if (!(await isBrainEmbeddingAvailable())) {
     return;
   }
@@ -910,25 +859,10 @@ export async function brainMaintenanceJob(): Promise<void> {
       '[brainMaintenance] maintenance cycle already submitted today; not queuing another',
     );
   } else {
-    // Claim the day BEFORE the external side effect. gbrain's queue can
-    // de-duplicate by idempotency key, but its MCP submit_job does not
-    // expose one, so the claim is the only at-most-once guard: a crash
-    // between the submission and a marker written afterwards would let the
-    // retry queue a second corpus-wide cycle. Claiming first means a crash
-    // in that window costs at most one day's cycle instead, and a
-    // submission that fails outright releases the claim so the retry can
-    // submit again.
     await upsertBrainSyncState(db, BRAIN_AUTOPILOT_STATE_ID, {
       watermark: maintenanceNow,
     });
 
-    // Only a DEFINITIVE non-acceptance releases the claim: a 4xx (the
-    // request itself was refused, nothing was queued) or a tool-level
-    // isError result (gbrain answered and did not take the job). Anything
-    // ambiguous keeps it: a transport failure with no HTTP answer, or a 5xx,
-    // which a gateway can return after gbrain already queued the job. The
-    // retry then does not resubmit, trading at most one day's cycle for a
-    // duplicate corpus-wide cycle.
     const response = await postBrainToolCall(connection, 'submit_job', {
       name: 'autopilot-cycle',
       data: { pull: false, phases: [...BRAIN_MAINTENANCE_PHASES] },

@@ -24,13 +24,7 @@ export function parseSlackPrReviewActionButtonValue(
   return null;
 }
 
-/**
- * Body blocks for a PR review-feedback notification that offers to act on the
- * feedback: the summary and Resolve / auto-handle /
- * Dismiss buttons. The caller appends the sticky thread footer.
- */
 export function buildSlackPrReviewActionBlocks(params: {
-  /** Summary text in standard Markdown for Slack's modern markdown block. */
   text: string;
   nonce: string;
 }): SlackBlock[] {
@@ -83,11 +77,6 @@ export function buildSlackPrReviewActionBlocks(params: {
 const QUESTION_BLOCK_ID = 'pr_review_action_question';
 const ACTIONS_BLOCK_ID = 'pr_review_action';
 
-/**
- * Rewrites a posted PR review offer once it is resolved or superseded: the
- * legacy question and button blocks are removed, with an optional resolution note
- * while every other block (summary, relocated footers) is preserved as-is.
- */
 export function buildResolvedSlackPrReviewMessageBlocks(
   originalBlocks: unknown[] | undefined | null,
   resolution?: string,
@@ -111,7 +100,6 @@ export function buildResolvedSlackPrReviewMessageBlocks(
   const actionsIndex = originalBlocks.findIndex(
     (block) => (block as { block_id?: unknown }).block_id === ACTIONS_BLOCK_ID,
   );
-  // Insert the resolution where the buttons were; fall back to appending.
   const removedBeforeActions = originalBlocks
     .slice(0, actionsIndex < 0 ? 0 : actionsIndex)
     .filter(

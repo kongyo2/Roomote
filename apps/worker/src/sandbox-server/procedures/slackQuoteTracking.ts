@@ -22,8 +22,6 @@ async function getSlackQuoteTrackingConfig(params: {
     !job ||
     !hasSlackThreadReplyContext({
       payload: job.payload,
-      // Thread bindings live on the task row now; the payload carries the
-      // same thread context for Slack-launched and resumed jobs.
       slackThreadTs: getSlackThreadTsFromTaskPayload(job.payload) ?? null,
     })
   ) {
@@ -122,10 +120,6 @@ export async function clearLatestUserMessageForSlackThreadQuote(params: {
 }): Promise<void> {
   const { runId, quoteId, logPrefix, warn } = params;
 
-  // Without a quote id (older APIs omit it from track responses) a rollback
-  // could only clear unscoped, which risks deleting a newer follow-up stored
-  // in the meantime. Leave the quote pending instead; the next follow-up or
-  // delivery consumes it.
   if (typeof runId !== 'number' || !quoteId) {
     return;
   }

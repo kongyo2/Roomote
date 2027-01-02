@@ -10,7 +10,6 @@ describe('mergeCatalogProviderCredentialConfig', () => {
       mergeCatalogProviderCredentialConfig(providerConfig, {}, [
         'anthropic/claude-sonnet-5',
         undefined,
-        // Served by another provider; only the id prefix matters.
         'openrouter/z-ai/glm-5.3',
       ]),
     ).toBe(providerConfig);
@@ -27,8 +26,6 @@ describe('mergeCatalogProviderCredentialConfig', () => {
         'AZURE_COGNITIVE_SERVICES_API_KEY',
       ],
     ] as const) {
-      // OpenCode's catalog names a different env var for each of these, so
-      // without the binding the request is sent with no key at all.
       const merged = mergeCatalogProviderCredentialConfig({}, {}, [modelId]);
 
       expect(merged).toEqual({
@@ -38,8 +35,6 @@ describe('mergeCatalogProviderCredentialConfig', () => {
   });
 
   it('keeps Azure AI Foundry off the Azure OpenAI key', () => {
-    // Both use the Azure SDK, which reads AZURE_API_KEY by default, so an
-    // unbound Foundry call would borrow the other provider's credential.
     const merged = mergeCatalogProviderCredentialConfig(
       {},
       { AZURE_API_KEY: 'azure-openai-key' },
@@ -80,8 +75,6 @@ describe('mergeCatalogProviderCredentialConfig', () => {
     });
 
     it('binds nothing when no key is visible, leaving the SDK default lookup alone', () => {
-      // Binding to an unset name would hand OpenCode an empty key and break
-      // a deployment the SDK's own lookup would have served.
       const providerConfig = {};
 
       expect(
@@ -143,7 +136,6 @@ describe('mergeCatalogProviderCredentialConfig', () => {
     const merged = mergeCatalogProviderCredentialConfig(
       {
         'zai-coding-plan': {
-          // e.g. the inference gateway rebase, or an operator override.
           options: {
             apiKey: '{env:ROOMOTE_CLOUD_TOKEN}',
             baseURL: 'https://gateway.example/zai-coding-plan',

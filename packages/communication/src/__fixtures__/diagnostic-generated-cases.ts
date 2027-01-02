@@ -1,4 +1,3 @@
-// Synthetic test inputs only; shared by helper and packaged-hook comparisons.
 export const diagnosticProbes = [
   'synthetic-alpha',
   'synthetic-beta',

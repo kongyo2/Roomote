@@ -493,12 +493,6 @@ function findLeadingBotMentionBefore(
   );
 }
 
-/**
- * A bot command counts as an invocation only when it leads the message —
- * offset 0, or preceded only by whitespace and a mention of this bot. A
- * `/command` mentioned mid-sentence is message content, not an invocation.
- * Mentions, by contrast, address the bot from anywhere in the text.
- */
 function isLeadingBotCommand(
   text: string,
   entities: TelegramMessageEntity[],
@@ -565,11 +559,6 @@ export function isTelegramBotMentioned(
   );
 }
 
-/**
- * A bare `/start` in a private chat is the Telegram-native "open the bot"
- * gesture, not a task request. `/start <text>` keeps its existing meaning:
- * the command is stripped and the remaining text becomes the task.
- */
 export function isTelegramStartCommand(update: TelegramUpdate): boolean {
   const message = getTelegramUpdateMessage(update);
 
@@ -580,7 +569,6 @@ export function isTelegramStartCommand(update: TelegramUpdate): boolean {
   return /^\/start(@[A-Za-z0-9_]+)?$/u.test(message.text.trim());
 }
 
-/** A bare `/help` uses the same private-chat help response as `/start`. */
 export function isTelegramHelpCommand(update: TelegramUpdate): boolean {
   const message = getTelegramUpdateMessage(update);
 
@@ -620,21 +608,6 @@ export type TelegramGoalCommand = {
   objective: string;
 };
 
-/**
- * Detects an explicit `/new` command and returns the command name plus the task
- * description with the invocation stripped. Returns `null` for other updates.
- *
- * After a task completes, the next message in the same chat/topic would
- * otherwise resume its snapshot. This command forces a fresh task launch
- * instead (and the launch path can create a fresh Telegram topic).
- *
- * The command must lead the message — a `/new` mentioned mid-sentence is
- * ordinary text, not a command. The only prefix allowed before the command is
- * a mention of this bot, so both group forms work:
- * `/new@<botUsername> <text>` and `@<botUsername> /new <text>`. A bare `/new`
- * from another member, or one suffixed for another bot, does not hijack the
- * chat.
- */
 export function getTelegramNewTaskCommand(
   update: TelegramUpdate,
   options: TelegramBotMentionOptions = {},
@@ -681,13 +654,9 @@ function getTelegramLeadingCommand<T extends 'new' | 'goal'>(
     }
 
     if (botUsername && parsed.botSuffix && parsed.botSuffix !== botUsername) {
-      // A command suffixed for another bot is not addressed to this bot.
       continue;
     }
 
-    // The command must lead the message; the only prefix allowed before it is
-    // a mention of this bot. Anything else means the token is part of the
-    // message text, not a command.
     if (!isLeadingBotCommand(text, entities, entity, options)) {
       continue;
     }
@@ -699,8 +668,6 @@ function getTelegramLeadingCommand<T extends 'new' | 'goal'>(
       options,
     );
 
-    // In groups the command must target this bot, via either a bot suffix or
-    // a leading bot mention.
     if (
       botUsername &&
       !isTelegramPrivateChat(message) &&

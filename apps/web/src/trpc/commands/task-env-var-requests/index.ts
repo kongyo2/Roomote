@@ -48,12 +48,6 @@ function sortNames(values: readonly string[]): string[] {
   return [...values].sort((left, right) => left.localeCompare(right));
 }
 
-/**
- * Persist a durable hidden fulfillment envelope so a reconnect or history
- * refetch does not resurface an already-handled env-var request. Recording is
- * idempotent on `clientMessageId`, so calling it again for the same
- * fulfillment is safe.
- */
 async function recordEnvVarFulfillmentEnvelope(params: {
   runId: number;
   taskId: string;
@@ -94,14 +88,6 @@ export const markTaskEnvVarRequestFulfilledSchema = z.object({
     }),
 });
 
-/**
- * Durably mark an env-var request as fulfilled for the task's active run.
- *
- * Used by the client when the follow-up prompt send fails after the variables
- * were already saved: the values persisted, but no durable fulfillment
- * envelope was recorded, so a reconnect would otherwise resurface the same
- * request. This records that envelope so the request stays dismissed.
- */
 export async function markTaskEnvVarRequestFulfilledCommand(
   auth: UserAuthSuccess,
   input: z.input<typeof markTaskEnvVarRequestFulfilledSchema>,

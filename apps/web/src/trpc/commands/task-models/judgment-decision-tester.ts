@@ -14,14 +14,6 @@ import { JUDGMENT_MODEL_SELECTION_LABELS } from '@roomote/types';
 import { assertAdmin, isRoomoteUpstreamConfigured } from './judgment-model';
 import type { UserAuthSuccess } from '@/types';
 
-/**
- * Settings > Models > Test decisions: an admin asks the deployment's judgment
- * model one of Roomote's decisions by hand. It goes to the backend Roomote
- * already uses (no key or URL reaches the browser), and it is never shadowed,
- * captured, or logged with its text; see `testJudgmentBackend`.
- */
-
-/** Mirrors the client's MAX_QUESTIONS_PER_REQUEST. */
 const MAX_QUESTIONS = 64;
 const MAX_REQUEST_CHARS = 64_000;
 const TESTS_PER_MINUTE = 20;
@@ -76,7 +68,6 @@ export const judgmentDecisionTestSchema = z
 
 type JudgmentDecisionTestInput = z.infer<typeof judgmentDecisionTestSchema>;
 
-// Per process, per admin: enough for hand testing, not for scripting load.
 const recentTests = new Map<string, number[]>();
 
 function admitTest(userId: string, now = Date.now()): boolean {
@@ -105,8 +96,6 @@ export async function getJudgmentDecisionCatalogCommand(auth: UserAuthSuccess) {
             label: JUDGMENT_MODEL_SELECTION_LABELS[backend.provider],
           }
         : { available: false, label: 'No judgment model configured' },
-      // The Roomote-run model as its own target only when it is not already
-      // the configured one: that is the shadow comparison.
       roomote: {
         available: roomoteConfigured && backend?.provider !== 'roomote',
         label: JUDGMENT_MODEL_SELECTION_LABELS.roomote,
@@ -141,7 +130,6 @@ export async function testJudgmentDecisionCommand(
   );
 }
 
-/** Static synthetic inputs: runtime needs neither Git nor access to a checkout. */
 export async function getJudgmentExamplePresetsCommand(auth: UserAuthSuccess) {
   assertAdmin(auth);
   const { default: presets } =

@@ -75,10 +75,6 @@ vi.mock('@roomote/db/server', () => ({
     mockIsGitHubCopilotSubscriptionConnected,
   isXaiSubscriptionConnected: mockIsXaiSubscriptionConnected,
   isNull: vi.fn((column) => ({ isNull: column })),
-  // Mirrors the real runtime-first-then-persisted precedence through the
-  // persisted-values mock this file already controls, including the
-  // settings-only exception: the Roomote trial key never resolves from the
-  // runtime env (see SETTINGS_ONLY_MODEL_PROVIDER_ENV_VAR_NAMES).
   resolveModelProviderEnvValue: vi.fn(
     async (envVarNames: string | readonly string[]) => {
       const names =
@@ -183,9 +179,6 @@ function buildMockAuth(
 }
 
 describe('lookupTaskModelCommand', () => {
-  // Settings reads now depend on which provider env keys are configured
-  // (recommended models of connected providers join the catalog), so clear
-  // them all per test to keep results machine-independent.
   const originalProviderEnvValues = new Map<string, string | undefined>();
   const originalOpenRouterKey = process.env.OPENROUTER_API_KEY;
   const originalRoomoteModel = process.env.R_MODEL;
@@ -254,7 +247,6 @@ describe('lookupTaskModelCommand', () => {
         onConflictDoUpdate: mockUpdateDeploymentSettings,
       })),
     });
-    // Raw settings reads default to "no row persisted".
     mockDbSelect.mockImplementation(() => ({
       from: vi.fn(() => ({
         where: vi.fn(() => ({
@@ -484,8 +476,6 @@ describe('lookupTaskModelCommand', () => {
   });
 
   it('uses the managed Roomote key to look up Roomote model metadata through OpenRouter', async () => {
-    // The trial key is settings-only: production resolves it from the
-    // persisted store, never the runtime env, so the test stores it there.
     mockGetPersistedEnvironmentVariableValues.mockResolvedValue({
       R_TRIAL_OPENROUTER_API_KEY: 'managed-roomote-key',
     });
@@ -639,7 +629,6 @@ describe('lookupTaskModelCommand', () => {
   });
 
   it('records a Grok catalog baseline on refresh without adding models', async () => {
-    // xAI connected via a persisted env key; settings hold only grok-4.6.
     mockGetPersistedEnvironmentVariableNames.mockResolvedValue(['XAI_API_KEY']);
     mockFindDeploymentSettings.mockResolvedValue({
       taskModelSettings: {
@@ -1755,8 +1744,6 @@ describe('lookupTaskModelCommand', () => {
       planningModelReasoningEffort: null,
     });
 
-    // An invalid env value is not env-managed: the read path shows the
-    // selector enabled, so the write path must honor the admin's selection.
     expect(result).toMatchObject({
       success: true,
       settings: {
@@ -2012,8 +1999,6 @@ describe('task model provider commands', () => {
       model.id.startsWith('anthropic/'),
     );
 
-    // Anthropic is connected but has no persisted models: its full static
-    // recommended list joins the catalog as disabled, metadata-less rows.
     expect(anthropicModels.map((model) => model.id)).toEqual(
       expect.arrayContaining([
         'anthropic/claude-sonnet-5-5',
@@ -2026,7 +2011,6 @@ describe('task model provider commands', () => {
         (model) => !model.enabled && model.metadata === null,
       ),
     ).toBe(true);
-    // Unconnected providers contribute nothing.
     expect(result.models.some((model) => model.id.startsWith('google/'))).toBe(
       false,
     );
@@ -2109,10 +2093,6 @@ describe('task model provider commands', () => {
     mockGetPersistedEnvironmentVariableNames.mockResolvedValue([
       'OPENROUTER_API_KEY',
     ]);
-    // The env override is a bare gateway slug for a model that is neither
-    // persisted nor in the recommended catalog; the catalog and the runtime
-    // status must agree on its canonical id so metadata (including
-    // supported reasoning efforts) resolves for it.
     process.env.R_MODEL = 'z-ai/glm-9.9';
 
     const result = await getTaskModelSettingsCommand(buildMockAuth());
@@ -2137,15 +2117,11 @@ describe('task model provider commands', () => {
     mockGetPersistedEnvironmentVariableNames.mockResolvedValue([
       'OPENROUTER_API_KEY',
     ]);
-    // Both role selections reference models that are no longer in the
-    // recommended catalog (a release dropped them).
     mockFindDeploymentSettings.mockResolvedValue({
       taskModelSettings: null,
       runtimeModelConfig: {
         roomoteSmallModel: 'openrouter/anthropic/claude-haiku-4.5',
         roomoteCodeReviewModel: 'openrouter/anthropic/claude-opus-4.8',
-        // Anthropic direct is not connected, so this dangling selection must
-        // not resurrect a row the deployment cannot run.
         roomotePlanningModel: 'anthropic/claude-opus-4.8',
       },
     });
@@ -2163,7 +2139,6 @@ describe('task model provider commands', () => {
     );
     expect(modelById.has('anthropic/claude-opus-4.8')).toBe(false);
 
-    // The role selectors keep rendering their current selection.
     expect(result.helperModelOptions.map((option) => option.id)).toEqual(
       expect.arrayContaining([
         'openrouter/anthropic/claude-haiku-4.5',
@@ -2400,10 +2375,6 @@ describe('task model provider commands', () => {
     const updateSet = txOnConflictDoUpdate.mock.calls[0]?.[0]?.set;
     expect(updateSet).not.toHaveProperty('runtimeModelConfig');
 
-    // The deployment had no models for Anthropic, so its recommended models
-    // from the centralized list are seeded and enabled, and the default
-    // model switches to the provider default since no other connected
-    // provider backed the previous effective default.
     const seededSettings = updateSet?.taskModelSettings;
     expect(
       seededSettings?.models.map((model: { id: string }) => model.id),
@@ -2518,8 +2489,6 @@ describe('task model provider commands', () => {
       apiKey: 'https://vllm.example/v1',
     });
 
-    // Credit exhaustion is not a credential problem, so the connection is
-    // saved and the post-save discovery reports why no models were added.
     expect(mockUpsertDeploymentEnvironmentVariables).toHaveBeenCalled();
     expect(result.discoveryError).toContain('enough credits or quota');
     expect(result.addedDiscoveredModelCount).toBe(0);
@@ -2570,8 +2539,6 @@ describe('task model provider commands', () => {
       (model: { id: string }) => model.id,
     );
 
-    // The default catalog's OpenRouter models stay (that provider is
-    // connected via runtime env) and keep the effective default model.
     expect(modelIds).toContain('openrouter/openai/gpt-5.6-terra');
     expect(modelIds).toContain('anthropic/claude-sonnet-5-5');
     expect(seededSettings?.defaultModelId).toBe(DEFAULT_TASK_MODEL_ID);
@@ -2631,8 +2598,6 @@ describe('task model provider commands', () => {
         }),
       }),
     );
-    // The implicit default catalog already covers OpenRouter, so nothing is
-    // reseeded.
     expect(txOnConflictDoUpdate.mock.calls[0]?.[0]?.set).not.toHaveProperty(
       'taskModelSettings',
     );
@@ -2726,9 +2691,6 @@ describe('task model provider commands', () => {
   });
 
   it('allows removing the last API-key provider when ChatGPT remains connected', async () => {
-    // The connected ChatGPT subscription is counted exactly once by the
-    // last-provider guard, so removing the only saved API-key provider is
-    // allowed because the subscription keeps the deployment usable.
     mockIsChatGptSubscriptionConnected.mockResolvedValue(true);
     mockIsGitHubCopilotSubscriptionConnected.mockResolvedValue(false);
     mockIsXaiSubscriptionConnected.mockResolvedValue(false);
@@ -2744,7 +2706,6 @@ describe('task model provider commands', () => {
   });
 
   it('deletes Roomote inference to disable the trial when another provider remains', async () => {
-    // Hermetic: host provider keys must not change the last-provider count.
     for (const name of DEFAULT_MODEL_PROVIDER_CREDENTIAL_ENV_VAR_NAMES) {
       vi.stubEnv(name, '');
     }
@@ -2797,8 +2758,6 @@ describe('task model provider commands', () => {
   });
 
   it('removes only the xAI API key when a Grok subscription remains connected', async () => {
-    // Dual-path xAI shares catalog id `xai`. Deleting the key must not strip
-    // xai/* models while SuperGrok is still connected.
     mockIsChatGptSubscriptionConnected.mockResolvedValue(false);
     mockIsGitHubCopilotSubscriptionConnected.mockResolvedValue(false);
     mockIsXaiSubscriptionConnected.mockResolvedValue(true);
@@ -2862,7 +2821,6 @@ describe('task model provider commands', () => {
     const { inArray } = await import('@roomote/db/server');
     expect(mockTxDelete).toHaveBeenCalled();
     expect(inArray).toHaveBeenCalledWith('env.name', ['XAI_API_KEY']);
-    // Models and runtime stay; only the key was removed.
     expect(txOnConflictDoUpdate).not.toHaveBeenCalled();
   });
 
@@ -2882,8 +2840,6 @@ describe('task model provider commands', () => {
   });
 
   it('rejects deleting Roomote inference when no key was ever imported', async () => {
-    // Deletion is the supported way to disable the trial, but it operates on
-    // the imported Settings row; without one there is nothing to remove.
     await expect(
       deleteTaskModelProviderCommand(buildMockAuth(), { provider: 'roomote' }),
     ).rejects.toThrow('does not have saved credentials');

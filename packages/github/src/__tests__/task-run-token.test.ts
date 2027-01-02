@@ -371,7 +371,6 @@ describe('createTaskRunGitHubToken', () => {
       githubRepoId: 202,
     };
     mockFindMappings.mockResolvedValue([{ repository: prepared }]);
-    // The deleted repository is inactive, so the active-row lookup omits it.
     mockFindMany.mockResolvedValue([prepared, additional]);
 
     await expect(

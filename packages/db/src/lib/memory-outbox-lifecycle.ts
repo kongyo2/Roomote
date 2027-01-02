@@ -31,11 +31,6 @@ type MemoryOutboxLifecycle<TRow> = {
   ): Promise<'settled' | 'superseded'>;
 };
 
-/**
- * Shared durable transitions for revision-fenced memory outboxes. Candidate
- * selection remains with each domain so task and conversation ordering can
- * evolve independently without duplicating the state machine.
- */
 export function createMemoryOutboxLifecycle<TRow>(
   table: MemoryOutboxTable,
 ): MemoryOutboxLifecycle<TRow> {
@@ -105,8 +100,6 @@ export function createMemoryOutboxLifecycle<TRow>(
         return 'settled';
       }
 
-      // A late stale writer may have overwritten a newer external page. The
-      // unconditional requeue guarantees the latest revision is put again.
       await database
         .update(table)
         .set({ status: 'pending', processedAt: null, updatedAt: sql`now()` })

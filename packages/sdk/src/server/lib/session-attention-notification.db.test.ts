@@ -731,7 +731,6 @@ describe('session attention notifications', () => {
       });
     expect(firstReceipt?.fastMessageId).toBe(firstResponse.id);
 
-    // Presence without any new conversation does not create a gap.
     mocks.isPresent.mockResolvedValueOnce(true);
     await notifyFastWebSessionAttention({
       fastConversationId: conversation.id,

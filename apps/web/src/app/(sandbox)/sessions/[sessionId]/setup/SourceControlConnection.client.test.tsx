@@ -325,7 +325,6 @@ describe('SourceControlConnection', () => {
       screen.queryByRole('button', { name: /Connect to GitHub/i }),
     ).not.toBeInTheDocument();
 
-    // Approval advances the wizard.
     fireEvent.click(
       screen.getByRole('button', { name: /github-install-request-pending/i }),
     );
@@ -348,9 +347,6 @@ describe('SourceControlConnection', () => {
       screen.queryByRole('button', { name: /Connect to GitHub/i }),
     ).not.toBeInTheDocument();
 
-    // Polling reports the org owner approved: the shared query flips to
-    // pending:false. The step must advance rather than unmount the pending UI
-    // and snap back to the connect CTA.
     pendingInstallationsDataRef.current = { pending: false };
     rerender(
       <SourceControlConnection
@@ -399,9 +395,6 @@ describe('SourceControlConnection', () => {
   });
 
   it('uses the selected provider copy when a different provider is runtime-configured', () => {
-    // GitHub is configured by env vars, but the user chose the unconfigured
-    // Gitea. The connect copy must describe Gitea, not claim it is already
-    // configured.
     render(
       <SourceControlConnection
         sourceControlSetup={buildSourceControlSetup('gitea', {
@@ -535,10 +528,6 @@ describe('SourceControlConnection', () => {
   });
 
   it('saves the linked account and syncs on the first return from the delegated Azure DevOps sign-in', async () => {
-    // Returning from Microsoft, `ADO_LINKED_ACCOUNT_ID` is still unsaved, so
-    // `configSatisfied` is false while the config step itself has nothing left
-    // to collect. Saving that id is this step's job and must not wait on
-    // another click, or the completed sign-in reads as not having registered.
     adoLinkedAccountDataRef.current = {
       configured: true,
       account: { accountId: 'ado-account-id', displayName: 'Ada Lovelace' },

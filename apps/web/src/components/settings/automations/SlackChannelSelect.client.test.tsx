@@ -26,8 +26,6 @@ describe('SlackChannelSelect', () => {
       expect(screen.getByRole('combobox')).toHaveTextContent('#product-debug');
       fireEvent.click(screen.getByRole('combobox'));
 
-      // The marker's visibility is the regression: saved settings hydrate a name,
-      // while a fresh selection supplies an ID. Both must mark the same channel.
       expect(
         screen
           .getByRole('option', { name: '#product-debug' })

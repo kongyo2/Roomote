@@ -196,7 +196,6 @@ describe('message visibility helpers', () => {
         mcpToolResultMessage('ignore_event', 'roomote'),
       ),
     ).toBe(true);
-    // Outbound communication is the task's visible output, not plumbing.
     for (const toolName of [
       'send_chat_reply',
       'send_chat_message',

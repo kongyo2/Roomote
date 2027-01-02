@@ -28,11 +28,6 @@ const TODO_INACTIVE_TASK_PHASES: ReadonlySet<string> = new Set([
   'shutting_down',
 ]);
 
-/**
- * TodoList wrapper that safely handles being rendered outside of SandboxProvider.
- * This is needed because Header renders TodoList in fallback/loading states
- * before the provider is available.
- */
 interface TodoListProps {
   autoCollapseKey?: string | null;
   taskEntryKey?: string;

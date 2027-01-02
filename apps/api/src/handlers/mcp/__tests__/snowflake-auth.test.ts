@@ -40,8 +40,6 @@ const {
   };
 });
 
-// No approval policies in these auth tests: the native approval guard stays
-// inert, exactly as for a deployment where nobody has made a choice.
 vi.mock('../tool-approval-enforcement', () => ({
   claimProxyTaskToolCall: vi.fn(async () => false),
   describeProxyToolApprovalBlock: vi.fn(() => ''),
@@ -109,9 +107,6 @@ const unencryptedPrivateKey = createPrivateKey({
   .export({ type: 'pkcs8', format: 'pem' })
   .toString();
 
-// Throwaway 1024-bit RSA key used only to prove that Roomote rejects keys
-// below Snowflake's 2048-bit minimum. It is a static fixture so the test does
-// not have to generate a weak key at runtime.
 const WEAK_RSA_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----
 MIICdgIBADANBgkqhkiG9w0BAQEFAASCAmAwggJcAgEAAoGBAMpUctCsXrXT3N72
 xjom38dV1SjCSykBWPi0SZiCINbAe8HB9poI4OXxV7mgSD08zWL+oHy/+xOrk0Vn

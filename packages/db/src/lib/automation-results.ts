@@ -239,9 +239,6 @@ export async function recordAutomationResultForTask(
   return recordAutomationResultForTaskWithClient(params, client);
 }
 
-/** Persist an already-cleared outcome for a selected automation that finished
- * without a report or work item. Locking the task serializes this decision
- * with report publication and makes repeated settlement idempotent. */
 export async function recordSilentAutomationResultForRun(runId: number) {
   return db.transaction(async (tx) => {
     const [run] = await tx
@@ -421,7 +418,6 @@ export async function listCustomAutomationConditionRuns(
   });
 }
 
-/** Recent private/shared custom automation results supplied to its launch gate. */
 export async function listRecentCustomAutomationResults(
   automationId: string,
   limit = 5,

@@ -92,8 +92,6 @@ describe('OPENCODE_SLACK_HOOKS_PLUGIN_SCRIPT', () => {
       callID: 'call_1',
     };
 
-    // The unacknowledged Slack turn used to make PreToolUse throw; it must
-    // now resolve so the tool call still executes.
     await expect(
       hooks['tool.execute.before'](input, { args: {} }),
     ).resolves.toBeUndefined();
@@ -328,7 +326,6 @@ describe('OPENCODE_SLACK_HOOKS_PLUGIN_SCRIPT', () => {
 
     await hooks['tool.execute.before'](input, { args: {} });
 
-    // Break the silence hook script so the PostToolUse evaluation throws.
     fs.writeFileSync(
       path.join(tempDir, 'roomote-opencode-slack-silence-hook.cjs'),
       'process.exit(1);\n',

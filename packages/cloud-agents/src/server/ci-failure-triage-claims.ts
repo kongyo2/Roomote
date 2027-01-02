@@ -1,10 +1,8 @@
 import type { SourceControlProvider } from '@roomote/types';
 import { getRedis } from '@roomote/redis';
 
-/** Keep an active investigation claim longer than a typical fix run. */
 export const CI_FAILURE_TRIAGE_CLAIM_TTL_SECONDS = 6 * 60 * 60;
 
-/** Normalize host for claim keys; empty means "unset / default instance". */
 export function normalizeCiFailureTriageRepositoryHost(
   host?: string | null,
 ): string {
@@ -15,7 +13,6 @@ export function buildCiFailureTriageFingerprint(params: {
   repositoryFullName: string;
   workflowName: string;
   headBranch: string;
-  /** Provider host when relevant (self-managed GitLab, etc.). */
   repositoryHost?: string | null;
   provider?: SourceControlProvider;
 }): string {
@@ -24,8 +21,6 @@ export function buildCiFailureTriageFingerprint(params: {
     params.workflowName.trim().toLowerCase(),
     params.headBranch.trim().toLowerCase(),
   ];
-  // GitHub is single-host for deployments; keep pre-multi-SCM key shape so
-  // webhook and Manual Run now claims stay interoperable.
   const host =
     params.provider === 'github'
       ? ''
@@ -49,8 +44,6 @@ export function buildCiFailureTriageRepoClaimKey(params: {
   repositoryHost?: string | null;
 }): string {
   const fullName = params.repositoryFullName.trim().toLowerCase();
-  // GitHub claim keys stay hostless for backward compatibility with existing
-  // webhook/Manual claims. Multi-host SCMs (GitLab) include the host.
   const host =
     params.provider === 'github'
       ? ''
@@ -67,10 +60,6 @@ export function buildCiFailureTriageDebounceKey(params: {
   return `ci-failure-triage:${params.provider}:debounce:${params.repositoryId}`;
 }
 
-/**
- * Try to claim an active investigation for a failure fingerprint.
- * Returns true when this process holds the claim (SET NX succeeded).
- */
 export async function tryClaimCiFailureTriageFingerprint(params: {
   provider: SourceControlProvider;
   fingerprint: string;
@@ -90,11 +79,6 @@ export async function tryClaimCiFailureTriageFingerprint(params: {
   return result === 'OK';
 }
 
-/**
- * Repo-level claim so manual Run now and any webhook investigation of the same
- * repository cannot both be active at once. Host-scoped when the instance host
- * is known so same-path projects on different SCM instances do not collide.
- */
 export async function tryClaimCiFailureTriageRepo(params: {
   provider: SourceControlProvider;
   repositoryFullName: string;
@@ -144,10 +128,6 @@ export async function releaseCiFailureTriageRepo(params: {
   );
 }
 
-/**
- * Claim both fingerprint (signature-level) and repository (cross-source) keys.
- * Rolls back partial acquisition if the second claim fails.
- */
 export async function tryClaimCiFailureTriageInvestigation(params: {
   provider: SourceControlProvider;
   repositoryFullName: string;

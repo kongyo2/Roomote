@@ -37,10 +37,6 @@ type IssueMentionPayload = {
   sender: WebhookUser;
   issue: IssueMentionIssue;
   comment?: WebhookIssueCommentCreated['comment'];
-  /**
-   * Optional body override for issue-body mentions (`issues.opened`) when
-   * there is no comment object.
-   */
   mentionBody?: string;
 };
 
@@ -123,11 +119,6 @@ function formatQuotedText(text: string): string {
     .join('\n');
 }
 
-/**
- * What the Session reads with an issue mention: the issue, the comment that
- * mentioned Roomote (or the issue body when the mention is in it), and any
- * linked pull requests or issues.
- */
 function buildIssueMentionContext({
   repositoryFullName,
   issueNumber,
@@ -172,11 +163,6 @@ function buildIssueMentionContext({
   ].join('\n');
 }
 
-/**
- * Every @mention on an issue enters the issue's session. The session
- * reads the issue, replies as a comment, and delegates work when the request
- * needs a task.
- */
 export async function handleGitHubIssueComment(
   eventPayload: IssueMentionPayload,
 ): Promise<WebhookResponse> {
@@ -195,7 +181,6 @@ export async function handleGitHubIssueComment(
     return { status: 'ok', message: 'no_mention' };
   }
 
-  // Defensive: PR comments must stay on the PR path.
   if ('pull_request' in issue && issue.pull_request) {
     return { status: 'ok', message: 'is_pr_comment' };
   }
@@ -215,8 +200,6 @@ export async function handleGitHubIssueComment(
   };
 
   const commenterGate = await getGitHubAutomationTargets({
-    // Reuse the non-pr_review path so repository + linked-user resolution
-    // happens without requiring Review Code automation to be enabled.
     workflow: 'pr_conflict_resolve',
     installation,
     repository,
@@ -279,8 +262,6 @@ export async function handleGitHubIssueComment(
     findReusableGitHubIssueTaskOwner({
       repoFullName: repositoryFullName,
       issueNumber,
-      // Scoped to this instance so a same-named issue task on another
-      // self-hosted host never surfaces here.
       host: discussion.host,
     }).catch(() => null),
   ]);

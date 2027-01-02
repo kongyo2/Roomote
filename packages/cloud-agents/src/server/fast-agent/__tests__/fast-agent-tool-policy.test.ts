@@ -103,12 +103,10 @@ describe('getFastAgentNativeAcpKind', () => {
     expect(filter[FAST_AGENT_NATIVE_TOOL_NAMES.callIntegrationTool]).not.toBe(
       true,
     );
-    // Discovery stays for the built-in integration catalog and statuses.
     expect(filter[FAST_AGENT_NATIVE_TOOL_NAMES.findIntegrationTools]).toBe(
       true,
     );
     expect(filter['github_*']).toBe(true);
-    // The fail-closed posture for everything else is unchanged.
     expect(filter['*']).toBe(false);
     expect(filter.bash).not.toBe(true);
   });

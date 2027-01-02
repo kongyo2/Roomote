@@ -108,8 +108,6 @@ describe('Tasks', () => {
     const { rerender } = render(<Tasks />);
     const retry = await screen.findByRole('button', { name: 'Retry' });
 
-    // A successful refetch flips the query into its loaded state, exactly as
-    // React Query would after the request succeeds.
     mocks.refetch.mockImplementation(() => {
       setState({ isError: false, data: loadedPage });
       return Promise.resolve();

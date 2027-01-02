@@ -230,8 +230,6 @@ describe('EnvironmentSetupStatusWriter', () => {
 
     expect(readStatus().commands).toHaveLength(2);
 
-    // Commands run sequentially, so lifecycle callbacks target the earliest
-    // entry still in the expected state.
     writer.markCommandRunning('owner/repo', 'Install deps');
     writer.markCommandResult('owner/repo', successResult('Install deps'));
     writer.markCommandRunning('owner/repo', 'Install deps');

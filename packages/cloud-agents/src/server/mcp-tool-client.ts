@@ -1,16 +1,7 @@
-/**
- * Minimal server-side MCP tool-call client for streamable-http MCP servers.
- *
- * Used by the router MCP tool path. The client is created per call, performs
- * the MCP handshake via `@ai-sdk/mcp`, executes a single tool, and always
- * closes the transport.
- */
-
 import { parseMcpToolResult } from '@roomote/types';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { StreamableHTTPError } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
-/** Classify protocol/transport auth failures without exposing upstream text. */
 export function isMcpAuthenticationError(error: unknown): boolean {
   const seen = new Set<unknown>();
   let cause = error;
@@ -34,7 +25,6 @@ export class McpToolCallError extends Error {
   readonly upstreamText!: string | null;
 
   constructor(upstreamText: string | null = null) {
-    // Upstream tool content can contain credentials; do not copy it into logs.
     super('MCP tool reported an error (isError: true).');
     this.name = 'McpToolCallError';
     Object.defineProperty(this, 'upstreamText', {
@@ -103,7 +93,6 @@ async function listAllToolDefinitions(
   return { ...definitions, nextCursor: undefined };
 }
 
-/** List the tools exposed by a streamable-http MCP server. */
 export async function listMcpTools(options: {
   url: string;
   headers?: Record<string, string>;
@@ -138,14 +127,6 @@ export function extractMcpToolResultPayload(result: unknown): unknown | null {
   return parsed.payload;
 }
 
-/**
- * Call a single tool on a streamable-http MCP server.
- *
- * Returns the extracted tool payload, or `null` when the server does not
- * expose the requested tool. Transport and protocol errors are thrown so the
- * caller can decide whether to fail open. Tool results with `isError: true`
- * throw before success payload extraction.
- */
 export async function callMcpTool(options: {
   url: string;
   headers?: Record<string, string>;

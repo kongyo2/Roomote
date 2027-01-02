@@ -110,7 +110,6 @@ function hasSynchronizedSourceControl(
   );
 }
 
-/** Throws unless a repository is synchronized and the requested parts are ready. */
 export async function assertSetupStarterWorkReady(
   auth: UserAuthSuccess,
   options: { requireStarterSelection?: boolean; requireCompute?: boolean } = {},
@@ -142,7 +141,6 @@ async function readSetupNewState() {
   return normalizeSetupNewState(settings?.setupNewState ?? {});
 }
 
-/** The linked setup conversation whoever owns it, or null once deleted. */
 export async function findSetupSessionConversationRecord(): Promise<
   | (SetupSessionConversation & {
       ownerUserId: string | null;
@@ -218,9 +216,6 @@ async function persistSetupSessionReceipt(
     })
     .returning({ id: fastAgentMessages.id });
 
-  // Deliberately do not call appendFastAgentVisibleMessages: canonical history
-  // renders this receipt, while model/OpenCode compatibility history remains
-  // authoritative structured setup events only.
   return inserted.length > 0;
 }
 
@@ -600,7 +595,6 @@ async function readSetupIntegrationDiscovery(
       }
     }
   }
-  // Resolve by request ID rather than assuming distinct or monotonic timestamps.
   for (const message of messages) {
     if (
       message.eventType === ACP_ENVELOPE_EVENT_TYPES.RequestUserInputResponse
@@ -628,7 +622,6 @@ async function readSetupIntegrationDiscovery(
             )
           )
             skipped = true;
-          // Persisted user answers take precedence over model-extracted prose preferences.
           answers[questionId] = answer;
         }
       }
@@ -865,11 +858,6 @@ async function buildSetupPlatformEventTurn(
   };
 }
 
-/**
- * Whether the setup conversation is waiting on something other than a
- * corrective turn: a turn that is parked or queued will still answer, and a
- * failed turn already told the user how it ended and is theirs to retry.
- */
 async function isSetupTurnPendingOrFailed(
   fastConversationId: string,
 ): Promise<boolean> {
@@ -918,8 +906,6 @@ async function reconcileMissedInitialCapabilityOffer(
   const capability = snapshot?.recommendedNextCapability;
   if (!capability || !snapshot.capabilities[capability]?.canOffer) return;
 
-  // A correction discarded when the administrator left guided setup stays
-  // settled, so each guided choice gets its own correction.
   const choice = await getSetupModeChoice();
   const fingerprint = [
     `v${conversation.workflowVersion}`,
@@ -964,11 +950,6 @@ async function reconcileMissedInitialCapabilityOffer(
   });
 }
 
-/**
- * Complete setup once the guided conversation has nothing left to do. This
- * only sets a deployment flag and never starts a turn. Outside guided setup
- * only the administrator completes setup.
- */
 async function completeGuidedSetupIfReady(
   auth: UserAuthSuccess,
   input: {
@@ -998,15 +979,6 @@ async function completeGuidedSetupIfReady(
   return { setupCompleted, attemptedStarterTaskIds };
 }
 
-/**
- * Callers must await this while inside the current Next request scope because
- * each scheduled event registers its Fast turn through `after()`.
- *
- * After the administrator has left guided setup this does nothing unless
- * `userActionAt`, the time of the submission being answered, is later.
- * `runKey` gives the turn a fresh id, so setup can be resumed even when the
- * turn for the same state has already settled.
- */
 export async function reconcileSetupPlatformEvents(
   auth: UserAuthSuccess,
   options: {
@@ -1180,9 +1152,6 @@ export async function reconcileSetupPlatformEvents(
       payload: { skippedAt: setupSession.sourceControlSkippedAt },
     });
   }
-  // The source-connection turn may already have closed without requesting the
-  // trusted starter choices. A dedicated, stable event both owns that action
-  // for new sessions and repairs existing sessions on their next reconcile.
   if (
     synchronized.length > 0 &&
     integrationDiscovery.completed &&
@@ -1199,11 +1168,6 @@ export async function reconcileSetupPlatformEvents(
       },
     });
   }
-  // Selecting starter work records durable intent, but task launch waits until
-  // a sandbox provider is actually usable. This keeps the setup conversation
-  // available without allowing a task to enter the queue with no worker
-  // backend. A later compute save/provisioning completion re-runs reconciliation
-  // and emits this same event once the provider is ready.
   if (
     setupSession.starterTaskSelection?.taskIds.length &&
     status.computeSetup.setupSatisfied
@@ -1416,17 +1380,10 @@ export async function persistSetupRecommendationApplicationReceipt(
   });
 }
 
-/**
- * Where first-run setup stands. Checking it never starts a turn: the only
- * thing it may change is to complete guided setup that has nothing left to
- * do, for example after the queue worker launched the starter work.
- */
 export async function getSetupSessionStatusCommand(
   auth: UserAuthSuccess,
 ): Promise<{
-  /** Whether the caller owns the session and can continue setup there. */
   ready: boolean;
-  /** The existing setup session, only while guided setup is in progress. */
   sessionId: string | null;
   mode: SetupProgressMode;
   completed: boolean;
@@ -1460,11 +1417,6 @@ export async function getSetupSessionStatusCommand(
   };
 }
 
-/**
- * Choose guided setup: open the administrator's setup session, creating it
- * when there is none, and let Roomote take the next step there. While another
- * administrator is in guided setup, this leads to their session instead.
- */
 export async function getOrCreateSetupSessionCommand(
   auth: UserAuthSuccess,
 ): Promise<{ sessionId: string; created: boolean }> {
@@ -1484,8 +1436,6 @@ export async function getOrCreateSetupSessionCommand(
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${SETUP_SESSION_ADVISORY_LOCK}))`,
     );
-    // Completion does not always take the lock above, but always writes this
-    // row, so the row lock keeps a choice from being stored after it.
     const [settings] = await tx
       .select({
         setupCompletedAt: deploymentSettings.setupCompletedAt,
@@ -1518,24 +1468,18 @@ export async function getOrCreateSetupSessionCommand(
         return {
           sessionId: session.id,
           created: false,
-          // Repeating a return from manual setup repeats its turn, also when
-          // that turn could not be scheduled the first time.
           runKey:
             choice && choice.chosenAt !== existing.startedAt
               ? choice.chosenAt
               : undefined,
         };
       }
-      // Manual setup can be left by any administrator, in a session of their
-      // own.
       if (session?.ownerUserId === auth.userId) {
         const chosenAt = new Date().toISOString();
         await setSetupModeChoice(
           { mode: 'guided', chosenAt, setupSessionId: session.id },
           tx,
         );
-        // The turn for the current state may have settled before guided setup
-        // was left, and a settled turn never runs again.
         return { sessionId: session.id, created: false, runKey: chosenAt };
       }
     }
@@ -1573,7 +1517,6 @@ export async function getOrCreateSetupSessionCommand(
       .set({ title: SETUP_SESSION_TITLE, titleEditedByUserAt: new Date() })
       .where(eq(sessions.id, session.id));
     const startedAt = new Date().toISOString();
-    // First, because this also creates a missing settings row.
     await setSetupModeChoice(
       { mode: 'guided', chosenAt: startedAt, setupSessionId: session.id },
       tx,
@@ -1599,8 +1542,6 @@ export async function getOrCreateSetupSessionCommand(
       userId: auth.userId,
       properties: {},
     });
-    // Repositories synchronized before there was a setup session have not been
-    // scored for automation suggestions yet.
     if (hasSynchronizedSourceControl(status)) {
       try {
         const { startSetupRecommendationsCommand } =
@@ -1868,7 +1809,6 @@ export async function submitSetupSessionUserInputCommand(
   });
 }
 
-/** Attach setup capabilities to ordinary replies as well as structured input turns. */
 export async function resolveSetupSessionTurnContext(
   auth: UserAuthSuccess,
   sessionId: string,
@@ -1934,12 +1874,6 @@ export async function resolveSetupSessionTurnContext(
           },
     );
   } else {
-    // The deployment status behind the admin snapshot is an admin-only
-    // command (it also carries admin-only side effects such as trial-key
-    // import), so a member's turn must never resolve it: doing so threw
-    // "Unauthorized" and killed every member web Session at its first turn.
-    // Members cannot act on any capability anyway, so they get the same
-    // readiness shape with every card unavailable.
     setupSnapshot = JSON.stringify(
       buildMemberSetupSnapshot(settings?.setupCompletedAt != null),
     );

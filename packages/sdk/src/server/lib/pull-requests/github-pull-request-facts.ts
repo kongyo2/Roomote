@@ -203,9 +203,6 @@ export async function syncGitHubPullRequestFactsForOrg(params: {
   const now = params.now ?? new Date();
 
   const [repositoryRows, syncStateRows] = await Promise.all([
-    // Scoped to GitHub rows: non-GitHub repositories are synced by the
-    // provider-neutral merged-PR facts sync, which owns their
-    // pull_request_sync_states rows.
     db.query.repositories.findMany({
       where: and(
         eq(repositories.isActive, true),

@@ -1,8 +1,6 @@
 import { RunStatus, TaskPayloadKind } from '@roomote/types';
 import { tasks, type TaskRun, type Task } from '@roomote/db/server';
 
-// ── Mocks ────────────────────────────────────────────────────────────────────
-
 const mockFindFirstRun = vi.fn();
 const mockFindManyRuns = vi.fn();
 const mockFindFirstTask = vi.fn();
@@ -54,11 +52,6 @@ const mockRefreshTaskSessionTitleOnCompletion = vi
   .fn()
   .mockResolvedValue(undefined);
 
-/**
- * Rows resolved by db.select() chains that join tasks with task_runs (the
- * question-channel invite eligibility query). All other select chains resolve
- * to an empty array.
- */
 let joinedSelectRows: unknown[] = [];
 
 function makeSelectChain() {
@@ -93,10 +86,6 @@ function makeSelectChain() {
   return chain;
 }
 
-/**
- * Rows the terminal transaction's `syncTaskStateFromRuns` reads back for the
- * task's runs. Each state test sets this to drive the derived task state.
- */
 let syncRunRows: Array<{
   id: number;
   status: RunStatus;
@@ -113,7 +102,6 @@ function makeTxSelectChain() {
     'innerJoin',
     'orderBy',
     'limit',
-    // syncTaskStateFromRuns takes a SELECT ... FOR UPDATE lock on the task row.
     'for',
   ]) {
     chain[method] = vi.fn().mockReturnValue(chain);
@@ -402,8 +390,6 @@ import { finalizeGithubPrReviewForExitedRun, finishRun } from '../finish-run';
 import { createTaskRunGitHubToken } from '@roomote/github';
 import { enqueueTask } from '@roomote/cloud-agents/server';
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
 function makeTask(overrides: Partial<Task> = {}): Task {
   return {
     id: 'task-1',
@@ -457,8 +443,6 @@ function makeRun(
   } as RunWithTask;
 }
 
-// ── Tests ────────────────────────────────────────────────────────────────────
-
 describe('finishRun', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -509,9 +493,6 @@ describe('finishRun', () => {
           },
           select: () => makeTxSelectChain(),
           update: (...args: unknown[]) => mockDbUpdate(...args),
-          // Brain outbox insert (maybeEnqueueBrainMemoryEvent)
-          // runs inside the completion transaction when the mocked enablement
-          // read comes back non-empty.
           insert: () => ({
             values: () => ({
               onConflictDoNothing: async () => undefined,
@@ -771,7 +752,6 @@ describe('finishRun', () => {
 
   it('derives tasks.state completed via the shared sync when the job completes', async () => {
     mockFindFirstRun.mockResolvedValue(makeRun());
-    // syncTaskStateFromRuns reads the run status just written above.
     syncRunRows = [
       { id: 1, status: RunStatus.Completed, startedAt: new Date() },
     ];
@@ -838,7 +818,6 @@ describe('finishRun', () => {
 
   it('keeps the task active (not terminal) when the finishing run goes idle', async () => {
     mockFindFirstRun.mockResolvedValue(makeRun());
-    // The idle run is non-terminal, so the derivation resolves to 'active'.
     syncRunRows = [{ id: 1, status: RunStatus.Idle, startedAt: new Date() }];
 
     await finishRun({
@@ -846,8 +825,6 @@ describe('finishRun', () => {
       status: RunStatus.Idle,
     });
 
-    // The shared sync still runs, but only ever derives 'active' here; it never
-    // stamps a terminal state onto an idle task.
     for (const call of mockDbUpdateSet.mock.calls) {
       const arg = call[0] as { state?: string } | undefined;
       if (arg && 'state' in arg) {
@@ -860,8 +837,6 @@ describe('finishRun', () => {
     mockFindFirstRun.mockResolvedValue(
       makeRun({ id: 2, kind: 'resume', sourceRunId: 1 }),
     );
-    // The prior run completed (started); this resume never started before it
-    // was canceled, so the derivation keeps the task 'completed'.
     syncRunRows = [
       { id: 1, status: RunStatus.Completed, startedAt: new Date() },
       { id: 2, status: RunStatus.Canceled, startedAt: null },
@@ -1190,7 +1165,6 @@ describe('finishRun', () => {
         finishRun({ id: 55, status: RunStatus.Failed, error: 'boom' }),
       ).resolves.toBeUndefined();
 
-      // The terminal run write still happened.
       expect(mockDbUpdateSet).toHaveBeenCalledWith(
         expect.objectContaining({ status: RunStatus.Failed }),
       );
@@ -1443,8 +1417,6 @@ describe('finishRun', () => {
       );
       mockFindFirstRun.mockResolvedValue(resumedRun);
       mockFindFirstTask.mockResolvedValue(resumedRun.task);
-      // The setup webPath lives on the fresh run's payload; the router scans
-      // the task's sibling runs to find it.
       mockFindManyRuns.mockResolvedValue([
         {
           id: 1,
@@ -1926,10 +1898,6 @@ describe('finishRun', () => {
 
       expect(mockUpdateMessage).not.toHaveBeenCalled();
       expect(mockPostMessage).not.toHaveBeenCalled();
-      // Persist/report consistency: the stop-normalized status is also what
-      // gets PERSISTED — the run is written as canceled (canceledAt set,
-      // completedAt cleared) so the derived tasks.state reads canceled, while
-      // the sanitized error stays on the run for debugging.
       expect(mockDbUpdateSet).toHaveBeenCalledWith(
         expect.objectContaining({
           status: RunStatus.Canceled,
@@ -1969,8 +1937,6 @@ describe('finishRun', () => {
         error: 'spawn timeout',
       });
 
-      // No stop request -> no normalization: persisted as failed with
-      // completedAt stamped, and the failure notification goes out.
       expect(mockDbUpdateSet).toHaveBeenCalledWith(
         expect.objectContaining({
           status: RunStatus.Failed,
@@ -2203,7 +2169,6 @@ describe('finishRun', () => {
       });
       mockPostMessage.mockRejectedValue(new Error('Slack API error'));
 
-      // Should not throw
       await finishRun({
         id: 1,
         status: RunStatus.Failed,
@@ -2356,7 +2321,6 @@ describe('finishRun', () => {
       });
 
       expect(mockTeamsPostMessage).not.toHaveBeenCalled();
-      // The stop-normalized status is also persisted as canceled.
       expect(mockDbUpdateSet).toHaveBeenCalledWith(
         expect.objectContaining({
           status: RunStatus.Canceled,
@@ -2432,7 +2396,6 @@ describe('finishRun', () => {
       mockFindFirstRun.mockResolvedValue(job);
       mockTeamsPostMessage.mockRejectedValue(new Error('Teams API error'));
 
-      // Should not throw
       await finishRun({
         id: 1,
         status: RunStatus.Failed,
@@ -2641,7 +2604,6 @@ describe('finishRun', () => {
         ),
       );
       mockFindManyTaskPullRequests.mockResolvedValue([reviewPrRow]);
-      // gh api failed transiently; the comment itself is fine.
       mockFinalizeGithubPrReviewComment.mockResolvedValueOnce({
         finalized: false,
         fetchFailed: true,
@@ -2727,8 +2689,6 @@ describe('finishRun', () => {
         fetchFailed: true,
         commentId: 456,
       });
-      // The comment was deleted (or the stored id is stale): a definitive
-      // answer from GitHub, not a transient failure.
       mockFetchIssueCommentWithToken.mockRejectedValue(
         Object.assign(new Error('HttpError: Not Found'), { status: 404 }),
       );
@@ -3285,7 +3245,6 @@ describe('finishRun', () => {
       });
 
       expect(mockCreateIssueComment).not.toHaveBeenCalled();
-      // The stop-normalized status is also persisted as canceled.
       expect(mockDbUpdateSet).toHaveBeenCalledWith(
         expect.objectContaining({
           status: RunStatus.Canceled,
@@ -3337,7 +3296,6 @@ describe('finishRun', () => {
       });
 
       expect(mockEmitError).not.toHaveBeenCalled();
-      // The stop-normalized status is also persisted as canceled.
       expect(mockDbUpdateSet).toHaveBeenCalledWith(
         expect.objectContaining({
           status: RunStatus.Canceled,
@@ -3380,7 +3338,6 @@ describe('finishRun', () => {
       });
       mockEmitError.mockRejectedValue(new Error('Linear API error'));
 
-      // Should not throw
       await finishRun({
         id: 1,
         status: RunStatus.Failed,

@@ -138,8 +138,6 @@ export async function handleBitbucketPullRequest(
         authorLogin: getBitbucketUsername(pullRequest.author) ?? null,
         state: status,
         createdAt: pullRequest.created_on ?? null,
-        // Bitbucket exposes no merge timestamp; updated_on is the terminal
-        // activity time on a merged/declined PR.
         updatedAt: pullRequest.updated_on ?? null,
       },
     });
@@ -194,7 +192,6 @@ export async function handleBitbucketPullRequest(
   const result = await getBitbucketAutomationTargets({
     workflow: 'pr_review',
     payload,
-    // The PR web URL carries the instance host, matching repositories.host.
     webhookHost: toHostFromUrl(getBitbucketPullRequestUrl(payload)),
   });
 
@@ -251,9 +248,6 @@ export async function handleBitbucketPullRequest(
     getBitbucketUserAccountKey(pullRequest.author) ?? prAuthorName;
 
   const enqueued = await pMap(targets, async (target) => {
-    // A PR opened by a session-delegated task pulls its review into that
-    // same session, so the review shows up as a task there instead of
-    // spawning an unrelated one.
     const reviewBranch = headRef;
     const originParent = reviewBranch
       ? await getPrOriginFastAgentParent({
@@ -262,9 +256,6 @@ export async function handleBitbucketPullRequest(
           branchName: reviewBranch,
           sourceControlProvider: 'bitbucket',
           repositoryId: target.repo.id,
-          // Legacy repository rows may lack a host; fall back to the
-          // webhook's own host so a same-named repository on another
-          // instance can never supply this review's session.
           host: target.repo.host ?? toHostFromUrl(prUrl),
         }).catch(() => null)
       : null;
@@ -275,9 +266,6 @@ export async function handleBitbucketPullRequest(
           payload: {
             repo: repoFullName,
             sourceControlProvider: 'bitbucket',
-            // Pin repository resolution to the webhook repository's host so
-            // same-name repositories on other hosts cannot be picked up.
-            // Legacy rows without a recorded host omit the field.
             ...(target.repo.host
               ? { sourceControlHost: target.repo.host }
               : {}),

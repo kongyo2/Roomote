@@ -21,7 +21,6 @@ const ISSUER = 'rcc';
 export const DEFAULT_USER_AUTH_TOKEN_TIMEOUT_MS = 60_000;
 export const DEFAULT_AUTH_TOKEN_EXPIRATION_GRACE_PERIOD_MS = 5 * 60 * 1000;
 export const PUBLIC_USER_AUTH_TOKEN_EXPIRATION_GRACE_PERIOD_MS = 0;
-/** Cap for caller-supplied public auth-token TTLs (1 hour). */
 const MAX_PUBLIC_USER_AUTH_TOKEN_TIMEOUT_MS = 60 * 60 * 1000;
 export const publicAuthTokenTimeoutMsSchema = z
   .number()
@@ -49,7 +48,7 @@ export async function createAuthToken({
     (expirationGracePeriodMs ?? DEFAULT_AUTH_TOKEN_EXPIRATION_GRACE_PERIOD_MS) /
       1000,
   );
-  const clockSkewGrace = 30; // 30 seconds
+  const clockSkewGrace = 30;
 
   const payload: AuthTokenPayload = {
     iss: ISSUER,

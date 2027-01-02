@@ -78,18 +78,12 @@ export const AGENTMAIL_WEBHOOK_EVENT_QUEUE_NAME = 'agentmail-webhook-events';
 
 const LOG_PREFIX = '[agentmail]';
 const STRANGER_REFUSAL_TTL_SECONDS = 30 * 24 * 60 * 60;
-// Beyond the per-thread claim: one refusal per unknown sender per day (its
-// guidance covers every thread they wrote to), and a global daily ceiling so
-// a spam wave of fresh threads cannot burn the deployment's send quota.
 const STRANGER_REFUSAL_SENDER_TTL_SECONDS = 24 * 60 * 60;
 const STRANGER_REFUSAL_DAILY_CAP = 25;
 const FAILED_EVENT_ATTEMPT_CAP = 10;
 const FAILED_TURN_ATTEMPT_CAP = 5;
 const RECOVERY_SWEEP_BATCH_SIZE = 500;
 const RECOVERY_STALE_AFTER_MS = 60_000;
-// A parked turn resumes through the parent-event queue at its retry time;
-// the drain wakes slightly after so the queue's resumption usually wins the
-// lock and the drain only has to notice the settled row.
 const PARKED_TURN_DRAIN_GRACE_MS = 2_000;
 
 export type AgentMailWebhookEventJob =
@@ -114,8 +108,6 @@ function getWebhookEventQueue() {
         attempts: 5,
         backoff: { type: 'exponential', delay: 2_000 },
         removeOnComplete: true,
-        // PostgreSQL is the source of truth (agentmail_webhook_events /
-        // agentmail_inbound_turns); the recovery sweep recreates wakeups.
         removeOnFail: true,
       },
     },
@@ -124,7 +116,6 @@ function getWebhookEventQueue() {
 }
 
 function sanitizeJobIdPart(value: string): string {
-  // BullMQ job ids reject ':'; keep them to a safe charset.
   return value.replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
@@ -141,9 +132,6 @@ async function addDrainJob(
   dedupeSuffix: string,
   options: { delayMs?: number } = {},
 ) {
-  // Each admitted turn gets its own wakeup: a drain job id shared per
-  // conversation could be silently dropped while a previous drain is still
-  // active, stranding the new turn until the sweeper.
   await getWebhookEventQueue().add(
     'drain',
     { kind: 'drain', conversationId },
@@ -156,11 +144,6 @@ async function addDrainJob(
   );
 }
 
-/**
- * Wake the drain once a parked turn's retry time has passed. The job id is
- * keyed on the retry time, so repeated sweeps of the same parked turn share
- * one wakeup instead of minting a new delayed job each minute.
- */
 async function scheduleDrainAfterRetry(conversationId: string, retryAt: Date) {
   await addDrainJob(conversationId, `retry-${retryAt.getTime()}`, {
     delayMs: Math.max(
@@ -177,18 +160,8 @@ type RecordAgentMailWebhookEventResult =
       reason: 'ignored_event_type' | 'email_channel_disabled';
     };
 
-/**
- * The ingestion outbox: record the verified delivery durably, then dispatch.
- * No transaction spans Postgres and Redis, so the row (state `received`) is
- * the commitment; it moves to `queued` only after BullMQ accepts the job. A
- * duplicate delivery checks row state: a still-`received` row means the
- * earlier attempt crashed between insert and enqueue and is re-dispatched;
- * anything further along is acked untouched. Never a blind 200 on conflict.
- */
 const ACCEPTED_EVENT_TYPES = new Set([
   'message.received',
-  // Delivery-failure events feed the outbound suppression list; recipients
-  // who bounce permanently or complain must never be emailed again.
   'message.bounced',
   'message.complained',
 ]);
@@ -199,8 +172,6 @@ export async function recordAgentMailWebhookEvent(input: {
   eventType: string;
   payload: unknown;
 }): Promise<RecordAgentMailWebhookEventResult> {
-  // The rollout gate is a real kill switch: a webhook that is still
-  // registered at AgentMail is acknowledged and dropped, never queued.
   if (!isEmailChannelEnabled()) {
     return { accepted: false, reason: 'email_channel_disabled' };
   }
@@ -243,8 +214,6 @@ export async function recordAgentMailWebhookEvent(input: {
         ),
       );
   } catch (error) {
-    // Admission is already durable; the recovery sweep re-dispatches
-    // `received` rows without making AgentMail retry carry the burden.
     console.error(
       `${LOG_PREFIX} Recorded delivery ${input.deliveryId}, but its immediate dispatch failed: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -259,8 +228,6 @@ function buildAgentMailFastConversation(
   return {
     surface: 'agentmail',
     workspaceId: conversation.inboxId,
-    // The INTERNAL conversation id, never the provider thread id: forwarded
-    // threads fork into a second conversation on the same provider thread.
     conversationId: conversation.id,
     replyTarget: {
       channelId: conversation.inboxId,
@@ -310,12 +277,6 @@ function strangerRefusalDailyKey(now = new Date()): string {
   return `agentmail:stranger_refusal:daily:${now.toISOString().slice(0, 10)}`;
 }
 
-/**
- * One refusal per unknown address per provider thread, at most one per
- * unknown address per day, under a global daily ceiling, and never for
- * auto-generated mail or a suppressed address, so a stranger's email cannot
- * start a reply loop, drain the send quota, or reach someone who complained.
- */
 const STRANGER_REFUSAL_TEXT = {
   unverified: `This address isn't the verified email on a Roomote account, so I can't act on this email. Send it again from your account's verified email address, verify this address under Settings > Personal > Linked Accounts first, or reply to an email Roomote sent this address — replying verifies it automatically.`,
 } as const;
@@ -366,8 +327,6 @@ async function maybeSendStrangerRefusal(input: {
     await redis.expire(dailyKey, 2 * STRANGER_REFUSAL_SENDER_TTL_SECONDS);
   }
   if (dailyCount > STRANGER_REFUSAL_DAILY_CAP) {
-    // Release both claims so the sender still gets a refusal for this thread
-    // tomorrow, once the ceiling resets.
     await redis.del(key, senderKey).catch(() => undefined);
     console.warn(
       `${LOG_PREFIX} Stranger refusal daily cap (${STRANGER_REFUSAL_DAILY_CAP}) reached; not replying to ${input.senderAddress} on thread ${input.message.thread_id}`,
@@ -389,13 +348,6 @@ async function maybeSendStrangerRefusal(input: {
       },
     );
   } catch (error) {
-    // Release the once-per-thread claim only on a definite rejection (4xx:
-    // the provider did not process the request), so a later email from this
-    // sender still gets its refusal. A 5xx or network failure is ambiguous —
-    // AgentMail may have sent the refusal before failing — and a kept claim
-    // (worst case: one refusal silently lost) beats a released one (worst
-    // case: duplicate refusals on the next email, whose different message-id
-    // idempotency key would not dedupe them).
     const definitelyNotSent =
       error instanceof AgentMailApiError &&
       error.status >= 400 &&
@@ -409,12 +361,6 @@ async function maybeSendStrangerRefusal(input: {
   }
 }
 
-/**
- * Suppress the recipients of a permanent bounce or a spam complaint so no
- * future outbound-initiated email targets them. Transient bounces (full
- * mailbox, greylisting) are logged, never suppressed. Idempotent: suppression
- * writes are first-reason-wins upserts.
- */
 async function processDeliveryFailureEvent(
   event: NonNullable<ReturnType<typeof parseAgentMailWebhookEvent>>,
 ): Promise<void> {
@@ -447,19 +393,9 @@ async function processDeliveryFailureEvent(
   }
 }
 
-/**
- * Process one recorded delivery: resolve sender and conversation, and admit
- * the message as a durable inbound turn. Marking
- * the event `processed` happens only after the turn insert commits (or after
- * a terminal no-turn outcome such as a stranger refusal); a crash before that
- * leaves the row for retry, never a lost email. Idempotent on the event row.
- */
 export async function processAgentMailWebhookEvent(
   deliveryId: string,
 ): Promise<void> {
-  // Disabled mid-flight: leave already-recorded events untouched (still
-  // `queued`), so nothing is refused or replied to while off, and the
-  // recovery sweep re-dispatches them if the channel is re-enabled.
   if (!isEmailChannelEnabled()) {
     return;
   }
@@ -470,8 +406,6 @@ export async function processAgentMailWebhookEvent(
     return;
   }
   if (row.state === 'failed' && row.attempts >= FAILED_EVENT_ATTEMPT_CAP) {
-    // True dead letter: the sweep stops re-dispatching past the cap, and a
-    // late duplicate delivery must not resurrect it either.
     return;
   }
 
@@ -515,15 +449,10 @@ export async function processAgentMailWebhookEvent(
     const inboxId = normalizeEmailAddress(message.inbox_id);
 
     if (isAgentMailAutoGeneratedMessage(message)) {
-      // Auto-responders and bounce handlers never get replies and never
-      // reach the agent; dropping them here breaks mail loops.
       await markEventProcessed(row.id);
       return;
     }
 
-    // Payloads over the provider's size cap arrive with body fields dropped,
-    // and the webhook payload may omit the authentication verdicts; re-fetch
-    // the full message before routing in either case.
     if (
       (!message.text && !message.extracted_text && !message.html) ||
       !hasAgentMailAuthenticationResults(message)
@@ -540,9 +469,6 @@ export async function processAgentMailWebhookEvent(
       return;
     }
 
-    // The From header is about to become the sender's identity. Only a
-    // DMARC pass proves the message came from that domain; anything else is
-    // dropped before the address is looked up or used as a reply target.
     if (!isAgentMailSenderAuthenticated(message)) {
       console.warn(
         `${LOG_PREFIX} Dropping inbound email without a DMARC pass: inbox=${inboxId} message=${message.message_id} dmarc=${message.authentication_results?.dmarc ?? 'absent'}`,
@@ -551,9 +477,6 @@ export async function processAgentMailWebhookEvent(
       return;
     }
 
-    // Some auto-responders omit the auto-generated headers checked above.
-    // Everything from here on either starts or continues a Session or sends
-    // a refusal, so a confident content-based verdict drops it the same way.
     const autoReplyProbability = await judgeAgentMailAutoReply(message);
     if (autoReplyProbability !== undefined) {
       console.info(
@@ -563,10 +486,6 @@ export async function processAgentMailWebhookEvent(
       return;
     }
 
-    // A DMARC-passing reply to a Roomote-initiated email implicitly verifies
-    // an unverified account address when it quotes that email's single-use
-    // proof token, after which it is processed like any verified reply. An
-    // unsolicited email (no participant row, no token) still cannot verify.
     let senderUserId = await resolveAgentMailSenderUserId(senderAddress);
     senderUserId ??= await consumeAgentMailReplyVerification({
       inboxId,
@@ -596,16 +515,6 @@ export async function processAgentMailWebhookEvent(
 
     const providerTimestamp = parseProviderTimestamp(message);
 
-    // The reply anchor is NOT advanced here. Replies resolve their route from
-    // the conversation row at send time, so the anchor must describe the
-    // turn being answered, not the latest email to arrive; the drain advances
-    // it right before it delivers each turn, in provider order.
-
-    // Admission: inserting this row IS the durable handoff. The webhook
-    // event may be marked processed only after this commits. The turn row
-    // captures everything the drain needs (including the re-fetched body of
-    // oversize deliveries), so consuming it never re-parses the raw payload
-    // or re-resolves the sender against state that may have changed.
     await db
       .insert(agentmailInboundTurns)
       .values({
@@ -679,11 +588,6 @@ async function markTurnParked(turnId: string, retryAt: Date) {
     .where(eq(agentmailInboundTurns.id, turnId));
 }
 
-/**
- * Count a delivery failure against the turn. Past the cap the turn becomes a
- * dead letter (`failed`) so the conversation's later emails are no longer
- * stuck behind it, and the sender is told once, best effort.
- */
 async function recordTurnFailure(
   turn: DrainableTurn,
   conversation: AgentMailConversationRow,
@@ -776,12 +680,6 @@ async function tryClaimPendingInputAnswer(input: {
   });
 }
 
-/**
- * Email requests often live in the subject line ("what time is it" over an
- * empty or one-word body), so the agent-visible turn text carries both. The
- * raw body stays separate for answer parsing, where a prepended subject
- * would corrupt option matching.
- */
 function buildTurnQuestionText(
   turn: DrainableTurn,
   conversation: AgentMailConversationRow,
@@ -811,10 +709,6 @@ async function deliverTurn(
     ReturnType<typeof findSessionAttentionNotificationReply>
   >,
 ): Promise<TurnDeliveryOutcome> {
-  // The reply route (in-reply-to, recipient) is read from the conversation
-  // row when the reply is sent, so it is advanced here, for the turn about
-  // to be answered, rather than when the email arrived: a later email from
-  // a cc'd participant must not redirect the answer to this one.
   await advanceAgentMailInboundAnchor({
     conversationId: conversation.id,
     messageId: turn.providerMessageId,
@@ -899,9 +793,6 @@ async function deliverTurn(
       return { outcome: 'delivered' };
     }
 
-    // Follow-up to the active delegated run through the provider-generic
-    // queue. queueCommunicationMessageOnce is idempotent on the message ts,
-    // so a crash-and-retry of this turn cannot double-queue.
     await queueCommunicationMessageOnce('agentmail', activeRun.id, {
       provider: 'agentmail',
       text: buildTurnQuestionText(turn, conversation),
@@ -941,8 +832,6 @@ async function deliverTurn(
     case 'delivered':
       return { outcome: 'delivered' };
     case 'settled':
-      // The queue already resumed and delivered (or retired) this turn after
-      // an interruption; the inbound row is consumed without a second run.
       console.info(
         `${LOG_PREFIX} Inbound turn for message ${turn.providerMessageId} already settled durably; not re-running it`,
       );
@@ -954,14 +843,6 @@ async function deliverTurn(
   }
 }
 
-/**
- * Drain one conversation's admitted turns in provider order under one Fast
- * turn lock, mirroring `drainFastAgentParentEvents`. The Fast turn lock only
- * serializes concurrent turns; this ordered drain is what guarantees two
- * rapid emails run in arrival order. A busy conversation throws
- * `AgentMailConversationBusyError` so BullMQ delays and retries without
- * parking a worker slot.
- */
 export async function drainAgentMailInboundTurns(
   conversationId: string,
 ): Promise<void> {
@@ -971,8 +852,6 @@ export async function drainAgentMailInboundTurns(
   const first = await getNextPendingTurn(conversationId);
   if (!first) return;
 
-  // No credentials, no delivery route: leave every turn pending (the sweep
-  // re-arms the drain) rather than consuming emails nothing can answer.
   const credentials = await resolveAgentMailRuntimeCredentials();
   if (!credentials.apiKey) {
     console.warn(
@@ -1019,18 +898,12 @@ export async function drainAgentMailInboundTurns(
   }
 
   try {
-    // Re-read under the lock: the previous owner may have settled `first`.
     let turn = await getNextPendingTurn(conversationId);
     while (turn) {
-      // An aborted lock cannot carry another turn. Leave the rest pending for
-      // a fresh lock instead of counting a failure against them.
       if (turnLock.signal.aborted) {
         throw new AgentMailConversationBusyError();
       }
       if (turn.retryAt && turn.retryAt.getTime() > Date.now()) {
-        // Parked for a durable inference retry: hold the conversation, in
-        // order, until it is due. Running the next email now would
-        // supersede the parked turn and silently drop this one.
         await scheduleDrainAfterRetry(conversationId, turn.retryAt);
         return;
       }
@@ -1045,9 +918,6 @@ export async function drainAgentMailInboundTurns(
         );
       } catch (error) {
         if (turnLock.signal.reason instanceof FastAgentSessionStoppedError) {
-          // A user stop is final for this email. Consume it while the lock is
-          // still held: deleting the session removes the durable row that
-          // would otherwise tell a retry that the turn already settled.
           await markTurnConsumed(turn.turnId);
           turn = await getNextPendingTurn(conversationId);
           continue;
@@ -1069,10 +939,6 @@ export async function drainAgentMailInboundTurns(
         await scheduleDrainAfterRetry(conversationId, delivery.retryAt);
         return;
       }
-      // Consumed only after delivery: a crash mid-turn leaves the row
-      // pending and the sweeper re-triggers the drain. Delivery is
-      // idempotent (queueCommunicationMessageOnce; a Fast turn whose durable
-      // row already settled is skipped, not re-run).
       await markTurnConsumed(turn.turnId);
       turn = await getNextPendingTurn(conversationId);
     }
@@ -1081,19 +947,6 @@ export async function drainAgentMailInboundTurns(
   }
 }
 
-/**
- * Recovery sweep: re-dispatch webhook events stranded between insert and
- * enqueue (`received`), events whose queued job was pruned before starting
- * (`queued`/`processing`), events whose processing failed transiently
- * (`failed`, until the attempt cap — only then is a row a true dead letter),
- * and conversations with pending turns whose drain wakeup was lost. Runs on
- * BullMQ startup and on a schedule. Staleness is measured against a
- * Node-side cutoff, like every other timestamp comparison in the codebase:
- * these columns are written from Node, so comparing them with the database's
- * `now()` would drift by the session time zone offset. Disabled channels do
- * nothing here: the gated processors leave rows untouched, so re-dispatching
- * them would only churn the queue every minute.
- */
 export async function recoverPendingAgentMailWork(): Promise<number> {
   if (!isEmailChannelEnabled()) {
     return 0;
@@ -1126,7 +979,6 @@ export async function recoverPendingAgentMailWork(): Promise<number> {
       and(
         eq(agentmailInboundTurns.state, 'pending'),
         lt(agentmailInboundTurns.createdAt, staleBefore),
-        // A parked turn already has its own wakeup at its retry time.
         or(
           isNull(agentmailInboundTurns.retryAt),
           lte(agentmailInboundTurns.retryAt, new Date()),
@@ -1136,9 +988,6 @@ export async function recoverPendingAgentMailWork(): Promise<number> {
     .limit(RECOVERY_SWEEP_BATCH_SIZE);
 
   for (const row of pendingTurnConversations) {
-    // Stable per-conversation sweep id: while a conversation stays pending
-    // (e.g. busy in a long Fast turn) repeated sweeps must not mint a new
-    // job each minute; the next sweep re-arms after the previous job ends.
     await addDrainJob(row.conversationId, 'sweep');
   }
 

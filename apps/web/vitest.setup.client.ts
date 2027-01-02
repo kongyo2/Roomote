@@ -16,22 +16,20 @@ global.IntersectionObserver = vi.fn().mockImplementation(function () {
   };
 });
 
-// Mock matchMedia for next-themes
 Object.defineProperty(window, 'matchMedia', {
   writable: true,
   value: vi.fn().mockImplementation((query) => ({
     matches: false,
     media: query,
     onchange: null,
-    addListener: vi.fn(), // deprecated
-    removeListener: vi.fn(), // deprecated
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     dispatchEvent: vi.fn(),
   })),
 });
 
-// Mock window.location and navigation for JSDOM
 Object.defineProperty(window, 'location', {
   writable: true,
   value: {
@@ -50,7 +48,6 @@ Object.defineProperty(window, 'location', {
   },
 });
 
-// Mock navigation API to prevent JSDOM "Not implemented: navigation" errors
 Object.defineProperty(window, 'navigation', {
   writable: true,
   value: {

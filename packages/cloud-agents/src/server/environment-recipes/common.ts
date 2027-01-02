@@ -16,21 +16,14 @@ export interface RecipeValidationFailure {
 export interface EnvironmentRecipeControlAdapter {
   type: EnvironmentRecipe['type'];
   schemaVersion: EnvironmentRecipe['schema_version'];
-  /** Normalize (trim, dedupe, sort) an incoming packages request. */
   normalizeRequest(request: { packages: string[] }): { packages: string[] };
   computeRequestFingerprint(request: { packages: string[] }): string;
-  /** Recompute over the canonical resolution without its embedded fingerprint. */
   computeResolutionFingerprint(
     resolution: NonNullable<EnvironmentRecipe['resolution']>,
   ): string;
-  /**
-   * Runtime/impact disclosure bound into the proposal fingerprint so a stale
-   * preview cannot silently authorize materially different work.
-   */
   describeSetupRequest(request: {
     packages: string[];
   }): EnvironmentRecipeRequestDescriptor;
-  /** Verified runtime/package-set compatibility (display name irrelevant). */
   isCompatible(
     environment: {
       isVerified?: boolean;
@@ -38,13 +31,10 @@ export interface EnvironmentRecipeControlAdapter {
     },
     request: { packages: string[] },
   ): boolean;
-  /** Pinned-runtime and metadata acceptance for a resolved recipe. */
   validateResolvedRecipe(
     recipe: EnvironmentRecipe,
   ): { valid: true } | RecipeValidationFailure;
-  /** Verification instructions embedded into the verification task prompt. */
   buildVerificationInstructions(recipe: EnvironmentRecipe): string;
-  /** Fallback human-readable environment name. */
   fallbackDisplayName: string;
 }
 

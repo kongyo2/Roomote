@@ -1,10 +1,3 @@
-/**
- * Slack error codes for chat.postMessage that cannot succeed by retrying the
- * same request against the same target: the channel is gone or inaccessible,
- * or the installation's credentials are dead. Content-dependent errors such
- * as `msg_too_long` and `invalid_blocks` are deliberately excluded — a
- * rewritten message can still go through.
- */
 const NON_RETRYABLE_SLACK_POST_ERROR_CODES = new Set([
   'account_inactive',
   'channel_not_found',
@@ -27,11 +20,6 @@ export function isNonRetryableSlackPostErrorCode(
   return code !== undefined && NON_RETRYABLE_SLACK_POST_ERROR_CODES.has(code);
 }
 
-/**
- * A chat.postMessage attempt failed. Carries the structured Slack error code
- * (or transport-failure flag) so API handlers can report retryability to the
- * calling agent instead of collapsing every failure into a generic 502.
- */
 export class SlackPostDeliveryError extends Error {
   readonly slackErrorCode?: string;
   readonly transportError: boolean;

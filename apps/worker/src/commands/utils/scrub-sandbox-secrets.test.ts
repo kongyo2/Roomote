@@ -80,8 +80,6 @@ describe('scrubSandboxSecretsBeforeSnapshot', () => {
       .split('\n')
       .filter((line) => line.trim().startsWith('export '));
 
-    // Only scaffolding survives: the recursion guard and the gh wrapper PATH
-    // prepend. No deployment env vars (inference keys, etc.) remain.
     for (const line of exportLines) {
       expect(line).toMatch(/export (__ROOMOTE_ENV_LOADED|PATH)=/);
     }
@@ -158,7 +156,6 @@ describe('scrubSandboxSecretsBeforeSnapshot', () => {
     );
     expect(failedSteps).toEqual(['rewrite common env file without env vars']);
 
-    // Later steps still ran despite the env-file failure.
     for (const path of EXPECTED_REMOVED_PATHS) {
       expect(fs.rmSync).toHaveBeenCalledWith(path, { force: true });
     }

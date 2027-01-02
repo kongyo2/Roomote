@@ -25,7 +25,6 @@ const {
   values: vi.fn(),
   onConflictDoNothing: vi.fn(),
 }));
-// Keep compiler decision tests local; SDK integration tests cover persisted ownership.
 vi.mock('@roomote/db/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@roomote/db/server')>()),
   db: {

@@ -14,13 +14,6 @@ import { fetchWorkerReleaseMetadata } from './worker-release-github';
 
 const SANDBOX_SOURCE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-/**
- * Loads a worker release archive from the local filesystem.
- * Used for testing release-style deployments without publishing.
- *
- * @param archivePath - Path to the local worker release archive
- * @returns The archive content as a Buffer
- */
 export function loadLocalWorkerRelease(archivePath: string): Buffer {
   const absolutePath = path.isAbsolute(archivePath)
     ? archivePath
@@ -38,14 +31,6 @@ export interface LocalWorkerRelease {
   version: string;
 }
 
-/**
- * Loads a local worker release archive and resolves its version.
- *
- * Versioned filenames (worker-v<version>.tar.gz, worker-preview-v<version>.tar.gz)
- * resolve from the filename alone. Version-less names such as the
- * worker-current.tar.gz alias baked into the app image fall back to the
- * VERSION file that build-worker-release.sh packages inside the archive.
- */
 export function loadLocalWorkerReleaseWithVersion(
   archivePath: string,
 ): LocalWorkerRelease {
@@ -152,12 +137,6 @@ export function getWorkerCommitFromWorkerReleaseArchive(
   );
 }
 
-/**
- * Resolves the desired worker release version.
- *
- * When a version is pinned, returns it directly. Otherwise, fetches the latest
- * runnable release version for the active channel from GitHub.
- */
 export async function getLatestWorkerVersion(
   selection?: Partial<WorkerReleaseSelection>,
 ): Promise<string> {

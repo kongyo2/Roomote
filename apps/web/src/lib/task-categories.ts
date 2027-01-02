@@ -47,11 +47,6 @@ export function getTaskCategoryById(id: string | null | undefined) {
   return TASK_CATEGORIES.find((category) => category.id === id) ?? null;
 }
 
-/**
- * Workflows whose tasks are hidden from default task lists. Kept in sync with
- * the launch paths that stamp `tasks.visibility = 'hidden'`; the explicit
- * workflow filter is the only UI surface that can reveal them.
- */
 export const HIDDEN_TASK_WORKFLOWS: ReadonlySet<TaskWorkflow> = new Set([
   'scan',
   'mcp_recommendations',

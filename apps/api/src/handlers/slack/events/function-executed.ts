@@ -231,9 +231,6 @@ export async function processSlackWorkflowFunctionExecuted(params: {
       slackUserId: promptAuthorSlackUserId,
     });
 
-    // When the workflow step carries a human author, that human is the
-    // initiator (matched to a Roomote user when a mapping exists); otherwise
-    // the launch is automation-initiated.
     const promptAuthorMapping = promptAuthorSlackUserId
       ? await db.query.slackUserMappings.findFirst({
           where: and(
@@ -253,8 +250,6 @@ export async function processSlackWorkflowFunctionExecuted(params: {
         }
       : { kind: 'automation', key: 'slack_workflow' };
 
-    // A workflow step without a thread gets one: the prompt is posted as a
-    // root message so the Fast conversation has a thread to live in.
     let threadRootTs = threadTs?.trim() || undefined;
     if (!threadRootTs) {
       const authorLabel = promptAuthorSlackUserId
@@ -278,9 +273,6 @@ export async function processSlackWorkflowFunctionExecuted(params: {
       }
     }
 
-    // The step enters a session the way a mention would: under the
-    // prompt author when one is linked, otherwise under the automation
-    // launch identity, with the workflow initiator kept for delegated tasks.
     const launchUserMapping = promptAuthorSlackUserId
       ? (
           await lookupSlackUserMapping({
@@ -322,7 +314,6 @@ export async function processSlackWorkflowFunctionExecuted(params: {
       return;
     }
 
-    // The step's outputs point at the Session that now owns the request.
     const fastSession = await getOrCreateFastAgentSession({
       userId: fastUserId,
       ...(initiator.kind === 'user'

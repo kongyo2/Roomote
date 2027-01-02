@@ -1,5 +1,3 @@
-// pnpm test src/hooks/__tests__/useAuthState.test.ts
-
 import { renderHook, act } from '@testing-library/react';
 import { useSessionStorage } from 'usehooks-ts';
 import { useSearchParams } from 'next/navigation';
@@ -258,7 +256,6 @@ describe('useSetAuthState', () => {
 
     expect(mockedUseMount).toHaveBeenCalled();
 
-    // Execute the mount callback
     const mountCallback = mockedUseMount.mock.calls[0]?.[0];
     expect(mountCallback).toBeDefined();
     mountCallback?.();
@@ -284,7 +281,6 @@ describe('useSetAuthState', () => {
 
     expect(mockedUseMount).toHaveBeenCalled();
 
-    // Execute the mount callback
     const mountCallback = mockedUseMount.mock.calls[0]?.[0];
     expect(mountCallback).toBeDefined();
     mountCallback?.();

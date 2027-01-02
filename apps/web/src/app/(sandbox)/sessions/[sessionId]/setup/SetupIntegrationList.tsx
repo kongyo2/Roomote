@@ -7,10 +7,6 @@ import { Button, CircleCheck } from '@/components/system';
 import { Integrations } from '@/components/settings/Integrations';
 import { McpIcon } from '@/components/settings/McpIcon';
 
-/**
- * Integrations to connect during first-run setup. Configuration opens in the
- * shared Integrations dialogs without leaving the current page.
- */
 export function SetupIntegrationList({
   integrationIds,
   connectedIntegrationIds,
@@ -32,8 +28,6 @@ export function SetupIntegrationList({
   );
 
   return (
-    // Integrations is empty until it explains that the operator turned
-    // integrations off, so only that notice takes up space below the list.
     <div className="flex flex-col gap-4 [&>:empty]:hidden">
       <ul className="divide-y divide-border">
         {integrations.map((integration) => {

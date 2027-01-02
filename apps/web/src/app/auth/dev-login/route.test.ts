@@ -459,10 +459,6 @@ describe('GET /auth/dev-login', () => {
       'https://task123-web.preview.roomote.run/',
     );
 
-    // Better Auth uses the non-prefixed cookie name even for HTTPS in
-    // non-production (dynamic baseURL with protocol: "auto"), but the
-    // Secure attribute must still be set so the browser only sends the
-    // cookie over HTTPS.
     const sessionCookie = getSetCookieHeaders(response).find((cookie) =>
       cookie.startsWith('better-auth.session_token='),
     );

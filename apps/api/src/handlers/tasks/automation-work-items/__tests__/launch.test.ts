@@ -70,10 +70,6 @@ vi.mock('@roomote/db/server', () => {
     update: (...args: unknown[]) => mockDbUpdate(...args),
   };
 
-  // The shared claim/finalize helpers are mocked to delegate to the same
-  // db.update chain the surface used inline before, so the updateSets
-  // assertions (claim -> `launching`, finalize -> `launched`) still hold and
-  // the throwOnWhereCall counting is unchanged.
   const claimWorkItem = vi.fn(
     async (
       database: {
@@ -96,8 +92,6 @@ vi.mock('@roomote/db/server', () => {
         })
         .where({})
         .returning();
-      // The claimed row carries the fencing token the surface threads through
-      // finalize and the fenced failure writes.
       return row ? { ...row, launchClaimedAt: mockClaimedAt } : null;
     },
   );
@@ -217,8 +211,6 @@ const discordTarget = {
   channelType: 0,
 };
 
-// Where-predicates captured by setupDbUpdateMock, in db.update call order
-// (built from the mocked and/eq helpers, so the fenced guards are assertable).
 let updateWheres: unknown[] = [];
 
 function setupDbUpdateMock(options: { throwOnWhereCall?: number } = {}) {
@@ -828,8 +820,6 @@ describe('launchActWorkItems', () => {
     });
 
     expect(result).toEqual({ launchedCount: 0, failedCount: 1 });
-    // Transient chat-target failures reopen the claim instead of terminally
-    // failing: the persisted thread coordinate lets the retry resume there.
     expect(updateSets.map((values) => values.status)).toEqual([
       'launching',
       'open',
@@ -912,7 +902,6 @@ describe('launchActWorkItems', () => {
         failedAt: null,
       }),
     ]);
-    // Retryable failures stay quiet; a later resubmission relaunches them.
     expect(postLateBoundWorkItemFailureMessage).not.toHaveBeenCalled();
   });
 
@@ -979,10 +968,6 @@ describe('launchActWorkItems', () => {
       chatTarget: null,
     });
 
-    // updateWheres[0] is the claim CAS; [1] is the failed-stamp write. The
-    // WHERE must carry status='launching' AND our claim token, so a stale
-    // launcher whose claim was reclaimed can never fail the fresh claimant's
-    // row (the fenced write becomes a no-op instead).
     expect(updateWheres[1]).toEqual({
       type: 'and',
       args: [
@@ -1015,9 +1000,6 @@ describe('launchActWorkItems', () => {
       chatTarget: slackTarget,
     });
 
-    // updateWheres[0] claim, [1] finalize, [2] retry reopen. The reopen only
-    // applies to OUR finalized row (status='launched' with the task we just
-    // linked); anything else means the state moved on and must not be reset.
     expect(updateWheres[2]).toEqual({
       type: 'and',
       args: [

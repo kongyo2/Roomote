@@ -52,7 +52,6 @@ function formatFastAgentTerminalError(run: TaskRun): string {
   return redactSecrets(error);
 }
 
-/** Pass a Fast child's terminal/idle state to its conversational orchestrator. */
 export async function notifyFastAgentParentOnSettle(
   run: TaskRun,
   status: SettledStatus,
@@ -68,11 +67,6 @@ export async function notifyFastAgentParentOnSettle(
   });
   if (taskSafety?.safetyStoppedAt) return 'already_notified';
 
-  // A review child's outcome reaches the session through exactly one pipe,
-  // the PR feedback relay built from its summary comment. That holds for
-  // automatic reviews of a session-owned PR and for reviews the session
-  // requested itself, so a successful settle never announces here; only
-  // failures do, because a failed review never posts a summary.
   if (isPrReviewRun(run) && status !== RunStatus.Failed) {
     return 'not_applicable';
   }
@@ -104,8 +98,6 @@ export async function notifyFastAgentParentOnSettle(
       return 'already_notified';
     }
 
-    // Re-read the trusted run row at settlement. The payload never accepts an
-    // actor supplied by a sandbox or event producer.
     const settledActor = await db.query.taskRuns.findFirst({
       where: eq(taskRuns.id, run.id),
       columns: { actingUserId: true },

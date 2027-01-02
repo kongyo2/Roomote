@@ -35,10 +35,6 @@ type GiteaCommentPullRequest = NonNullable<
 type GiteaCommentIssue = NonNullable<GiteaPullRequestCommentWebhook['issue']>;
 
 type HandleGiteaCommentOptions = {
-  /**
-   * When true (pull_request_comment events), always take the PR path even if
-   * `is_pull` is missing from the payload.
-   */
   forcePullRequestComment?: boolean;
 };
 
@@ -201,8 +197,6 @@ async function handleGiteaIssueComment({
     issue.html_url ?? issue.url ?? payload.repository.html_url ?? '',
   );
 
-  // Skip pr_review automation gates. Issue mentions only need a linked sender
-  // and a mapped environment.
   const targetsResult = await getGiteaAutomationTargets({
     workflow: 'pr_conflict_resolve',
     payload: {

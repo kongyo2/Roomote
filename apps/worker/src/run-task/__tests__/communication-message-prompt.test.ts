@@ -1,4 +1,3 @@
-// pnpm --filter @roomote/worker test src/run-task/__tests__/communication-message-prompt.test.ts
 import { describe, expect, it } from 'vitest';
 
 import { wrapCommunicationMessage } from '../communication-message-prompt';

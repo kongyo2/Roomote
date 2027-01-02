@@ -8,13 +8,6 @@ import {
 
 const OPENCODE_MODEL_PATTERN = /^[^/\s]+\/.+$/u;
 
-/**
- * Resolved harness selection for a Slack `!eval` launch.
- *
- * `ok: false` carries a user-facing usage error suitable for posting back into
- * the Slack thread; `ok: true` carries the optional `task.harness` pin and the
- * worker-read `payload.harnessModelOverrides` to attach to the launch.
- */
 export type EvalHarnessSelection =
   | {
       ok: true;
@@ -23,25 +16,6 @@ export type EvalHarnessSelection =
     }
   | { ok: false; error: string };
 
-/**
- * Resolves a caller-supplied harness / model / reasoning-effort triplet into a
- * concrete harness pin and model override, validating that the combination is
- * actually runnable. Used by both the Slack `!eval` command (`--harness` /
- * `--model` / `--reasoning` flags) and the programmatic task-launch API
- * (`harness` / `model` / `reasoningEffort` body fields).
- *
- * Rules:
- * - An explicit harness (when present) pins `task.harness`. OpenCode is the
- *   only launch harness for new work.
- * - The model becomes the override for the OpenCode harness. OpenCode accepts
- *   provider/model identifiers from the operator's selected config.
- * - Reasoning effort is accepted as-is: callers stamp it onto
- *   `payload.reasoningEffort`, which the worker applies to the effective
- *   coding model of the launch.
- *
- * The function is pure and validation-complete so both surfaces can share it:
- * each calls it to surface errors and to build the launch payload.
- */
 export function resolveEvalHarnessSelection(input: {
   harness?: string;
   model?: string;
@@ -61,8 +35,6 @@ export function resolveEvalHarnessSelection(input: {
     explicitHarness = requestedHarness;
   }
 
-  // Explicit harness wins; otherwise infer OpenCode from a model override and
-  // leave the harness implicit so the launch payload stays minimal.
   const effectiveHarness: LaunchCodingHarness | undefined =
     explicitHarness ?? (trimmedModel ? 'opencode-server' : undefined);
 

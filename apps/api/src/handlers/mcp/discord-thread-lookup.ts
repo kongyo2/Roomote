@@ -195,7 +195,6 @@ export async function assertDiscordChannelAccess(options: {
       }
     } catch (error) {
       if (error instanceof McpProxyError) throw error;
-      // Permission diagnose is best-effort; fetch failures still surface later.
     }
   }
 
@@ -214,7 +213,6 @@ export async function assertDiscordChannelAccess(options: {
   }
 
   if (!channel.guildId) {
-    // DMs and group DMs: linked-account gate above is the access control.
     return channel;
   }
 

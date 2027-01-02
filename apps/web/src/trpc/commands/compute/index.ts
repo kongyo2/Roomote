@@ -32,8 +32,6 @@ import {
   type SetupProvisionableComputeProvider,
 } from '@roomote/types';
 
-// Deep import: the server barrel drags the full sdk surface (db queries,
-// Linear, Slack) into every consumer, which breaks narrowly-mocked tests.
 import { requestDockerEnvironmentValidation } from '@roomote/sdk/server/docker-environment-validation';
 import type { DockerEnvironmentValidationResult } from '@roomote/compute-providers';
 
@@ -86,11 +84,6 @@ export async function savePersistedRuntimeComputeConfig(
   return runtimeComputeConfig;
 }
 
-/**
- * The worker image hosted providers should provision or derive from for this
- * request. Process env wins, then an in-request submitted override (setup only
- * — not persisted as deployment sticky state), then release derivation.
- */
 function resolveEffectiveWorkerImageForSave(
   submittedWorkerImage: string | null,
 ): string | undefined {
@@ -114,8 +107,6 @@ export async function getComputeStatusCommand(auth: UserAuthSuccess): Promise<
 > {
   assertAdmin(auth);
 
-  // Drop sticky DB-backed DOCKER_WORKER_IMAGE rows from the removed Settings
-  // editor so release-derived / process-env images always win.
   await purgeSavedDeploymentWorkerImage();
 
   const [
@@ -145,8 +136,6 @@ export async function getComputeStatusCommand(auth: UserAuthSuccess): Promise<
       persistedEnvVarValues,
       persistedComputeConfig,
     }),
-    // Stale in-flight runs present as failed so the page offers a retry
-    // instead of polling forever after a web-process restart.
     provisioning: {
       e2b: presentSetupNewComputeProvisioning(e2bProvisioning),
       daytona: presentSetupNewComputeProvisioning(daytonaProvisioning),
@@ -176,8 +165,6 @@ export async function saveComputeConfigCommand(
       getPersistedEnvironmentVariableNames(tx),
     ]);
 
-    // DOCKER_WORKER_IMAGE may be submitted only for this request (setup).
-    // Process env wins; uploaded/DB sticky values are not used.
     const submittedWorkerImage =
       input.values?.[SHARED_WORKER_IMAGE_ENV_VAR]?.trim() || null;
     const effectiveSubmittedWorkerImage = process.env[
@@ -200,16 +187,12 @@ export async function saveComputeConfigCommand(
       throw new Error('Selected sandbox provider is unavailable.');
     }
 
-    // When the Modal base image is not entered, not env-provided, and not
-    // already saved, derive it from the effective worker image and persist it.
-    // The published worker image doubles as the Modal base image.
     const derivedInfraDefaults = new Map<string, string>();
 
     if (input.provider === 'modal') {
       const baseImageField = providerStatus.fields.find(
         (field) => field.envVarName === 'MODAL_BASE_IMAGE_REF',
       );
-      // Never accept a form-submitted MODAL_BASE_IMAGE_REF — derived only.
       const derivedBaseImageRef = resolveDerivedModalBaseImageRef({
         ...process.env,
         DOCKER_WORKER_IMAGE: resolveEffectiveWorkerImageForSave(
@@ -227,9 +210,6 @@ export async function saveComputeConfigCommand(
       }
     }
 
-    // Credentials and operator-editable infrastructure values are persisted as
-    // encrypted deployment env vars. DOCKER_WORKER_IMAGE and managed artifacts
-    // (Modal base image, E2B/Daytona) are not form-sticky from the UI.
     const valuesToSave: Array<{ name: string; value: string }> = [];
     const envVarsToClear: string[] = [];
 
@@ -238,13 +218,10 @@ export async function saveComputeConfigCommand(
         continue;
       }
 
-      // E2B template / Daytona snapshot are process-env or auto-provisioned
-      // only — never sticky-saved from Settings form submissions.
       if (isAutoProvisionedComputeArtifactField(field)) {
         continue;
       }
 
-      // Modal base image is derived server-side; form submissions are ignored.
       const submitted =
         field.envVarName === 'MODAL_BASE_IMAGE_REF'
           ? ''
@@ -260,8 +237,6 @@ export async function saveComputeConfigCommand(
           : '');
 
       if (!(nextValue.length > 0)) {
-        // Empty secret inputs mean "leave unchanged". Empty optional
-        // non-secret inputs clear a previously saved deployment value.
         if (
           field.secret !== true &&
           !isRequiredComputeField(field) &&
@@ -275,8 +250,6 @@ export async function saveComputeConfigCommand(
       valuesToSave.push({ name: field.envVarName, value: nextValue });
     }
 
-    // Unlike the setup wizard, saving here does not switch the deployment
-    // onto the provider, so only missing account credentials block the save.
     const hasMissingRequiredValue = providerStatus.fields.some((field) => {
       if (isComputeInfrastructureField(field)) {
         return false;
@@ -316,13 +289,6 @@ export async function saveComputeConfigCommand(
         );
     }
 
-    // Provisionable providers' base images (E2B worker template, Daytona
-    // worker snapshot) are artifacts inside the operator's provider account.
-    // When credentials + a registry-qualified worker image make provisioning
-    // possible and no process-env/saved artifact already satisfies the field,
-    // record it as pending and kick it off after commit. Manual form overrides
-    // are intentionally not accepted (same treatment as the removed shared
-    // worker-image Settings control).
     if (isSetupProvisionableComputeProvider(input.provider)) {
       const provisionableProvider = input.provider;
       const credentialsAvailable = providerStatus.fields
@@ -347,7 +313,6 @@ export async function saveComputeConfigCommand(
           provider: provisionableProvider,
           providerStatus,
           existingState,
-          // Process env or in-request override, then RELEASE_VERSION derivation.
           dockerWorkerImage: resolveEffectiveWorkerImageForSave(
             effectiveSubmittedWorkerImage,
           ),
@@ -380,8 +345,6 @@ export async function clearComputeConfigCommand(
   assertAdmin(auth);
 
   const provider = getSetupComputeProvider(input.provider);
-  // Clears this provider's saved credentials and provider-specific advanced
-  // settings/artifacts. Process environment values remain untouched.
   const providerEnvVarNames = provider.fields.map((field) => field.envVarName);
 
   if (providerEnvVarNames.length === 0) {
@@ -398,8 +361,6 @@ export async function clearComputeConfigCommand(
         ),
       );
 
-    // Update only the matching default atomically, preserving other compute
-    // settings and a default that was changed concurrently.
     await tx
       .update(deploymentSettings)
       .set({
@@ -469,8 +430,6 @@ export async function validateDockerEnvironmentCommand(
 
   try {
     const result = await requestDockerEnvironmentValidation({
-      // The web process may know the configured image; the bullmq worker
-      // falls back to its own DOCKER_WORKER_IMAGE when this is unset.
       ...(process.env.DOCKER_WORKER_IMAGE
         ? { image: process.env.DOCKER_WORKER_IMAGE }
         : {}),

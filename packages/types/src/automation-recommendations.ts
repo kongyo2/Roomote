@@ -296,9 +296,6 @@ export function scoreAutomationRecommendations(
 ): ScoredAutomationRecommendation[] {
   const catalog = options.catalog ?? AUTOMATION_RECOMMENDATION_CATALOG;
   const enabled = options.enabledCandidateIds ?? new Set<string>();
-  // Recommendations should still be useful immediately after a repository is
-  // connected, before provider signal collection has produced rich data. Once
-  // collection is complete, only recommend candidates backed by real signals.
   const allowFallbackCandidates = signals.partial !== false;
   const scored = catalog
     .filter((candidate) => !enabled.has(candidate.id))

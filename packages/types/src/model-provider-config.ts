@@ -30,38 +30,15 @@ import {
   type OpenAiCompatibleProviderInstance,
 } from './openai-compatible-providers';
 
-/**
- * The ChatGPT subscription provider id. Instead of an API-key env var, an
- * operator connects a ChatGPT Plus/Pro account through OpenAI's device-code flow and
- * Roomote stores the OAuth record. Subscription models keep the `openai/`
- * id prefix (opencode's Codex plugin registers OAuth auth under provider id
- * `openai`), so this id is a configuration/connect surface only — it is not
- * a model-id prefix and is intentionally not in
- * `ENABLED_DIRECT_TASK_MODEL_PROVIDER_IDS`.
- */
 export const CHATGPT_SUBSCRIPTION_PROVIDER_ID = 'chatgpt' as const;
 
-/**
- * Setup-catalog id for SuperGrok / eligible X Premium+ OAuth. Models keep the
- * `xai/` id prefix (opencode's xAI provider), so this id is a
- * configuration/connect surface only — not a model-id prefix.
- */
 export const XAI_SUBSCRIPTION_PROVIDER_ID = 'xai-subscription' as const;
 
-/** Hosting-managed inference backed by Roomote credits. */
 export const ROOMOTE_INFERENCE_PROVIDER_ID = 'roomote' as const;
 export const ROOMOTE_INFERENCE_API_KEY_ENV_VAR_NAME =
   'R_TRIAL_OPENROUTER_API_KEY' as const;
 export const ROOMOTE_TRIAL_MODEL_PRESET_ID = 'trial' as const;
 
-/**
- * Provider env vars that are hosting delivery mechanisms, not credentials:
- * setup imports the injected value into encrypted Settings storage, and only
- * the stored value ever satisfies or authenticates the provider. Every
- * runtime read must go through this predicate — reading the process value
- * directly would resurrect a provider whose stored key the operator deleted
- * to disable it.
- */
 export const SETTINGS_ONLY_MODEL_PROVIDER_ENV_VAR_NAMES = [
   ROOMOTE_INFERENCE_API_KEY_ENV_VAR_NAME,
 ] as const;
@@ -72,11 +49,6 @@ export function isSettingsOnlyProviderEnvVar(name: string): boolean {
   );
 }
 
-/**
- * Model-id prefix used when composing or looking up task models for a setup
- * catalog provider. Subscription connect surfaces are not prefixes: ChatGPT
- * serves `openai/`, SuperGrok serves `xai/`.
- */
 export function getSetupProviderTaskModelPrefix(
   providerId: SetupModelProviderId,
 ): string {
@@ -91,7 +63,6 @@ export function getSetupProviderTaskModelPrefix(
   return providerId;
 }
 
-/** Roomote-specific key name for OpenCode Go, kept separate from Zen. */
 export const OPENCODE_GO_API_KEY_ENV_VAR_NAME = 'OPENCODE_GO_API_KEY' as const;
 
 export const SETUP_MODEL_PROVIDER_IDS = [
@@ -102,25 +73,13 @@ export const SETUP_MODEL_PROVIDER_IDS = [
   XAI_SUBSCRIPTION_PROVIDER_ID,
 ] as const;
 
-/**
- * Built-in catalog provider IDs. Named OpenAI-compatible connections use
- * `openai-compatible-<slug>` in addition to this closed set.
- */
 export type BuiltinSetupModelProviderId =
   (typeof SETUP_MODEL_PROVIDER_IDS)[number];
 
-/**
- * Provider ids accepted by setup/save surfaces: either a built-in catalog id
- * or a named OpenAI-compatible connection (`openai-compatible-<slug>`).
- */
 export type SetupModelProviderId =
   | BuiltinSetupModelProviderId
   | `openai-compatible-${string}`;
 
-/**
- * How a model provider is authenticated. API-key providers read a single env
- * var (`envVarName`); OAuth providers are connected through a dedicated flow.
- */
 export type SetupModelProviderAuthKind = 'api-key' | 'endpoint' | 'oauth';
 
 type TaskModelRoleDescriptor = {
@@ -139,7 +98,6 @@ type TaskModelRoleDescriptor = {
   includeInSandbox: boolean;
   fallbackModelEnvVar: string;
   fallbackReasoningEnvVar: string;
-  /** JSON list of every fallback; the pair above describes its first entry. */
   fallbackChainEnvVar: string;
   fallbackRuntime: readonly ModelFallbackRuntime[];
 };
@@ -151,11 +109,6 @@ export type ModelFallbackRuntime =
   | 'control-plane'
   | 'opencode-internal';
 
-/**
- * Canonical persistence, environment, fallback, and Settings metadata for
- * every deployment model role. Public configuration remains flat; consumers
- * iterate this table instead of maintaining parallel role switches.
- */
 export const TASK_MODEL_ROLE_DESCRIPTORS = {
   coding: {
     modelConfigKey: 'roomoteModel',
@@ -313,7 +266,6 @@ export const TASK_MODEL_ROLE_DESCRIPTORS = {
 
 export type TaskModelRole = keyof typeof TASK_MODEL_ROLE_DESCRIPTORS;
 
-/** User-facing names for role lists in validation and other compact messages. */
 export const TASK_MODEL_ROLE_DISPLAY_NAMES = {
   coding: 'coding',
   orchestration: 'orchestration',
@@ -322,7 +274,6 @@ export const TASK_MODEL_ROLE_DISPLAY_NAMES = {
   audioVideo: 'audio and video',
   codeReview: 'code review',
   explore: 'explore',
-  // `planning` remains the persisted/configuration key for the Advisor role.
   planning: 'advisor',
 } as const satisfies Record<TaskModelRole, string>;
 
@@ -331,7 +282,6 @@ export type UserTaskModelMappingRole = {
   reasoningEffort: ReasoningEffort | null;
 };
 
-/** A user's saved model and reasoning selection for every task model role. */
 export type UserTaskModelMapping = Record<
   TaskModelRole,
   UserTaskModelMappingRole
@@ -347,7 +297,6 @@ type SandboxTaskModelRole = {
     : never;
 }[TaskModelRole];
 
-/** Roles whose model and reasoning configuration is delivered to task workers. */
 export const SANDBOX_TASK_MODEL_ROLES = Object.freeze(
   TASK_MODEL_ROLES.filter(
     (role): role is SandboxTaskModelRole =>
@@ -355,15 +304,6 @@ export const SANDBOX_TASK_MODEL_ROLES = Object.freeze(
   ),
 );
 
-/**
- * A provider's recommended default models for the non-coding roles. The
- * coding role's recommendation is always the provider's
- * `defaultRoomoteModel`, so it is intentionally not part of this map; roles
- * left unset are recommended to follow the coding model ("same as coding"
- * at runtime). Every id must be one of the provider's `suggestedTaskModels`
- * so applying recommendations never points a role at a model outside the
- * provider's curated catalog.
- */
 export type RecommendedRoleModels = Partial<
   Record<Exclude<TaskModelRole, 'coding'>, string>
 >;
@@ -386,27 +326,15 @@ export type RecommendedModelPreset = {
   roles: Partial<Record<TaskModelRole, RecommendedPresetRole>>;
 };
 
-/**
- * An additional credential value a provider needs beyond its primary API-key
- * env var (`envVarName`), such as an AWS region or a GCP project id. The
- * connect UI renders one input per field; `required` fields also participate
- * in the provider's connected/satisfied status.
- */
 export type SetupModelProviderEnvField = {
   envVarName: string;
   label: string;
   secret: boolean;
   required: boolean;
   placeholder?: string;
-  /** When set, connect UIs render a select; values must match an option. */
   options?: readonly { value: string; label: string }[];
 };
 
-/**
- * Region values must stay in step with the `region.baseUrls` keys on the
- * matching inference gateway provider; the gateway has no base URL for a
- * region this list offers. `inference-gateway.test.ts` asserts the pairing.
- */
 export const ZAI_REGION_OPTIONS = [
   { value: 'global', label: 'International' },
   { value: 'china', label: 'China' },
@@ -415,52 +343,22 @@ export const ZAI_REGION_OPTIONS = [
 export type SetupModelProviderDescriptor = {
   id: SetupModelProviderId;
   label: string;
-  /**
-   * Env var holding the API key (or primary credential). Required for
-   * `api-key` providers; omitted for `oauth` providers.
-   */
   envVarName?: string;
-  /**
-   * Human label for the primary credential when "API key" is not accurate
-   * for the provider. Defaults to "API key".
-   */
   envVarLabel?: string;
-  /** Optional guidance rendered below the primary credential input. */
   credentialHelp?: {
     text: string;
     href: string;
     linkLabel: string;
   };
-  /**
-   * Additional credential values collected when connecting the provider.
-   * Every `required` field must be configured (saved or via runtime env)
-   * for the provider to count as connected.
-   */
   additionalEnvFields?: readonly SetupModelProviderEnvField[];
   defaultRoomoteModel: string;
   authKind: SetupModelProviderAuthKind;
   suggestedTaskModels: readonly SuggestedTaskModel[];
-  /** Models are discovered from the configured endpoint, not a static catalog. */
   dynamicModels?: boolean;
-  /**
-   * Hides the provider from the setup wizard and settings connect surfaces
-   * unless it is already connected (saved or runtime env). The catalog entry
-   * stays registered so existing connections keep working: model-id
-   * resolution, credential env-var forwarding, and provider labels are
-   * unaffected.
-   */
   hidden?: boolean;
-  /**
-   * When true, operators can connect more than one instance of this provider
-   * type. Only OpenAI-compatible supports this today (named instances with
-   * distinct env vars and model-id prefixes).
-   */
   allowMultipleConnections?: boolean;
-  /** Provider-local role mappings shown by the settings preset picker. */
   recommendedPresets?: readonly RecommendedModelPreset[];
-  /** Legacy single-mapping shape used to synthesize a default preset. */
   recommendedRoleModels?: RecommendedRoleModels;
-  /** Optional reasoning levels for roles in the legacy single mapping. */
   recommendedRoleReasoningEfforts?: RecommendedRoleReasoningEfforts;
 };
 
@@ -483,8 +381,6 @@ function buildRecommendedAllRoleModels(
   modelId: string,
   reasoningEffort?: ReasoningEffort,
 ): RecommendedModelPreset['roles'] {
-  // Orchestration intentionally follows coding, matching the historical
-  // provider mappings and its existing runtime fallback.
   return Object.fromEntries(
     TASK_MODEL_ROLES.filter((role) => role !== 'orchestration').map((role) => [
       role,
@@ -557,11 +453,6 @@ function buildDefaultAndRecommendedModelPresets(options: {
 export const DEFAULT_SETUP_MODEL_PROVIDER_ID: SetupModelProviderId =
   'openrouter';
 
-/**
- * Non-secret placeholder persisted by the local dev-login flow when no model
- * provider is configured. Runtime resolution rejects it before any upstream
- * request; its only purpose is to let local development pass setup.
- */
 export const DEV_LOGIN_INFERENCE_API_KEY_PLACEHOLDER =
   'roomote-dev-login-intentionally-invalid';
 
@@ -632,27 +523,13 @@ const OPENAI_RECOMMENDED_MODEL_PRESETS = [
 const OPENROUTER_EFFICIENT_MODEL_PRESET = {
   id: 'efficient',
   label: 'Efficient',
-  // Reasoning efforts are intentionally unset so the shared per-role
-  // defaults apply, exactly as they do for a hand-configured model.
   roles: buildRecommendedAllRoleModels('openrouter/openai/gpt-6-luna'),
 } as const satisfies RecommendedModelPreset;
 
-/**
- * Roomote inference is an aliased namespace over OpenRouter: `roomote/<slug>`
- * serves OpenRouter's `<slug>` through the trial key while staying separate
- * from an operator's own OpenRouter connection. These two helpers are the
- * only home of that translation — the gateway's request rewrite, model
- * lookup, and catalog seeding all import them instead of re-deriving the
- * prefix.
- */
 function rebaseOpenRouterModelIdForRoomote(modelId: string): string {
   return modelId.replace(/^openrouter\//u, `${ROOMOTE_INFERENCE_PROVIDER_ID}/`);
 }
 
-/**
- * The upstream (OpenRouter-side) slug for a `roomote/`-prefixed model id, or
- * null when the id is not in the Roomote namespace.
- */
 export function rebaseRoomoteModelIdToUpstream(modelId: string): string | null {
   const prefix = `${ROOMOTE_INFERENCE_PROVIDER_ID}/`;
 
@@ -703,7 +580,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
       ) as RecommendedTaskModelSlugMap,
     ),
     recommendedPresets: [ROOMOTE_TRIAL_MODEL_PRESET],
-    // Only hosting can enable this provider. It is never a user connection.
     hidden: true,
   },
   {
@@ -712,8 +588,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     envVarName: 'OPENROUTER_API_KEY',
     defaultRoomoteModel: DEFAULT_TASK_MODEL_ID,
     authKind: 'api-key',
-    // OpenRouter routes every lab in the centralized recommended list, and
-    // its slug map doubles as the default task model catalog.
     suggestedTaskModels: mapRecommendedTaskModels(
       OPENROUTER_RECOMMENDED_TASK_MODEL_SLUGS,
     ),
@@ -826,7 +700,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     envVarName: 'REQUESTY_API_KEY',
     defaultRoomoteModel: 'requesty/gpt-5.6-luna@eu',
     authKind: 'api-key',
-    // Requesty's models.dev slugs are provider-local rather than lab/model.
     suggestedTaskModels: mapRecommendedTaskModels({
       'claude-fable-5-2': 'requesty/anthropic/claude-fable-5.2',
       'claude-haiku-5-5': 'requesty/anthropic/claude-haiku-5-5',
@@ -836,7 +709,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
       'gpt-6-sol': 'requesty/gpt-6-sol@eu',
       'gpt-6-1-sol': 'requesty/gpt-6.1-sol@eu',
       'gpt-6-2-sol': 'requesty/gpt-6.2-sol@eu',
-      // Requesty's live catalog publishes explicit Azure regional routes.
       'gpt-6-1-terra': 'requesty/azure/gpt-6.1-terra@swedencentral',
       'gpt-5-6-terra': 'requesty/gpt-5.6-terra@eu',
       'gpt-5-6-luna': 'requesty/gpt-5.6-luna@eu',
@@ -873,9 +745,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     }),
   },
   {
-    // Provider id matches the models.dev `togetherai` provider so catalog
-    // suggestion derivation and gateway pricing lookup resolve against the
-    // live Together AI catalog.
     id: 'togetherai',
     label: 'Together AI',
     envVarName: 'TOGETHER_API_KEY',
@@ -890,8 +759,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     }),
   },
   {
-    // Provider id and model slugs match models.dev / OpenCode's direct
-    // DeepSeek catalog.
     id: 'deepseek',
     label: 'DeepSeek',
     envVarName: 'DEEPSEEK_API_KEY',
@@ -1064,8 +931,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     },
   },
   {
-    // Kimi for Coding membership keys authenticate against the Anthropic-compatible
-    // coding endpoint, not Open Platform / moonshotai.
     id: 'kimi-for-coding',
     label: 'Kimi for Coding',
     envVarName: 'KIMI_API_KEY',
@@ -1077,9 +942,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
       href: 'https://www.kimi.com/code/console',
       linkLabel: 'Open Kimi Code console',
     },
-    // Only Kimi's documented model ids work on this endpoint: `k2p7` was
-    // renamed upstream to `kimi-for-coding`, the rolling default coding model
-    // (no longer K2.7, so it is not offered under that recommended name).
     suggestedTaskModels: mapRecommendedTaskModels({
       'kimi-k3-1-pro': 'kimi-for-coding/k3.1-pro',
       'kimi-k3-1-pro-highspeed': 'kimi-for-coding/k3.1-pro-highspeed',
@@ -1155,8 +1017,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     },
     defaultRoomoteModel: 'opencode-go/gpt-5.6-luna',
     authKind: 'api-key',
-    // Go serves a broader catalog; only models in Roomote's central curated
-    // recommendation list are suggested here.
     suggestedTaskModels: mapRecommendedTaskModels({
       'claude-haiku-5-5': 'opencode-go/claude-haiku-5-5',
       'deepseek-v4-1-flash': 'opencode-go/deepseek-v4.1-flash',
@@ -1185,9 +1045,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     }),
   },
   {
-    // Bedrock's current console issues API keys for the Mantle endpoint. The
-    // worker registers this as a custom Anthropic-compatible OpenCode provider
-    // so these keys do not fall through to OpenCode's legacy AWS SDK provider.
     id: 'amazon-bedrock',
     label: 'Amazon Bedrock',
     envVarName: 'AWS_BEARER_TOKEN_BEDROCK',
@@ -1235,8 +1092,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     }),
   },
   {
-    // Provider id matches the models.dev/opencode `google` provider (Gemini
-    // API / AI Studio keys).
     id: 'google',
     label: 'Google Gemini',
     envVarName: 'GEMINI_API_KEY',
@@ -1245,12 +1100,8 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     suggestedTaskModels: mapRecommendedTaskModels({
       'gemini-3-8-flash': 'google/gemini-3.8-flash',
     }),
-    // All non-coding roles follow the Flash coding default.
   },
   {
-    // Provider id matches the models.dev/opencode `xai` provider so
-    // `xai/<model>` slugs resolve at runtime. API-key path only; SuperGrok
-    // OAuth is a separate catalog entry (`xai-subscription`).
     id: 'xai',
     label: 'xAI',
     envVarName: 'XAI_API_KEY',
@@ -1323,8 +1174,6 @@ export const SETUP_MODEL_PROVIDER_CATALOG = [
     },
   },
   {
-    // Provider id matches models.dev / OpenCode (`github-copilot`).
-    // Connections use OpenCode's GitHub device-code OAuth flow.
     id: 'github-copilot',
     label: 'GitHub Copilot',
     envVarName: undefined,
@@ -1474,11 +1323,6 @@ const EXTRA_MODEL_PROVIDER_ENV_KEYS_BY_PROVIDER = {
   google: ['GOOGLE_GENERATIVE_AI_API_KEY'],
 } as const satisfies Record<string, readonly string[]>;
 
-/**
- * Every env var name a catalog provider reads: the primary credential plus
- * any additional fields. These are what the runtime forwards to the agent
- * harness when a model from the provider is selected.
- */
 export function getSetupModelProviderEnvVarNames(
   provider: Pick<
     SetupModelProviderDescriptor,
@@ -1500,11 +1344,6 @@ export function getSetupModelProviderAdditionalEnvFields(provider: {
   return provider.additionalEnvFields ?? [];
 }
 
-/**
- * Fills in the default for every selectable field that has no value yet. A
- * select always shows one of its options, so connect UIs must submit that
- * option rather than an empty string; existing values are left untouched.
- */
 export function getDefaultAdditionalEnvValues(
   fields: readonly SetupModelProviderEnvField[],
   values: Record<string, string> = {},
@@ -1568,11 +1407,6 @@ const MODEL_PROVIDER_NON_SECRET_ENV_VAR_NAMES: ReadonlySet<string> = new Set(
   ),
 );
 
-/**
- * Provider credentials that must only enter a task through the selected model
- * runtime resolver. Non-secret provider configuration such as AWS_REGION is
- * excluded so it remains available to unrelated task code.
- */
 export const DEFAULT_MODEL_PROVIDER_CREDENTIAL_ENV_VAR_NAMES: readonly string[] =
   DEFAULT_MODEL_PROVIDER_ENV_KEYS.filter(
     (name) => !MODEL_PROVIDER_NON_SECRET_ENV_VAR_NAMES.has(name),
@@ -1641,10 +1475,6 @@ function buildOpenAiCompatibleSetupDescriptor(
   };
 }
 
-/**
- * True when `value` is a built-in setup provider id or a named
- * OpenAI-compatible connection id (`openai-compatible-<slug>`).
- */
 export function isSetupModelProviderId(
   value: string,
 ): value is SetupModelProviderId {
@@ -1668,12 +1498,6 @@ type DeploymentReasoningFields = {
 export type DeploymentModelConfig = DeploymentModelFields &
   DeploymentReasoningFields;
 
-/**
- * Roomote's default reasoning level per default-model role. Applied at
- * runtime when no explicit level is persisted or env-configured for the
- * role, and skipped for models whose metadata reports that they do not
- * support configurable reasoning.
- */
 export const DEFAULT_MODEL_ROLE_REASONING_EFFORTS = Object.fromEntries(
   TASK_MODEL_ROLES.map((role) => [
     role,
@@ -1681,12 +1505,6 @@ export const DEFAULT_MODEL_ROLE_REASONING_EFFORTS = Object.fromEntries(
   ]),
 ) as Record<TaskModelRole, ReasoningEffort>;
 
-/**
- * Runtime env var names carrying each overridable non-coding role's model and
- * reasoning level into the sandbox. Must stay in sync with the env bag
- * emitted by `resolveModelRuntimeEnv` in packages/db and consumed by the
- * worker's OpenCode config generation.
- */
 export const TASK_MODEL_OVERRIDE_ROLE_ENV_VARS = Object.fromEntries(
   TASK_MODEL_OVERRIDE_ROLES.map((role) => {
     const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
@@ -1700,10 +1518,6 @@ export const TASK_MODEL_OVERRIDE_ROLE_ENV_VARS = Object.fromEntries(
   }),
 ) as Record<TaskModelOverrideRole, { model: string; reasoningEffort: string }>;
 
-/**
- * Materializes a task's per-role overrides into the runtime env var overlay
- * the worker applies on top of the deployment role env vars at harness spawn.
- */
 export function buildTaskModelRoleOverrideEnv(
   overrides: TaskModelRoleOverrides | null | undefined,
 ): Record<string, string> {
@@ -1758,8 +1572,6 @@ export function getRecommendedModelPresets(
   >,
 ): readonly RecommendedModelPreset[] {
   if (provider.recommendedPresets?.length) {
-    // Provider descriptors are shared catalog data. Return independent role
-    // objects so a caller cannot mutate every provider's recommendation.
     return provider.recommendedPresets.map(cloneRecommendedModelPreset);
   }
 
@@ -1802,34 +1614,10 @@ export type SetupModelStatus = {
   providers: SetupModelProviderStatus[];
   setupSatisfied: boolean;
   setupSatisfiedByRuntimeEnv: boolean;
-  /**
-   * Whether a ChatGPT subscription is connected for this deployment. The
-   * ChatGPT provider shares the `openai/` model-id prefix with the OpenAI
-   * API-key provider, so this flag also marks `openai/` role models as
-   * usable even when `OPENAI_API_KEY` is not configured.
-   */
   chatgptConnected: boolean;
-  /** Whether a GitHub Copilot subscription OAuth record is connected. */
   githubCopilotConnected?: boolean;
-  /**
-   * Whether an xAI Grok subscription OAuth record is connected. The `xai`
-   * catalog entry still accepts `XAI_API_KEY`; this flag marks the provider
-   * connected when only the subscription is present (and lets the gateway
-   * prefer the OAuth bearer when both exist).
-   */
   xaiSubscriptionConnected?: boolean;
-  /**
-   * Whether an `XAI_API_KEY` is configured (runtime or saved), independent of
-   * the SuperGrok subscription. Used by Settings to show both paths without
-   * double-counting an OAuth-only connection as an API-key row.
-   */
   xaiApiKeyConnected?: boolean;
-  /**
-   * True when both `OPENAI_API_KEY` and a ChatGPT subscription are
-   * configured. opencode's Codex plugin prefers OAuth auth when both are
-   * present, so the subscription wins at runtime; this flag lets the UI
-   * surface a notice so operators are not surprised.
-   */
   openaiAndChatGptBothConfigured: boolean;
 };
 
@@ -1880,15 +1668,6 @@ export function normalizeDeploymentModelConfig(
   ) as DeploymentModelConfig;
 }
 
-/**
- * Resolves a provider's recommended default-model configuration: the
- * provider's default model for the coding role plus its recommended
- * non-coding role models, with unset roles left null so they follow the
- * coding model at runtime. Reasoning efforts stay null so the shared
- * per-role defaults (`DEFAULT_MODEL_ROLE_REASONING_EFFORTS`) apply. Used
- * when a provider is connected during setup and by the models settings
- * page's "Use recommended" action.
- */
 export function buildRecommendedDeploymentModelConfig(
   provider: Pick<
     SetupModelProviderDescriptor,
@@ -1953,10 +1732,6 @@ export function getSetupModelProvider(
   return SETUP_MODEL_PROVIDER_CATALOG[0]!;
 }
 
-/**
- * Returns a human-readable label for a model provider id. Known providers use
- * their catalog label; unknown prefixes fall back to a capitalized id.
- */
 export function getModelProviderLabel(
   providerId: string | null | undefined,
 ): string {
@@ -1983,14 +1758,6 @@ export function getModelProviderLabel(
   return providerId.charAt(0).toUpperCase() + providerId.slice(1);
 }
 
-/**
- * Display/grouping provider for a model id. ChatGPT subscription models retain
- * the runtime `openai/` prefix. When a subscription is the only OpenAI-facing
- * connection, UI lists group those models under ChatGPT. When an OpenAI API
- * key is also present, keep the native OpenAI group so that connected provider
- * remains visible in model settings lists. Callers that only care about which
- * auth path wins at runtime can omit `openaiConnected` so ChatGPT still wins.
- */
 export function getDisplayModelProviderId(
   modelId: string | null | undefined,
   options?: {
@@ -2020,9 +1787,6 @@ export function getDisplayModelProviderId(
     return CHATGPT_SUBSCRIPTION_PROVIDER_ID;
   }
 
-  // Mirror the ChatGPT/OpenAI relationship: `xai/` models group under the
-  // Grok subscription when it is the only xAI-facing connection, and stay
-  // under the native xAI group when an API key is also present.
   if (
     runtimeProviderId === 'xai' &&
     options?.xaiSubscriptionConnected &&
@@ -2044,10 +1808,6 @@ const KNOWN_MODEL_PROVIDER_ORDER = SETUP_MODEL_PROVIDER_CATALOG.map(
   (provider) => provider.id as string,
 );
 
-/**
- * Groups model options by display provider for chooser UIs. Preserves input
- * order within each group and sorts groups by the setup provider catalog.
- */
 export function groupModelsByDisplayProvider<T extends { id: string }>(
   items: T[],
   options?: {
@@ -2212,34 +1972,21 @@ export function isConfiguredEnvValue(
   return normalizeOptionalString(value) !== null;
 }
 
-/** Legacy Google Vertex credential name, reserved and stripped while the provider is disabled. */
 const GOOGLE_APPLICATION_CREDENTIALS_ENV_VAR_NAME =
   'GOOGLE_APPLICATION_CREDENTIALS';
 
-/** Legacy direct Mistral credential name, reserved and stripped while support is disabled. */
 const MISTRAL_API_KEY_ENV_VAR_NAME = 'MISTRAL_API_KEY';
 
-/** Credentials belonging to providers Roomote currently refuses to run. */
 export const DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES = [
   GOOGLE_APPLICATION_CREDENTIALS_ENV_VAR_NAME,
   MISTRAL_API_KEY_ENV_VAR_NAME,
 ] as const;
 
-/**
- * Validates and collects the env values to persist when connecting an
- * API-key model provider: the primary credential plus any additional fields
- * the provider declares. Rejects values for undeclared env vars, and
- * requires every missing required credential to already be satisfied (saved
- * or provided by the runtime env, per `isEnvVarSatisfied`). Optional
- * additional fields that are explicitly submitted as blank are returned in
- * `clearedEnvVarNames` so callers can delete the previously saved value.
- */
 export function collectSetupModelProviderCredentialValues(options: {
   provider: SetupModelProviderDescriptor;
   apiKey?: string | null;
   additionalEnvValues?: Record<string, string> | null;
   isEnvVarSatisfied: (envVarName: string) => boolean;
-  /** Verb phrase for error messages, e.g. `save it` or `continue`. */
   action: string;
 }): {
   values: Array<{ name: string; value: string }>;
@@ -2260,8 +2007,6 @@ export function collectSetupModelProviderCredentialValues(options: {
   );
 
   for (const name of Object.keys(options.additionalEnvValues ?? {})) {
-    // Endpoint providers sometimes surface the primary base URL in UI-side
-    // additionalEnvValues for display; ignore that key instead of rejecting.
     if (provider.authKind === 'endpoint' && name === providerEnvVarName) {
       continue;
     }
@@ -2307,8 +2052,6 @@ export function collectSetupModelProviderCredentialValues(options: {
         );
       }
     } else if (submittedValue !== undefined) {
-      // The optional field was explicitly submitted as blank: clear any
-      // previously saved value instead of silently keeping it.
       clearedEnvVarNames.push(field.envVarName);
     }
   }
@@ -2322,11 +2065,6 @@ export function buildSetupModelStatus(input: {
   persistedEnvVarNames?: Iterable<string>;
   persistedEnvVarValues?: Partial<Record<string, string>>;
   selectedProvider?: SetupModelProviderId | null;
-  /**
-   * Whether a ChatGPT subscription is connected for this deployment. Drives
-   * satisfaction for the `chatgpt` OAuth provider and for `openai/` role
-   * models that can run on the subscription instead of an API key.
-   */
   chatgptConnected?: boolean;
   githubCopilotConnected?: boolean;
   xaiSubscriptionConnected?: boolean;
@@ -2341,9 +2079,6 @@ export function buildSetupModelStatus(input: {
   const persistedEnvVarNameSet = new Set(
     Array.from(input.persistedEnvVarNames ?? []).map((name) => name.trim()),
   );
-  // Bare R_MODEL / saved coding models are LiteLLM route names when a LiteLLM
-  // endpoint is present; rewrite before provider resolution so setup status
-  // matches task runtime resolution.
   const isLiteLlmConfigured =
     isConfiguredEnvValue(runtimeEnv.LITELLM_BASE_URL) ||
     persistedEnvVarNameSet.has('LITELLM_BASE_URL') ||
@@ -2396,17 +2131,9 @@ export function buildSetupModelStatus(input: {
       };
     }
 
-    // Providers with multiple credential fields (e.g. Bedrock) are satisfied only
-    // when every required env var is configured. Runtime satisfaction is
-    // runtime-env-only; saved satisfaction allows mixed sources (the
-    // effective model runtime env resolves each key runtime-first with a DB
-    // fallback) as long as at least one required value is actually saved.
     const requiredEnvVarNames =
       getSetupModelProviderRequiredEnvVarNames(provider);
     const hasRequiredEnvVars = requiredEnvVarNames.length > 0;
-    // Settings-only vars (the Roomote trial key) are delivery mechanisms,
-    // not credentials: only the stored key connects the provider. See
-    // `SETTINGS_ONLY_MODEL_PROVIDER_ENV_VAR_NAMES`.
     const isRuntimeConfigured = (name: string) =>
       !isSettingsOnlyProviderEnvVar(name) &&
       isConfiguredEnvValue(runtimeEnv[name]);
@@ -2514,8 +2241,6 @@ export function buildSetupModelStatus(input: {
   }
 
   const providers = [...providersById.values()].filter(
-    // Hidden providers are not offered for new connections but stay listed
-    // (and manageable) while they are connected.
     (provider) =>
       !provider.hidden ||
       provider.runtimeApiKeySatisfied ||
@@ -2529,9 +2254,6 @@ export function buildSetupModelStatus(input: {
     (provider) => provider.id === persistedProviderId,
   );
 
-  // A ChatGPT subscription covers `openai/` models, so it can satisfy the
-  // runtime/persisted provider status for the OpenAI API-key provider even
-  // without OPENAI_API_KEY. SuperGrok covers `xai/` the same way.
   const chatgptCoversOpenAi = chatgptConnected;
   const xaiSubscriptionCoversXai = xaiSubscriptionConnected;
   const openaiRuntimeSatisfied =
@@ -2556,13 +2278,6 @@ export function buildSetupModelStatus(input: {
 
   const setupSatisfiedByRuntimeEnv =
     runtimeRoomoteModelSatisfied && openaiRuntimeSatisfied;
-  // The persisted model works with a key from either source: the effective
-  // model runtime env resolves keys runtime-first with a DB fallback, so a
-  // saved model choice plus a runtime-env key is a complete setup. A
-  // ChatGPT subscription also satisfies persisted openai/ models; SuperGrok
-  // does the same for xai/.
-  // Symmetric: a runtime env model plus a saved provider key is also complete,
-  // because task runtime resolution layer loads keys the same way.
   const setupSatisfiedByRuntimeModelAndSavedKey =
     runtimeRoomoteModelSatisfied &&
     Boolean(
@@ -2595,8 +2310,6 @@ export function buildSetupModelStatus(input: {
         openaiProvider.savedApiKeySatisfied),
     );
 
-  // Key presence for xAI is computed from env only so the UI can show the
-  // API-key path separately from SuperGrok OAuth.
   const xaiApiKeyConnected = (() => {
     const required = getSetupModelProviderRequiredEnvVarNames(
       getSetupModelProvider('xai'),

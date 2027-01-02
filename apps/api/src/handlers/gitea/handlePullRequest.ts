@@ -48,8 +48,6 @@ function getPullRequestUrl(payload: GiteaPullRequestWebhook): string {
   );
 }
 
-// Gitea's default work-in-progress title prefixes. Instances can configure
-// others, but the webhook does not report the previous draft state.
 const DEFAULT_WIP_TITLE_PREFIX = /^(?:wip:|\[wip\])/i;
 
 function isOpenTitleEdit(payload: GiteaPullRequestWebhook): boolean {
@@ -62,10 +60,6 @@ function isOpenTitleEdit(payload: GiteaPullRequestWebhook): boolean {
   );
 }
 
-/**
- * Gitea has no ready-for-review event: removing the draft prefix arrives as an
- * `edited` event with the old title in `changes.title.from`.
- */
 function isDraftToReady(payload: GiteaPullRequestWebhook): boolean {
   return (
     isOpenTitleEdit(payload) &&
@@ -87,8 +81,6 @@ function getReviewTaskType(
     return TaskPayloadKind.GithubPrReview;
   }
 
-  // Full review on draft -> ready, like GitHub `ready_for_review`: there may be
-  // no earlier review for a sync to build on.
   if (isDraftToReady(payload)) {
     return TaskPayloadKind.GithubPrReview;
   }
@@ -206,8 +198,6 @@ export async function handleGiteaPullRequest(
     );
   }
 
-  // Title edits can change the draft state; the payload's own flag also covers
-  // custom draft prefixes.
   if (isOpenTitleEdit(payload) && typeof pullRequest.draft === 'boolean') {
     await updateTaskPrStatus(
       'gitea',
@@ -230,7 +220,6 @@ export async function handleGiteaPullRequest(
   const result = await getGiteaAutomationTargets({
     workflow: 'pr_review',
     payload,
-    // The PR web URL carries the instance host, matching repositories.host.
     webhookHost: toHostFromUrl(getPullRequestUrl(payload)),
   });
 
@@ -249,8 +238,6 @@ export async function handleGiteaPullRequest(
       return false;
     }
 
-    // As on GitHub, drafts that were already reviewed are not reviewed again
-    // on draft -> ready.
     if (isDraftToReady(payload)) {
       return !reviewDraftPrs;
     }
@@ -290,9 +277,6 @@ export async function handleGiteaPullRequest(
     pullRequest.user?.id != null ? String(pullRequest.user.id) : prAuthorName;
 
   const enqueued = await pMap(targets, async (target) => {
-    // A PR opened by a session-delegated task pulls its review into that
-    // same session, so the review shows up as a task there instead of
-    // spawning an unrelated one.
     const reviewBranch = pullRequest.head?.ref;
     const originParent = reviewBranch
       ? await getPrOriginFastAgentParent({
@@ -301,9 +285,6 @@ export async function handleGiteaPullRequest(
           branchName: reviewBranch,
           sourceControlProvider: 'gitea',
           repositoryId: target.repo.id,
-          // Legacy repository rows may lack a host; fall back to the
-          // webhook's own host so a same-named repository on another
-          // instance can never supply this review's session.
           host: target.repo.host ?? toHostFromUrl(prUrl),
         }).catch(() => null)
       : null;
@@ -314,9 +295,6 @@ export async function handleGiteaPullRequest(
           payload: {
             repo: repoFullName,
             sourceControlProvider: 'gitea',
-            // Pin repository resolution to the webhook repository's host so
-            // same-name repositories on other hosts cannot be picked up.
-            // Legacy rows without a recorded host omit the field.
             ...(target.repo.host
               ? { sourceControlHost: target.repo.host }
               : {}),

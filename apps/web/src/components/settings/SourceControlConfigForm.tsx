@@ -69,7 +69,6 @@ function getNonSecretFieldInitialValues(
   return next;
 }
 
-/** Drop secret entries so plaintext does not linger after a successful save. */
 function withoutSecretFieldValues(
   fields: readonly SourceControlField[],
   current: Record<string, string>,
@@ -109,8 +108,6 @@ export function SourceControlConfigForm({
     [configStatus, provider],
   );
 
-  // Key off field content, not array identity — query/refetch creates a new
-  // fields array each time and must not wipe in-progress edits.
   const nonSecretInitialValuesKey = (providerStatus?.fields ?? [])
     .filter((field) => !isSecretSourceControlField(field))
     .map(
@@ -120,7 +117,6 @@ export function SourceControlConfigForm({
     .join('|');
   const nonSecretInitialValues = useMemo(
     () => getNonSecretFieldInitialValues(providerStatus?.fields ?? []),
-    // fields array identity is intentionally omitted; content key drives updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content-keyed
     [nonSecretInitialValuesKey],
   );
@@ -161,8 +157,6 @@ export function SourceControlConfigForm({
         await queryClient.invalidateQueries({
           queryKey: trpc.sourceControl.repositories.queryKey(),
         });
-        // Secret-only saves leave non-secret content keys unchanged, so the
-        // content-keyed reset effect will not run — clear secrets explicitly.
         setValues((current) =>
           withoutSecretFieldValues(visibleFields, current),
         );
@@ -243,8 +237,6 @@ export function SourceControlConfigForm({
                 : 'pat',
       );
     }
-    // providerStatus.fields array identity is intentionally omitted; content
-    // key and derived non-secret values drive resets instead of query refetches.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content-keyed
   }, [
     provider,
@@ -278,13 +270,6 @@ export function SourceControlConfigForm({
     providerStatus.fields.find((field) => field.envVarName === 'ADO_TOKEN')
       ?.savedSatisfied,
   );
-  // Linking the Microsoft account and persisting it as ADO_LINKED_ACCOUNT_ID
-  // are two separate actions: the OAuth round trip only creates the linked
-  // account, and this form's Save is what the deployment actually reads. Say so
-  // rather than letting "Connected as ..." imply the work is finished. Compare
-  // the configured value, not mere presence: after reconnecting as a different
-  // Microsoft account the old id can still be the one configured, and the
-  // displayed account is then not the one in use.
   const adoLinkedAccountField = providerStatus.fields.find(
     (field) => field.envVarName === 'ADO_LINKED_ACCOUNT_ID',
   );

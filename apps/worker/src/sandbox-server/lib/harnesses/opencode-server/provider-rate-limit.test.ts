@@ -83,7 +83,6 @@ describe('isOpenCodeProviderRateLimitError', () => {
       },
     ],
   ])('does not back off on a 429 for %s', (_label, body) => {
-    // Waiting does not refill an exhausted account.
     expect(
       isOpenCodeProviderRateLimitError({
         name: 'APIError',

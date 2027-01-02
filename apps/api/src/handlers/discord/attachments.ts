@@ -113,10 +113,6 @@ type ProcessedDiscordAttachments = {
   warnings: string[];
 };
 
-/**
- * Discord CDN URLs are signed and expire. Materialize safe inputs immediately;
- * no URL or bot credential is ever placed in a queued task prompt.
- */
 export async function processDiscordAttachments(
   attachments: DiscordAttachment[],
   options: {

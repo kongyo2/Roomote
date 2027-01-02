@@ -94,7 +94,6 @@ describe('restoreScrubbedCredentials procedure', () => {
     await expect(caller.commands.restoreScrubbedCredentials()).rejects.toThrow(
       'refresh source-control token files',
     );
-    // The barrier is still released so scheduled refreshes can recover later.
     expect(isCredentialWriteBarrierEngaged()).toBe(false);
   });
 

@@ -12,8 +12,6 @@ export async function tryRecordComputeProviderUsage(input: {
 }): Promise<void> {
   try {
     await recordComputeProviderUsage({
-      // The SDK recorder still keys its input on `runId`; it persists to
-      // compute_provider_usage.run_id.
       runId: input.runId,
       lifecycleAction: input.lifecycleAction,
       completedAt: input.completedAt,

@@ -33,12 +33,10 @@ import { createTelegramCommunicationProviderFromRuntimeCredentials } from './tel
 import { refreshSourceControlThreadFooter } from './source-control-fast-delivery';
 
 const JOB_LOCK_KEY = 'thread_footer_refresh:job';
-/** One batch never overlaps the next scheduler tick; the lock outlives the deadline. */
 const JOB_LOCK_TTL_SECONDS = 5 * 60;
 const JOB_DEADLINE_MS = 4 * 60_000;
 const JOB_CONCURRENCY = 5;
 
-/** Unregister a Slack destination whose workspace can no longer be reached. */
 async function forgetSlackTarget(
   target: ThreadFooterRefreshTarget,
 ): Promise<ThreadFooterRefreshOutcome> {
@@ -87,8 +85,6 @@ export async function refreshThreadFooterTarget(
       columns: { botAccessToken: true },
     });
     if (!installation?.botAccessToken) {
-      // The workspace uninstalled or reinstalled the app: this carrier can
-      // never be edited again, and a new reply registers under the new team.
       console.warn(
         '[threadFooterRefresh] Retiring a footer with no active Slack installation',
         { channelId: target.channelId, threadId: target.threadId },
@@ -129,7 +125,6 @@ export async function refreshThreadFooterTarget(
   });
 }
 
-/** Refresh the Slack Session footer bound to a task-run lifecycle event. */
 export async function refreshTaskRunThreadFooter(runId: number): Promise<void> {
   const run = await db.query.taskRuns.findFirst({
     where: eq(taskRuns.id, runId),
@@ -164,7 +159,6 @@ export async function refreshTaskRunThreadFooter(runId: number): Promise<void> {
   }
 }
 
-/** Wake a task run's carrier without coupling lifecycle writes to provider I/O. */
 export function notifyTaskRunThreadFooterRefresh(runId: number): void {
   void refreshTaskRunThreadFooter(runId).catch((error) => {
     console.warn(
@@ -173,11 +167,6 @@ export function notifyTaskRunThreadFooterRefresh(runId: number): void {
   });
 }
 
-/**
- * One bounded pass over due destinations. No history scans or provider calls
- * from workers. Only one pass runs at a time: a slow pass makes the next tick
- * skip rather than double the work.
- */
 export async function refreshCurrentThreadFooters(): Promise<void> {
   const release = await acquireRedisLock(JOB_LOCK_KEY, {
     ttlSeconds: JOB_LOCK_TTL_SECONDS,
@@ -186,10 +175,8 @@ export async function refreshCurrentThreadFooters(): Promise<void> {
   const deadline = Date.now() + JOB_DEADLINE_MS;
   try {
     const targets = await claimThreadFooterRefreshTargets();
-    // Limit parallel provider/DB work and isolate one destination's failures.
     for (let index = 0; index < targets.length; index += JOB_CONCURRENCY) {
       if (Date.now() > deadline) {
-        // Unfinished targets keep their claim lease and come back with it.
         console.warn('[threadFooterRefresh] Pass hit its deadline', {
           remaining: targets.length - index,
         });
@@ -202,7 +189,6 @@ export async function refreshCurrentThreadFooters(): Promise<void> {
             if (outcome !== 'gone')
               await rescheduleThreadFooterRefresh(target, outcome);
           } catch (error) {
-            // The claim lease retries this destination on the slow cadence.
             console.warn('[threadFooterRefresh] Refresh deferred', {
               provider: target.provider,
               error,

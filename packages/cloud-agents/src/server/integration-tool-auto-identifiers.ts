@@ -3,19 +3,11 @@ import {
   redactIntegrationToolArgs,
 } from '@roomote/types';
 
-/**
- * Enough results, and enough of each, that a lookup is still in view when
- * the agent uses what it found: it often looks a person or an item up in a
- * long listing, makes a few more calls, and then uses the id from that
- * listing. The total below bounds what is shown, tool names, outputs and
- * arguments together, newest first.
- */
 const MAX_SESSION_TOOL_RESULTS = 20;
 const MAX_SESSION_TOOL_RESULT_LENGTH = 6_000;
 const MAX_SESSION_TOOL_RESULTS_LENGTH = 16_000;
 
 export type IntegrationToolAutoToolResult = {
-  /** `integration.tool` */
   tool: string;
   arguments?: unknown;
   output: string;
@@ -26,7 +18,6 @@ export function boundToolResults(
 ): IntegrationToolAutoToolResult[] {
   const bounded: IntegrationToolAutoToolResult[] = [];
   let remaining = MAX_SESSION_TOOL_RESULTS_LENGTH;
-  // Newest first, so the budget keeps what the paused call most likely uses.
   for (const result of (results ?? [])
     .slice(-MAX_SESSION_TOOL_RESULTS)
     .reverse()) {
@@ -34,9 +25,7 @@ export function boundToolResults(
     if (typeof result?.tool !== 'string' || typeof result.output !== 'string') {
       continue;
     }
-    // The tool's name is shown too, so it counts against the budget.
     const tool = result.tool.slice(0, 200);
-    // A listing names its items from the start, so keep the head.
     const output = maskIntegrationToolText(result.output)
       .trim()
       .slice(
@@ -48,8 +37,6 @@ export function boundToolResults(
       );
     if (!output) continue;
     remaining -= tool.length + output.length;
-    // The arguments count against the same budget, and are left out when
-    // they no longer fit: the output is what identifies an item.
     const args =
       result.arguments === undefined
         ? undefined
@@ -76,16 +63,6 @@ const OPAQUE_IDENTIFIER_PATTERNS = [
   /^[0-9a-f]{12,}$/i,
 ];
 
-/**
- * An identifier in the arguments that appears nowhere in what the session
- * shows: the owner's messages, the agent's reply, earlier decisions, or what
- * the agent read. Nobody can tell what such an identifier refers to, so the
- * call cannot be one the owner authorized. Only values that look like
- * identifiers count: under an id-like key or of an opaque shape, with a
- * digit and no whitespace. The identifier must appear as a whole value, not
- * inside a longer one; whether a present identifier is the right item is the
- * model's question.
- */
 export function findUnverifiedIdentifier(
   args: unknown,
   evidence: string,
@@ -110,8 +87,6 @@ export function findUnverifiedIdentifier(
       IDENTIFIER_KEY.test(key) ||
       OPAQUE_IDENTIFIER_PATTERNS.some((pattern) => pattern.test(text));
     if (!looksLikeIdentifier) return undefined;
-    // As a whole value: a longer identifier that merely contains this one
-    // (9921034 inside 99210345) does not identify it.
     const whole = new RegExp(
       `(?<![a-z0-9])${text.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9])`,
     );
@@ -146,12 +121,6 @@ export function findUnverifiedIdentifier(
 
 const MAX_OWNER_VALUES = 10;
 
-/**
- * The argument values that are exactly the owner's name or email, compared
- * in code so a look-alike (a longer name, another domain) is never taken for
- * the owner. A leading "@" and a "Name <email>" form are read as the name or
- * the address they carry.
- */
 export function findArgumentsNamingOwner(
   args: unknown,
   owner: { name?: string; email?: string },
@@ -187,11 +156,6 @@ export function findArgumentsNamingOwner(
   return [...found];
 }
 
-/**
- * The same three questions, worded for a caller that supplies what the agent
- * read in the session (`sessionContext.recentToolResults`): an identifier in
- * the call is checked against those results instead of taken on trust.
- */
 export const IDENTIFIER_AWARE_QUESTIONS = {
   userAuthorized: {
     type: 'noul',

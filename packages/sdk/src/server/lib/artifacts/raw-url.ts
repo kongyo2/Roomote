@@ -1,9 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-/** Signed raw URLs fail closed after this many seconds from `ts`. */
 export const ARTIFACT_RAW_URL_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
-/** Allow small positive clock skew when checking `ts`. */
 export const ARTIFACT_RAW_URL_CLOCK_SKEW_SECONDS = 60;
 
 function signWithKey(key: string, artifactId: string, ts: number): string {

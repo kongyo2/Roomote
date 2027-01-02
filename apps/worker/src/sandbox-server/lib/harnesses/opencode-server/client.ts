@@ -10,11 +10,6 @@ import type {
   OpenCodeSessionMessage,
 } from './types';
 
-// Bound every unary OpenCode HTTP call so a wedged server cannot leave the
-// worker sitting forever on a bare `fetch` with only the task-wide cancel
-// signal. Session create is the first workspace touch (lazy instance bootstrap)
-// and historically has wedged self-hosted workers with zero further logs —
-// give it its own ceiling and override. Streaming events are unbounded.
 export const DEFAULT_OPENCODE_HTTP_TIMEOUT_MS = 60_000;
 export const DEFAULT_OPENCODE_SESSION_CREATE_TIMEOUT_MS = 90_000;
 const DEFAULT_OPENCODE_HEALTH_TIMEOUT_MS = 15_000;

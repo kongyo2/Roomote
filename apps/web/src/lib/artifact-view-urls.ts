@@ -1,7 +1,3 @@
-/**
- * Deep link to a task artifact in the task workspace:
- * `/task/<taskId>/artifacts?path=<path>&v=<version>`.
- */
 export function getArtifactViewUrl(
   origin: string,
   taskId: string,
@@ -14,10 +10,6 @@ export function getArtifactViewUrl(
 
 export type ArtifactViewOwner = { taskId: string } | { sessionId: string };
 
-/**
- * Direct link to an artifact without opening its parent task or Session UI.
- * Access is still enforced by the artifact query used by the standalone page.
- */
 export function getStandaloneArtifactViewUrl(
   origin: string,
   owner: ArtifactViewOwner,
@@ -32,14 +24,6 @@ export function getStandaloneArtifactViewUrl(
   return `${origin}/artifacts/${ownerPath}?${search}`;
 }
 
-/**
- * Deep link to a Session-owned artifact in the Session Artifacts panel:
- * `/sessions/<sessionId>?artifact=<path>&v=<version>`.
- *
- * The sdk builds the same shape as a plain template in
- * `packages/sdk/src/server/lib/artifacts/create-session-artifact.ts` for
- * `create_artifact` tool results; keep the two in sync.
- */
 export function getSessionArtifactViewUrl(
   origin: string,
   sessionId: string,
@@ -75,16 +59,10 @@ export function getSessionArtifactsViewUrl(
 
 export type SessionArtifactSelection = {
   path: string;
-  /** Owning task when the artifact was produced by a task in the Session. */
   taskId?: string;
-  /** Requested version; omitted when the link points at the latest version. */
   version?: number;
 };
 
-/**
- * Reads the Session artifact deep link (`artifact` and `v`) from the Session
- * page search params. Returns null when no artifact is requested.
- */
 export function parseSessionArtifactSearchParams(
   searchParams: URLSearchParams,
 ): SessionArtifactSelection | null {

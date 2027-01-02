@@ -536,9 +536,6 @@ describe('sandbox server transports', () => {
       );
 
       expect(error).toBeInstanceOf(TRPCClientError);
-      // The server throws UNAUTHORIZED from createContext. Depending on
-      // timing the client may see the tRPC error or a generic close.
-      // Both are acceptable — the key invariant is that no data is emitted.
       expect(error.message).toMatch(/Unauthorized|not open/i);
     } finally {
       await wsClient.close();

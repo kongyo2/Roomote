@@ -161,7 +161,6 @@ describe('spawnModalWorker', () => {
       ROOMOTE_CREDENTIAL_EGRESS_BOOTSTRAP_REQUIRED: '1',
       ROOMOTE_CREDENTIAL_EGRESS_BOOTSTRAP_NONCE: 'nonce-1',
     });
-    // Admission runs only once the worker is launched and waiting.
     expect(mockRunCommand).toHaveBeenCalledOnce();
     expect(admit).toHaveBeenCalledOnce();
     expect(admit.mock.invocationCallOrder[0]!).toBeGreaterThan(
@@ -433,8 +432,6 @@ describe('spawnModalWorker', () => {
           exitCode: 17,
           stderr: 'Unauthorized',
           stdout: 'booting worker',
-          // The captured output is folded into the error message so the
-          // failure is diagnosable from controller logs alone.
           error:
             'Detached "worker run" exited immediately with code 17; stderr: Unauthorized; stdout: booting worker',
         }),
@@ -797,9 +794,7 @@ describe('spawnModalWorker', () => {
 
   it('probes the sandbox for diagnostics when an immediate detached exit captured no output', async () => {
     mockRunCommand
-      // Detached launch: dies instantly and Modal delivers no output.
       .mockResolvedValueOnce({ exitCode: 1, commandId: undefined })
-      // Non-detached probe: reproduces the startup crash with real stderr.
       .mockResolvedValueOnce({
         exitCode: 1,
         stderr: 'Error: WORKER_API_URL is required\n',
@@ -864,7 +859,6 @@ describe('spawnModalWorker', () => {
       'Detached "worker run" exited immediately with code 1; stderr: worker failed before claim',
     );
 
-    // Only the detached launch itself — no probe.
     expect(mockRunCommand).toHaveBeenCalledTimes(1);
   });
 
@@ -933,16 +927,12 @@ describe('spawnModalWorker', () => {
       shutdownReason: 'failed',
     });
     mockRunCommand
-      // Detached launch: dies instantly with no output.
       .mockResolvedValueOnce({ exitCode: 1, commandId: undefined })
-      // Non-detached probe reproduces the crash.
       .mockResolvedValueOnce({
         exitCode: 1,
         stderr: 'Error: WORKER_API_URL is required\n',
       });
 
-    // The classifier owns finalization on 'failed', so the spawn itself
-    // resolves instead of rethrowing.
     await expect(
       spawnModalWorker(
         mockTaskRun({

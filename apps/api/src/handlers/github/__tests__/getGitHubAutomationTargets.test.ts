@@ -68,9 +68,6 @@ describe('getGitHubAutomationTargets', () => {
   });
 
   it('returns a review target for a repository that no environment includes', async () => {
-    // Review tasks fall back to a plain repository checkout when no
-    // environment includes the repository, so the target must not require
-    // an environment mapping.
     const result = await getGitHubAutomationTargets(request);
 
     expect(result).toMatchObject({

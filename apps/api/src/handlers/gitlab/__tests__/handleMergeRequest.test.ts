@@ -179,8 +179,6 @@ describe('handleGitLabMergeRequest', () => {
         launchClass: 'automation',
       }),
     );
-    // A repository row without a recorded host omits the payload host field
-    // entirely so resolution falls back to (provider, fullName).
     const [{ task }] = mockEnqueueTask.mock.calls[0]! as unknown as [
       { task: { payload: Record<string, unknown> } },
     ];
@@ -219,7 +217,6 @@ describe('handleGitLabMergeRequest', () => {
   });
 
   it('selects and stamps the webhook host among same-name repositories on multiple hosts', async () => {
-    // Two active rows share the repository identity; only the host differs.
     const rows = [
       { id: 'repo-host-a', host: 'gitlab.host-a.example' },
       { id: 'repo-host-b', host: 'gitlab.host-b.example' },
@@ -250,11 +247,9 @@ describe('handleGitLabMergeRequest', () => {
       }),
     );
 
-    // The handler derives the instance host from the webhook URL...
     expect(mockGetGitLabAutomationTargets).toHaveBeenCalledWith(
       expect.objectContaining({ webhookHost: 'gitlab.host-a.example' }),
     );
-    // ...and the launched payload pins the matching row's host.
     expect(mockEnqueueTask).toHaveBeenCalledWith(
       expect.objectContaining({
         task: expect.objectContaining({
@@ -288,7 +283,6 @@ describe('handleGitLabMergeRequest', () => {
         task: expect.objectContaining({
           payload: expect.objectContaining({
             sourceControlProvider: 'gitlab',
-            // Pins repository resolution to the webhook repository's host.
             sourceControlHost: 'gitlab.example.com',
           }),
         }),

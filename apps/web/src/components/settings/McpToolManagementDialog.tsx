@@ -23,7 +23,6 @@ type McpToolManagementDialogProps = {
   integrationName: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Admin-only approval policy state is never loaded for non-admin viewers. */
   isAdmin?: boolean;
 };
 

@@ -57,18 +57,6 @@ function parsePullRequestFilter(
   };
 }
 
-/**
- * GET /api/mcp/tasks
- *
- * Search tasks for the deployment.
- *
- * Query params:
- *   - query (string, optional): text search across task title and launch prompt
- *   - pullRequest (string, optional): "__has_pr__" or "owner/repo#123"
- *   - status (string, optional): "active" | "completed" | "all"
- *   - limit (number, optional, default 20, max 100)
- *   - cursor (string, optional): pagination cursor (activityAt:id or legacy activityAt)
- */
 export async function searchTasks(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -121,7 +109,6 @@ export async function searchTasks(
   const cursorParam = c.req.query('cursor');
 
   if (cursorParam !== undefined) {
-    // Compound cursor format: "activityAt:id" or legacy "activityAt"
     const parts = cursorParam.split(':');
     const parsedActivityAt = Number(parts[0]);
 
@@ -140,7 +127,6 @@ export async function searchTasks(
     ];
 
     if (query) {
-      // Escape LIKE metacharacters so literal %, _ in user input are matched verbatim
       const escaped = query.replace(/[%_\\]/g, (ch) => '\\' + ch);
 
       conditions.push(
@@ -181,8 +167,6 @@ export async function searchTasks(
     }
 
     if (status === 'active') {
-      // Preserves the legacy `completed = false` semantics: failed and
-      // canceled tasks still show up under the "active" filter.
       conditions.push(ne(tasks.state, 'completed'));
     } else if (status === 'completed') {
       conditions.push(eq(tasks.state, 'completed'));
@@ -190,12 +174,10 @@ export async function searchTasks(
 
     if (cursorActivityAt !== undefined) {
       if (cursorId) {
-        // Compound cursor: skip rows at the same activityAt with id >= cursorId
         conditions.push(
           sql`(${tasks.activityAt} < ${cursorActivityAt} OR (${tasks.activityAt} = ${cursorActivityAt} AND ${tasks.id} < ${cursorId}))`,
         );
       } else {
-        // Legacy numeric cursor (backward compatible)
         conditions.push(lt(tasks.activityAt, cursorActivityAt));
       }
     }
@@ -220,8 +202,6 @@ export async function searchTasks(
     const taskIds = taskList.map((task) => task.id);
     const latestRuns = await getLatestTaskRunsByTaskIds(taskIds);
 
-    // Hidden tasks are excluded by visibleTaskHistoryCondition
-    // (tasks.visibility = 'visible'); no per-run type filter is needed.
     return c.json({
       tasks: taskList.map((t) => ({
         id: t.id,

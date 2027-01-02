@@ -25,12 +25,6 @@ export function getMemoryMcpDisplayName(serverId: string): string {
   );
 }
 
-/**
- * The surface the memory server is attached to. Tasks save at completion
- * through a memory-writing tool; Fast conversations save through the
- * `save_memory` native tool as durable facts surface mid-conversation. The
- * wording differs because the moment to write differs, not the store.
- */
 export type MemoryMcpSurface = 'task' | 'conversation';
 
 export function createMemoryMcpInstructions(
@@ -62,9 +56,6 @@ ${secondaryWriteGuidance}${providerInstructions}`;
     const providerInstructions =
       serverId === BRAIN_MCP_ID ? `\n\n${BRAIN_MCP_FAST_INSTRUCTIONS}` : '';
 
-    // The `save_memory` native tool writes only to the Brain outbox, so it is
-    // named only in the Brain's instructions; other memory servers keep their
-    // own write tools.
     const writeGuidance =
       serverId === BRAIN_MCP_ID
         ? `save it with the \`save_memory\` native tool`

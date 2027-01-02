@@ -36,7 +36,6 @@ export async function handleUpload(
       artifactType: input.artifactType,
       preparedArtifact,
     });
-    // Delete the source file after successful upload if requested
     if (input.deleteAfterUpload) {
       await deletePreparedLocalArtifact(preparedArtifact);
     }

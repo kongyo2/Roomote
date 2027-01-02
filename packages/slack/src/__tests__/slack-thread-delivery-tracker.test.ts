@@ -550,11 +550,6 @@ describe('SlackThreadDeliveryTracker', () => {
   });
 
   it('re-surfaces an out-of-band bot notification with real Slack bot identity fields', async () => {
-    // Real Slack bot-authored messages carry the installation's bot *user* ID
-    // (`U…`) in `user` and an unrelated `B…` ID in `bot_id`. A background PR
-    // review notification is also already marked delivered (trackSlackBotReply
-    // runs at post time), so it can never be claimed into thread_context — the
-    // <replying_to> block is its only route back into the prompt.
     claimUndeliveredSlackThreadMessagesMock.mockResolvedValue([]);
     const tracker = new SlackThreadDeliveryTracker('C123', '111.000');
 

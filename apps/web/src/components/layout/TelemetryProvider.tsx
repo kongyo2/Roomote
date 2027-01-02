@@ -5,13 +5,6 @@ import { usePathname, useSearchParams } from 'next/navigation';
 
 import { useUser } from '@/hooks/useUser';
 
-/**
- * Automatic anonymous page-view tracking.
- *
- * The tracker module is loaded through a dynamic import only when the
- * deployment has anonymous analytics enabled, so disabled deployments never
- * ship or execute any tracking code in the browser.
- */
 function TelemetryPageViews() {
   const { user } = useUser();
   const pathname = usePathname();

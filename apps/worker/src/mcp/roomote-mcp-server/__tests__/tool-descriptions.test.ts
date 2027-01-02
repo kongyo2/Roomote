@@ -84,9 +84,6 @@ async function importRoomoteMcpServer(
   delete process.env.ROOMOTE_COMMUNICATION_THREAD_ID;
   delete process.env.ROOMOTE_AUTOMATION_TASK;
   delete process.env.ROOMOTE_FAST_AGENT_CHILD;
-  // Registration gates read ROOMOTE_TASK_ID; drop any value inherited from
-  // the runner (e.g. when this suite itself runs inside a Roomote task) so
-  // tests only see what they opt into.
   delete process.env.ROOMOTE_TASK_ID;
 
   Object.assign(process.env, envOverrides);
@@ -922,7 +919,6 @@ describe('roomote MCP tool descriptions', () => {
       'Telegram-visible reply',
     );
 
-    // Telegram context registers the current-turn reaction shortcut too.
     const reactionTool = getRegisteredTool(
       registeredTools,
       'send_chat_reaction_emoji',
@@ -1403,9 +1399,6 @@ describe('roomote MCP tool descriptions', () => {
     const definitionField = envTool.config.inputSchema
       .definition as unknown as z.ZodType;
 
-    // `definition` is optional (not required for the record_verification
-    // action) and optionals accept null on the wire, so unwrap those layers
-    // before asserting the inner string schema.
     const definitionSchema = unwrapSchema(definitionField);
 
     expect(definitionSchema).toBeInstanceOf(z.ZodString);

@@ -57,8 +57,6 @@ export const revertPrCommit = async (
 
     const currentHeadSha = refData.object.sha;
 
-    // Verify the commit to revert is the current HEAD.
-    // This prevents accidentally discarding commits that came after the target commit.
     if (currentHeadSha !== commitSha) {
       throw new Error(
         'Can only revert the most recent commit on the branch. ' +
@@ -68,28 +66,24 @@ export const revertPrCommit = async (
       );
     }
 
-    // Get the commit to revert (which we've verified is HEAD).
     const { data: commitToRevert } = await octokit.rest.git.getCommit({
       owner: owner!,
       repo: repoName!,
       commit_sha: commitSha,
     });
 
-    // Get the parent commit (what we're reverting to).
     if (commitToRevert.parents.length === 0) {
       throw new Error('Cannot revert initial commit');
     }
 
     const parentSha = commitToRevert.parents[0]!.sha;
 
-    // Get the tree of the parent commit (state before the commit we're reverting)
     const { data: parentCommit } = await octokit.rest.git.getCommit({
       owner: owner!,
       repo: repoName!,
       commit_sha: parentSha,
     });
 
-    // Create a new commit with the parent's tree (this effectively reverts the changes).
     const { data: revertCommit } = await octokit.rest.git.createCommit({
       owner: owner!,
       repo: repoName!,
@@ -98,7 +92,6 @@ export const revertPrCommit = async (
       parents: [currentHeadSha],
     });
 
-    // Update the branch to point to the new revert commit.
     await octokit.rest.git.updateRef({
       owner: owner!,
       repo: repoName!,

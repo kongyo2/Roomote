@@ -22,7 +22,6 @@ function getMentionedDiscordUserIds(text: string): string[] {
     .filter((userId): userId is string => Boolean(userId));
 }
 
-/** Every user mention in `text`, as the judgment state's mention list. */
 function getDiscordMentionsForJudgment(
   text: string,
   botUserId: string | undefined,
@@ -101,17 +100,10 @@ function toSharedHistoryMessages(
   });
 }
 
-/**
- * Decides whether a Discord guild-thread reply that does not mention the bot
- * should still route to the agent. Provider filters stay Discord-specific;
- * eligibility and interjection window rules come from the shared Slack/Teams
- * core in `handlers/shared/unmentioned-thread-reply`.
- */
 type UnmentionedDiscordThreadReplyRoutingDecision =
   | { shouldRoute: false }
   | {
       shouldRoute: true;
-      /** The judgment model found the reply addressed to Roomote. */
       addressedToRoomote?: true;
     };
 
@@ -119,18 +111,10 @@ export async function shouldRouteUnmentionedDiscordThreadReplyToAgent(params: {
   message: DiscordMessage;
   botUserId: string | undefined;
   mappedUserId: string | null;
-  /**
-   * True when this Discord channel/thread is already a Roomote task
-   * conversation (active run, resumable completed run, or pending routing).
-   */
   isRoomoteThread: boolean;
-  /** Roomote user id of the thread task owner when known. */
   ownedThreadUserId: string | null | undefined;
-  /** True when the reply targets an automation report root. */
   isAutomationReportThread?: boolean;
-  /** True when the thread is an open Fast conversation. */
   isOpenConversationThread?: boolean;
-  /** True in a user-owned Fast conversation, where peer-mentioned turns stay eligible. */
   peerConversationsEnabled?: boolean;
   fetchThreadMessages: () => Promise<DiscordThreadHistoryMessage[] | null>;
 }): Promise<UnmentionedDiscordThreadReplyRoutingDecision> {
@@ -141,19 +125,14 @@ export async function shouldRouteUnmentionedDiscordThreadReplyToAgent(params: {
     return { shouldRoute: false };
   }
 
-  // DMs and explicit bot mentions are handled by the normal task-entry path.
   if (!message.guild_id || isDiscordBotMentioned(message, botUserId)) {
     return { shouldRoute: false };
   }
 
-  // Unmentioned routing needs a linked sender so drive-by chats never trigger
-  // work or account-linking spam for spectators.
   if (!params.mappedUserId || !botUserId) {
     return { shouldRoute: false };
   }
 
-  // Replies that mention somebody else without addressing the bot are directed
-  // at that person, not Roomote.
   const eventMentionsSomebodyElse =
     mentionsDiscordUserOtherThanBotWithoutMentioningBot(
       getDiscordMessageContent(message),
@@ -167,25 +146,16 @@ export async function shouldRouteUnmentionedDiscordThreadReplyToAgent(params: {
     return { shouldRoute: false };
   }
 
-  // A Roomote-owned task conversation is required (active run, resumable
-  // completed run, or pending routing for this thread).
   if (!params.isRoomoteThread) {
     return { shouldRoute: false };
   }
 
   const threadMessages = await params.fetchThreadMessages();
 
-  // A real thread always contains at least one message, so a missing or empty
-  // history means it is unreliable. Require an explicit mention instead of
-  // routing blind.
   if (!threadMessages || threadMessages.length === 0) {
     return { shouldRoute: false };
   }
 
-  // Discord threads created from a message share that message's id as the
-  // thread channel id. Only trust root-author eligibility when that exact
-  // starter message is present in history so a truncated 500-message window
-  // cannot promote some later author to "thread starter".
   const rootMessage = threadMessages.find(
     (historyMessage) => historyMessage.id === message.channel_id,
   );

@@ -27,9 +27,6 @@ import type { GitLabNoteWebhook } from './types';
 
 const GITLAB_MENTION_HANDLE = '@roomote';
 
-// Project/group access tokens author notes as `project_<id>_bot_<suffix>`
-// service accounts. Worker-posted MR notes use those identities, so treat
-// them as Roomote-authored to avoid mention loops.
 const GITLAB_RESOURCE_BOT_USERNAME_PATTERN = /^(project|group)_\d+_bot/i;
 
 function isGitLabMention(noteBody: string): boolean {
@@ -123,8 +120,6 @@ async function handleGitLabIssueNote({
   };
   const webhookHost = toHostFromUrl(issue.url ?? payload.project.web_url ?? '');
 
-  // Skip pr_review automation gates (review enabled / author policy). Issue
-  // mentions only need a linked sender and a mapped environment.
   const targetsResult = await getGitLabAutomationTargets({
     workflow: 'pr_conflict_resolve',
     payload,
@@ -317,11 +312,6 @@ async function handleGitLabMergeRequestNote({
   };
 }
 
-/**
- * Every @roomote note on a merge request or issue enters that discussion's
- * session. The session reads the discussion, replies as a note, and
- * delegates work when the request needs a task.
- */
 export async function handleGitLabNote(
   payload: GitLabNoteWebhook,
 ): Promise<WebhookResponse> {
@@ -333,9 +323,6 @@ export async function handleGitLabNote(
     return { status: 'ok', message: `unsupported_note_action:${note.action}` };
   }
 
-  // System notes are GitLab-generated activity (label changes, cross-references,
-  // "mentioned in ..." echoes). They can restate a user's @roomote text without
-  // being a real request, so never treat them as mentions.
   if (note.system) {
     return { status: 'ok', message: 'system_note' };
   }

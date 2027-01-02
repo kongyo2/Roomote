@@ -97,7 +97,6 @@ type CustomAutomationFormState = {
   scheduleMode: CustomAutomationScheduleMode;
   environmentId: string;
   cronExpression: string;
-  /** Provider/model launch override; empty string means deployment default. */
   model: string;
   reasoningEffort: ReasoningEffort | null;
   targetProvider: 'none' | 'slack' | 'discord' | 'teams' | 'telegram' | 'email';
@@ -253,8 +252,6 @@ export function nextRunLabel(
   return `Next run ${date} at ${time}`;
 }
 
-// Fast runs settle asynchronously, so refresh sparsely through the existing
-// ten-minute launch-claim recovery window instead of polling indefinitely.
 const RUN_RESULT_REFRESH_DELAYS_MS = [
   5_000,
   15_000,
@@ -429,8 +426,6 @@ function writeInputFromRow(
   };
 }
 
-// The LLM summary usually already names the timezone; only append it when
-// missing so it never shows twice.
 function scheduleSummaryLine(summary: string, timeZone: string): string {
   const timeZoneLabel = formatTimeZone(timeZone);
   return summary.includes(timeZoneLabel) || summary.includes(timeZone)
@@ -558,9 +553,6 @@ export function CustomAutomationsSection({
   const [editingId, setEditingId] = useState<string | null>(null);
   const cronExpressionRef = useRef<HTMLInputElement>(null);
   const environmentRef = useRef<HTMLButtonElement>(null);
-  // Email identities belong to the automation owner (runs execute as the
-  // creator), so editing an existing automation lists the owner's identities
-  // rather than the viewer's. Same shape as the base options query.
   const ownerOptionsQuery = useQuery(
     trpc.automations.getCustomAutomationOptions.queryOptions(
       { automationId: editingId ?? undefined },
@@ -594,8 +586,6 @@ export function CustomAutomationsSection({
   const setFilter = onFilterChange ?? setLocalFilter;
   const setSearch = onSearchChange ?? setLocalSearch;
 
-  // New destinations default to the shared manager channel, matching where
-  // the other automations report by default.
   const managerSlackChannelId = optionsQuery.data?.managerSlackChannelId ?? '';
   const managerDiscordChannelId =
     optionsQuery.data?.managerDiscordChannelId ?? '';
@@ -794,9 +784,6 @@ export function CustomAutomationsSection({
   const resolveScheduleMutation = useMutation(
     trpc.automations.resolveCustomAutomationSchedule.mutationOptions({
       onSuccess: (result, variables) => {
-        // The input stays editable while a resolution is in flight; drop
-        // responses for text the user has since changed so a stale cron
-        // cannot be saved for the new schedule.
         if (variables.schedule !== form.cronExpression) {
           return;
         }
@@ -834,8 +821,6 @@ export function CustomAutomationsSection({
     }
   }, [webhookQuery.data]);
 
-  // Valid five-field cron is parsed and previewed entirely client-side; the
-  // server round trip (and its LLM fallback) is only for natural language.
   const schedulingTimeZone = optionsQuery.data?.effectiveTimeZone;
   const clientParsedCron = useMemo(
     () =>

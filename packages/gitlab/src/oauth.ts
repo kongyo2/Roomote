@@ -10,9 +10,6 @@ import {
 } from '@roomote/source-control-oauth';
 
 const SECRET_NAME = 'gitlab_deployment_oauth_connection';
-// GitLab OAuth applications use `api` for repository read/write access.
-// `read_repository` and `write_repository` are deploy/project token scopes,
-// not valid OAuth scopes.
 const DEFAULT_SCOPES = ['api'] as const;
 
 export type GitLabOAuthConnectionStatus = 'active' | 'reauthorization_required';
@@ -26,10 +23,6 @@ export type GitLabOAuthConnection = {
   accessToken: string;
   refreshToken: string;
   expiresAt: string;
-  /**
-   * Access-token lifetime reported by the instance. Absent on connections
-   * written before adaptive refresh, which fall back to the default skew.
-   */
   expiresInSeconds?: number;
   scopes: string[];
   status: GitLabOAuthConnectionStatus;
@@ -45,18 +38,14 @@ type GitLabOAuthTokenResponse = {
 
 export type GitLabOAuthAccessToken = {
   accessToken: string;
-  /** Null when the stored expiry is unreadable; callers keep their default cadence. */
   expiresAt: Date | null;
 };
 
-/** Proactive OAuth refresh window for GitLab's default ~2h access tokens. */
 const OAUTH_ACCESS_TOKEN_REFRESH_SKEW_MS = 10 * 60 * 1000;
 
-/** GitLab's default access-token lifetime, used when none is reported. */
 const DEFAULT_ACCESS_TOKEN_LIFETIME_SECONDS = 7200;
 const GITLAB_OAUTH_REQUEST_TIMEOUT_MS = 15_000;
 
-/** Expiry fields for a freshly issued access token, in the instance's own terms. */
 function accessTokenLifetime(token: GitLabOAuthTokenResponse): {
   expiresAt: string;
   expiresInSeconds: number;
@@ -70,11 +59,6 @@ function accessTokenLifetime(token: GitLabOAuthTokenResponse): {
   };
 }
 
-/**
- * Self-managed instances can configure a much shorter OAuth lifetime than the
- * ~2h default. A fixed skew wider than the lifetime itself would refresh on
- * every resolve, so cap it at a quarter of the token's life.
- */
 function refreshSkewMsFor(connection: GitLabOAuthConnection): number {
   const lifetimeMs = (connection.expiresInSeconds ?? 0) * 1000;
 
@@ -130,9 +114,6 @@ export function createGitLabOAuthAuthorizationUrl(input: {
 }
 
 async function readConnection(): Promise<GitLabOAuthConnection | null> {
-  // Use raw SQL here because some deployed DB package versions expose the
-  // relation without the current column metadata. PAT resolution remains
-  // available when the deployment-secrets table is unavailable.
   try {
     const rows = await db.execute<{ value: string }>(sql`
       SELECT value
@@ -317,7 +298,6 @@ async function refreshGitLabOAuthConnection(
   };
 }
 
-/** Resolve OAuth access token + expiry, refreshing inside the skew window. */
 export async function resolveGitLabOAuthAccessTokenWithMetadata(
   options?: GitLabOAuthRefreshOptions,
 ): Promise<GitLabOAuthAccessToken | null> {
@@ -333,11 +313,6 @@ export async function resolveGitLabOAuthAccessToken(options?: {
   return result?.accessToken ?? null;
 }
 
-/**
- * Bearer (OAuth) vs PRIVATE-TOKEN. Only tokens this process actually minted
- * qualify: guessing from prefixes misclassifies deploy tokens, CI job tokens,
- * and self-managed instances with a customised PAT prefix.
- */
 export function isGitLabOAuthAccessToken(token: string): boolean {
   return refreshCoordinator.isAccessToken(token);
 }

@@ -8,13 +8,6 @@ import type { CreateTask, Task } from '../types';
 
 import { generateTaskId } from './task-id';
 
-/**
- * Predicate for task rows a user is allowed to read. A task is visible only
- * when it is marked `visibility = 'visible'`, has not been archived with its
- * Session, and has not been soft-deleted. Soft-deleted rows are retained for
- * satellites and artifact cleanup, so this predicate must exclude them from
- * API reads.
- */
 export function isVisibleTask(): SQL {
   return and(
     eq(tasks.visibility, 'visible'),
@@ -39,9 +32,6 @@ type PostgresErrorLike = {
 type CreateTaskWithRetryOptions = {
   db?: DatabaseOrTransaction;
   maxAttempts?: number;
-  /**
-   * Optional override to make retry behavior deterministic in tests.
-   */
   idGenerator?: () => string;
 };
 
@@ -55,7 +45,6 @@ export async function createTaskWithRetry(
 ): Promise<Task> {
   const database = options.db ?? db;
 
-  // Caller supplied the ID (e.g. snapshot resume path); do not replace it.
   if (values.id) {
     return insertTask(database, values);
   }
@@ -136,12 +125,6 @@ function isTaskIdCollisionError(error: unknown): boolean {
   );
 }
 
-/**
- * Resolves the automation that launched a task, or null for user-initiated
- * tasks. The initiator columns are the single source of truth here: only some
- * automations stamp an automation key into the run payload, so payload reads
- * silently miss most automation launches.
- */
 export async function getTaskAutomationInitiatorKey(
   taskId: string,
   database: DatabaseOrTransaction = db,

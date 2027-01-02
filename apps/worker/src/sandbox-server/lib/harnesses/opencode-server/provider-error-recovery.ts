@@ -28,9 +28,6 @@ export type OpenCodeProviderErrorRecovery = {
   promptText: string;
 };
 
-// OpenCode's own typed error names, not provider vocabulary. These are the
-// only non-HTTP signals: they never carry a status because they are raised
-// client-side before or instead of an HTTP response.
 const CONTEXT_OVERFLOW_ERROR_NAMES = new Set(['contextoverflowerror']);
 const TERMINAL_ERROR_NAMES = new Set([
   ...CONTEXT_OVERFLOW_ERROR_NAMES,
@@ -42,8 +39,6 @@ const PROVIDER_MODEL_NOT_FOUND_ERROR_NAMES = new Set([
 const POLICY_ERROR_NAMES = new Set(['contentfiltererror']);
 const CONNECTION_RESET_MESSAGE = 'connection reset by server';
 
-// Client errors are terminal because replaying the same request cannot
-// succeed, except timeouts (408) and rate limits (429) which are transient.
 const RETRYABLE_CLIENT_STATUS_CODES = new Set([408, 429]);
 
 export function collectProviderErrorValues(error: unknown): unknown[] {
@@ -106,10 +101,6 @@ function asHttpErrorStatus(value: unknown): number | undefined {
     : undefined;
 }
 
-/**
- * First HTTP error status found anywhere in the error, outermost value first.
- * Providers surface it under `statusCode`, `status`, or (OpenRouter) `code`.
- */
 export function extractProviderErrorHttpStatus(
   values: unknown[],
 ): number | undefined {
@@ -180,14 +171,6 @@ function isExplicitlyTerminal(values: unknown[]): boolean {
   );
 }
 
-/**
- * OpenCode exposes errors it has decided to retry through session.status
- * before it emits a terminal session.error. Providers occasionally mark
- * billing or account failures as retryable, so the harness must be able to
- * override that decision before OpenCode enters an unbounded backoff loop.
- * An account out of credits or quota is one of them: ChatGPT and OpenAI send
- * it as a retryable 429, and the retry status carries only its message.
- */
 export function isOpenCodeTerminalProviderError(error: unknown): boolean {
   return (
     isInferenceCreditsExhaustedError(error) ||
@@ -196,13 +179,6 @@ export function isOpenCodeTerminalProviderError(error: unknown): boolean {
   );
 }
 
-/**
- * Provider session errors are recoverable by default because they normally
- * invalidate one model turn, not the OpenCode session or Roomote task. Keep a
- * bounded retry budget with enough backoff for transient overloads to clear,
- * while explicit auth/configuration failures fail immediately instead of
- * burning requests that cannot succeed, as does an account out of credits.
- */
 export function getOpenCodeProviderErrorRecovery(
   error: unknown,
 ): OpenCodeProviderErrorRecovery | null {
@@ -251,10 +227,6 @@ export function resolveOpenCodeProviderErrorRetryDelayMs(options: {
 
 const ERROR_SUMMARY_MAX_CHARS = 280;
 
-/**
- * Prefer a short operator-facing provider message over raw OpenCode error
- * envelopes (status codes, headers, nested provider JSON).
- */
 export function summarizeOpenCodeProviderError(error: unknown): string {
   const pending: Array<{ value: unknown; depth: number }> = [
     { value: error, depth: 0 },
@@ -320,7 +292,6 @@ export function summarizeOpenCodeProviderError(error: unknown): string {
               depth: depth + 1,
             });
           } catch {
-            // Keep the raw string if it is readable; JSON parsers already failed.
             if (trimmed.length > 8) {
               messages.push(trimmed);
             }
@@ -341,7 +312,6 @@ export function summarizeOpenCodeProviderError(error: unknown): string {
   const summary = messages
     .map((message) => message.replace(/\s+/gu, ' ').trim())
     .filter((message) => message.length > 0)
-    // Prefer concrete messages over short tokens like "error".
     .sort((left, right) => right.length - left.length)[0];
 
   if (!summary) {

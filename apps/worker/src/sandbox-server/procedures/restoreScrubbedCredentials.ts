@@ -6,16 +6,6 @@ import { refreshGitHubToken } from '../../run-task/polling/github-token-refresh'
 import { applyDeploymentEnvVarsReload } from './reloadDeploymentEnvVars';
 import { publicProcedure } from '../trpc';
 
-/**
- * Recover a sandbox that survived an abandoned snapshot attempt. The
- * pre-snapshot scrub removed on-disk credential material and engaged the
- * credential write barrier; if the provider snapshot then terminally fails
- * while the sandbox keeps running, the snapshot queue calls this so the
- * still-live task can keep working: release the barrier, re-materialize the
- * source-control token files, rewrite the sandbox env from the deployment's
- * current env vars. OpenCode OAuth credentials are not restored because task
- * sandboxes authenticate to model providers only through the gateway.
- */
 export const restoreScrubbedCredentials = publicProcedure.mutation(
   async ({ ctx }) => {
     if (!ctx.runId) {
@@ -32,7 +22,6 @@ export const restoreScrubbedCredentials = publicProcedure.mutation(
 
     const failedSteps: string[] = [];
 
-    // Writes the token env files and refreshed token/credential files.
     const tokenRefresh = await refreshGitHubToken({ runId, logger });
 
     if (!tokenRefresh.source) {

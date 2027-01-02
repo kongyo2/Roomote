@@ -92,10 +92,6 @@ const attributionConfig = {
   repositories: [{ repository: 'acme/app' }],
 };
 
-/**
- * Requests with an invalid JSON body: reaching the 400 body validation
- * proves the user-context gate passed, without mocking the full write path.
- */
 function invalidBodyRequest(method: 'POST' | 'PATCH', path: string): Request {
   return new Request(`http://localhost${path}`, {
     method,
@@ -127,8 +123,6 @@ describe.each([
   });
 
   it('accepts a deployment-principal run token once a live acting user is attached', async () => {
-    // Slack-started runs are minted as the deployment principal; follow-up
-    // delivery later attaches the linked human to task_runs.actingUserId.
     mockTaskRunFindFirst.mockResolvedValueOnce({ actingUserId: 'user-live' });
 
     const app = createApp(deploymentRunToken());
@@ -274,8 +268,6 @@ describe('createEnvironment attribution', () => {
   });
 
   it('allows the conversational write and attributes it to the live acting user', async () => {
-    // First lookup: live-actor resolution. Second lookup: verification-task
-    // attribution. Third lookup: the post-create payload sync, which can no-op.
     mockTaskRunFindFirst
       .mockResolvedValueOnce({ actingUserId: 'user-live' })
       .mockResolvedValueOnce({ taskId: 'task-1' })
@@ -419,8 +411,6 @@ describe('environment MCP config reserved env var rejection', () => {
     ]);
   });
 
-  // Admin-gated environment writes must still reject configs that interpolate
-  // runtime credentials before they are ever persisted.
   it.each([
     [
       'a header value in shell syntax',
@@ -430,8 +420,6 @@ describe('environment MCP config reserved env var rejection', () => {
       'a header value in OpenCode syntax',
       { Authorization: '{env:ROOMOTE_CLOUD_TOKEN}' },
     ],
-    // A reference in the header *name* is expanded the same way, sending the
-    // credential to the endpoint as the HTTP header name.
     ['a header name', { '{env:ROOMOTE_CLOUD_TOKEN}': 'static-value' }],
   ])('rejects %s', async (_label, headers) => {
     const app = createApp({ userId: 'user-1', tokenType: 'auth', version: 1 });

@@ -7,14 +7,6 @@ import {
 
 export const MAX_LLM_TASK_TITLE_WORDS = 12;
 export const FALLBACK_TASK_TITLE = 'Untitled task';
-/**
- * `tasks.llmTitleCheckpoint` sentinel that locks a title against every LLM
- * refresh path (enqueue-time early generation, transcript checkpoints, and
- * completion-time regeneration). Stamped at task creation for task types
- * whose titles are deterministic payload-derived strings, e.g. PR review
- * tasks titled `Review PR #<n>: <prTitle>`. Must stay above every
- * incremental checkpoint value.
- */
 export const LLM_TITLE_LOCKED_CHECKPOINT = 1000;
 
 const MAX_TRANSCRIPT_CHARS = 12_000;

@@ -20,8 +20,6 @@ import {
   createEnvironmentSnapshotCommand,
 } from './index';
 
-// Real Postgres, real default resolution, and real snapshot cleanup. The web
-// server test setup mocks Redis; this suite does not invoke hosted providers.
 describe('provider-pinned snapshot operations without an eligible default', () => {
   let environmentId: string;
   let taskId: string | undefined;

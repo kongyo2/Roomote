@@ -44,9 +44,6 @@ gitlab.post('/', async (c) => {
     const headers = c.req.header();
     const body = await c.req.text();
 
-    // Resolve through the deployment env resolver so secrets saved into
-    // encrypted environment_variables by /setup or Settings verify without
-    // also being copied into the process environment.
     const [secretToken, signingToken] = await Promise.all([
       resolveDeploymentEnvVar('GITLAB_WEBHOOK_SECRET'),
       resolveDeploymentEnvVar('GITLAB_WEBHOOK_SIGNING_TOKEN'),

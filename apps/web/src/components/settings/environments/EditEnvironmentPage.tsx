@@ -87,8 +87,6 @@ export function EditEnvironmentPage({
     null,
   );
   const [editorResetKey, setEditorResetKey] = useState(0);
-  // Lifted above YamlMasterView/YamlEnvironmentEditor so it survives the
-  // `editorResetKey`-driven remount that happens when switching versions.
   const [yamlEditorTab, setYamlEditorTab] = useState<YamlEditorTab>('editor');
   const [selectedVersionValue, setSelectedVersionValue] = useState<string>(
     CURRENT_VERSION_VALUE,
@@ -334,8 +332,6 @@ export function EditEnvironmentPage({
     [configVersionsQuery.data],
   );
   const showVersionSelector = versionOptions.length >= 2;
-  // `listConfigVersions` is sorted newest-first, so the first entry is the
-  // version number of the currently saved config.
   const currentVersionNumber = configVersionsQuery.data?.[0]?.version;
   const diffOriginalLabel =
     currentVersionNumber != null

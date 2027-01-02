@@ -234,8 +234,6 @@ describe('createSseKeepaliveProxyBody', () => {
     })!;
     const reader = stream.getReader();
 
-    // Nobody has read yet: the wrapper only fills its own queue (one chunk)
-    // plus at most one in-flight upstream read.
     await vi.advanceTimersByTimeAsync(5_000);
     expect(reads.length).toBeLessThanOrEqual(2);
 

@@ -568,7 +568,6 @@ describe('Fast conversation repository', () => {
       .where(eq(sessions.fastConversationId, created.id));
     expect(bound?.id).toBe(origin!.id);
 
-    // A second Session cannot claim a conversation that already exists.
     const [other] = await db
       .insert(sessions)
       .values({
@@ -734,8 +733,6 @@ describe('Fast conversation repository', () => {
     });
     expect(created.created).toBe(true);
 
-    // A coworker replying in the bound thread is a participant, not a new
-    // owner: the turn reuses the conversation and ownership is unchanged.
     const reused = await fastAgentConversationRepository.getOrCreate({
       userId: participant.id,
       conversation,
@@ -1112,8 +1109,6 @@ describe('Fast conversation repository', () => {
       beforeTs: 1_000,
       currentEventId: 'current-turn',
     });
-    // Prompts sharing the newest timestamp form one entry, so the latest
-    // request cannot depend on how ties are ordered.
     expect(history).toHaveLength(2);
     expect(history[0]).toBe('Earlier trusted request.');
     expect(history[1]).toContain('Earlier request in the same millisecond.');
@@ -1239,7 +1234,6 @@ describe('Fast conversation repository', () => {
       'Looking at the folder.\n\nI found 3 old drafts. Delete them?',
     );
 
-    // The first prompt sees what the agent said before it.
     await expect(
       findFastAgentRepliesBeforeHumanPrompt({
         conversationId: conversation.id,
@@ -1310,8 +1304,6 @@ describe('Fast conversation repository', () => {
       'assistant',
       'Use the unaccepted model.',
     );
-    // The prior human at P-1 blocks older proposals; own same-time replies
-    // cannot become apparent consent on replay.
     await expect(
       findFastAgentRepliesBeforeHumanPrompt(input),
     ).resolves.toBeUndefined();
@@ -1344,8 +1336,6 @@ describe('Fast conversation repository', () => {
     await expect(findFastAgentRepliesBeforeHumanPrompt(input)).resolves.toBe(
       'Should I include screenshots?',
     );
-    // Another human instruction at the boundary makes the predecessor
-    // ambiguous; do not resurrect an older model proposal.
     await persist('other:user', 'other', 300, 'user', 'Keep the default.');
     await expect(
       findFastAgentRepliesBeforeHumanPrompt(input),
@@ -1741,8 +1731,6 @@ describe('Fast conversation repository', () => {
       },
     ]);
 
-    // A large result is cut to its head, and oversized arguments are left
-    // out, before anything is loaded.
     await persist({
       eventId: 'large',
       ts: 250,
@@ -1763,7 +1751,6 @@ describe('Fast conversation repository', () => {
     expect(large.output.startsWith('first-row')).toBe(true);
     expect(large).not.toHaveProperty('arguments');
 
-    // Only the most recent results are kept.
     for (let index = 0; index < 31; index += 1) {
       await persist({
         eventId: `later-${index}`,
@@ -2325,14 +2312,11 @@ describe('Fast conversation repository', () => {
       .select({ metadata: fastAgentMessages.metadata })
       .from(fastAgentMessages)
       .where(eq(fastAgentMessages.conversationId, session.id));
-    // The stamp records the cause without ending the notice; the reconciler
-    // still owns the terminal flip.
     expect(stamped?.metadata).toMatchObject({
       inferenceRetryActive: true,
       interruptionReason: 'lock_lost',
     });
 
-    // A second stamp is fill-only and cannot overwrite the recorded cause.
     await markFastAgentInferenceRetryNoticeInterruption(
       session.id,
       'turn-lost:retry-notice:0',
@@ -2358,7 +2342,6 @@ describe('Fast conversation repository', () => {
       interruptionReason: 'lock_lost',
     });
 
-    // Once terminal, the notice no longer matches the fill-only stamp.
     await expect(
       markFastAgentInferenceRetryNoticeInterruption(
         session.id,
@@ -2405,10 +2388,6 @@ describe('Fast conversation repository', () => {
         },
       });
 
-      // Race the fill-only lock-lost stamp against the reconciler on separate
-      // connections. Whenever the stamp reports success (the notice was still
-      // active and unreasoned when it ran), the surviving cause must be
-      // lock_lost regardless of how the two interleaved.
       const [stamped] = await Promise.all([
         markFastAgentInferenceRetryNoticeInterruption(
           session.id,
@@ -2500,7 +2479,6 @@ describe('Fast conversation repository', () => {
       findFastAgentUnresolvedRequest(session.id),
     ).resolves.toBeNull();
 
-    // A turn that ended in an interruption closeout is still owed.
     await prompt('turn-1', 100, 'Break down the duplicate validation');
     await closeout('turn-1', 110, { interruptionReason: 'api_shutdown' });
     await expect(findFastAgentUnresolvedRequest(session.id)).resolves.toEqual({
@@ -2509,8 +2487,6 @@ describe('Fast conversation repository', () => {
       reason: 'api_shutdown',
     });
 
-    // Platform events and reactions that arrive afterward neither answer nor
-    // supersede the request, so they must not mask it.
     await prompt('turn-1b', 150, '<platform_event>{}</platform_event>', {
       visibleInTranscript: false,
       turnSource: 'platform_event',
@@ -2526,8 +2502,6 @@ describe('Fast conversation repository', () => {
       reason: 'api_shutdown',
     });
 
-    // A nudge that resumed it and was interrupted again still surfaces the
-    // original request, not the nudge.
     await prompt('turn-2', 200, 'hey', { resumesTurnId: 'turn-1' });
     await closeout('turn-2', 210, { interruptionReason: 'lock_lost' });
     await expect(findFastAgentUnresolvedRequest(session.id)).resolves.toEqual({
@@ -2536,14 +2510,12 @@ describe('Fast conversation repository', () => {
       reason: 'lock_lost',
     });
 
-    // A completed turn settles the debt.
     await prompt('turn-3', 300, 'Thanks, what about the release?');
     await closeout('turn-3', 310);
     await expect(
       findFastAgentUnresolvedRequest(session.id),
     ).resolves.toBeNull();
 
-    // An interrupted platform-event turn is not a request the user is owed.
     await prompt('turn-4', 400, '<platform_event>{}</platform_event>', {
       visibleInTranscript: false,
       turnSource: 'platform_event',
@@ -2575,8 +2547,6 @@ describe('Fast conversation repository', () => {
       payload: Record<string, unknown>,
       text?: string,
     ) =>
-      // Production shape: the call and its result share one canonical event,
-      // so the result overwrites the call row when it lands.
       write({
         eventId: `turn-a:tool:${ordinal}`,
         turnId: 'turn-a',
@@ -2618,8 +2588,6 @@ describe('Fast conversation repository', () => {
       payload: { purpose: 'progress' },
       source: 'slack',
     });
-    // A completed launch, a failed message, and a call the process died on
-    // (its call row was never replaced by a result).
     await tool(1, 'roomote_runtime.tool_call', {
       toolName: 'launch_task',
       rawInput: { arguments: { prompt: 'Fix the bug' } },
@@ -2652,8 +2620,6 @@ describe('Fast conversation repository', () => {
       toolName: 'save_memory',
       rawInput: { arguments: { content: 'Prefers bullets.' } },
     });
-    // A subagent task call persists its input directly, without the
-    // `arguments` wrapper the native tools use.
     await tool(
       4,
       'roomote_runtime.tool_result',
@@ -2664,8 +2630,6 @@ describe('Fast conversation repository', () => {
       },
       'Subagent exited early.',
     );
-    // Rows from another turn and hidden or terminal assistant rows are not
-    // part of the attempt.
     await write({
       eventId: 'turn-b:assistant:0',
       turnId: 'turn-b',
@@ -2698,7 +2662,6 @@ describe('Fast conversation repository', () => {
     await expect(
       loadFastAgentTurnAttemptSummary(session.id, 'turn-a'),
     ).resolves.toEqual({
-      // Transcript order: the reply, then each call with its outcome.
       events: [
         {
           kind: 'reply',
@@ -2734,9 +2697,6 @@ describe('Fast conversation repository', () => {
           result: 'Subagent exited early.',
         },
       ],
-      // The resumed run numbers its rows after the attempt's, so nothing
-      // is overwritten: assistant:0 exists, tools 1..4 exist, turnSeq 9 is
-      // the highest row.
       next: {
         assistantOrdinal: 1,
         toolOrdinal: 5,
@@ -2974,7 +2934,6 @@ describe('Fast conversation repository', () => {
             },
           }),
         });
-      // An earlier release stored its notice after everything else.
       await store(
         'first',
         { turnSeq: 1_999_999_999, ts: 1_000 },
@@ -3113,7 +3072,6 @@ describe('Fast conversation repository', () => {
         changes: { reasoningEffort: 'high' },
         manualChoice: false,
       });
-      // The turn read the level before the change.
       await switchToFallback(id, 'switch-1', 1_000);
 
       await expect(loadOrigin(id, 'provider-b/model')).resolves.toEqual({
@@ -3178,7 +3136,6 @@ describe('Fast conversation repository', () => {
       const { id } = await createConversation();
       let saved = false;
       let save: Promise<void> | undefined;
-      // Stands for a switch in progress: it holds the conversation's lock.
       await db.transaction(async (tx) => {
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`fast-agent-conversation:${id}`}, 0))`,
@@ -3315,7 +3272,6 @@ describe('Fast conversation repository', () => {
       await expect(storedSelection(id)).resolves.toEqual(origin);
       await switchToFallback(id, 'switch-1', 1_000);
 
-      // The test deployment does not offer the starting model.
       await expect(
         returnFastAgentConversationToStartingModel(id),
       ).resolves.toBe(true);
@@ -3381,7 +3337,6 @@ describe('Fast conversation repository', () => {
 
     it('marks only the newest switch of the session as superseded', async () => {
       const { id } = await createConversation();
-      // Insertion order, turnSeq across turns, and ts disagree on purpose.
       await addNotice(id, 'newest', { ts: 2_000, turnSeq: 2 });
       await addNotice(id, 'same-time', { ts: 2_000, turnSeq: 1 });
       await addNotice(id, 'older', { ts: 1_000, turnSeq: 1_999_999_999 });
@@ -3414,7 +3369,6 @@ describe('Fast conversation repository', () => {
         older: undefined,
         'task-role': undefined,
       });
-      // The notice itself still renders.
       expect(
         messages.find(({ eventId }) => eventId === 'newest')?.metadata,
       ).toMatchObject({
@@ -3527,7 +3481,6 @@ describe('Fast conversation repository', () => {
       return row!;
     };
 
-    // A live owner renews its claim, then hands the turn back on interruption.
     const resumable = await insertRow('durable-resumable');
     const before = (await readRow(resumable)).claimedUntil!;
     await expect(renewFastAgentDurableTurnClaim(resumable)).resolves.toBe(true);
@@ -3539,7 +3492,6 @@ describe('Fast conversation repository', () => {
     );
     expect((await readRow(resumable)).claimedUntil).toBeNull();
 
-    // Revocation is terminal: later renewals, releases, and settlements no-op.
     const acted = await insertRow('durable-acted');
     await expect(
       revokeFastAgentDurableTurnReplay(acted, 'Native tool launch_task'),
@@ -3551,7 +3503,6 @@ describe('Fast conversation repository', () => {
     await expect(releaseFastAgentDurableTurnClaim(acted)).resolves.toBe(false);
     await expect(markFastAgentDurableTurnDelivered(acted)).resolves.toBe(false);
 
-    // Delivery settles a pending row exactly once.
     const completed = await insertRow('durable-completed');
     await expect(markFastAgentDurableTurnDelivered(completed)).resolves.toBe(
       true,
@@ -3627,17 +3578,12 @@ describe('Fast conversation repository', () => {
       lapsed,
       inline,
     ]);
-    // A withdrawn, settled, or inline-owned row is never handed to the steer.
-    // An active reservation also stays with its owner, while an expired claim
-    // can be recovered by this steer.
     expect([...claimed].sort()).toEqual([pending, alsoPending, lapsed].sort());
     expect((await readClaim(pending))!.getTime()).toBeGreaterThan(before);
     expect(await readClaim(withdrawn)).toBeNull();
     expect(await readClaim(delivered)).toBeNull();
     expect(await readClaim(reserved)).toEqual(reservedClaim);
 
-    // After the steer delivers one row, only the undelivered claim goes back;
-    // an inline owner's claim is never touched.
     await db
       .update(fastAgentParentEvents)
       .set({ deliveredAt: new Date() })
@@ -3684,7 +3630,6 @@ describe('Fast conversation repository', () => {
       return current!;
     };
 
-    // Parking releases the owner's claim and records when and why.
     const retryAt = new Date(Date.now() + 45_000);
     await expect(
       scheduleFastAgentDurableTurnRetry(row!.id, {
@@ -3701,7 +3646,6 @@ describe('Fast conversation repository', () => {
     });
     expect(parked.retryAt?.getTime()).toBe(retryAt.getTime());
 
-    // A settled row can no longer be parked.
     await expect(markFastAgentDurableTurnDelivered(row!.id)).resolves.toBe(
       true,
     );
@@ -3714,8 +3658,6 @@ describe('Fast conversation repository', () => {
     ).resolves.toBe(false);
     expect((await readRow()).inferenceRetries).toBe(2);
 
-    // The resumed run finds the notice its predecessor left active for this
-    // turn, and only while it is still active.
     await fastAgentConversationRepository.upsertMessage({
       conversationId: session.id,
       message: {
@@ -3816,13 +3758,9 @@ describe('Fast conversation repository', () => {
       return notice!.metadata;
     };
 
-    // The lease is inactive, but the scheduled retry still owns the notice.
     await reconcileExpiredFastAgentInferenceRetryNotices();
     expect(await readNotice()).toMatchObject({ inferenceRetryActive: true });
 
-    // A hand-off whose claim was released and whose retry time has passed
-    // is only owned while its queue wakeup runs; the expired-lease sweep is
-    // the backstop for one that never does, so such a row does not block it.
     await db
       .update(fastAgentParentEvents)
       .set({ retryAt: new Date(Date.now() - 1_000), claimedUntil: null })
@@ -3867,7 +3805,6 @@ describe('Fast conversation repository', () => {
       },
     });
     const parent = { sessionId: session.id, conversation };
-    // The parked turn that owns the notice: claim released, retry scheduled.
     const [parked] = await db
       .insert(fastAgentParentEvents)
       .values({
@@ -3879,7 +3816,6 @@ describe('Fast conversation repository', () => {
         retryAt: new Date(Date.now() + 60_000),
       })
       .returning({ id: fastAgentParentEvents.id });
-    // A reaction turn admitted beside it, under its own claim.
     const [reaction] = await db
       .insert(fastAgentParentEvents)
       .values({
@@ -3904,8 +3840,6 @@ describe('Fast conversation repository', () => {
       return notice!.metadata;
     };
 
-    // The reaction turn's entry reconcile sees the parked row and leaves the
-    // notice for the parked turn's resumed run to edit.
     await expect(
       reconcileFastAgentInferenceRetryNotices(
         session.id,
@@ -3917,8 +3851,6 @@ describe('Fast conversation repository', () => {
     ).resolves.toBe(0);
     expect(await readNotice()).toMatchObject({ inferenceRetryActive: true });
 
-    // Once the parked turn settles, only the caller's own row remains, and
-    // that never counts as a pending turn that owns the notice.
     await db
       .update(fastAgentParentEvents)
       .set({ deliveredAt: new Date() })
@@ -4095,7 +4027,6 @@ describe('Fast conversation repository', () => {
       return row?.respondingUntil ?? null;
     };
 
-    // A cleared lease is fenced out: a stale renewal cannot resurrect it.
     await db
       .update(sessions)
       .set({ respondingUntil: null })
@@ -4105,7 +4036,6 @@ describe('Fast conversation repository', () => {
     );
     await expect(readLease()).resolves.toBeNull();
 
-    // An expired lease is fenced out and left untouched.
     const expired = new Date(Date.now() - 1_000);
     await db
       .update(sessions)
@@ -4116,7 +4046,6 @@ describe('Fast conversation repository', () => {
     );
     await expect(readLease()).resolves.toEqual(expired);
 
-    // A live lease is extended.
     const live = new Date(Date.now() + 60_000);
     await db
       .update(sessions)

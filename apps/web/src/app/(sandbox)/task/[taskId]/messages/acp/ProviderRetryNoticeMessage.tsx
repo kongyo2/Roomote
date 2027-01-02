@@ -82,9 +82,6 @@ export function ProviderRetryNoticeMessage({
   text: string;
 }) {
   const notice = getProviderRetryNoticeFromMessageData(data);
-  // Hooks must run unconditionally even when this component is not mounted
-  // for a retry notice (the parent already gates, but keep the component
-  // safe if message data transitions).
   const remainingMs = useRetryCountdown(notice?.retryAtMs);
 
   if (!notice) {

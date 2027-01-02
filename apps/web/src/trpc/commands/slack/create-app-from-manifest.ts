@@ -179,12 +179,6 @@ async function setSlackAppIcon({
   };
 }
 
-/**
- * Creates a Slack app via `apps.manifest.create` using a user-supplied app
- * configuration token, then persists the resulting credentials as deployment
- * environment variables. The configuration token is used for this one call
- * and never stored.
- */
 export async function createSlackAppFromManifest({
   configToken,
   actorUserId,

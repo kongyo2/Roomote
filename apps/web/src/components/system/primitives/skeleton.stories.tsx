@@ -19,14 +19,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default skeleton
 export const Default: Story = {
   args: {
     className: 'h-4 w-[250px]',
   },
 };
 
-// Text lines skeleton
 export const TextLines: Story = {
   render: () => (
     <div className="space-y-2">
@@ -37,7 +35,6 @@ export const TextLines: Story = {
   ),
 };
 
-// Paragraph skeleton
 export const Paragraph: Story = {
   render: () => (
     <div className="space-y-2">
@@ -48,7 +45,6 @@ export const Paragraph: Story = {
   ),
 };
 
-// Card skeleton
 export const Card: Story = {
   render: () => (
     <div className="flex flex-col space-y-3">
@@ -61,7 +57,6 @@ export const Card: Story = {
   ),
 };
 
-// Avatar skeleton
 export const Avatar: Story = {
   render: () => (
     <div className="flex items-center space-x-4">
@@ -74,7 +69,6 @@ export const Avatar: Story = {
   ),
 };
 
-// Avatar sizes
 export const AvatarSizes: Story = {
   render: () => (
     <div className="flex items-center gap-4">
@@ -87,7 +81,6 @@ export const AvatarSizes: Story = {
   ),
 };
 
-// Image skeleton
 export const Image: Story = {
   render: () => (
     <div className="space-y-4">
@@ -101,19 +94,16 @@ export const Image: Story = {
   ),
 };
 
-// Table skeleton
 export const Table: Story = {
   render: () => (
     <div className="w-full max-w-2xl">
       <div className="space-y-3">
-        {/* Header */}
         <div className="flex gap-4">
           <Skeleton className="h-8 w-[100px]" />
           <Skeleton className="h-8 w-37.5" />
           <Skeleton className="h-8 w-[100px]" />
           <Skeleton className="h-8 w-[80px]" />
         </div>
-        {/* Rows */}
         {[...Array(4)].map((_, i) => (
           <div key={i} className="flex gap-4">
             <Skeleton className="h-6 w-[100px]" />
@@ -127,7 +117,6 @@ export const Table: Story = {
   ),
 };
 
-// Form skeleton
 export const Form: Story = {
   render: () => (
     <div className="w-full max-w-md space-y-4">
@@ -148,7 +137,6 @@ export const Form: Story = {
   ),
 };
 
-// List skeleton
 export const List: Story = {
   render: () => (
     <div className="w-full max-w-md">
@@ -165,11 +153,9 @@ export const List: Story = {
   ),
 };
 
-// Dashboard widgets skeleton
 export const DashboardWidgets: Story = {
   render: () => (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-4 w-full max-w-4xl">
-      {/* Stats cards */}
       {[...Array(3)].map((_, i) => (
         <div key={i} className="p-4 border rounded-lg space-y-2">
           <Skeleton className="h-4 w-[100px]" />
@@ -177,7 +163,6 @@ export const DashboardWidgets: Story = {
           <Skeleton className="h-3 w-[80px]" />
         </div>
       ))}
-      {/* Chart */}
       <div className="col-span-1 md:col-span-3 p-4 border rounded-lg">
         <Skeleton className="h-4 w-37.5 mb-4" />
         <Skeleton className="h-[200px] w-full" />
@@ -186,7 +171,6 @@ export const DashboardWidgets: Story = {
   ),
 };
 
-// Media card skeleton
 export const MediaCard: Story = {
   render: () => (
     <div className="w-[350px] border rounded-lg overflow-hidden">
@@ -206,7 +190,6 @@ export const MediaCard: Story = {
   ),
 };
 
-// Profile skeleton
 export const Profile: Story = {
   render: () => (
     <div className="w-full max-w-sm">
@@ -223,7 +206,6 @@ export const Profile: Story = {
   ),
 };
 
-// Different shapes
 export const Shapes: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -236,7 +218,6 @@ export const Shapes: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     className: 'h-10 w-50',

@@ -1,26 +1,13 @@
 import { PRODUCT_NAME } from './constants';
 
-/**
- * MCP OAuth Configuration Types
- *
- * MCP OAuth uses dynamic client registration (RFC 7591) instead of static provider configs.
- * Each MCP connection can have its own OAuth configuration discovered from the MCP server.
- */
-
-/**
- * Standard OAuth 2.1 token response
- */
 export interface OAuthTokens {
   access_token: string;
   refresh_token?: string;
-  expires_in?: number; // Seconds until expiration
-  token_type?: string; // Usually "Bearer"
-  scope?: string; // Space-separated scopes
+  expires_in?: number;
+  token_type?: string;
+  scope?: string;
 }
 
-/**
- * OAuth client information from dynamic registration (RFC 7591)
- */
 export type OAuthTokenEndpointAuthMethod =
   | 'none'
   | 'client_secret_post'
@@ -34,9 +21,6 @@ export interface OAuthClientInformation {
   token_endpoint_auth_method?: OAuthTokenEndpointAuthMethod;
 }
 
-/**
- * OAuth client metadata for dynamic registration (RFC 7591)
- */
 export interface OAuthClientMetadata {
   client_name: string;
   redirect_uris: string[];
@@ -46,10 +30,6 @@ export interface OAuthClientMetadata {
   scope?: string;
 }
 
-/**
- * OAuth authorization server metadata (RFC 8414)
- * Discovered from /.well-known/oauth-authorization-server
- */
 export interface OAuthServerMetadata {
   issuer: string;
   authorization_endpoint: string;
@@ -63,10 +43,6 @@ export interface OAuthServerMetadata {
   code_challenge_methods_supported?: string[];
 }
 
-/**
- * OAuth 2 protected resource metadata (RFC 9728)
- * Discovered from /.well-known/oauth-protected-resource
- */
 export interface OAuthProtectedResourceMetadata {
   resource?: string;
   authorization_servers?: string[];
@@ -74,9 +50,6 @@ export interface OAuthProtectedResourceMetadata {
   bearer_methods_supported?: string[];
 }
 
-/**
- * OAuth client credentials from dynamic registration.
- */
 export interface McpConnectionOAuthConfig {
   type: 'oauth_client';
   registered_redirect_uri: string;
@@ -92,14 +65,6 @@ export interface McpConnectionOAuthConfig {
   linearUserId?: string;
 }
 
-/**
- * Organization-scoped Snowflake connection config stored in mcpConnections.authConfig.
- *
- * Snowflake connections authenticate with a key pair only. Secrets are
- * expected to be encrypted before persistence. The current backend accepts
- * both encrypted and plaintext secret values so a later admin flow can
- * migrate the write path without breaking existing rows.
- */
 export interface McpConnectionSnowflakeConfig {
   type: 'snowflake';
   account: string;
@@ -113,58 +78,26 @@ export interface McpConnectionSnowflakeConfig {
   allowedStatementTypes?: string[];
 }
 
-/**
- * Organization-scoped Asana connection config stored in mcpConnections.authConfig.
- *
- * The bearer token is expected to be encrypted before persistence.
- */
 export interface McpConnectionAsanaConfig {
   type: 'asana';
   encryptedToken: string;
 }
 
-/**
- * Deployment-scoped Notion internal integration configuration.
- *
- * Notion enforces the content boundary: this token can only access pages and
- * data sources explicitly shared with the internal integration. The secret is
- * expected to be encrypted before persistence.
- */
 export interface McpConnectionNotionConfig {
   type: 'notion';
   encryptedToken: string;
 }
 
-/**
- * Deployment-scoped Rippling HRIS configuration.
- *
- * The API token is used only by the server-side Brain collector and is
- * expected to be encrypted before persistence.
- */
 export interface McpConnectionRipplingConfig {
   type: 'rippling';
   encryptedApiToken: string;
 }
 
-/**
- * Deployment-scoped Granola connection config stored in mcpConnections.authConfig.
- *
- * The API key is expected to be encrypted before persistence.
- */
 export interface McpConnectionGranolaConfig {
   type: 'granola';
   encryptedApiKey: string;
 }
 
-/**
- * Deployment-scoped ElevenLabs connection config stored in
- * mcpConnections.authConfig.
- *
- * Credential-only: consumed by the control-plane narration TTS endpoint
- * (/api/tts) and deliberately excluded from agent MCP config delivery — the
- * key never reaches a task sandbox. The API key is expected to be encrypted
- * before persistence; the voice id is plain configuration.
- */
 export interface McpConnectionElevenLabsConfig {
   type: 'elevenlabs';
   encryptedApiKey: string;
@@ -178,11 +111,6 @@ export interface OpenAiRealtimeVoiceOption {
   recommended?: boolean;
 }
 
-/**
- * Voice metadata documented for OpenAI Realtime sessions, alphabetical for
- * the picker. `recommended` marks OpenAI's recommended voices; the default is
- * chosen by id below, not by position.
- */
 export const OPENAI_REALTIME_VOICE_OPTIONS = [
   { id: 'alloy', label: 'Alloy', locale: undefined, recommended: false },
   { id: 'ash', label: 'Ash', locale: undefined, recommended: false },
@@ -208,7 +136,6 @@ export function isOpenAiRealtimeVoiceId(
   );
 }
 
-/** Prefer a documented Australian voice, then Marin, one of OpenAI's recommended voices. */
 export const DEFAULT_OPENAI_REALTIME_VOICE_ID: OpenAiRealtimeVoiceId =
   OPENAI_REALTIME_VOICE_OPTIONS.find((option) => option.locale === 'en-AU')
     ?.id ??
@@ -216,88 +143,34 @@ export const DEFAULT_OPENAI_REALTIME_VOICE_ID: OpenAiRealtimeVoiceId =
   OPENAI_REALTIME_VOICE_OPTIONS.find((option) => option.recommended)?.id ??
   OPENAI_REALTIME_VOICE_OPTIONS[0]!.id;
 
-/**
- * Deployment-scoped Voice connection config stored in
- * mcpConnections.authConfig.
- *
- * Credential-only: an OpenAI API key with GPT-Live access, consumed by the
- * control plane to open voice calls on sessions and to clean spoken
- * transcripts. Excluded from agent MCP config delivery so the key never
- * reaches a task sandbox. The `R_VOICE_OPENAI_API_KEY` environment variable,
- * when set, takes precedence over this connection.
- */
 export interface McpConnectionVoiceConfig {
   type: 'voice';
   encryptedApiKey: string;
   voiceId?: OpenAiRealtimeVoiceId;
 }
 
-/**
- * Deployment-scoped X connection config stored in mcpConnections.authConfig.
- *
- * Holds an X API app-only bearer token that the integration proxy forwards to
- * X's hosted MCP server. App-only tokens are read-only by construction: X
- * requires user-context OAuth for every mutating endpoint, which this
- * integration deliberately does not support. The token is expected to be
- * encrypted before persistence.
- */
 export interface McpConnectionXConfig {
   type: 'x';
   encryptedBearerToken: string;
 }
 
-/**
- * Deployment-scoped Exa connection config stored in mcpConnections.authConfig.
- *
- * The API key is expected to be encrypted before persistence and is forwarded
- * to Exa's hosted MCP server through the control-plane proxy only.
- */
 export interface McpConnectionExaConfig {
   type: 'exa';
   encryptedApiKey: string;
 }
 
-/**
- * Organization-scoped Vercel connection config stored in mcpConnections.authConfig.
- *
- * The bearer token is expected to be encrypted before persistence.
- */
 export interface McpConnectionVercelConfig {
   type: 'vercel';
   encryptedAccessToken: string;
   defaultTeamIdOrSlug?: string;
 }
 
-/**
- * Organization-scoped Grafana connection config stored in mcpConnections.authConfig.
- *
- * The base URL points at the shared Grafana instance. The service account token
- * is expected to be encrypted before persistence.
- */
 export interface McpConnectionGrafanaConfig {
   type: 'grafana';
   baseUrl: string;
   encryptedServiceAccountToken: string;
 }
 
-/**
- * Deployment-scoped Brain (gbrain) connection config stored in
- * mcpConnections.authConfig. The URL points at the deployment-hosted gbrain
- * service (typically deployment-internal).
- *
- * Provisioned automatically at connect time: the admin supplies gbrain's
- * bootstrap token once (never persisted), and Roomote registers three OAuth
- * clients via gbrain's admin API. Scopes are enforced server-side by gbrain:
- * the agent client is `read`-scoped (structurally incapable of mutation; the
- * proxy's tool allowlist is defense-in-depth on top), and the ingest client
- * carries `write` for the server-side ingestion worker only. A third,
- * admin-scoped maintenance client is held only by the scheduler, which uses
- * it to enqueue the built-in nightly maintenance cycle. Secrets are
- * encrypted before persistence; short-lived access tokens are minted on
- * demand via the client_credentials grant. R_GBRAIN_* env, when set,
- * overrides this config entirely (operator-managed deployments, static
- * bearer tokens).
- */
 export interface McpConnectionGbrainConfig {
   type: 'gbrain';
   url: string;
@@ -309,13 +182,6 @@ export interface McpConnectionGbrainConfig {
   encryptedMaintenanceClientSecret: string;
 }
 
-/**
- * Union of all shapes stored in mcpConnections.authConfig.
- *
- * - McpConnectionOAuthConfig: completed OAuth dynamic registration
- * - McpConnectionSnowflakeConfig: admin-managed Snowflake credentials
- * - Record<string, never>: pending OAuth (empty object before registration)
- */
 export type McpConnectionAuthConfig =
   | McpConnectionOAuthConfig
   | McpConnectionSnowflakeConfig
@@ -357,24 +223,17 @@ export const MONDAY_MCP_READ_ONLY_OAUTH_SCOPES = [
   'workspaces:read',
 ] as const;
 
-/**
- * MCP Server Configuration
- * This is what gets written to .roomote/mcp.json in the workspace
- */
 export interface McpServerConfig {
   type: 'stdio' | 'sse' | 'streamable-http';
 
-  // For streamable-http and sse
   url?: string;
   headers?: Record<string, string>;
 
-  // For stdio
   command?: string;
   args?: string[];
   cwd?: string;
   env?: Record<string, string>;
 
-  // Common settings
   disabled?: boolean;
   timeout?: number;
   alwaysAllow?: string[];
@@ -382,18 +241,11 @@ export interface McpServerConfig {
   watchPaths?: string[];
 }
 
-/**
- * PKCE (Proof Key for Code Exchange) parameters
- * Required for OAuth 2.1 authorization code flow
- */
 export interface PkceParams {
-  /** Code verifier (stored client-side) */
   codeVerifier: string;
 
-  /** Code challenge (sent to authorization server) */
   codeChallenge: string;
 
-  /** Code challenge method (always S256 for OAuth 2.1) */
   codeChallengeMethod: 'S256';
 }
 
@@ -404,14 +256,6 @@ export type LinkedAccountSetup = {
 
 export type McpIntegrationOauthScopeMode = 'all' | 'read-only';
 export type McpIntegrationConnectionMode = 'oauth' | 'admin_configured';
-/**
- * - `upstream_proxy`: tools come from a remote MCP server reached through the
- *   Roomote proxy.
- * - `native`: tools come from a Roomote-implemented MCP handler.
- * - `credential_only`: the integration stores admin-configured credentials
- *   consumed by control-plane features; it exposes no MCP tools to agents
- *   and is never delivered to task sandboxes.
- */
 export type McpIntegrationServerMode =
   | 'upstream_proxy'
   | 'native'
@@ -429,7 +273,6 @@ export type McpIntegrationOauthReadiness =
   | 'missing'
   | 'partial';
 
-/** Public-safe, actor-scoped integration state for product UI. */
 export type EffectiveMcpIntegration = {
   id: string;
   name: string;
@@ -487,36 +330,23 @@ export type McpIntegration = {
   url?: string;
   description: string;
   icon: string;
-  /** Optional behavioral category used for shared task guidance. */
   category?: McpIntegrationCategory;
-  /**
-   * Optional agent-facing usage guidance. When this integration's MCP server
-   * is attached to a task, the worker injects this text into the agent's
-   * instruction files so the model knows when to reach for the integration's
-   * tools instead of relying on tool descriptions alone.
-   */
   instructions?: string;
   linkedAccountSetup?: LinkedAccountSetup;
   connectionScope?: 'user' | 'deployment';
-  /** Confidentiality of tool inputs, outputs, and derivatives. */
   dataPolicy?: 'shared' | 'private';
   authorizationParameters?: McpIntegrationAuthorizationParameter[];
   oauthClientEnv?: McpIntegrationOAuthClientEnv;
   oauthEndpoints?: McpIntegrationOAuthEndpoints;
-  /** RFC 8707 resource indicator sent throughout this integration's OAuth flow. */
   oauthResource?: string;
   oauthScopes?: string[];
   oauthScopeSeparator?: ' ' | ',';
   oauthScopeMode?: McpIntegrationOauthScopeMode;
-  /** Provider token endpoints that require JSON instead of OAuth form encoding. */
   oauthTokenRequestFormat?: 'form' | 'json';
-  /** Defaults to true. Disable only when the provider does not support PKCE. */
   oauthPkce?: boolean;
   connectionMode?: McpIntegrationConnectionMode;
   serverMode?: McpIntegrationServerMode;
-  /** The integration remains usable through its upstream MCP without credentials. */
   supportsKeylessAccess?: boolean;
-  /** Alternate upstream used when an optional admin credential is present. */
   authenticatedUrl?: string;
   defaultDisabledTools?: string[];
 };
@@ -547,13 +377,6 @@ export const RESEND_DEFAULT_DISABLED_TOOL_NAMES = [
   'update-webhook',
 ] as const;
 
-/**
- * Path prefixes of the API-hosted MCP proxy mounts. URL producers build proxy
- * URLs from these, and consumers (e.g. the Fast integration broker) use the
- * same constants to recognize deployment-proxied MCP endpoints — keep both
- * sides on these rather than string literals so a mount move cannot silently
- * break the recognition.
- */
 export const MCP_INTEGRATION_PROXY_PATH_PREFIX = '/api/mcp/';
 export const MCP_ROUTING_PROXY_PATH_PREFIX = '/api/mcp-routing/';
 
@@ -595,13 +418,10 @@ export const MCP_INTEGRATIONS: McpIntegration[] = [
   {
     id: 'jira',
     name: 'Jira',
-    // Flat tools keep the Jira-only policy enforceable without generic executors.
     url: 'https://mcp.atlassian.com/v2/mcp?tools=all',
     description: `Access Jira issues, projects, workflows, and JQL search from ${PRODUCT_NAME} tasks`,
     icon: 'jira',
     connectionScope: 'deployment',
-    // The host-root discovery document still advertises v1. These endpoints
-    // come from the issuer advertised by v2's protected-resource metadata.
     oauthEndpoints: {
       authorizationEndpoint: 'https://auth.atlassian.com/authorize',
       tokenEndpoint: 'https://auth.atlassian.com/oauth/token',
@@ -987,11 +807,6 @@ export function isNativeMcpIntegration(
   return integration?.serverMode === 'native';
 }
 
-/**
- * Credential-only integrations store admin-configured credentials for
- * control-plane features and expose no MCP tools to agents, so they get no
- * proxy route and are never delivered to task sandboxes.
- */
 export function isCredentialOnlyMcpIntegration(
   integrationOrId: McpIntegration | string | undefined,
 ): boolean {
@@ -1364,9 +1179,6 @@ function findGrafanaPluginRouteIndex(pathnameSegments: string[]): number {
     return 0;
   }
 
-  // Treat nested `/a/<plugin>` paths as plugin routes only when they appear
-  // below a preserved instance root like `/grafana/a/<plugin>` or
-  // `/a/<mount>/a/<plugin>`.
   for (let index = pathnameSegments.length - 2; index >= 1; index -= 1) {
     if (pathnameSegments[index]?.toLowerCase() === 'a') {
       return index;

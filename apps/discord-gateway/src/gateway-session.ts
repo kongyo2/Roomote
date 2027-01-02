@@ -33,7 +33,6 @@ type DiscordGatewaySessionDependencies = {
   createRest?: (botToken: string) => REST;
   createManager?: (options: CreateWebSocketManagerOptions) => GatewayManager;
   createResumeStore?: (tokenFingerprint: string) => DiscordGatewayResumeStore;
-  /** Membership check for configured auto-respond channels. */
   isAutoStartChannel?: (channelId: string) => boolean;
 };
 
@@ -153,9 +152,6 @@ export class DiscordGatewaySession {
         if (data.t === 'MESSAGE_CREATE') {
           const message = data.d as RawMessageDispatch;
           if (message.guild_id && !this.botRoleIds.has(message.guild_id)) {
-            // Resumed sessions never replay GUILD_CREATE, so learn the bot's
-            // managed role lazily; a role mention cannot be classified
-            // without it. Failures are retried on the next guild message.
             await this.fetchBotRole(message.guild_id, rest).catch((error) =>
               this.status.update({
                 lastError: `Discord role lookup failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -170,9 +166,6 @@ export class DiscordGatewaySession {
               );
               enqueueUnknownGuildChannel = channel === undefined;
             } catch (error) {
-              // Do not classify and checkpoint an unmentioned message without
-              // knowing whether it belongs to a Roomote task thread. Queue it
-              // durably so the API can retry an authoritative channel lookup.
               enqueueUnknownGuildChannel = true;
               await this.status.update({
                 lastError: `Discord channel lookup failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -357,7 +350,6 @@ export class DiscordGatewaySession {
     return this.reconnectRequired;
   }
 
-  /** Learns the bot's managed role id from GUILD_CREATE role tags. */
   private ingestBotRole(packet: { t?: string; d?: unknown }): void {
     if (packet.t !== 'GUILD_CREATE' || !this.botUserId) return;
     const guild = packet.d as {

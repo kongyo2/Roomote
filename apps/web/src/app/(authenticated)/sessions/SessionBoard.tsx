@@ -82,8 +82,6 @@ const REST_ANIMATION = {
 };
 
 const FLIGHT_ANIMATION = {
-  // The inner layer adds a small lift arc to the outer position-only layout
-  // projection without changing the card's measured layout box.
   y: [0, -7, -18, -8, 0],
   scale: [1, 1.05, 1.1, 1.04, 1],
   boxShadow: [
@@ -125,8 +123,6 @@ const COLUMN_HEADER_CLASSES: Partial<Record<SessionBoardColumnStatus, string>> =
     blocked: 'text-destructive',
   };
 
-// The link that covers the whole card: a click opens the session, a drag moves
-// the card.
 function isCardLink(target: EventTarget | null) {
   return (
     target instanceof Element &&
@@ -290,9 +286,6 @@ export function SessionBoard({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => registerSessionBoard(), []);
 
-  // Releasing a card where it was picked up ends in a click on its link. Without
-  // this the browser would open the session. Escape ends the drag while the
-  // button is still held, so the guard waits for the release.
   const isPointerDrag = activeDrag !== null && !activeDrag.byKeyboard;
   useEffect(() => {
     if (!isPointerDrag) return;
@@ -317,7 +310,6 @@ export function SessionBoard({ children }: { children: ReactNode }) {
     window.addEventListener('mouseup', handleRelease, options);
     window.addEventListener('touchend', handleRelease, options);
     window.addEventListener('touchcancel', handleRelease, options);
-    // A new press means that the release happened out of sight.
     window.addEventListener(
       'pointerdown',
       () => {
@@ -368,8 +360,6 @@ export function SessionBoard({ children }: { children: ReactNode }) {
       </MotionConfig>
       {activeDrag
         ? createPortal(
-            // Outside the board, so that no scrolling column clips the card.
-            // Its edge is a ring: a border would take width from the title.
             <DragOverlay
               dropAnimation={null}
               transition={reducedMotion ? 'none' : undefined}
@@ -610,7 +600,6 @@ export function SessionBoardCard({
           {...(canDrag ? draggable.attributes : {})}
           {...(canDrag ? dragListeners : {})}
           onDragStart={(event) => {
-            // The browser's own link dragging would cancel the card drag.
             if (canDrag && isCardLink(event.target)) event.preventDefault();
           }}
           role={canDrag ? 'group' : undefined}

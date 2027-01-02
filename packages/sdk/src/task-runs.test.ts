@@ -70,8 +70,6 @@ describe('syncActingUserId', () => {
   });
 
   it('returns updated when the server actor matches the sender but local state lags', async () => {
-    // A trusted server-side writer switched the run to this sender; the
-    // worker must refresh its integrations and git author from the server.
     mockFindFirstById.mockResolvedValueOnce({ actingUserId: 'user-2' });
 
     await expect(
@@ -94,9 +92,6 @@ describe('syncActingUserId', () => {
   });
 
   it('never reassigns actingUserId via the run token and reports a mismatch', async () => {
-    // Security: run tokens (held by the sandbox) must not be able to steer
-    // the run's acting user, or a compromised sandbox could pivot to another
-    // user's actor-scoped credentials. The worker only observes the value.
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockFindFirstById.mockResolvedValueOnce({ actingUserId: 'user-1' });
 

@@ -1,9 +1,3 @@
-/**
- * Roomote's global identity prompt for the active coding harness.
- *
- * Workflow and tool-specific instructions are supplied by dedicated runtime
- * layers so this prompt remains portable across coding harnesses.
- */
 import {
   buildRoomoteStyleGuidanceSection,
   ROOMOTE_NOMENCLATURE_GUIDANCE,

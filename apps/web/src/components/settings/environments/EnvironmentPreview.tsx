@@ -34,10 +34,6 @@ interface EnvironmentPreviewContentProps {
 
 type PreviewIcon = ComponentType<{ className?: string }>;
 
-/**
- * Inline preview content for displaying environment configuration.
- * Used within tabs in the YAML editor.
- */
 export function EnvironmentPreviewContent({
   config,
   showLivePreviewSettings = true,

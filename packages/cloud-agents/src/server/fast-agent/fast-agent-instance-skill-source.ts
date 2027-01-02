@@ -30,7 +30,6 @@ export class RemoteFastAgentInstanceSkillSource {
   async list(
     query: FastAgentSkillQuery = {},
   ): Promise<FastAgentSkillListResult> {
-    // Reauthorize and reload on every call, including within one conversation.
     const skills = await listCustomSkills(this.userId);
     return {
       skills: skills

@@ -21,14 +21,11 @@ vi.mock('@roomote/redis', async (importOriginal) => {
 
   return {
     ...actual,
-    // This suite injects verified credentials rather than exercising token
-    // storage; real grant lifecycle enforcement is covered by HTTP access tests.
     isMcpOAuthGrantLive: vi.fn(
       async (auth) =>
         auth.clientId === 'fixture-client' && auth.grantId === 'fixture-grant',
     ),
     getRedis: () => ({
-      // In-memory stand-in for the atomic INCR+EXPIRE rate limit script.
       eval: async (_script: string, _numKeys: number, key: string) => {
         if (redisState.shouldThrow) {
           throw new Error('redis unavailable');
@@ -58,10 +55,6 @@ vi.mock('../handlers/mcp/proxy-utils', async (importOriginal) => {
   };
 });
 
-/**
- * Seed a rate-limit bucket for the current and next fixed windows so a
- * request issued immediately afterwards cannot slip into a fresh window.
- */
 function seedRateLimitBucket(
   ruleName: string,
   keySource: string,
@@ -594,9 +587,6 @@ describe('route policy enforcement', () => {
     });
 
     it('lets run-token requests through to handler-level run scoping', async () => {
-      // The token is scoped to run 999, so the handler (not the policy
-      // layer) rejects access to run 123. Reaching that handler check
-      // proves the central policy admitted the authenticated request.
       const response = await createApiApp().request(
         'http://localhost/api/task-runs/123/logs',
         {
@@ -889,9 +879,6 @@ describe('route policy enforcement', () => {
         },
       );
 
-      // The Linear handler rejects the delivery itself (missing
-      // Linear-Delivery header) — reaching it proves the central policy
-      // admitted the unauthenticated webhook request.
       expect(response.status).toBe(400);
       await expect(response.json()).resolves.toEqual({
         error: 'Missing delivery ID',
@@ -899,8 +886,6 @@ describe('route policy enforcement', () => {
     });
 
     it('rate limits webhook entry points per client', async () => {
-      // No client-identifying headers, so the bucket key falls back to
-      // 'unknown'. Seed it past the 1200/min webhook ceiling.
       seedRateLimitBucket('webhook-linear', 'client', 'unknown', 60, 100_000);
 
       const response = await createApiApp().request(
@@ -930,20 +915,15 @@ describe('route policy enforcement', () => {
             headers: { 'content-type': 'application/json' },
           });
 
-        // Hammering one token trips its 10/min bucket...
         for (let attempt = 1; attempt <= 10; attempt += 1) {
           const response = await requestResume('repeated-token');
 
-          // The mocked Redis has no pending token stored, so admitted
-          // requests reach the handler and fail there with 404.
           expect(response.status).toBe(404);
         }
 
         const throttled = await requestResume('repeated-token');
         expect(throttled.status).toBe(429);
 
-        // ...while other tokens (concurrent legitimate users arriving from
-        // the same web-app egress with no client headers) stay unaffected.
         const otherToken = await requestResume('different-token');
         expect(otherToken.status).toBe(404);
       },

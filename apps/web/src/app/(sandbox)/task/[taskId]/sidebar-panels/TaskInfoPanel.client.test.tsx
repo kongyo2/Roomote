@@ -371,7 +371,6 @@ describe('TaskInfoPanel', () => {
     vi.useFakeTimers();
     try {
       fetchSessionMock.mockResolvedValue(sessionWithCost(1_500_000));
-      // Reopening installs the polling timer under the fake clock.
       rerender(panel(false));
       rerender(panel(true));
       await act(async () => {

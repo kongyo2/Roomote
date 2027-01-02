@@ -16,12 +16,6 @@ import { authorize } from '@/lib/server/auth-context';
 import { readBoundedJsonBody } from '@/lib/server/bounded-json-body';
 import { Env } from '@/lib/server/env';
 
-/**
- * Integration keys available to the signed-in member: metadata only, never a
- * credential. Mutations require a same-origin JSON body and are limited to the
- * owner or an admin by the shared authorization layer.
- */
-
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +30,6 @@ function error(status: number) {
 }
 
 async function sameOriginJson(request: Request) {
-  // Only configured public authority is trusted, never caller-supplied proxy headers.
   const ownUrl = new URL(Env.R_PUBLIC_URL ?? Env.R_APP_URL);
   if (
     !['http:', 'https:'].includes(ownUrl.protocol) ||
@@ -86,7 +79,6 @@ export async function POST(request: Request) {
     const secret = await createIntegration(auth.userId, args.data);
     return NextResponse.json({ secret }, { status: 201, headers });
   } catch {
-    // Never log request values, validation details, or upstream exception messages.
     return error(500);
   }
 }

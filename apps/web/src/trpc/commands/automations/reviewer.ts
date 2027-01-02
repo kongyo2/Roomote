@@ -51,11 +51,6 @@ function normalizeGitHubLogins(logins: string[]): string[] {
 }
 
 function getRoomoteReviewerLogins(): string[] {
-  // Computed per call rather than memoized: the configured slug can be
-  // resolved from the database after this module is imported (see
-  // resolveConfiguredGitHubAppSlug), and env access stays out of module
-  // evaluation so Next.js instrumentation can bootstrap the Node.js runtime
-  // before server routes import this module.
   return normalizeGitHubLogins(
     getEffectiveGitHubAppSlugs().flatMap((appSlug) => [
       getGitHubAppBotLogin(appSlug),

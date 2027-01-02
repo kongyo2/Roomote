@@ -1,25 +1,17 @@
 import { z } from 'zod';
 export { HAS_PULL_REQUEST_FILTER_VALUE } from '@roomote/types';
 
-/**
- * FilterType
- */
-
 export const filterTypes = [
   'userId',
   'category',
   'environmentId',
   'repositoryName',
-  'pullRequest', // owner/repo#prNumber or __has_pr__
+  'pullRequest',
   'model',
   'taskType',
 ] as const;
 
 export type FilterType = (typeof filterTypes)[number];
-
-/**
- * Filter
- */
 
 export const filterSchema = z.object({
   type: z.enum(filterTypes),

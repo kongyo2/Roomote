@@ -184,7 +184,6 @@ describe('createModalMachine', () => {
       .mockResolvedValueOnce({ instanceId: 'modal-2', domains: {} });
     const runCommand = vi
       .fn()
-      // undici's message when the broker's streamed exec response is cut.
       .mockRejectedValueOnce(new Error('terminated'))
       .mockResolvedValueOnce({ exitCode: 0, stdout: 'ok' });
     const destroyInstance = vi.fn().mockResolvedValue(undefined);
@@ -304,7 +303,6 @@ describe('createModalMachine', () => {
     });
 
     expect(onMutation).toHaveBeenCalled();
-    // Every emitted event carries the logical vendor, not the literal engine.
     for (const [event] of onMutation.mock.calls) {
       expect(event.provider).toBe('roomote');
     }

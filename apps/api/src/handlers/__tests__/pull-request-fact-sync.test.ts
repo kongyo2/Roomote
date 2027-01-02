@@ -20,9 +20,6 @@ describe('scheduleSourceControlPullRequestFactSync', () => {
   });
 
   it('forwards a description the webhook carried', () => {
-    // Terminal webhooks advance the incremental cursor, so a PR whose
-    // description is dropped here is never revisited by the list sync to
-    // fill it in.
     scheduleSourceControlPullRequestFactSync({
       provider: 'gitlab',
       repositoryFullName: 'acme/backend',
@@ -40,8 +37,6 @@ describe('scheduleSourceControlPullRequestFactSync', () => {
       expect.objectContaining({
         pullRequest: expect.objectContaining({
           body: 'Why: the old path raced.',
-          // Labels are absent from every provider's PR webhook, so they stay
-          // unknown and the upsert preserves whatever the list sync stored.
           labels: null,
         }),
       }),

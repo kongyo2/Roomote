@@ -456,10 +456,6 @@ describe('taskRunsRouter queue message guards', () => {
   });
 
   it('strips actingUserId from run-token update input (confused-deputy guard)', async () => {
-    // A run token is held by the sandbox runtime. Allowing it to write
-    // actingUserId would let a compromised sandbox reassign the run's acting
-    // user and read another user's actor-scoped credentials. The schema must
-    // drop the field so it never reaches the persistence layer.
     await createRunCaller().update({
       id: 42,
       status: RunStatus.Running,
@@ -474,10 +470,6 @@ describe('taskRunsRouter queue message guards', () => {
   });
 
   it('strips taskId from run-token update input (run->task binding guard)', async () => {
-    // A run token is held by the sandbox runtime. Allowing it to write taskId
-    // would let a compromised sandbox re-point its run at a different task,
-    // corrupting attribution, visibility, and PR linkage. The schema must drop
-    // the field so it never reaches the persistence layer.
     await createRunCaller().update({
       id: 42,
       status: RunStatus.Running,

@@ -96,8 +96,6 @@ describe('buildSetupComputeStatus', () => {
       (provider) => provider.provider === 'roomote',
     );
 
-    // The Modal backend rejects launches without the token id, so a
-    // secret-only deployment must not be offered as usable.
     expect(roomoteSandbox?.configSatisfied).toBe(false);
     expect(roomoteSandbox?.infrastructureSatisfied).toBe(false);
   });
@@ -114,8 +112,6 @@ describe('buildSetupComputeStatus', () => {
 
     expect(roomoteCloud?.configSatisfied).toBe(false);
     expect(roomoteCloud?.infrastructureSatisfied).toBe(false);
-    // Every Roomote Cloud field is deployment-managed, so the wizard and
-    // Settings have nothing to collect and hide the provider entirely.
     expect(roomoteCloud?.fields.some(isComputeOperatorEditableField)).toBe(
       false,
     );
@@ -231,7 +227,6 @@ describe('buildSetupComputeStatus', () => {
       'DOCKER_STANDBY_MAX_AGE_HOURS',
     ]);
 
-    // Advanced infrastructure fields are surfaced behind an advanced area.
     const modalBaseImage = status.providers
       .find((provider) => provider.provider === 'modal')
       ?.fields.find((field) => field.envVarName === 'MODAL_BASE_IMAGE_REF');
@@ -315,7 +310,6 @@ describe('buildSetupComputeStatus', () => {
     expect(
       status.providers.some((provider) => provider.comment === 'Recommended'),
     ).toBe(false);
-    // The shared worker image is not hosted-ready with no configuration.
     expect(status.workerImage.hostedReady).toBe(false);
   });
 
@@ -384,8 +378,6 @@ describe('buildSetupComputeStatus', () => {
       hostedReady: false,
     });
 
-    // Legacy saved DOCKER_WORKER_IMAGE rows no longer satisfy hosted readiness.
-    // Release derivation / process env must provide a registry-qualified image.
     const modal = status.providers.find(
       (provider) => provider.provider === 'modal',
     );
@@ -560,8 +552,6 @@ describe('buildSetupComputeStatus', () => {
     expect(baseImageField?.defaultSatisfied).toBe(true);
     expect(modal?.configSatisfied).toBe(true);
 
-    // The release-derived worker image also makes the E2B template and the
-    // Daytona snapshot provisionable during setup.
     const e2b = status.providers.find(
       (provider) => provider.provider === 'e2b',
     );
@@ -670,22 +660,12 @@ describe('buildSetupComputeStatus', () => {
       ),
     ).toEqual({
       modal: true,
-      // Daytona and E2B stay offered because their worker base images are
-      // provisionable during setup from the registry-qualified worker image.
       daytona: true,
       e2b: true,
-      // Blaxel can build its sandbox image from the registry-qualified worker
-      // image during setup, just like E2B and Daytona provision artifacts.
       blaxel: true,
-      // Box needs only its API key and never provisions a setup-time worker
-      // artifact, so infrastructure is always available.
       box: true,
-      // Azure bakes its sandbox disk image from the worker image during setup,
-      // the same provisioning story as Daytona/E2B.
       azure: true,
       docker: true,
-      // Roomote Cloud credentials are deployment-managed; a worker image
-      // alone cannot satisfy them.
       roomote: false,
     });
 

@@ -53,11 +53,6 @@ function formatNumber(value: number) {
 interface DeploymentContext {
   slackBotToken: string | null;
   slackTeamId: string | null;
-  /**
-   * User the GitHub data path runs as; null when the deployment has no Slack
-   * installer and no GitHub installation (e.g. GitLab + Teams). The digest
-   * then covers the non-GitHub repositories only, which is the whole set.
-   */
   actorUserId: string | null;
 }
 
@@ -85,9 +80,6 @@ function formatManagerStatsText({
     `· Active users: *${formatNumber(stats.activeUsers)}*`,
     `· PRs opened with me: *${formatNumber(stats.roomotePullRequests)} (${formatNumber(Math.round(stats.roomotePullRequestPercentage))}% of ${formatNumber(stats.totalPullRequests)})* — ${formatNumber(stats.authoredPullRequests)} authored, ${formatNumber(stats.reviewedPullRequests)} reviewed`,
     `· PR merged with me: *${formatNumber(stats.mergedRoomotePullRequests)} (${formatNumber(Math.round(stats.mergedRoomotePullRequestPercentage))}% of ${formatNumber(stats.authoredPullRequests)} authored)*`,
-    // Line counts are only available from GitHub; when the digest includes
-    // PRs from other providers the number would be partial, so omit the line
-    // entirely rather than annotate it.
     ...(stats.locScope === 'all'
       ? [
           `· LOC added/removed: *+${formatNumber(stats.additions)} / -${formatNumber(stats.deletions)}*`,
@@ -170,8 +162,6 @@ export function hasManagerStatsActivity(
 async function findEligibleDeployments(
   runtime: Awaited<ReturnType<typeof getAutomationRuntime>>,
 ): Promise<DeploymentContext[]> {
-  // PR stats come from the provider-neutral digest, so any active repository
-  // qualifies regardless of source-control provider.
   if (!(await hasAnyActiveRepository())) {
     return [];
   }
@@ -200,10 +190,6 @@ async function findEligibleDeployments(
     return rows;
   }
 
-  // No Slack: the deployment is still eligible when another comms provider
-  // can carry the stats report. GitHub calls then run as the user who
-  // installed the GitHub App; without a GitHub installation there is no
-  // GitHub data path to authenticate, so no actor is needed.
   const connectedProviders = await listConnectedCommunicationProviders();
 
   if (connectedProviders.length === 0) {
@@ -225,12 +211,6 @@ async function findEligibleDeployments(
   ];
 }
 
-/**
- * Posts the weekly stats to a non-Slack destination through its
- * communication provider adapter: the Slack mrkdwn digest degraded to
- * standard markdown, with the automation-settings context degraded to a
- * link button.
- */
 async function postManagerStatsViaCommunicationAdapter(params: {
   destination: ResolvedAutomationDestination;
   stats: Awaited<ReturnType<typeof buildManagerStatsDigest>>;

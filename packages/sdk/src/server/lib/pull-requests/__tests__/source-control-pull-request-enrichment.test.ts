@@ -209,7 +209,6 @@ describe('readSourceControlPullRequestEnrichment', () => {
       ['src/b.ts', 'added'],
       ['src/gone.ts', 'removed'],
     ]);
-    // GitLab's diff listing carries no line counts.
     expect(totalPullRequestLineChanges(result.files)).toEqual({
       additions: null,
       deletions: null,

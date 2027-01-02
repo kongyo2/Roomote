@@ -15,11 +15,6 @@ type SessionState =
   | 'boot-failed'
   | 'historical';
 
-/**
- * Maximum time (ms) to wait for the first harness message before falling
- * through to 'interactive'. This prevents prompt-less sessions (e.g. plain
- * web snapshot resumes) from being stuck in booting/resuming indefinitely.
- */
 const HARNESS_MESSAGE_TIMEOUT_MS = 7_000;
 
 export function getSessionState(
@@ -37,10 +32,6 @@ export function getSessionState(
   const taskRunStatus = taskRun.status;
   const taskRunError = getTaskRunError(taskRun);
 
-  // If the job exited before the task ever produced output, keep showing the
-  // startup screen so the user can see boot logs and the error. We check
-  // `hasMessages` instead of `sandboxServerUrl` because the URL can exist
-  // before setup finishes.
   if (
     !hasMessages &&
     (taskRunStatus === RunStatus.Failed ||
@@ -54,22 +45,12 @@ export function getSessionState(
   }
 
   if (isBootingRunStatus(taskRunStatus)) {
-    // Runtime dispatch: payloadKind is the run-level resume signal.
     if (taskRun.payloadKind === TaskPayloadKind.SnapshotResume) {
       return 'resuming';
     }
     return 'booting';
   }
 
-  // Keep the startup/resume surface visible until the harness has produced at
-  // least one non-user message. This avoids switching to the live chat view
-  // while the agent is still warming up after the sandbox is ready.
-  //
-  // However, prompt-less sessions (e.g. plain web snapshot resumes) may
-  // legitimately stay running with zero harness messages until the user sends
-  // the next prompt. To avoid blocking those sessions indefinitely, fall
-  // through to 'interactive' once the job has been running for longer than
-  // HARNESS_MESSAGE_TIMEOUT_MS.
   if (!hasHarnessMessages) {
     const timedOut =
       taskRun.startedAt != null &&

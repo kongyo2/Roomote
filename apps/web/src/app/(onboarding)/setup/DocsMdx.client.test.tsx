@@ -13,7 +13,6 @@ import { getSetupDocsPath } from './setup-docs';
 type DocsComponents = Parameters<typeof compileMDX>[0]['components'];
 type SetupDocsStep = Parameters<typeof getSetupDocsPath>[0];
 
-// A record, so that a new setup step fails type-checking until it is listed.
 const SETUP_DOCS_STEPS: Record<SetupDocsStep, true> = {
   welcome: true,
   'email-account': true,
@@ -35,7 +34,6 @@ const panelPages = [
   ),
 ];
 
-/** Renders MDX with the options the setup page uses. */
 async function renderDocs(
   source: string,
   components: DocsComponents = docsMdxComponents,
@@ -92,8 +90,6 @@ describe('docsMdxComponents', () => {
     });
 
     it('maps every element explicitly', async () => {
-      // Without the wrapper there is no fallback, so MDX throws and names any
-      // element that is missing from the map.
       const { wrapper: _wrapper, ...explicitComponents } = docsMdxComponents;
       const { container } = await renderDocs(
         await getPageSource(path),

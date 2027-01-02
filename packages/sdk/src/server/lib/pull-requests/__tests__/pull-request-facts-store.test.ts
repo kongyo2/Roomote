@@ -13,11 +13,6 @@ import {
 
 import { upsertPullRequestFacts } from '../pull-request-facts-store';
 
-/**
- * Real-database coverage for the body/labels merge rule: a writer that does
- * not know them (a webhook carrying only its event's fields) must not erase
- * what the list sync stored, while a writer that does know them replaces.
- */
 const repositoryIds: string[] = [];
 const userIds: string[] = [];
 
@@ -62,8 +57,6 @@ describe('upsertPullRequestFacts body and labels', () => {
       email: `${randomUUID()}@example.com`,
     });
     userIds.push(user.id);
-    // GitLab rather than GitHub only because the GitHub factory row needs an
-    // installation; the merge rule under test is provider-agnostic.
     const repository = await repositoryFactory.create({
       sourceControlProvider: 'gitlab',
       linkedByUserId: user.id,
@@ -79,14 +72,12 @@ describe('upsertPullRequestFacts body and labels', () => {
       syncedAt: new Date('2026-07-10T01:00:00Z'),
     };
 
-    // The list sync knows both.
     await upsertPullRequestFacts({
       ...base,
       pullRequests: [
         snapshot({ body: 'Why: the writer raced.', labels: ['bug'] }),
       ],
     });
-    // A webhook-driven upsert knows neither: it must not erase them.
     await upsertPullRequestFacts({
       ...base,
       pullRequests: [snapshot({ title: 'Update backend (edited)' })],
@@ -106,7 +97,6 @@ describe('upsertPullRequestFacts body and labels', () => {
       labels: ['bug'],
     });
 
-    // A writer that does know them replaces, including clearing labels.
     await upsertPullRequestFacts({
       ...base,
       pullRequests: [snapshot({ body: 'Rewritten.', labels: [] })],

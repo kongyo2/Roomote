@@ -42,7 +42,6 @@ const PREVIEW_SKELETON_DELAY_MS = 300;
 const EMPTY_PAGES: ListedPage[] = [];
 type PageEdge = 'first' | 'last';
 
-/** Registry position, so the filter chips keep a stable, meaningful order. */
 function namespaceRank(id: string): number {
   const index = BRAIN_NAMESPACES.findIndex((namespace) => namespace.id === id);
 
@@ -162,10 +161,6 @@ function PagePreview({ slug }: { slug: string }) {
           </span>
         </div>
       </div>
-      {/*
-       * Brain memories are distilled from tasks and integrations: cross-user
-       * content, rendered strictly as text.
-       */}
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto scroll-thin px-4">
         <div className="w-full min-w-0 max-w-2xl">
           <Streamdown className="break-words text-sm **:data-[streamdown='heading-1']:text-xl! **:data-[streamdown='heading-2']:text-base! **:data-[streamdown='heading-3']:text-base!">
@@ -444,7 +439,6 @@ export function BrainBrowseSection({
           />
         ) : selectedSlug ? (
           <div className="grid h-140 min-w-0 grid-cols-1 grid-rows-2 divide-y overflow-clip md:grid-cols-[minmax(0,280px)_minmax(0,1fr)] md:grid-rows-1 md:divide-x md:divide-y-0">
-            {/* The list and preview stack below `md`, then sit side by side. */}
             {pageList}
             <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
               <PagePreview slug={selectedSlug} />

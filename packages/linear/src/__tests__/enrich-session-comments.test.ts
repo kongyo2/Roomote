@@ -134,7 +134,6 @@ describe('enrichSessionComments', () => {
 
     const result = await enrichSessionComments(linearClient, session);
 
-    // Should return original session unchanged
     expect(result.previousComments).toEqual(webhookComments);
     expect(result).toBe(session);
   });
@@ -158,7 +157,6 @@ describe('enrichSessionComments', () => {
 
     const result = await enrichSessionComments(linearClient, session);
 
-    // Should return original session unchanged
     expect(result.previousComments).toEqual(webhookComments);
     expect(result).toBe(session);
   });
@@ -184,12 +182,10 @@ describe('enrichSessionComments', () => {
       comments: apiComments,
     });
 
-    // Session without a triggering comment (e.g., delegation)
     const session = createMockAgentSession();
 
     const result = await enrichSessionComments(linearClient, session);
 
-    // All comments should be included since there's no triggering comment to exclude
     expect(result.previousComments).toHaveLength(2);
     expect(result.previousComments).toEqual(apiComments);
   });
@@ -212,7 +208,6 @@ describe('enrichSessionComments', () => {
 
     const result = await enrichSessionComments(linearClient, session);
 
-    // API returned empty array - use it (it's authoritative)
     expect(result.previousComments).toHaveLength(0);
   });
 
@@ -248,10 +243,8 @@ describe('enrichSessionComments', () => {
     const result = await enrichSessionComments(linearClient, session);
 
     expect(result.previousComments).toHaveLength(3);
-    // Verify external user is captured
     expect(result.previousComments?.[1]?.user?.name).toBe('github-user');
     expect(result.previousComments?.[1]?.user?.id).toBe('external:comment-2');
-    // Verify bot is captured
     expect(result.previousComments?.[2]?.user?.name).toBe('CI Bot');
     expect(result.previousComments?.[2]?.user?.id).toBe('bot:comment-3');
   });
@@ -284,11 +277,8 @@ describe('enrichSessionComments', () => {
 
     const result = await enrichSessionComments(linearClient, session);
 
-    // Original session should be unchanged
     expect(session.previousComments).toEqual(originalComments);
-    // Result should have new comments
     expect(result.previousComments).toEqual(apiComments);
-    // Should be different object references
     expect(result).not.toBe(session);
   });
 });

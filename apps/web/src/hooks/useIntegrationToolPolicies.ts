@@ -134,16 +134,6 @@ function reconcileSavedPolicies(
   });
 }
 
-/**
- * Per-tool approval policies. The list endpoint is admin-only server side, so
- * callers gate this query behind admin-only, open surfaces — for example the
- * integration tool management dialog only enables it while open for an
- * admin. Changes save immediately and take effect from the next session
- * turn.
- *
- * `scope: 'personal'` reads and writes the caller's own policies instead,
- * which any user can manage and which only tighten the deployment ones.
- */
 export function useIntegrationToolPolicies(
   options: { enabled?: boolean; scope?: 'deployment' | 'personal' } = {},
 ) {
@@ -208,9 +198,6 @@ export function useIntegrationToolPolicies(
     }
   };
 
-  // Serialize whole user actions, while applying every selection to the cache
-  // before it enters the queue. This keeps the controls instant and preserves
-  // click order on the server even when someone changes modes rapidly.
   const savePolicies = useMutation({
     scope: {
       id: `integration-tool-policies:${personal ? 'personal' : 'deployment'}`,
@@ -245,10 +232,6 @@ export function useIntegrationToolPolicies(
         (current) =>
           rollbackOptimisticPolicyChange(current, previous, currentChange),
       );
-      // A queued failure may have an older snapshot than the cache now in
-      // memory. Wait until the whole serialized queue settles before
-      // refetching, so an earlier failure cannot erase a later optimistic
-      // value before its write starts.
       await refreshSettledPoliciesIfNeeded();
       toast.error(
         change.toolNames.length === 1

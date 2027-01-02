@@ -16,8 +16,6 @@ const config: ArtifactConfig = {
   platformApiUrl: 'https://test-api.example.com',
 };
 
-// Mirrors undici: a pending request rejects with the signal's reason when the
-// signal aborts, and never settles otherwise.
 function neverRespondingFetch() {
   return vi.fn((_url: unknown, options?: RequestInit) => {
     return new Promise<Response>((_resolve, reject) => {

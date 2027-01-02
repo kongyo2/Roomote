@@ -113,7 +113,6 @@ describe('seedOpenCodePluginDependencies', () => {
   it('fails closed when install leaves an incomplete seed', async () => {
     const configDir = createTempDir('roomote-opencode-plugin-seed-target-');
     const install = vi.fn(async () => {
-      // Intentionally incomplete.
       await fs.promises.mkdir(configDir, { recursive: true });
       await fs.promises.writeFile(
         path.join(configDir, 'package.json'),

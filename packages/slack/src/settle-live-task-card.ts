@@ -17,9 +17,7 @@ export type SlackLiveTaskCardRenderStatus =
   | 'error';
 
 export interface SlackLiveTaskCardRenderResult {
-  /** False when the task has no card (or its workspace is no longer installed). */
   card: boolean;
-  /** True when Slack accepted the update. */
   updated: boolean;
 }
 
@@ -31,20 +29,11 @@ function payloadUsesLiveTaskStream(payload: unknown): boolean {
   );
 }
 
-/**
- * Re-render a task's Slack card from the control plane. This is the only
- * place the card is ever updated: workers ask for renders through a
- * run-scoped API and never hold the workspace's bot token themselves.
- *
- * The bot token is resolved from the card's own team id, so a render can
- * only ever use the credential of the workspace the card lives in.
- */
 export async function renderSlackLiveTaskCard(input: {
   taskId: string;
   status: SlackLiveTaskCardRenderStatus;
   details?: string;
   output?: string;
-  /** The task's generated title, rendered in place of the prompt-derived one. */
   taskTitle?: string | null;
 }): Promise<SlackLiveTaskCardRenderResult> {
   const data = await getSlackLiveTaskStreamData(input.taskId);
@@ -82,15 +71,6 @@ export async function renderSlackLiveTaskCard(input: {
   return { card: true, updated };
 }
 
-/**
- * Settle a task's Slack card for terminations no worker observes: a cancel
- * before dequeue, a sandbox that died and was finalized by the reaper, a
- * failed bootstrap. The worker requests the same terminal render itself on
- * exit, so this is idempotent with it. Never throws.
- *
- * Completed runs are deliberately not handled here: a run only completes
- * through a live worker, which settles the card with the real output.
- */
 export async function settleSlackLiveTaskCardForRun(input: {
   taskId: string;
   payload: unknown;

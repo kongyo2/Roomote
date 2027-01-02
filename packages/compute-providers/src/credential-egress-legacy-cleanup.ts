@@ -3,22 +3,10 @@ type DockerCommand = (
   options?: { signal?: AbortSignal; allowFailure?: boolean },
 ) => Promise<string>;
 
-/**
- * Task networks created while Docker Session egress used a connector sidecar
- * carry these labels, and the host firewall holds `RSE_<network-id>` chains
- * and jumps for them. The connector path is gone, but a network created
- * before this rollout may still be retained (standby) and cleaned up later,
- * so its rules are removed at teardown by this label-gated helper. Networks
- * without the labels never touch the host firewall.
- *
- * Remove this module once no task network created before the gateway
- * removal can remain (one release after it ships).
- */
 const LEGACY_POLICY_IMAGE_LABEL = 'dev.roomote.session-egress.policy-image';
 const LEGACY_POLICY_PLATFORM_LABEL =
   'dev.roomote.session-egress.policy-platform';
 
-/** Select one ruleset carrying Docker's hook; stale competing rulesets are ambiguous. */
 function selectDockerFirewallBackend(): string[] {
   return [
     'rse_iptables=',
@@ -51,7 +39,6 @@ function selectDockerFirewallBackend(): string[] {
   ];
 }
 
-/** Called only after task endpoints have been stopped/disconnected. */
 export async function removeLegacyCredentialEgressHostPolicy(
   network: {
     Id?: string;

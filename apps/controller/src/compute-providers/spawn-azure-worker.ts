@@ -145,13 +145,11 @@ export async function spawnAzureWorker(
     azureClientId?: string;
     azureTenantId?: string;
     azureClientSecret?: string;
-    /** ACA size tier (S/M/L/XL...); sets the default sandbox size. */
     azureSize?: string;
     azureTimeoutMs: number;
     localTarballPath?: string;
     deploymentSlug?: string;
     azureTags?: Record<string, string>;
-    /** Session-egress admission; omitted in unit paths that do not exercise it. */
     credentialEgress?: CredentialEgressLifecycle;
   },
 ): Promise<{
@@ -197,8 +195,6 @@ export async function spawnAzureWorker(
     ? resolveAuthBypassHeaderName(environmentConfig)
     : undefined;
 
-  // Service principal auth only kicks in with the full triple; a lone
-  // AZURE_CLIENT_ID means user-assigned managed identity.
   const azureServicePrincipal =
     azureTenantId && azureClientId && azureClientSecret
       ? {
@@ -208,11 +204,6 @@ export async function spawnAzureWorker(
         }
       : undefined;
 
-  // Size handling: the operator's AZURE_SANDBOX_SIZE picks the default
-  // tier (cpu/memory/disk). The task-side memory constant is only a
-  // platform default — not a user preference — so the provider size wins.
-  // Nested-Docker tasks bypass the preset entirely: their 8 GiB memory is
-  // hard, and a small preset's 20 GiB disk would otherwise cap image builds.
   const azureSizePreset = parseAzureSizePreset(azureSize);
   const effectiveSizePreset = sandboxResources.needsNestedDocker
     ? undefined
@@ -221,8 +212,6 @@ export async function spawnAzureWorker(
     sandboxResources.needsNestedDocker || !effectiveSizePreset
       ? sandboxResources.memoryMiB
       : undefined;
-  // Record the size the provider will actually provision (preset when the
-  // override is omitted), not the task-side platform default.
   const effectiveMemoryMiB =
     memoryMiB ??
     (effectiveSizePreset
@@ -244,8 +233,6 @@ export async function spawnAzureWorker(
           : {}),
       ...(effectiveSizePreset ? { size: effectiveSizePreset } : {}),
       ...(memoryMiB !== undefined ? { memoryMiB } : {}),
-      // Nested-Docker workloads get at least the L-tier disk for image
-      // builds; preset disks apply otherwise.
       ...(sandboxResources.needsNestedDocker ? { diskSize: '40Gi' } : {}),
       timeoutMs: azureTimeoutMs,
     },
@@ -266,18 +253,11 @@ export async function spawnAzureWorker(
       );
     }
 
-    // Azure is dual-capable: task sleeps always use standby (the sleep-check
-    // pipeline prefers standby for standby-capable vendors), so a
-    // SnapshotResume's id is usually a suspended-sandbox handle, not a
-    // snapshot. Discriminate by probing whether the id is a live sandbox;
-    // manual task snapshots land in the snapshot branch instead.
     launchOptions = await resolveAzureResumeLaunchOptions(
       snapshotId,
       computeClient,
     );
   } else if (taskRun.payloadKind === TaskPayloadKind.SnapshotEnvironment) {
-    // Environment snapshot refreshes must rebuild from the configured base
-    // worker disk image instead of inheriting the previous environment snapshot.
     launchOptions = { launchMode: 'fresh' };
   } else {
     const snapshotId =
@@ -328,8 +308,6 @@ export async function spawnAzureWorker(
     { logPrefix: 'spawnAzureWorker', logger: console },
   );
 
-  // Stamp provisionStartedAt + launchMode before the Azure API call. Only-if-
-  // null semantics preserve the earliest provision timestamp.
   await stampTaskRunMilestone({
     runId: taskRun.id,
     field: 'provisionStartedAt',
@@ -386,7 +364,6 @@ export async function spawnAzureWorker(
       configuredMemoryMiB: effectiveMemoryMiB,
     });
 
-    // Infrastructure is usable; worker.js hand-off follows.
     await stampTaskRunMilestone({
       runId: taskRun.id,
       field: 'provisionReadyAt',
@@ -418,11 +395,6 @@ export async function spawnAzureWorker(
       launchOptions.launchMode === 'task_standby' ||
       launchOptions.launchMode === 'task_snapshot'
     ) {
-      // Suspend/resume and snapshot/restore revive previously frozen worker
-      // processes whose runs were finalized while they were away — dead
-      // tokens, and they hold the sandbox-server port, which kills the
-      // incoming worker's boot. Reap them before launch. pkill exits 1 when
-      // nothing matches; that is the common case and not an error.
       await computeClient
         .runCommand({
           instanceId: machine.machineId,

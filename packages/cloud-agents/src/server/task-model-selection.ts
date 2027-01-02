@@ -46,22 +46,6 @@ export class TaskModelSelectionError extends Error {
   }
 }
 
-/**
- * Validates and persists one model-role selection for a task run. Shared by
- * the web task UI and the agent-facing platform API so both surfaces apply
- * identical rules:
- *
- * - The coding role writes `payload.harnessModelOverrides` +
- *   `payload.reasoningEffort` (the pair launch/resume/display already use)
- *   and re-stamps `tasks.model` / `tasks.modelProvider` for display.
- * - Other roles write sparse `payload.modelRoleOverrides` entries; a fully
- *   cleared role falls back to the deployment role config.
- *
- * `model` / `reasoningEffort` carry the desired state; null means the
- * deployment default. Persisting does NOT touch the live sandbox — callers
- * follow up with the sandbox `applyTaskModelSettings` procedure when a live
- * apply is wanted.
- */
 export async function applyTaskModelSelectionToRun(options: {
   runId: number;
   role: TaskModelSelectionRole;
@@ -106,10 +90,6 @@ export async function applyTaskModelSelectionToRun(options: {
   }
 
   return await db.transaction(async (tx) => {
-    // Lock the run row for the read-modify-write below: concurrent role
-    // updates (the UI's reset fan-out, or the web mutation racing the
-    // agent's update_models call) would otherwise each derive the next
-    // payload from the same snapshot and silently drop each other's writes.
     const [run] = await tx
       .select({
         id: taskRuns.id,
@@ -142,7 +122,6 @@ export async function applyTaskModelSelectionToRun(options: {
     if (
       options.expectedModel &&
       persistedActiveModel &&
-      // Runs launched through the API can store an older id of the same model.
       resolveTaskModelIdAlias(persistedActiveModel.trim()) !==
         resolveTaskModelIdAlias(options.expectedModel.trim())
     ) {
@@ -167,10 +146,6 @@ export async function applyTaskModelSelectionToRun(options: {
       if (options.reasoningEffort && supportsReasoning) {
         payload.reasoningEffort = options.reasoningEffort;
       } else if (requestedModelId && supportsReasoning) {
-        // Mirror launch-time stamping: an explicitly selected model runs at
-        // the deployment coding level (env wins over the persisted config)
-        // instead of falling through to no reasoning when the role env level
-        // does not match the override model.
         const envCodingEffort = process.env.R_MODEL_REASONING_EFFORT?.trim();
 
         payload.reasoningEffort =

@@ -10,11 +10,6 @@ import {
   runSuggestedTasksOnboardingFollowupJob,
 } from './suggested-tasks-onboarding-followup';
 
-/**
- * Discord counterpart of the suggested-tasks onboarding follow-up. The
- * reminder is posted directly into the setup-suggestions thread/forum post;
- * it does not quote the original message, keeping the thread compact.
- */
 export const discordSuggestedTasksOnboardingFollowupJob = async (
   job: Job,
 ): Promise<void> => {

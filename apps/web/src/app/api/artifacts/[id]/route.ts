@@ -24,7 +24,6 @@ export async function GET(
     return NextResponse.json({ error: 'Missing artifact ID' }, { status: 400 });
   }
 
-  // Get artifact with task ID from query params
   const taskId = request.nextUrl.searchParams.get('taskId');
 
   if (!taskId) {
@@ -34,7 +33,6 @@ export async function GET(
     );
   }
 
-  // Verify artifact exists and user has access
   const artifact = await getArtifactById({
     taskId,
     artifactId: id,
@@ -51,7 +49,6 @@ export async function GET(
     );
   }
 
-  // Build response with artifact metadata
   const response: {
     id: string;
     taskId: string;
@@ -77,7 +74,6 @@ export async function GET(
     updatedAt: artifact.updatedAt,
   };
 
-  // Include download URL if artifact has been uploaded
   if (artifact.uploaded) {
     response.downloadUrl = await generateDownloadUrl(
       artifact.taskId!,

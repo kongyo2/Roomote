@@ -14,7 +14,6 @@ export type DockerEnvironmentCheckStatus = 'pass' | 'fail' | 'skipped';
 export interface DockerEnvironmentCheck {
   id: DockerEnvironmentCheckId;
   status: DockerEnvironmentCheckStatus;
-  /** Human-readable outcome shown in the settings UI. */
   message: string;
 }
 
@@ -49,18 +48,8 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
-/**
- * Run the same environment checks the controller preflights before a Docker
- * spawn — daemon reachable, worker image present (or pullable), release
- * archive on disk — but report per-check results instead of failing fast, so
- * the settings UI can show operators everything that needs fixing at once.
- *
- * Must run in a process with Docker socket access (bullmq/controller); the
- * web app does not have the socket in production Compose.
- */
 export async function validateDockerEnvironment(params: {
   image: string;
-  /** Absent when the running process has no release path configured. */
   releaseArchivePath?: string;
   runDocker?: DockerRunner;
   fileExists?: (path: string) => boolean;

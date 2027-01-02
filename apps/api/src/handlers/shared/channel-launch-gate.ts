@@ -10,7 +10,6 @@ import {
 
 import { apiLogger } from '../../logging.js';
 
-/** Chat providers with a channel auto-start consume path. */
 type ChannelAutoStartProvider = 'slack' | 'discord';
 
 export const CHANNEL_AUTO_START_FAILURE_MESSAGE =
@@ -35,9 +34,6 @@ end
 return count
 `.trim();
 
-// Keys are provider-prefixed so channel-id spaces cannot collide across chat
-// providers. The Slack prefixes predate the shared module and must stay
-// byte-identical for live counters/history to survive the move.
 function buildLaunchRateKey(
   provider: ChannelAutoStartProvider,
   channelId: string,
@@ -59,12 +55,6 @@ function buildGateLockKey(
   return `${provider}:launch-gate:lock:${channelId}`;
 }
 
-/**
- * Serialize gate evaluations per channel so concurrent top-level messages
- * cannot both read pre-launch history and double-launch on the same incident.
- * Waits up to ~10s for the lock; if it stays held (or Redis errors), the gate
- * proceeds unserialized rather than dropping the alert.
- */
 async function acquireChannelGateLock(
   redis: Redis,
   provider: ChannelAutoStartProvider,
@@ -123,11 +113,6 @@ function formatEntryAge(nowMs: number, atMs: number): string {
   return hours < 48 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 }
 
-/**
- * Recent gate decisions give the classifier the context to skip repeat
- * updates about an incident it already launched on. Best effort: an empty
- * history only means the gate evaluates the message on its own.
- */
 async function readRecentGateActivity(
   redis: Redis,
   provider: ChannelAutoStartProvider,
@@ -185,8 +170,6 @@ async function recordGateDecision(params: {
     const entry: GateHistoryEntry = {
       at: Date.now(),
       decision: params.decision,
-      // Single-line so the snippet cannot break the one-line-per-decision
-      // prompt format or inject pseudo-structure into the classifier context.
       message: collapseToSingleLine(params.messageText).slice(
         0,
         GATE_HISTORY_SNIPPET_LENGTH,
@@ -223,11 +206,6 @@ type ChannelLaunchGateResult =
       };
     };
 
-/**
- * Gate a configured-channel auto-start launch behind the channel's launch
- * criteria. Fails closed: any classifier or Redis error skips the launch
- * instead of letting an unvetted message consume a sandbox.
- */
 export async function evaluateChannelLaunchGate(params: {
   redis: Redis;
   provider: ChannelAutoStartProvider;
@@ -365,12 +343,6 @@ async function evaluateChannelLaunchGateSerialized(params: {
   }
 
   try {
-    // INCR and EXPIRE run in one Lua script. MULTI/EXEC is not enough here:
-    // a runtime error mid-transaction still commits the earlier commands, so
-    // INCR could land without its EXPIRE and the counter would grow forever
-    // and permanently rate-limit the channel. A write script is rejected
-    // up front (not mid-script) and nothing can interleave, so the counter
-    // either gets its TTL or is not incremented at all.
     await redis.eval(
       RATE_INCREMENT_SCRIPT,
       1,

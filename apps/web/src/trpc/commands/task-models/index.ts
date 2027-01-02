@@ -163,13 +163,6 @@ type TaskModelSuggestionResult = {
   }>;
 };
 
-/**
- * Resolves the env override for a reasoning-effort variable. Only a valid
- * `ReasoningEffort` value counts as env-managed, and the read path
- * (`resolveRuntimeReasoningStatus`) and write path
- * (`updateTaskModelSettingsCommand`) must agree on this so the UI never shows
- * an editable selector whose saves would be discarded.
- */
 function resolveEnvReasoningEffort(envVarName: string): ReasoningEffort | null {
   return isConfiguredEnvValue(process.env[envVarName])
     ? normalizeOptionalReasoningEffort(process.env[envVarName]!.trim())
@@ -211,9 +204,6 @@ function resolveRuntimeModelStatus(options: {
       return [
         descriptor.runtimeStatusKey,
         {
-          // Env overrides accept raw or bare gateway slugs, while the
-          // settings/launch catalogs normalize ids; expose the canonical id
-          // so every consumer resolves the same catalog entry.
           effectiveModelId: effectiveModel
             ? normalizeTaskModelId(effectiveModel)
             : descriptor.modelFallback === 'deployment-default'
@@ -259,9 +249,6 @@ export async function getTaskModelSettingsCommand(
       AbortSignal.timeout(MODEL_METADATA_FETCH_TIMEOUT_MS),
     ).catch(() => null),
   ]);
-  // The Available Models list always shows the full recommended set for
-  // every connected provider; entries that are not persisted yet render
-  // disabled until an operator enables them.
   const connectedProviderIds = collectConnectedTaskModelProviderIds({
     runtimeEnv: process.env,
     persistedEnvVarNames,
@@ -269,13 +256,6 @@ export async function getTaskModelSettingsCommand(
     githubCopilotConnected,
     xaiSubscriptionConnected,
   });
-  // Models selected for a runtime role (or as the default coding model) stay
-  // listed and active even when a release drops them from the recommended
-  // list, so their selectors keep rendering and saves keep validating.
-  // Env-only overrides are not persisted selections, but the runtime resolves
-  // them independently of the saved config; include their effective ids so
-  // the catalog (and metadata lookups such as supported reasoning efforts)
-  // covers them as well.
   const envEffectiveModelIds = TASK_MODEL_ROLES.flatMap((role) => {
     const descriptor = TASK_MODEL_ROLE_DESCRIPTORS[role];
     const envModel = isConfiguredEnvValue(process.env[descriptor.modelEnvVar])
@@ -298,8 +278,6 @@ export async function getTaskModelSettingsCommand(
       .filter((modelId): modelId is string => Boolean(modelId))
       .map(normalizeTaskModelId),
   );
-  // A provider must be connected before its models can be selected. This also
-  // removes stale rows created by the old implicit OpenRouter default catalog.
   const catalogWithoutMetadataRefresh = appendSelectedTaskModels({
     models: appendRecommendedTaskModels({
       models: getTaskModelCatalog(settings).filter((model) => {
@@ -353,10 +331,6 @@ type ModelFallbackConfigInput = {
   >;
 };
 
-/**
- * Rejects lists that normalization would otherwise shorten without telling
- * the admin.
- */
 function assertValidModelFallbackLists(
   roles: ModelFallbackConfigInput['roles'],
 ) {
@@ -406,9 +380,6 @@ export async function updateModelFallbackConfigCommand(
     const roleName = TASK_MODEL_ROLE_DISPLAY_NAMES[role];
 
     for (const fallback of normalized.roles[role] ?? []) {
-      // A stored entry can become unusable without a save, for example when an
-      // env override selects it. Rejecting it again here would block every
-      // other edit, including removing the same model from another role.
       const isStoredUnchanged = storedFallbacks.roles[role]?.some(
         ({ modelId, reasoningEffort }) =>
           modelId === fallback.modelId &&
@@ -465,12 +436,6 @@ type TaskModelRoleDefault = {
   reasoningEffort: ReasoningEffort | null;
 };
 
-/**
- * The deployment's effective per-role models and reasoning levels for
- * non-admin surfaces (the in-task model switcher labels its "Default"
- * options with these). Exposes only the resolved ids/levels — no env
- * management state or provider credentials.
- */
 export async function getTaskModelRoleDefaultsCommand(
   _auth: UserAuthSuccess,
 ): Promise<{
@@ -513,13 +478,6 @@ async function getDeploymentSetupNewState(
   return normalizeSetupNewState(settings?.setupNewState ?? {});
 }
 
-/**
- * Returns the raw `deployment_settings.task_model_settings` column value,
- * without the default-catalog fallback that `normalizeTaskModelSettings`
- * applies. Auto-adding recommended models needs to distinguish "operator
- * configured these models" from "deployment is still on the implicit
- * defaults". Also used by the setup wizard's model-config step.
- */
 export async function getPersistedRawTaskModelSettings(
   executor: DatabaseOrTransaction = db,
 ): Promise<unknown> {
@@ -532,11 +490,6 @@ export async function getPersistedRawTaskModelSettings(
   return settings?.taskModelSettings ?? null;
 }
 
-/**
- * Returns the inference-provider setup status for the models settings page.
- * Mirrors the setup wizard's "Configure inference" step: per-provider
- * runtime/saved API key satisfaction plus the preselected provider.
- */
 export async function getTaskModelProviderSetupCommand(
   auth: UserAuthSuccess,
 ): Promise<{ providerSetup: SetupModelStatus; trialInferenceActive: boolean }> {
@@ -560,8 +513,6 @@ export async function getTaskModelProviderSetupCommand(
     getDeploymentTaskModelSettings(),
   ]);
 
-  // Include non-secret OpenAI-compatible env values (base URLs + connection
-  // labels) for every discovered instance alongside the static catalog.
   const openAiCompatibleEnvNames = persistedEnvVarNames.filter((name) => {
     if (!name.startsWith('OPENAI_COMPATIBLE_')) {
       return false;
@@ -610,11 +561,6 @@ export async function getTaskModelProviderSetupCommand(
   };
 }
 
-/**
- * Persists a newly connected subscription provider's recommended models.
- * Device-code flows do not pass through the API-key provider save command,
- * so they call this after OAuth credentials have been stored successfully.
- */
 export async function autoAddConnectedSubscriptionTaskModels(
   providerId: SetupModelProviderId,
 ): Promise<number> {
@@ -683,27 +629,12 @@ export async function autoAddConnectedSubscriptionTaskModels(
   return addedRecommended + (await syncConnectedXaiTaskModels());
 }
 
-/**
- * Saves the selected inference provider and, when given, its API key from the
- * models settings page. Unlike the setup wizard's `saveModelConfig`, this does
- * not reset the persisted runtime model config, so existing default, helper,
- * vision, and code review model choices are preserved.
- *
- * Connecting a provider the deployment has no models for yet also auto-adds
- * the provider's recommended models (see `buildAutoAddedTaskModelSettings`),
- * so the operator lands on a usable model list without picking models one by
- * one.
- */
 export async function saveTaskModelProviderCommand(
   auth: UserAuthSuccess,
   input: {
     provider: SetupModelProviderId;
     apiKey?: string;
     additionalEnvValues?: Record<string, string>;
-    /**
-     * Required when adding (or re-adding) an OpenAI-compatible connection.
-     * Becomes the connection slug and display label.
-     */
     connectionName?: string;
   },
 ): Promise<{
@@ -711,7 +642,6 @@ export async function saveTaskModelProviderCommand(
   addedRecommendedModelCount: number;
   addedDiscoveredModelCount: number;
   discoveryError: string | null;
-  /** A problem that did not block the save, such as an account out of credits. */
   validationWarning: string | null;
 }> {
   assertAdmin(auth);
@@ -723,10 +653,6 @@ export async function saveTaskModelProviderCommand(
     providerId === OPENAI_COMPATIBLE_PROVIDER_ID ||
     isOpenAiCompatibleProviderId(providerId)
   ) {
-    // Adding a new named connection goes through the catalog template id plus
-    // a connection name. Editing an existing bare `openai-compatible` row
-    // (or saving without a name) keeps the default env vars. Named id edits
-    // keep their existing id/env mapping as-is.
     if (providerId === OPENAI_COMPATIBLE_PROVIDER_ID) {
       const slug = normalizeOpenAiCompatibleConnectionSlug(
         input.connectionName,
@@ -751,8 +677,6 @@ export async function saveTaskModelProviderCommand(
           'Enter a valid connection name for the OpenAI-compatible endpoint.',
         );
       }
-      // No connection name: keep the bare openai-compatible connection so
-      // edit/save of the default endpoint still works.
     }
   }
 
@@ -768,18 +692,11 @@ export async function saveTaskModelProviderCommand(
     );
   }
 
-  // When remapping a newly named OpenAI-compatible connection,, rewrite the
-  // primary base URL key by treating apiKey as the template primary value and
-  // collecting against the named descriptor.
   const [chatgptConnected, xaiSubscriptionConnected] = await Promise.all([
     isChatGptSubscriptionConnected(),
     isXaiSubscriptionConnected(),
   ]);
 
-  // Static providers can be checked with the provider's recommended model
-  // before any submitted credential is persisted. Dynamic endpoints have no
-  // model to request at connection time, so a submitted connection is
-  // qualified by listing the endpoint's models instead.
   let validationWarning: string | null = null;
   if (!provider.dynamicModels) {
     const warning = await validateSetupModelProviderCredentials({
@@ -793,9 +710,6 @@ export async function saveTaskModelProviderCommand(
     });
     validationWarning = warning?.message ?? null;
   } else {
-    // UIs resubmit unchanged fields (connection names, keys echoed back
-    // from saved state), so gate the probe on what the save would actually
-    // alter, not on non-empty form fields.
     const {
       values,
       clearedEnvVarNames,
@@ -820,8 +734,6 @@ export async function saveTaskModelProviderCommand(
         baseUrl: provider.envVarName
           ? candidateValueByName.get(provider.envVarName)
           : undefined,
-        // A cleared key probes as `null` so the resolver cannot fall back
-        // to the persisted value the transaction is about to delete.
         apiKey: secretField
           ? clearedEnvVarNames.includes(secretField.envVarName)
             ? null
@@ -829,9 +741,6 @@ export async function saveTaskModelProviderCommand(
           : undefined,
       });
 
-      // Only credential and endpoint problems block the save. An exhausted
-      // account is saved so it can be topped up in parallel; discovery after
-      // the save reports it.
       if (
         probe.error &&
         (probe.failureReason === 'invalid_credentials' ||
@@ -840,8 +749,6 @@ export async function saveTaskModelProviderCommand(
         throw new Error(`${provider.label}: ${probe.error}`);
       }
 
-      // Listing models says nothing about which inference protocol the
-      // endpoint serves, so flag a selected protocol whose route is missing.
       const instance = getOpenAiCompatibleProviderInstance(provider.id);
       if (instance && !probe.error) {
         validationWarning = await getOpenAiCompatibleProtocolWarning({
@@ -894,8 +801,6 @@ export async function saveTaskModelProviderCommand(
       });
     }
 
-    // Optional fields submitted as blank clear their previously saved value
-    // (deployment-level rows only, mirroring how they are stored).
     const clearedPersistedEnvVarNames = clearedEnvVarNames.filter((name) =>
       persistedEnvVarNameSet.has(name),
     );
@@ -1039,13 +944,6 @@ export async function saveTaskModelProviderCommand(
   };
 }
 
-/**
- * Whether the Roomote trial is actually in use — the operator chose it, so
- * roomote models are selected or seeded. The imported trial key alone does
- * not count: hosting delivers it to every eligible deployment before any
- * operator decision, so a merely-imported key must not make the hidden
- * roomote provider satisfy connectivity guards.
- */
 function isTrialInferenceActive({
   modelProvider,
   taskModelSettings,
@@ -1072,14 +970,6 @@ function isTrialInferenceActive({
   );
 }
 
-/**
- * Connected providers that would remain after deleting `deletingProviderId`.
- * A connected ChatGPT subscription is already represented by the `chatgpt`
- * catalog entry (`savedApiKeySatisfied` mirrors `chatgptConnected`), so the
- * filter below counts it; do not add it separately. The hidden roomote row
- * counts only while the trial is actually in use — see
- * `isTrialInferenceActive`.
- */
 function countRemainingConnectedModelProviders(
   providerSetup: SetupModelStatus,
   options: { deletingProviderId: SetupModelProviderId; trialActive: boolean },
@@ -1158,8 +1048,6 @@ function removeTaskModelsForProvider({
     defaultModelId: removedModelIds.has(settings.defaultModelId)
       ? (allowedModelIds[0] ?? models[0]?.id ?? '')
       : settings.defaultModelId,
-    // Removing one provider's models must not wipe the catalog sync's
-    // baseline/deletion memory for the others.
     catalogSyncedModelIds: settings.catalogSyncedModelIds,
   });
 
@@ -1212,10 +1100,6 @@ export async function deleteTaskModelProviderCommand(
 
   const provider = getSetupModelProvider(input.provider);
 
-  // Roomote inference deletes like any stored-key provider: its credential
-  // is the imported Settings row, and removing it is the one supported way
-  // to disable the trial. The import marker in setup state keeps the
-  // hosting-injected variable from ever re-creating it.
   if (provider.authKind === 'oauth') {
     throw new Error(
       `${provider.label} is connected with a subscription account and cannot be deleted here.`,
@@ -1261,9 +1145,6 @@ export async function deleteTaskModelProviderCommand(
       (candidate) => candidate.id === provider.id,
     );
 
-    // xAI dual-path: API key and SuperGrok share the `xai` catalog id. When
-    // deleting the key while a subscription remains, only strip env vars and
-    // leave models/runtime intact.
     const xaiKeyOnlyDelete =
       provider.id === 'xai' &&
       xaiSubscriptionConnected &&
@@ -1273,8 +1154,6 @@ export async function deleteTaskModelProviderCommand(
       throw new Error(`${provider.label} does not have saved credentials.`);
     }
 
-    // Key-only xAI delete is allowed even when the catalog shows a single
-    // connected `xai` entry, because the subscription remains as a provider.
     const trialActive = isTrialInferenceActive({
       modelProvider: setupNewState.modelProvider,
       taskModelSettings: persistedTaskModelSettings,
@@ -1305,7 +1184,6 @@ export async function deleteTaskModelProviderCommand(
     }
 
     if (xaiKeyOnlyDelete) {
-      // Subscription still covers xai/* models; do not cascade model removal.
       return;
     }
 
@@ -1350,8 +1228,6 @@ export async function deleteTaskModelProviderCommand(
 }
 
 export async function getLaunchTaskModelsCommand(_auth: UserAuthSuccess) {
-  // Persist newly listed Grok chat models so the switcher does not wait for
-  // an admin Settings refresh.
   await syncConnectedXaiTaskModels();
 
   const [
@@ -1416,8 +1292,6 @@ export async function getLaunchTaskModelsCommand(_auth: UserAuthSuccess) {
       DEFAULT_MODEL_ROLE_REASONING_EFFORTS.orchestration,
     chatgptConnected,
     openaiConnected: isApiKeyProviderConnected('openai'),
-    // Display-grouping inputs: `xai/` models group under the Grok
-    // subscription only when the API-key sibling is not also connected.
     xaiSubscriptionConnected,
     xaiConnected: isApiKeyProviderConnected('xai'),
     models: selectableModels.map((option) => ({
@@ -1652,10 +1526,6 @@ export async function updateTaskModelSettingsCommand(
   ) as DeploymentModelConfig;
 
   await db.transaction(async (tx) => {
-    // Lock the row for the read-modify-write: the admin save payload carries
-    // only models/allowed/default, and the catalog sync's deletion memory
-    // must be carried forward from the locked row so a concurrent sync
-    // commit is not clobbered by a stale snapshot.
     const [persisted] = await tx
       .select({
         taskModelSettings: deploymentSettings.taskModelSettings,
@@ -1832,11 +1702,6 @@ export async function qualifyProviderModelCommand(
   return qualifyProviderModel(input);
 }
 
-/**
- * Providers without a single-model lookup endpoint (Vercel AI Gateway and
- * direct labs such as Anthropic or OpenAI) resolve display name and pricing
- * from the models.dev catalog instead.
- */
 async function lookupModelFromModelsDevCatalog(
   modelId: string,
 ): Promise<TaskModelLookupResult> {
@@ -1918,17 +1783,12 @@ export async function lookupTaskModelCommand(
     );
   }
 
-  // Roomote inference routes through OpenRouter but has a separate model-id
-  // namespace so it can coexist with an operator's OpenRouter connection.
   const roomoteUpstreamSlug = rebaseRoomoteModelIdToUpstream(modelId);
   const roomoteInferenceModel = roomoteUpstreamSlug !== null;
   const openRouterLookupModelId = roomoteInferenceModel
     ? `openrouter/${roomoteUpstreamSlug}`
     : modelId;
 
-  // Only the OpenRouter model API supports single-model lookup; every other
-  // provider (Vercel AI Gateway and direct labs such as Anthropic) resolves
-  // from the models.dev catalog.
   if (!openRouterLookupModelId.startsWith('openrouter/')) {
     return lookupModelFromModelsDevCatalog(modelId);
   }
@@ -2070,11 +1930,6 @@ export async function suggestTaskModelsCommand(
   };
 }
 
-/**
- * Refreshes model metadata for all configured models in a single batched
- * models.dev fetch. Stamps `lastRefreshedAt` on success only. When the
- * deployment has no persisted models, seeds from the default catalog first.
- */
 export async function refreshTaskModelMetadataCommand(
   auth: UserAuthSuccess,
 ): Promise<

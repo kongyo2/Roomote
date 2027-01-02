@@ -332,7 +332,6 @@ describe('SetupSessionSourceControlCardBody outside a session', () => {
 
   it('removes only the sync marker and keeps connection callbacks stable', () => {
     mocks.searchParams = 'setup=source-control';
-    // The client test setup replaces window.location with a static object.
     const originalLocation = window.location;
     const setLocation = (url: string | URL) =>
       Object.defineProperty(window, 'location', {

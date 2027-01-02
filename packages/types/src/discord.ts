@@ -23,13 +23,6 @@ const DISCORD_LINK_HOSTS = new Set([
 const DISCORD_SNOWFLAKE_OR_ME = /^(?:\d+|@me)$/;
 const DISCORD_SNOWFLAKE = /^\d+$/;
 
-/**
- * Parses a Discord message or channel permalink into guild/channel/message ids.
- * Accepts `discord.com`, `discordapp.com`, canary, and ptb hosts.
- *
- * Uses URL + segment checks instead of a single end-anchored regex so path
- * parsing stays linear-time on adversarial inputs.
- */
 export function parseDiscordMessagePermalink(raw: string): {
   guildId: string | null;
   channelId: string;
@@ -54,7 +47,6 @@ export function parseDiscordMessagePermalink(raw: string): {
     return null;
   }
 
-  // Expected path: /channels/{guild|@me}/{channel}[/{message}]
   const segments = url.pathname
     .split('/')
     .filter((segment) => segment.length > 0);

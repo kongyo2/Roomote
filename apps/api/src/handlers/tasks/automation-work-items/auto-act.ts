@@ -73,8 +73,6 @@ const AUTO_ACT_AUTOMATION_CONFIG: Record<
     executionTaskBootstrap: '$implement-changes',
     enforceUniqueTargetEnvironments: false,
   },
-  // CI failure triage launches one environment-backed standard task from the
-  // webhook / manual runner and must not open a second hop via work items.
   ci_failure_triage: {
     label: 'CI Failure Triage',
     maxActItems: 0,
@@ -136,12 +134,6 @@ function isLaunchableActWorkItem(
   );
 }
 
-/**
- * Automation scans hand off work as `act` items only: each item launches a
- * silent execution task that may post one Slack closeout when its outcome is
- * worth interrupting a human. There is no root thread, no per-item Slack
- * messages, and no reaction-based approval flow.
- */
 export async function submitAutoActWorkItems(params: {
   userId: string | null;
   taskId: string;
@@ -176,10 +168,6 @@ export async function submitAutoActWorkItems(params: {
   const actItems = persisted.workItems.filter(
     (workItem) => workItem.disposition === 'act',
   );
-  // A fingerprint duplicate that is still open with no linked task is a
-  // previous submission whose launch failed transiently and was reopened.
-  // The duplicate row blocks re-inserting the finding, so this scan must
-  // relaunch it or the work item strands indefinitely.
   const relaunchableDuplicates = await loadRelaunchableDuplicateWorkItems(
     persisted.duplicateWorkItemRefs.map((ref) => ref.id),
   );
@@ -189,9 +177,6 @@ export async function submitAutoActWorkItems(params: {
       (duplicate) => !actItems.some((item) => item.id === duplicate.id),
     ),
   ].filter(isLaunchableActWorkItem);
-  // An automation whose own destination target is a Discord channel reports
-  // there, not to the Slack manager channel — the same way a per-automation
-  // Slack channel would. Slack keeps precedence otherwise.
   const automationRuntime =
     launchableActItems.length > 0
       ? await getAutomationRuntime(params.automationKey)
@@ -206,9 +191,6 @@ export async function submitAutoActWorkItems(params: {
           ),
         })
       : null;
-  // When the scan task already owns a Slack thread (the CI failure webhook
-  // posts an "investigating" announcement), execution tasks reply there
-  // instead of late-binding a new root.
   const sourceThreadTs = getSlackThreadTsFromTaskPayload(params.payload);
   const chatTarget = resolvedSlackTarget
     ? ({

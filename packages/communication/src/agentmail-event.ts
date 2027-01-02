@@ -1,11 +1,5 @@
 import { z } from 'zod';
 
-/**
- * AgentMail webhook payload schemas (https://docs.agentmail.to). Every object
- * uses `.passthrough()` so unknown fields survive parsing — the pipeline
- * stores raw events and later readers may need fields we do not model yet.
- */
-
 export const agentMailAddressSchema = z.union([
   z.string(),
   z
@@ -41,17 +35,11 @@ export const agentMailMessageSchema = z
     html: z.string().optional(),
     extracted_text: z.string().optional(),
     extracted_html: z.string().optional(),
-    /** Provider timestamp (ISO string) used for message ordering. */
     timestamp: z.string(),
     in_reply_to: z.string().optional(),
     references: z.array(z.string()).optional(),
     labels: z.array(z.string()).optional(),
     attachments: z.array(agentMailAttachmentSchema).optional(),
-    /**
-     * The provider's SPF/DKIM/DMARC verdicts for the message. Present on
-     * the message resource; the webhook payload may omit it, in which case
-     * the message is re-fetched before the sender is trusted.
-     */
     authentication_results: z
       .object({
         spf: z.string().optional(),
@@ -71,11 +59,6 @@ export const agentMailThreadSummarySchema = z
   })
   .passthrough();
 
-/**
- * `message.bounced` recipients arrive as `{address, status}` objects;
- * `message.complained` recipients arrive as bare strings. Accept both shapes
- * for both events.
- */
 const agentMailDeliveryFailureRecipientSchema = z.union([
   z.string(),
   z
@@ -92,7 +75,6 @@ export const agentMailBounceSchema = z
     thread_id: z.string().optional(),
     message_id: z.string().optional(),
     timestamp: z.string().optional(),
-    /** 'Permanent' or 'Transient'. */
     type: z.string().optional(),
     sub_type: z.string().optional(),
     recipients: z.array(agentMailDeliveryFailureRecipientSchema).optional(),
@@ -159,17 +141,12 @@ export function isAgentMailMessageComplainedEvent(
   return event.event_type === 'message.complained';
 }
 
-/**
- * Only a permanent bounce proves the address is undeliverable; transient
- * bounces (full mailbox, greylisting) must not poison the address forever.
- */
 export function isAgentMailPermanentBounce(
   bounce: AgentMailDeliveryFailure,
 ): boolean {
   return (bounce.type ?? '').trim().toLowerCase() === 'permanent';
 }
 
-/** Normalized recipient addresses of a bounce/complaint payload. */
 export function getAgentMailDeliveryFailureRecipients(
   failure: AgentMailDeliveryFailure,
 ): string[] {
@@ -183,11 +160,6 @@ export function getAgentMailDeliveryFailureRecipients(
   return [...new Set(addresses)];
 }
 
-/**
- * Index of the '>' that terminates the tag starting at `openAt`, skipping
- * '>' characters inside single- or double-quoted attribute values, or -1
- * when the tag never terminates.
- */
 function findTagEnd(html: string, openAt: number): number {
   let quote: '"' | "'" | null = null;
   for (let index = openAt; index < html.length; index += 1) {
@@ -209,14 +181,7 @@ function findTagEnd(html: string, openAt: number): number {
   return -1;
 }
 
-/**
- * Crude tag stripper for the HTML fallback body. Real sanitization happens
- * later in the pipeline — this only recovers readable text for routing.
- */
 function stripElementWithContent(html: string, tagName: string): string {
-  // Linear scan instead of a backtracking regex (CodeQL js/polynomial-redos,
-  // js/bad-tag-filter): find each opening tag, then the matching close tag
-  // allowing whitespace before '>', and cut the whole block.
   const lower = html.toLowerCase();
   const openToken = `<${tagName}`;
   let result = '';
@@ -224,8 +189,6 @@ function stripElementWithContent(html: string, tagName: string): string {
 
   const isTagNameBoundary = (index: number): boolean => {
     const next = lower.charAt(index);
-    // '<scripture>' must not match '<script': the tag name has to end at
-    // '>', whitespace, or '/'.
     return next === '>' || next === '/' || /\s/.test(next);
   };
 
@@ -240,19 +203,10 @@ function stripElementWithContent(html: string, tagName: string): string {
       cursor = openAt + openToken.length;
       continue;
     }
-    // Replace the removed block with a space so neighboring text does not
-    // merge ("Please<script>x</script>review" must not become
-    // "Pleasereview"); later whitespace normalization collapses it.
     result += `${html.slice(cursor, openAt)} `;
 
-    // Scan for the close tag only AFTER the opening tag ends; a literal
-    // '</script>' inside the opening tag's attribute values must not
-    // terminate the block early and leak its content. Finding where the
-    // opening tag ends must itself respect quoted attribute values — a '>'
-    // inside `data-note="> </script>"` is attribute text, not the tag end.
     const openTagEnd = findTagEnd(html, openAt);
     if (openTagEnd === -1) {
-      // Unterminated opening tag: drop the rest, matching sanitizer behavior.
       return result;
     }
 
@@ -265,7 +219,6 @@ function stripElementWithContent(html: string, tagName: string): string {
       closeAt = lower.indexOf(closePattern, closeAt + closePattern.length);
     }
     if (closeAt === -1) {
-      // Unterminated block: drop the rest, matching sanitizer behavior.
       return result;
     }
     const closeEnd = lower.indexOf('>', closeAt);
@@ -295,7 +248,6 @@ function stripHtmlTags(html: string): string {
     .replace(/\n{3,}/g, '\n\n');
 }
 
-/** Prefer the provider's extracted plain text, then raw text, then HTML. */
 export function getAgentMailMessageBodyText(message: AgentMailMessage): string {
   const extractedText = message.extracted_text?.trim();
 
@@ -322,11 +274,6 @@ function readAddressString(address: AgentMailAddress): string | undefined {
   return address.address ?? address.email;
 }
 
-/**
- * Whether the message carries the provider's authentication verdicts at all.
- * Without them nothing can vouch for the From header, so the message is
- * re-fetched rather than judged.
- */
 export function hasAgentMailAuthenticationResults(
   message: AgentMailMessage,
 ): boolean {
@@ -336,26 +283,12 @@ export function hasAgentMailAuthenticationResults(
   );
 }
 
-/**
- * Whether the From header can be trusted as the sender's identity. The
- * inbound path resolves that address to a verified account and acts on the
- * account's behalf, so it is authentication, and only a DMARC pass ties the
- * From domain to the message. AgentMail drops messages whose headers fail
- * outright and routes header-less ones to a separate event, but a domain
- * with no DMARC policy at all still arrives as an ordinary received
- * message; that is the case this refuses.
- */
 export function isAgentMailSenderAuthenticated(
   message: AgentMailMessage,
 ): boolean {
   return message.authentication_results?.dmarc?.toLowerCase() === 'pass';
 }
 
-/**
- * Normalize the `from` field — a bare address, a `Name <a@b.c>` display
- * string, an address object, or an array of any of those — to a lowercased
- * bare email address.
- */
 export function getAgentMailSenderAddress(
   message: AgentMailMessage,
 ): string | null {
@@ -368,10 +301,6 @@ export function getAgentMailSenderAddress(
   return normalizeAgentMailAddress(from);
 }
 
-/**
- * Normalize one address value — a bare address, a `Name <a@b.c>` display
- * string, or an address object — to a lowercased bare email address.
- */
 export function normalizeAgentMailAddress(
   value: AgentMailAddress,
 ): string | null {
@@ -402,12 +331,6 @@ function readHeader(
   return undefined;
 }
 
-/**
- * Loop protection: detect auto-generated mail (vacation responders, bounce
- * notices, list traffic) so the pipeline never auto-replies to it. The
- * webhook payload may carry raw headers in a passthrough `headers` field —
- * check defensively since the shape is not guaranteed.
- */
 export function isAgentMailAutoGeneratedMessage(
   message: AgentMailMessage,
 ): boolean {

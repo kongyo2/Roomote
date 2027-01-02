@@ -130,15 +130,6 @@ When validation is sufficient, update the existing environment using the ${PRODU
 Do not create a duplicate environment.`;
 }
 
-/**
- * Prompt for the preview pane's "fix previews with an agent" action. Unlike
- * the definition prompts above, this deliberately does NOT invoke the
- * `$environment-setup` skill: that workflow prohibits application source
- * changes, and app-level fixes (framing headers, CORS, allowed hosts) are
- * exactly what broken previews often need. The task runs inside the
- * environment, so it can verify fixes end-to-end through the public preview
- * origin.
- */
 export function buildEnvironmentPreviewRepairPrompt(input: {
   environmentId: string;
   environmentName: string;

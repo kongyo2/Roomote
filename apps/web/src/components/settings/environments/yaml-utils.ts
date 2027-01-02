@@ -5,11 +5,7 @@ import {
   COMMAND_DEFAULT_TIMEOUT,
 } from '@roomote/types';
 
-/**
- * Converts an EnvironmentConfig object to a well-formatted YAML string.
- */
 export function configToYaml(config: EnvironmentConfig): string {
-  // Create a clean object for YAML output, omitting undefined/empty values.
   const cleanConfig: Record<string, unknown> = {
     name: config.name,
   };
@@ -92,9 +88,6 @@ export function configToYaml(config: EnvironmentConfig): string {
   }
 
   if (config.environment_recipe) {
-    // The resolved portion of a recipe is system-managed: it is serialized
-    // verbatim so a direct admin YAML edit invalidates verification like any
-    // other runtime-affecting change.
     cleanConfig.environment_recipe = config.environment_recipe;
   }
 

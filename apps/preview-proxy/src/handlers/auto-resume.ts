@@ -17,18 +17,6 @@ import { db } from '../lib/db';
 import { logger, escapeForLog } from '../lib/logger';
 import type { ResolvedRequest } from '../services/resolver';
 
-/**
- * Triggers an auto-resume for a resumable task run.
- *
- * This function:
- * 1. Checks if there's already a resume task run in progress
- * 2. Creates a new SnapshotResume task run if not
- * 3. Returns the new task run ID for progress tracking
- *
- * @param resolution - The resolved request with resumable status
- * @param authToken - The validated preview auth token
- * @returns Result with existing or new task run ID, or error
- */
 export async function triggerAutoResume(
   resolution: ResolvedRequest,
   authToken: PreviewTokenContext,
@@ -56,12 +44,9 @@ export async function triggerAutoResume(
   };
 
   try {
-    // Check if there's already a resume task run in progress for this source task run
     const existingResume = await db.query.taskRuns.findFirst({
       where: and(
         eq(taskRuns.sourceRunId, taskRun.id),
-        // Cross-task spawned runs also point at their launching run through
-        // sourceRunId. Only a sibling run on this task can be its resume.
         eq(taskRuns.taskId, taskRun.taskId),
         inArray(taskRuns.status, [...activeRunStatuses]),
       ),
@@ -76,7 +61,6 @@ export async function triggerAutoResume(
       return { success: true, newRunId: existingResume.id };
     }
 
-    // Extract source task run payload to get repo and environmentId
     const sourcePayload = taskRun.payload as {
       repo?: string;
       environmentId?: string;
@@ -110,8 +94,6 @@ export async function triggerAutoResume(
       sourceSnapshotId: snapshotId,
       sourceRunId: taskRun.id,
     };
-    // Slack thread metadata rides along on the source run's payload; the
-    // task-level channel bindings stay on the existing task row.
     populateSnapshotResumeSlackMetadata(payload, {
       sourcePayload: taskRun.payload,
     });
@@ -120,9 +102,6 @@ export async function triggerAutoResume(
     });
     restoreSnapshotResumeVisiblePromptFields(payload, sourcePayload);
 
-    // Resumes never create tasks and carry no initiator; the resuming human
-    // (source run's acting user, else the preview token's user) becomes the
-    // new run's acting user.
     const resumeLaunch = await enqueueTask({
       task: {
         type: TaskPayloadKind.SnapshotResume,

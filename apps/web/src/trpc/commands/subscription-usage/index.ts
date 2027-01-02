@@ -7,14 +7,6 @@ function assertAdmin(auth: UserAuthSuccess): void {
   if (!auth.isAdmin) throw new Error('Unauthorized');
 }
 
-/**
- * Usage/quota for connected subscription providers (ChatGPT, GitHub Copilot,
- * Kimi for Coding, OpenCode Go, xAI Grok subscription, Z.AI / Z.AI Coding
- * Plan).
- * Providers without a configured
- * credential or whose usage endpoint is unavailable are simply absent from
- * the result.
- */
 export async function getSubscriptionProviderUsageCommand(
   auth: UserAuthSuccess,
 ): Promise<SubscriptionProviderUsage[]> {

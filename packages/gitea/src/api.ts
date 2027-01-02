@@ -32,7 +32,6 @@ const GITEA_WEBHOOK_EVENTS = [
   'issue_comment',
   'issues',
   'push',
-  // Gitea Actions completion payloads (GitHub-compatible workflow_run event).
   'workflow_run',
 ] as const;
 
@@ -159,10 +158,6 @@ export async function resolveGiteaBaseUrl(): Promise<string | null> {
   return fromConnection ? normalizeGiteaBaseUrl(fromConnection) : null;
 }
 
-/**
- * Host of the deployment-configured Gitea base URL.
- * Manual Run matches repository `host` against this (self-managed multi-host).
- */
 export async function resolveGiteaInstanceHost(): Promise<string> {
   const baseUrl = await resolveGiteaBaseUrl();
   if (!baseUrl?.trim()) {
@@ -759,10 +754,6 @@ async function createGiteaIssueOrPullRequestComment({
   return data;
 }
 
-/**
- * Gitea exposes PR discussion comments on the shared issues comments API.
- * Prefer this for PR review acknowledgements.
- */
 export async function createGiteaPullRequestComment({
   repositoryFullName,
   pullRequestNumber,
@@ -792,7 +783,6 @@ export async function createGiteaPullRequestComment({
   });
 }
 
-/** Post a comment on a plain Gitea issue (same underlying issues comments API). */
 export async function createGiteaIssueComment({
   repositoryFullName,
   issueNumber,
@@ -1076,13 +1066,6 @@ async function removeGiteaRepositoryWebhook({
   return 'removed';
 }
 
-/**
- * Removes the Roomote webhook (matched by exact webhook URL) from each
- * repository. Sync uses this to keep webhooks scoped to repositories the
- * deployment actually uses: synced repositories without an environment
- * mapping get their Roomote hook removed instead of refreshed. Failures are
- * collected per repository instead of failing the whole batch.
- */
 export async function removeGiteaWebhooksForRepositories({
   repositories,
   webhookUrl,
@@ -1249,7 +1232,6 @@ export type GiteaPullRequestDetails = z.infer<
   typeof giteaPullRequestDetailsSchema
 >;
 
-/** Fetches a pull request by repository full name and number. */
 export async function getGiteaPullRequest({
   repositoryFullName,
   pullRequestNumber,
@@ -1342,7 +1324,6 @@ export async function mergeGiteaPullRequest({
   await response.body?.cancel();
 }
 
-/** Replaces the body of an existing issue or pull request comment. */
 export async function updateGiteaComment({
   repositoryFullName,
   commentId,

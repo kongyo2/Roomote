@@ -147,8 +147,6 @@ async function decodeSignedSlackState(
       return null;
     }
 
-    // Re-normalize decoded payloads and reject any state that only becomes safe
-    // after normalization, instead of silently accepting the fallback path.
     const redirectPath = normalizeSlackOAuthRedirectPath(payload.redirectPath);
     if (redirectPath !== payload.redirectPath) {
       return null;

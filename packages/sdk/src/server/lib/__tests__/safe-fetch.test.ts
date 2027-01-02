@@ -357,8 +357,6 @@ describe('safeFetch', () => {
     const body = (await response.json()) as { ok: boolean; host: string };
 
     expect(body.ok).toBe(true);
-    // The Host header carries the original hostname even though the socket
-    // was pinned to the vetted address.
     expect(body.host).toBe(`pinned.example:${port}`);
   });
 

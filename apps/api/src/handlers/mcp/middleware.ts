@@ -28,11 +28,6 @@ export async function resolveMcpTaskOrSessionUserId(
 
 type McpVariables = Variables & { mcpAuth: McpAuth };
 
-/**
- * Hono middleware that validates auth context.
- * Applied once on the `/api/mcp` route group so handlers can access
- * validated auth via `c.get('mcpAuth')`.
- */
 export const mcpAuthMiddleware = createMiddleware<{
   Variables: McpVariables;
 }>(async (c, next) => {
@@ -53,7 +48,6 @@ export const mcpAuthMiddleware = createMiddleware<{
   await next();
 });
 
-/** Rejects inactive run tokens before they reach a native MCP handler. */
 export const activeRunMcpAuthMiddleware = createMiddleware<{
   Variables: McpVariables;
 }>(async (c, next) => {

@@ -11,7 +11,6 @@ import {
   type ListToolsResult,
 } from '@modelcontextprotocol/sdk/types.js';
 
-/** A real local MCP endpoint, shared by client and broker regression tests. */
 export async function startMcpToolTestServer(
   call: (request: CallToolRequest) => CallToolResult,
   options: {

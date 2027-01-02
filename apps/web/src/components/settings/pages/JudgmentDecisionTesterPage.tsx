@@ -73,7 +73,6 @@ function describeError(error: string): string {
   );
 }
 
-/** Options in display order, with the probability each answer gives them. */
 function optionsFor(
   question: Question,
   answer: Answer | undefined,
@@ -111,7 +110,6 @@ function optionsFor(
   }));
 }
 
-/** What an option means, for its tooltip: the criteria text Roomote sends. */
 function optionDescription(question: Question, key: string): string {
   const criteria = question.criteria;
   if (question.type === 'noul') {
@@ -209,7 +207,6 @@ export function JudgmentDecisionTesterPage() {
     test.reset();
     setLoadedExample(undefined);
     setInputError(undefined);
-    // Reset only when the decision changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [decision?.id]);
 

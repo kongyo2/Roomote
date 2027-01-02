@@ -53,8 +53,6 @@ export function LogsSidePanel({ active, onClose }: LogsSidePanelProps) {
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [hasOpenedViewer, setHasOpenedViewer] = useState(active);
 
-  // Tail only the selected file so environments with many setup commands do not
-  // exhaust the multiplexed tail path limit while still showing full listings.
   const selectedFilePaths = useMemo(
     () => (selectedFilePath ? [selectedFilePath] : []),
     [selectedFilePath],

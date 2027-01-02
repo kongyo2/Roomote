@@ -22,7 +22,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic pagination
 export const Default: Story = {
   render: () => (
     <Pagination>
@@ -49,7 +48,6 @@ export const Default: Story = {
   ),
 };
 
-// Small page count (3 pages)
 export const SmallPageCount: Story = {
   render: () => (
     <Pagination>
@@ -76,7 +74,6 @@ export const SmallPageCount: Story = {
   ),
 };
 
-// Large page count with ellipsis
 export const LargePageCount: Story = {
   render: () => (
     <Pagination>
@@ -115,7 +112,6 @@ export const LargePageCount: Story = {
   ),
 };
 
-// Multiple ellipsis (very large page count)
 export const VeryLargePageCount: Story = {
   render: () => (
     <Pagination>
@@ -160,7 +156,6 @@ export const VeryLargePageCount: Story = {
   ),
 };
 
-// First page active
 export const FirstPageActive: Story = {
   render: () => (
     <Pagination>
@@ -196,7 +191,6 @@ export const FirstPageActive: Story = {
   ),
 };
 
-// Last page active
 export const LastPageActive: Story = {
   render: () => (
     <Pagination>
@@ -229,7 +223,6 @@ export const LastPageActive: Story = {
   ),
 };
 
-// Middle page active with ellipsis
 export const MiddlePageActive: Story = {
   render: () => (
     <Pagination>
@@ -268,7 +261,6 @@ export const MiddlePageActive: Story = {
   ),
 };
 
-// Disabled states
 export const DisabledStates: Story = {
   render: () => (
     <div className="space-y-8">
@@ -360,7 +352,6 @@ export const DisabledStates: Story = {
   ),
 };
 
-// Minimal (only Previous/Next)
 export const MinimalPagination: Story = {
   render: () => (
     <Pagination>
@@ -376,7 +367,6 @@ export const MinimalPagination: Story = {
   ),
 };
 
-// With click handlers (interactive example)
 export const Interactive: Story = {
   render: () => {
     const [currentPage, setCurrentPage] = React.useState(1);
@@ -407,7 +397,6 @@ export const Interactive: Story = {
           );
         }
       } else {
-        // Always show first page
         pages.push(
           <PaginationItem key={1}>
             <PaginationLink
@@ -431,7 +420,6 @@ export const Interactive: Story = {
           );
         }
 
-        // Show pages around current page
         const start = Math.max(2, currentPage - 1);
         const end = Math.min(totalPages - 1, currentPage + 1);
 
@@ -460,7 +448,6 @@ export const Interactive: Story = {
           );
         }
 
-        // Always show last page
         pages.push(
           <PaginationItem key={totalPages}>
             <PaginationLink

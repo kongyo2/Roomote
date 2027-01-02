@@ -274,7 +274,6 @@ describe('SlackChannelDiscovery', () => {
         retryingDiscovery.resolveChannelId('#team-updates'),
       ).resolves.toBe('C999');
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      // Slack asked for 60s; the interactive cap keeps the save responsive.
       expect(waits).toEqual([5_000]);
     });
 

@@ -21,7 +21,6 @@ const DEFAULT_SCOPES = [
   'pullrequest',
   'pullrequest:write',
   'webhook',
-  // CI Failure Triage reads Pipelines and step logs.
   'pipeline',
 ] as const;
 const BITBUCKET_OAUTH_REQUEST_TIMEOUT_MS = 15_000;

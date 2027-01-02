@@ -31,7 +31,6 @@ describe('GET /api/setup/teams-app-package', () => {
 
     const zip = Buffer.from(await response.arrayBuffer());
 
-    // Zip local file header signature.
     expect(zip.readUInt32LE(0)).toBe(0x04034b50);
 
     const manifestText = zip.toString('utf8');

@@ -97,7 +97,6 @@ describe('linked-issue-pr-context', () => {
                 }),
               },
               {
-                // Same repository/number as the mention target must be skipped.
                 __typename: 'CrossReferencedEvent',
                 source: issueNode({
                   number: 42,
@@ -230,7 +229,6 @@ describe('linked-issue-pr-context', () => {
   it('paginates GraphQL timeline items from the recent end and applies them chronologically', async () => {
     const graphql = vi
       .fn()
-      // First call: newest page (later events).
       .mockResolvedValueOnce({
         repository: {
           issueOrPullRequest: {
@@ -260,7 +258,6 @@ describe('linked-issue-pr-context', () => {
           },
         },
       })
-      // Second call: older page inside the retained window.
       .mockResolvedValueOnce({
         repository: {
           issueOrPullRequest: {
@@ -304,7 +301,6 @@ describe('linked-issue-pr-context', () => {
         includeClosingIssues: false,
       }),
     );
-    // Issue #1 must be dropped by the newer disconnect; #2 remains via x-ref.
     expect(refs).toEqual([
       {
         kind: 'pull_request',
@@ -335,7 +331,6 @@ describe('linked-issue-pr-context', () => {
           },
         },
         {
-          // REST connected events have no subject; ignore them.
           event: 'connected',
         },
       ],

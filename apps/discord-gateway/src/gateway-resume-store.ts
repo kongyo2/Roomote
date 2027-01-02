@@ -29,14 +29,6 @@ const defaultRepository: DiscordGatewayResumeRepository = {
   recordHeartbeat: recordDiscordGatewayHeartbeatAck,
 };
 
-/**
- * Implements @discordjs/ws's public session persistence callbacks. Sequence
- * writes are coalesced so ordinary Gateway traffic does not turn into one
- * database write per dispatch. @discordjs/ws reports its latest observed
- * sequence before the dispatch handler has made that event durable, so resume
- * reads deliberately expose only the latest contiguous acknowledged
- * checkpoint. An older durable sequence only causes Discord to replay events.
- */
 export class DiscordGatewayResumeStore {
   private readonly sessions = new Map<number, SessionInfo | null>();
   private readonly loadedShards = new Set<number>();
@@ -125,11 +117,6 @@ export class DiscordGatewayResumeStore {
     }
   }
 
-  /**
-   * Mark a dispatch safe to include in the durable resume checkpoint. Callers
-   * do this only after the event has reached the durable inbound queue or has
-   * been deliberately ignored.
-   */
   acknowledgeDispatch(shardId: number, sequence: number): boolean {
     const observedSession = this.sessions.get(shardId);
     if (!observedSession || !Number.isSafeInteger(sequence)) return false;
@@ -249,12 +236,6 @@ export class DiscordGatewayResumeStore {
     this.flushTimer.unref();
   }
 
-  /**
-   * Keep the freshest session identity while withholding any sequence that
-   * has merely been observed on the socket. Pending sequences are safe here:
-   * they are contiguous dispatches whose queue writes already completed, even
-   * if their coalesced database write has not run yet.
-   */
   private committedSession(shardId: number): SessionInfo | null {
     const observed = this.sessions.get(shardId);
     if (!observed) return null;

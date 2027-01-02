@@ -20,13 +20,6 @@ export interface CredentialEgressControllerContext {
   tokenType: 'credential-egress-controller';
 }
 
-/**
- * Short-lived controller -> API service credential for the credential egress
- * control plane. Signed with the deployment job-auth key the controller
- * already holds, under an audience no other API surface accepts, so a run
- * token, user token, MCP token, or gateway token can never stand in for it.
- * Sandboxes never hold the signing key and cannot mint one.
- */
 export async function createCredentialEgressControllerToken(): Promise<string> {
   const payload = claims.parse({
     iss: 'rcc',

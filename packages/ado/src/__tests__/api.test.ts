@@ -378,9 +378,6 @@ describe('Azure DevOps API helpers', () => {
   });
 
   it('validates Azure DevOps tokens against the repository listing the sync uses', async () => {
-    // Not /_apis/connectionData: that resource is preview-only and answers 400
-    // unless the api-version carries `-preview`, which made every valid
-    // credential look unverifiable.
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValue(
@@ -408,7 +405,6 @@ describe('Azure DevOps API helpers', () => {
   });
 
   it('rejects definitively invalid Azure DevOps tokens during validation', async () => {
-    // Azure DevOps answers rejected PATs with a 203 sign-in page.
     const fetchMock = vi
       .fn<typeof fetch>()
       .mockResolvedValue(new Response('<html>Sign in</html>', { status: 203 }));
@@ -428,9 +424,6 @@ describe('Azure DevOps API helpers', () => {
   });
 
   it('rejects a Microsoft Entra app registration that cannot reach Azure DevOps', async () => {
-    // The `.default` scope issues a token regardless of what was consented,
-    // so only the Azure DevOps call reveals the problem. Azure DevOps names it
-    // in the body, which is more specific than anything the status implies.
     const fetchMock = mockEntraThenAdo(
       () =>
         new Response(
@@ -456,8 +449,6 @@ describe('Azure DevOps API helpers', () => {
     expect(result.status === 'invalid' && result.error).toContain(
       ENTRA_PERMISSION_GUIDANCE,
     );
-    // The GUID chain is collapsed for the toast; the raw message stays on
-    // the thrown AdoApiError for logs.
     expect(result.status === 'invalid' && result.error).not.toContain(
       '11111111-2222-3333-4444-555555555555',
     );
@@ -516,8 +507,6 @@ describe('Azure DevOps API helpers', () => {
   });
 
   it('returns unknown when the Entra token endpoint is unreachable or failing', async () => {
-    // A Microsoft outage or network blip must not block saving; only a
-    // definitive rejection may.
     const outage = await validateAdoEntraCredentials({
       clientId: 'client-id',
       clientSecret: 'client-secret',
@@ -552,7 +541,6 @@ describe('Azure DevOps API helpers', () => {
       accessTokenExpiresAt: new Date(Date.now() - 60_000),
     });
 
-    // 400 invalid_grant: the refresh token is expired or revoked.
     const refused = await validateAdoDelegatedCredentials({
       linkedAccountId: 'ado-user@example.com',
       clientId: 'client-id',
@@ -571,7 +559,6 @@ describe('Azure DevOps API helpers', () => {
       error: 'Azure DevOps delegated token refresh failed: 400 ',
     });
 
-    // A refresh blocked by a network failure is unverifiable, not invalid.
     const network = await validateAdoDelegatedCredentials({
       linkedAccountId: 'ado-user@example.com',
       clientId: 'client-id',
@@ -652,7 +639,6 @@ describe('Azure DevOps API helpers', () => {
       ),
     );
 
-    // The repository sync fails here, so this is the error an admin sees.
     const error = await listAdoRepositories({
       token: 'header.payload.signature',
       organization: 'acme',
@@ -718,8 +704,6 @@ describe('Azure DevOps API helpers', () => {
     });
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    // connectionData is preview-only: Azure DevOps 400s on api-version=7.1
-    // unless the -preview suffix is present.
     expect(fetchMock).toHaveBeenCalledWith(
       'https://dev.azure.com/acme/_apis/connectionData?api-version=7.1-preview',
       expect.objectContaining({
@@ -1207,8 +1191,6 @@ describe('Azure DevOps API helpers', () => {
           'https://dev.azure.com/acme/_apis/hooks/subscriptions?api-version=7.1' &&
         init?.method === 'POST',
     );
-    // 1 existing PR created hook is refreshed via PUT; remaining repository
-    // hooks plus workitem.commented and build.complete are created via POST.
     expect(createCalls).toHaveLength(6);
     const createBodies = createCalls.map(([, init]) =>
       JSON.parse(String(init?.body)),
@@ -1270,8 +1252,6 @@ describe('Azure DevOps API helpers', () => {
           body.eventType === 'build.complete' &&
           body.publisherInputs.projectId === 'project-1' &&
           !body.publisherInputs.repository &&
-          // 1.0 sends the legacy XAML build shape without result/sourceBranch/
-          // repository; the handler needs the 2.0 Build resource.
           body.resourceVersion === '2.0',
       ),
     ).toBe(true);
@@ -1485,7 +1465,6 @@ describe('getLatestAdoBuild and getAdoBuildFailureEvidence', () => {
         return new Response(
           JSON.stringify({
             records: [
-              // Real ADO sends explicit nulls on wrapper/pending records.
               { name: 'Stage', type: 'Stage', result: 'failed', log: null },
               {
                 name: 'Test',

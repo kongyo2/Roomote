@@ -1,11 +1,3 @@
-/**
- * Server-only utilities. Safe to import from server components and tRPC
- * procedures. NEVER import from client components — modules here may
- * depend on Node.js built-ins (fs, crypto) or server-only packages (db, auth).
- *
- * Usage: import { ... } from '@/lib/server'
- */
-
 export * from './access-policy';
 export * from './artifact-signature';
 export * from './artifacts';

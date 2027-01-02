@@ -6,12 +6,6 @@ import {
 
 type SourceControlRequestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
 
-/**
- * Shared JSON HTTP transport for the provider-neutral source-control PR
- * surface. Reads, writes, and create/update used to each carry a private
- * `requestJson` (and writes also private `performRequest`); keep one
- * implementation so auth headers, Accept, and failure formatting stay aligned.
- */
 export async function performSourceControlRequest({
   fetchImpl,
   method = 'GET',
@@ -59,11 +53,6 @@ export async function requestSourceControlJson<T>({
   tokenHeader: { name: string; value: string };
   body?: Record<string, unknown>;
   schema: z.ZodType<T>;
-  /**
-   * Statuses treated as success. Defaults to 200/201 to match the historical
-   * mutation and write helpers; read callers that must stay GET-strict pass
-   * `acceptedStatuses: [200]`.
-   */
   acceptedStatuses?: readonly number[];
 }): Promise<T> {
   const response = await performSourceControlRequest({

@@ -14,11 +14,6 @@ import {
   useTelegramLinkedAccount,
 } from '@/hooks/linked-accounts';
 
-/**
- * Final step of the Telegram comms setup: link the admin's own Telegram
- * account. The deep link opens the bot with `/start <code>`, so one tap
- * covers first contact, primary-chat capture, and account linking.
- */
 export function TelegramLinkAccountStep({
   pollUntilLinked = false,
   autoGenerate = false,

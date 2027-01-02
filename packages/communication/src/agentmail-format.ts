@@ -1,16 +1,3 @@
-/**
- * AgentMail email body formatting helpers.
- *
- * Converts the agent-authored markdown used across Roomote chat surfaces into
- * a conservative HTML email body plus a plain-text alternative. All source
- * text is HTML-escaped first — raw HTML never passes through, so an email
- * body can never carry injected markup.
- */
-
-/**
- * Email size limits are generous, so no chunking — just a defensive cap so a
- * runaway agent reply cannot produce a multi-megabyte email.
- */
 export const AGENTMAIL_MAX_TEXT_LENGTH = 100_000;
 
 const TRUNCATION_SUFFIX = '\n\n[message truncated]';
@@ -57,10 +44,6 @@ export function escapeAgentMailHtml(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-/**
- * Only link protocols that are safe in an email client. Anything else
- * (javascript:, data:, file:, …) stays literal escaped text.
- */
 const SAFE_LINK_PATTERN = /^(https?:\/\/|mailto:)/i;
 
 function replaceMarkdownLinks(
@@ -140,13 +123,8 @@ function convertInlineMarkdown(escaped: string): string {
     replaceMarkdownLinks(escaped, (label, url, source) =>
       SAFE_LINK_PATTERN.test(url) ? `<a href="${url}">${label}</a>` : source,
     )
-      // Links first so their URLs are not touched by emphasis rules. The
-      // text was already escaped, so `&` inside URLs appears as `&amp;`,
-      // which is the correct encoding for an href attribute.
       .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
       .replace(/(?<![\w*])\*([^*\n]+)\*(?![\w*])/g, '<em>$1</em>')
-      // Underscore italics only when they wrap a whole line, so snake_case
-      // identifiers inside prose are never touched.
       .replace(/^_([^_\n](?:[^\n]*[^_\n])?)_$/gm, '<em>$1</em>')
   );
 }
@@ -154,8 +132,6 @@ function convertInlineMarkdown(escaped: string): string {
 function convertInlineText(line: string): string {
   const escaped = escapeAgentMailHtml(line);
 
-  // Convert inline code spans before emphasis so their contents stay
-  // verbatim, then apply emphasis/link conversion outside <code> spans only.
   return escaped
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
     .split(/(<code>[^<]*<\/code>)/g)
@@ -231,8 +207,6 @@ function parseListItem(
   if (index === whitespaceStart) return null;
 
   const text = line.slice(index);
-  // Match the former dot capture: separators are allowed in the marker's
-  // whitespace, but not in item content. Neither scan retries earlier splits.
   if (/[\r\n\u2028\u2029]/.test(text)) return null;
   return { kind, text };
 }
@@ -333,7 +307,6 @@ function splitBlocks(
   return blocks;
 }
 
-/** Headings render one size down (h3–h5) to stay email-friendly. */
 function headingTag(level: number): string {
   return level <= 1 ? 'h3' : level === 2 ? 'h4' : 'h5';
 }
@@ -366,13 +339,6 @@ function renderBlock(block: MarkdownBlock): string {
   }
 }
 
-/**
- * Convert Roomote markdown to a conservative HTML email body. Supports
- * paragraphs, bold, italic, inline code, fenced code blocks, safe links
- * (http/https/mailto only), unordered/ordered lists, headings (rendered
- * h3–h5), blockquotes, and line breaks. Everything else passes through as
- * escaped text.
- */
 export function renderAgentMailHtml(markdown: string): string {
   const segments = splitCodeFences(truncateAgentMailMarkdown(markdown));
 
@@ -402,11 +368,6 @@ function stripInlineMarkdown(text: string): string {
     .replace(/`([^`\n]+)`/g, '$1');
 }
 
-/**
- * Strip markdown down to readable plain text for the email's text/plain
- * alternative. Links render as "label (url)"; list markers and blockquote
- * text stay readable as-is.
- */
 export function renderAgentMailPlainText(markdown: string): string {
   const segments = splitCodeFences(truncateAgentMailMarkdown(markdown));
 
@@ -439,11 +400,6 @@ export function renderAgentMailPlainText(markdown: string): string {
     .trim();
 }
 
-/**
- * Build the HTML body plus plain-text alternative for one outbound email.
- * The HTML is wrapped in a minimal `<div>` — email clients supply the
- * surrounding `<html>`/`<head>` themselves.
- */
 export function buildAgentMailEmailBody(markdown: string): {
   html: string;
   text: string;
@@ -473,12 +429,6 @@ const AGENTMAIL_BUTTON_STYLE = [
   'font-family:inherit',
 ].join(';');
 
-/**
- * Render action buttons for an outbound email: button-styled anchors in the
- * HTML body and a `label: url` list in the plain-text alternative. Email has
- * no callback intake, so only URL buttons render; callback-only buttons are
- * the caller's mistake and are skipped.
- */
 export function buildAgentMailButtonSections(rows: AgentMailEmailButton[][]): {
   html: string;
   text: string;

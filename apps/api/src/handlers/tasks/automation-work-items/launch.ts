@@ -86,9 +86,6 @@ function buildExecutionTaskPrompt(
   const lines = [
     options.executionTaskBootstrap,
     '',
-    // Work-item fields are distilled by a scan run from external sources
-    // (issues, alerts, PR discussions), so the descriptive fields stay inside
-    // escaped untrusted-content boundaries.
     `Automation work item: ${escapeTaskContextText(item.title)}`,
     item.brief.trim()
       ? buildUntrustedExternalContentBlock({
@@ -119,10 +116,6 @@ function buildExecutionTaskPrompt(
           text: item.investigationContext,
         })}`
       : null,
-    // The execution prompt is authored by the scan run over external
-    // sources, so it is delivered as scoped guidance rather than a fully
-    // trusted instruction channel: the policy limits it to the named work
-    // item and it cannot expand scope or authorize new actions.
     item.executionPrompt
       ? `Execution guidance from the scan run (apply only within the scope of this work item):\n${buildAutomationExecutionGuidanceBlock(
           item.executionPrompt,
@@ -195,7 +188,6 @@ export type AutomationChatTarget =
   | AutomationDiscordTarget;
 
 export async function launchActWorkItems(params: {
-  /** The originating automation's key; stamped as the task initiator. */
   automationKey: BackgroundAutomationKey;
   workItems: PersistedAutomationWorkItem[];
   executionTaskBootstrap: AutomationExecutionTaskBootstrap;
@@ -205,8 +197,6 @@ export async function launchActWorkItems(params: {
   let failedCount = 0;
 
   for (const workItem of params.workItems) {
-    // Shared claim CAS: `open`/stale-`launching` with launched_task_id null.
-    // `failed` stays terminal by design (never in the claimable set).
     const claimedWorkItem = await claimWorkItem(db, { id: workItem.id });
 
     if (!claimedWorkItem) {
@@ -373,21 +363,9 @@ export async function launchActWorkItems(params: {
       const retryLaunchedTaskId =
         error instanceof TaskRunQueueEnqueueError ? linkedTaskId : null;
       const shouldRetry = retryLaunchedTaskId !== null;
-      // A transient chat-target failure happens before finalize, so the row
-      // is still `launching` under our claim; reopen it instead of terminally
-      // failing — the persisted thread coordinate lets the retry resume in
-      // the same conversation.
       const shouldReopenUnderClaim =
         error instanceof DiscordAutomationTargetPreparationError;
 
-      // All failure writes are fenced so a stale launcher whose claim was
-      // reclaimed can never fail or clear the fresh claimant's row:
-      // - retry (finalize succeeded, queue publish failed): the row is OUR
-      //   `launched` row, so guard on status='launched' + our task link.
-      // - reopen (transient failure before finalize): the row must still be
-      //   `launching` under OUR claim token.
-      // - terminal failure: same `launching`-under-our-claim guard; after a
-      //   reclaim this is a no-op.
       const [failureWriteApplied] = shouldRetry
         ? await db
             .update(workItems)
@@ -457,8 +435,6 @@ export async function launchActWorkItems(params: {
       }
 
       if (workItemChatTarget && !shouldRetry && !shouldReopenUnderClaim) {
-        // Late-bound launches have no execution task to report through, so a
-        // terminal launch failure must surface here or it disappears entirely.
         await postLateBoundWorkItemFailureToChatTarget({
           chatTarget: workItemChatTarget,
           workItem,

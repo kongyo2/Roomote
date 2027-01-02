@@ -47,7 +47,6 @@ function formatHeader(dryRun: boolean): string {
     : 'Re-encrypting stored secrets with the current ENCRYPTION_KEY.';
 }
 
-/** Totals plus next-step guidance, printed after the per-location rows. */
 function formatSummary(report: ReencryptSecretsReport): string {
   const lines = [formatRow(report.totals, 'TOTAL'), ''];
 

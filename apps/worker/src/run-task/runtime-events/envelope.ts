@@ -29,9 +29,6 @@ function getTextFromBlocks(
   return text.length > 0 ? text : undefined;
 }
 
-/**
- * Convert an AcpPersistedEnvelope into zero or more CallbackEvents.
- */
 export function fromRuntimeEnvelope(
   envelope: AcpPersistedEnvelope,
 ): CallbackEvent[] {
@@ -53,7 +50,6 @@ export function fromRuntimeEnvelope(
   }
 
   if (envelope.eventType === ACP_ENVELOPE_EVENT_TYPES.AssistantMessage) {
-    // A transcript row, not something the agent said: the task continues.
     if (getSubagentModelsFailedFromMessageData(payload)) {
       return [];
     }

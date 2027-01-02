@@ -52,7 +52,6 @@ async function createOutboundThread(userId: string) {
   return providerThreadId;
 }
 
-/** A reply message whose plain text quotes the outbound proof footer. */
 function replyMessage(token: string) {
   return {
     message_id: `m-${randomUUID()}`,
@@ -99,10 +98,6 @@ describe('consumeAgentMailReplyVerification (real database)', () => {
     expect(authUser?.emailVerified).toBe(true);
   });
 
-  // Regression for the review finding: the active-member and participant
-  // checks are re-verified INSIDE the consumption transaction, so revocation
-  // before (or racing) that transaction invalidates the proof instead of
-  // verifying a revoked account.
   it.each([
     {
       kind: 'membership revoked',
@@ -147,12 +142,6 @@ describe('consumeAgentMailReplyVerification (real database)', () => {
     expect(proof?.consumedAt).toBeNull();
   });
 
-  // Race regression: a revocation IN FLIGHT while consumption runs must still
-  // invalidate the proof. The consumption transaction locks the membership
-  // and participant rows FOR UPDATE, so a concurrent revocation either
-  // commits first (the locked read then sees it) or blocks behind the lock
-  // until consumption finishes — never slips in between the read and the
-  // verification write.
   it.each([
     {
       kind: 'membership revocation',
@@ -181,9 +170,6 @@ describe('consumeAgentMailReplyVerification (real database)', () => {
       const hold = new Promise<void>((resolve) => {
         releaseHold = resolve;
       });
-      // Revocation runs in its own transaction: it takes the row lock with
-      // its write, proves it is in flight, then holds the lock open while
-      // consumption starts (and blocks on the same row), then commits.
       const revocation = db.transaction(async (tx) => {
         await revoke(tx as unknown as typeof db, user.id);
         revocationApplied = true;

@@ -100,8 +100,6 @@ vi.mock('@roomote/db/server', () => ({
       taskPullRequests: {
         findFirst: (...args: unknown[]) =>
           mockFindFirstTaskPullRequest(...args),
-        // The job lists links and picks the instance itself; tests keep
-        // describing one link (or an explicit list) through the same mock.
         findMany: async (...args: unknown[]) => {
           const links = await mockFindFirstTaskPullRequest(...args);
           return Array.isArray(links) ? links : links ? [links] : [];
@@ -914,7 +912,6 @@ describe('prReviewNotificationJob', () => {
         block_id: 'pr_review_action',
       }),
     ]);
-    // All buttons carry the stored nonce so the click handler can claim it.
     const storedNonce = mockSetPendingPrReviewAction.mock.calls[0]?.[0]?.nonce;
     const actionsBlock = blocks[1] as {
       elements: Array<{ action_id: string; value: string }>;
@@ -936,7 +933,6 @@ describe('prReviewNotificationJob', () => {
     );
     expect(mockRetirePrReviewActionMessages).toHaveBeenCalledWith([superseded]);
 
-    // Newly recorded history contains only the summary, not the action question.
     expect(mockRecordDelivery).toHaveBeenCalledWith(
       expect.objectContaining({
         text: 'formatted-message',
@@ -1215,7 +1211,6 @@ describe('prReviewNotificationJob', () => {
       followUpPrompt: 'Address the review feedback on owner/repo#42.',
       actingUserId: 'user-9',
     });
-    // Informational line, no offer buttons, no pending record.
     expect(mockSetPendingPrReviewAction).not.toHaveBeenCalled();
     const postedCall = mockStickyFooterPost.mock.calls[0]?.[0];
     expect(postedCall.text).toContain("New review feedback — I'm on it");
@@ -1233,8 +1228,6 @@ describe('prReviewNotificationJob', () => {
   });
 
   it('suppresses stale feedback instead of auto-dispatching when the provider says the PR is merged', async () => {
-    // The persisted link still says open (the merge webhook was missed), but
-    // the provider says merged. Nothing is posted and nothing is resumed.
     mockFindFirstTaskPullRequest.mockResolvedValue({
       id: 'link-1',
       status: 'open',
@@ -1261,8 +1254,6 @@ describe('prReviewNotificationJob', () => {
     expect(mockDispatchFollowUp).not.toHaveBeenCalled();
     expect(mockStickyFooterPost).not.toHaveBeenCalled();
     expect(mockNotifyFastAgentParent).not.toHaveBeenCalled();
-    // Only the resolved link row is corrected, never every link that shares
-    // the task/provider/repository/number across hosts.
     expect(mockDbUpdate).toHaveBeenCalledTimes(1);
     expect(mockEq).toHaveBeenCalledWith('id', 'link-1');
     expect(mockFinalize).toHaveBeenCalledWith(
@@ -1306,8 +1297,6 @@ describe('prReviewNotificationJob', () => {
       }) as never,
     );
 
-    // The merged GitHub link did not suppress the Gitea delivery, and the
-    // live read was scoped to the Gitea host.
     expect(mockReadLivePullRequestState).toHaveBeenCalledWith(
       expect.objectContaining({ provider: 'gitea', host: 'gitea.example.com' }),
     );

@@ -7,15 +7,6 @@ import {
 } from './source-control-pull-request-shared';
 import { requestSourceControlJson } from './source-control-pull-request-http';
 
-/**
- * Branch-identity open-PR lookup used by create-or-update only.
- *
- * Distinct from the normalized open/merged list surface in
- * `source-control-pull-request-reads.ts`: these helpers return raw provider
- * rows, stop early once a create/update can decide (1 match with a target, 2
- * without for ambiguity), and never produce summary/warnings payloads.
- */
-
 const ADO_API_VERSION = '7.1';
 const GITEA_PULLS_PAGE_SIZE = 50;
 const GITEA_PULLS_MAX_PAGES = 40;
@@ -144,14 +135,6 @@ export async function findOpenGitLabMergeRequestsByBranch({
   });
 }
 
-/**
- * Gitea's pulls listing has no head/base filter, so matching happens
- * client-side and must walk pages: stopping at the first page could
- * falsely conclude no pull request exists for the source branch. The walk
- * ends as soon as the caller has what it needs — one match when the target
- * branch pins a unique head+base pair, two when an omitted targetBranch
- * only needs enough to prove ambiguity.
- */
 export async function findOpenGiteaPullRequestsByBranch({
   apiBaseUrl,
   owner,

@@ -54,7 +54,6 @@ describe('substituteEnvVars', () => {
   });
 
   it('should use greedy identifier match for bare $VAR', () => {
-    // $FOO_BAR should resolve as FOO_BAR, not FOO + "_BAR"
     const result = substituteEnvVars({ VAL: '$FOO_BAR' }, lookup);
     expect(result.VAL).toBe('foobar-value');
   });
@@ -75,14 +74,11 @@ describe('substituteEnvVars', () => {
   });
 
   it('should not recursively expand resolved values', () => {
-    // If ROOMOTE_API_HOST resolved to something containing ${...},
-    // that should NOT be re-expanded.
     const recursiveLookup = {
       FIRST: '${SECOND}',
       SECOND: 'final-value',
     };
     const result = substituteEnvVars({ VAL: '${FIRST}' }, recursiveLookup);
-    // Should resolve FIRST to "${SECOND}" (its value), not to "final-value"
     expect(result.VAL).toBe('${SECOND}');
   });
 

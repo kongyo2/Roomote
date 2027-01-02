@@ -169,13 +169,6 @@ export function normalizeChannelAutoStartInputRows(params: {
     .filter((row) => row.channelId || row.slackChannel || row.instructions);
 }
 
-/**
- * Discord rows carry catalog channel ids directly (no name resolution), so
- * normalization only trims and defaults the launch mode. Rows with neither a
- * channel nor instructions are dropped; channel-less rows with instructions
- * are kept so validation can surface a "needs a channel" error, mirroring the
- * Slack normalizer.
- */
 export function normalizeChannelAutoStartDiscordInputRows(
   rows: ChannelAutoStartDiscordInputRow[],
 ): Array<

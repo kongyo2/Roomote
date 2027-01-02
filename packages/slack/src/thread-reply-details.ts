@@ -175,8 +175,8 @@ export function buildRoomoteSlackReplyBlocks(
       0,
       maxBlocks -
         blocks.length -
-        (needsDivider ? 1 : 0) /* divider */ -
-        1 /* actions */,
+        (needsDivider ? 1 : 0) -
+        1,
     );
     const detailSectionTexts = buildRoomoteSlackReplyDetailSectionTexts({
       findings: params.findings,

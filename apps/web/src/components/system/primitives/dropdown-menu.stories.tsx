@@ -55,7 +55,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic dropdown menu
 export const Default: Story = {
   render: () => (
     <DropdownMenu>
@@ -87,7 +86,6 @@ export const Default: Story = {
   ),
 };
 
-// With keyboard shortcuts
 export const WithShortcuts: Story = {
   render: () => (
     <DropdownMenu>
@@ -123,7 +121,6 @@ export const WithShortcuts: Story = {
   ),
 };
 
-// With checkboxes
 export const WithCheckboxes: Story = {
   render: () => {
     const [showStatusBar, setShowStatusBar] = useState(true);
@@ -163,7 +160,6 @@ export const WithCheckboxes: Story = {
   },
 };
 
-// With radio groups
 export const WithRadioGroup: Story = {
   render: () => {
     const [position, setPosition] = useState('bottom');
@@ -187,7 +183,6 @@ export const WithRadioGroup: Story = {
   },
 };
 
-// With sub-menus
 export const WithSubMenus: Story = {
   render: () => (
     <DropdownMenu>
@@ -276,7 +271,6 @@ export const WithSubMenus: Story = {
   ),
 };
 
-// With destructive items
 export const WithDestructiveItems: Story = {
   render: () => (
     <DropdownMenu>
@@ -297,7 +291,6 @@ export const WithDestructiveItems: Story = {
   ),
 };
 
-// Complex example with mixed content
 export const ComplexExample: Story = {
   render: () => {
     const [bookmarksChecked, setBookmarksChecked] = useState(true);
@@ -358,7 +351,6 @@ export const ComplexExample: Story = {
   },
 };
 
-// Different alignments
 export const AlignmentVariations: Story = {
   render: () => (
     <div className="flex gap-8">

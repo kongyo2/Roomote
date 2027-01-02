@@ -47,7 +47,6 @@ export class DockerService {
     'roomote-minio',
   ];
   private static readonly DEFAULT_WORKER_IMAGE = 'roomote-worker:local';
-  // Host arch, so Apple Silicon dev machines build/run the worker natively.
   private static readonly DEFAULT_WORKER_PLATFORM =
     process.arch === 'arm64' ? 'linux/arm64' : 'linux/amd64';
   private static readonly INFRA_UP_ENV_VARS_TO_OMIT = [
@@ -172,9 +171,6 @@ export class DockerService {
       await new Promise((resolve) => setTimeout(resolve, 5_000));
     }
 
-    // Caddy loads its config only when the container starts. Recreate the
-    // local edge on every dev startup so routing and environment changes from
-    // the checkout cannot be masked by an already-running stale container.
     await execa(
       'docker',
       ['compose', 'up', 'caddy-dev', '-d', '--force-recreate', '--wait'],
@@ -193,11 +189,8 @@ export class DockerService {
       return;
     }
 
-    // startContainers.succeed();
-
     const verifyContainers = ora('Verifying Docker containers').start();
 
-    // Verify containers are running after starting them.
     statuses = await this.getContainerStatuses();
 
     const missingContainers = Object.entries(statuses)
@@ -213,12 +206,6 @@ export class DockerService {
     verifyContainers.succeed();
   }
 
-  /**
-   * The Brain is standard local infrastructure even when no model provider is
-   * configured yet. Naming the service explicitly enables its Compose profile
-   * without COMPOSE_PROFILES, while --wait makes `pnpm dev` return only after
-   * gbrain is healthy like the rest of the local datastores.
-   */
   private static async startBrain(
     rootDir: string,
     verbose: boolean,
@@ -403,7 +390,7 @@ export class DockerService {
       const runningContainers = containers
         .map((container) => container.Names)
         .flat()
-        .map((name) => name.replace(/^\//, '')); // Remove leading slash.
+        .map((name) => name.replace(/^\//, ''));
 
       for (const container of this.REQUIRED_CONTAINERS) {
         status[container] = runningContainers.includes(container);

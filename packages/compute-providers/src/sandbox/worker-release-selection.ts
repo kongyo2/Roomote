@@ -78,10 +78,6 @@ export function parseWorkerReleaseTag(
   return null;
 }
 
-/**
- * Returns the stable product-version family represented by a worker release.
- * Preview suffixes remain compatible with the same product release family.
- */
 export function getWorkerReleaseCompatibilityVersion(
   version: string | null | undefined,
 ): string | null {
@@ -90,13 +86,6 @@ export function getWorkerReleaseCompatibilityVersion(
   return match?.[1] ?? null;
 }
 
-/**
- * Environment snapshots bake the worker image of the release that built them,
- * and install-worker.sh rejects a worker from a different release. A snapshot
- * is reusable only when the running application release built it; unstamped
- * snapshots predate the stamp and count as stale. Without a known application
- * release (local or unversioned builds) every snapshot stays reusable.
- */
 export function isEnvironmentSnapshotFromRelease(
   snapshotWorkerVersion: string | null | undefined,
   applicationProductVersion: string | null | undefined,

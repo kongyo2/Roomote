@@ -97,7 +97,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
     expect(task.defaultBlock).toBeUndefined();
     expect(task.shadowDefaultTools).toBe(false);
 
-    // A Session already decided its native ask before the call got here.
     const session = await resolveProxyToolApprovalBlocks({
       integrationId: 'linear',
       tokenType: 'auth',
@@ -163,11 +162,8 @@ describe('resolveProxyToolApprovalBlocks', () => {
   it("applies the task's session overrides to a task run only", async () => {
     mockSessionForTask.mockResolvedValue({ id: 'session-1' });
     mockOverrides.mockResolvedValue([
-      // "Don't ask again this session" lifts the ask...
       { integrationId: 'linear', toolName: 'save_issue', mode: 'allow' },
-      // ...a session ask gates a tool the policies leave alone...
       { integrationId: 'linear', toolName: 'list_issues', mode: 'ask' },
-      // ...and nothing loosens a reject.
       { integrationId: 'linear', toolName: 'delete_issue', mode: 'allow' },
       { integrationId: 'other', toolName: 'get_thing', mode: 'ask' },
     ]);
@@ -211,7 +207,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
       resolveTaskId: async () => 'task-1',
     });
     expect(task.defaultBlock).toBe('needs_approval');
-    // Auto is read for the task's own session, whose owner turned it on.
     expect(mockAutoState).toHaveBeenCalledWith({ sessionId: 'session-1' });
     expect(blocksOf(task)).toEqual({
       get_issue: 'allow',
@@ -223,7 +218,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
     );
     expect(resolveProxyToolApprovalBlock(task, 'get_issue')).toBe('allow');
 
-    // A Session decided its own native asks; nothing extra at the proxy.
     const session = await resolveProxyToolApprovalBlocks({
       integrationId: 'linear',
       tokenType: 'auth',
@@ -233,7 +227,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
   });
 
   it('follows Auto for the session each call belongs to', async () => {
-    // Auto is on for one session only; everything else is shadowed.
     mockAutoState.mockImplementation(async (scope) => ({
       mode: scope?.sessionId === 'session-on' ? 'on' : 'shadow',
     }));
@@ -243,7 +236,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
       'x-roomote-fast-conversation-id': conversationId,
     });
 
-    // A task in a session with Auto off runs its default tools ungated.
     mockSessionForTask.mockResolvedValue({ id: 'session-off' });
     const taskOff = await resolveProxyToolApprovalBlocks({
       integrationId: 'linear',
@@ -254,7 +246,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
     expect(taskOff.defaultBlock).toBeUndefined();
     expect(taskOff.shadowDefaultTools).toBe(true);
 
-    // A task with no session has no owner to have turned Auto on.
     mockSessionForTask.mockResolvedValue(null);
     const orphan = await resolveProxyToolApprovalBlocks({
       integrationId: 'linear',
@@ -265,8 +256,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
     expect(orphan.defaultBlock).toBeUndefined();
     expect(mockAutoState).toHaveBeenLastCalledWith({ sessionId: undefined });
 
-    // A session's own call names its conversation: with Auto on there it was
-    // already assessed natively, so the proxy does not shadow it again.
     mockSessionForFastConversation.mockResolvedValue({ id: 'session-on' });
     const sessionOn = await resolveProxyToolApprovalBlocks({
       integrationId: 'linear',
@@ -281,7 +270,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
     expect(sessionOn.shadowDefaultTools).toBe(false);
     expect(sessionOn.defaultBlock).toBeUndefined();
 
-    // The shadow assessment is recorded against the same session.
     mockSessionForFastConversation.mockResolvedValue({ id: 'session-off' });
     const sessionOff = await resolveProxyToolApprovalBlocks({
       integrationId: 'linear',
@@ -321,7 +309,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
     expect(mockShadow).toHaveBeenCalledWith(
       expect.objectContaining({ toolName: 'list_issues' }),
     );
-    // A tool with a stored choice is not Auto's to assess.
     shadowProxyToolCall(approvals, { ...call, toolName: 'delete_issue' });
     expect(mockShadow).toHaveBeenCalledTimes(1);
 
@@ -354,7 +341,6 @@ describe('resolveProxyToolApprovalBlocks', () => {
     const [taskCall] = mockShadow.mock.calls.at(-1) as [
       { resolveUserRequest?: () => Promise<string | undefined> },
     ];
-    // Looked up only when the assessment runs, not on the request path.
     expect(mockLatestUserRequest).not.toHaveBeenCalled();
     await expect(taskCall.resolveUserRequest?.()).resolves.toBe(
       'Look up the open invoices.',

@@ -7,11 +7,6 @@ import { useTRPC } from '@/trpc/client';
 import { DelegatedTaskCard } from '../../task/[taskId]/messages/acp/DelegatedTaskCard';
 import { useOpenSessionTaskPanel } from './session-task-panel-context';
 
-/**
- * Body for a Session with no Fast conversation (automation-owned Sessions such
- * as code reviews): render each attached task as a started-task row instead of
- * leaving the Session a bare header. Rows open the nested task panel.
- */
 export function SessionTaskTimeline({
   sessionId,
   initialTasks,
@@ -21,8 +16,6 @@ export function SessionTaskTimeline({
 }) {
   const trpc = useTRPC();
   const openTaskPanel = useOpenSessionTaskPanel();
-  // Same query key as SessionWorkspace's poll, so this reads its cache and
-  // picks up tasks attached after the initial server render.
   const { data } = useQuery(trpc.sessions.byId.queryOptions({ sessionId }));
   const tasks = data?.tasks ?? initialTasks;
 

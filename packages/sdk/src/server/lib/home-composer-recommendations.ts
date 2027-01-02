@@ -56,9 +56,6 @@ Rules:
 - Return distinct suggestions, not paraphrases of the same task.
 `;
 
-// Keep semantic constraints out of the provider-facing JSON Schema. Some
-// structured-output adapters reject keywords such as `pattern` before the
-// model runs; the prompt and normalizeSuggestion enforce the full contract.
 const homeComposerSuggestionsSchema = z
   .object({
     suggestions: z
@@ -311,7 +308,6 @@ export async function enqueueHomeComposerRecommendationPrecompute(
   );
 }
 
-/** Best-effort post-ingestion trigger; it must never affect outbox settlement. */
 export async function requestHomeComposerRecommendationPrecomputeForRun(
   runId: number,
 ): Promise<void> {

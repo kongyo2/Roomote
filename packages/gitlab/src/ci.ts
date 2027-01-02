@@ -18,11 +18,6 @@ const gitLabPipelineSchema = z
   })
   .passthrough();
 
-/**
- * Nested/child pipeline sources that usually re-fire when a parent pipeline
- * fails. One investigation per repository is enough; webhook and Manual Run
- * share this filter.
- */
 export const GITLAB_NESTED_PIPELINE_SOURCES = [
   'parent_pipeline',
   'pipeline',
@@ -113,10 +108,6 @@ function formatGitLabPipelineJobEvidence(params: {
   return `${metadata}\n${params.traceTruncated ? '[Earlier log output omitted; showing the tail.]\n' : ''}${params.trace}`;
 }
 
-/**
- * Reads the newest pipeline for a branch using the deployment-held GitLab
- * credential. A missing pipeline is a normal null result.
- */
 export async function getLatestGitLabPipeline(params: {
   projectId: string;
   ref: string;
@@ -150,11 +141,6 @@ export async function getLatestGitLabPipeline(params: {
   return gitLabPipelineSchema.parse(await response.json());
 }
 
-/**
- * Fetches a bounded, prompt-ready snapshot of failed job metadata and log
- * tails. Webhook callers can pass the jobs already present in the payload;
- * manual runs omit them and read failed jobs from the pipeline API.
- */
 export async function getGitLabPipelineFailureEvidence(params: {
   projectId: string;
   pipelineId: number;

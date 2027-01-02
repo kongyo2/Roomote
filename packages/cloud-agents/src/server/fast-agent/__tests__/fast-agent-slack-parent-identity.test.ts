@@ -56,7 +56,6 @@ it('preserves the logical Slack parent identity when delegating from a bound aut
       mocks.enqueueTask.mock.calls[0]![0].task.payload.fastAgentParent;
     expect(parent.sessionId).toBe(original.id);
 
-    // The SDK parent-event reader performs this exact identity-checked lookup.
     expect(
       await fastAgentConversationRepository.findById({
         id: parent.sessionId,

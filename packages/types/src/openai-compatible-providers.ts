@@ -1,14 +1,3 @@
-/**
- * Multiple OpenAI-compatible endpoint connections.
- *
- * The built-in catalog entry uses id `openai-compatible` with env vars
- * `OPENAI_COMPATIBLE_BASE_URL` / `OPENAI_COMPATIBLE_API_KEY`.
- *
- * Additional connections use ids `openai-compatible-<slug>` with env vars
- * `OPENAI_COMPATIBLE_<SLUG>_BASE_URL` / `OPENAI_COMPATIBLE_<SLUG>_API_KEY`
- * (and optional `OPENAI_COMPATIBLE_<SLUG>_LABEL` for display).
- */
-
 export const OPENAI_COMPATIBLE_PROVIDER_ID = 'openai-compatible' as const;
 
 export const OPENAI_COMPATIBLE_PROTOCOL_OPTIONS = [
@@ -32,7 +21,6 @@ export function resolveOpenAiCompatibleProtocol(
 
 const OPENAI_COMPATIBLE_NAMED_ID_PREFIX = `${OPENAI_COMPATIBLE_PROVIDER_ID}-`;
 
-/** Max characters accepted for a user-entered connection name before normalize. */
 export const OPENAI_COMPATIBLE_CONNECTION_NAME_MAX_LENGTH = 64;
 
 const OPENAI_COMPATIBLE_BASE_URL_ENV_SUFFIX = '_BASE_URL';
@@ -66,10 +54,6 @@ function humanizeSlug(slug: string): string {
     .join(' ');
 }
 
-/**
- * Linear validation for lowercase hyphenated slugs. Avoids backtracking-prone
- * regular expressions so request validation stays O(n).
- */
 export function isOpenAiCompatibleConnectionSlug(slug: string): boolean {
   if (
     slug.length === 0 ||
@@ -108,9 +92,6 @@ export function isOpenAiCompatibleConnectionSlug(slug: string): boolean {
   return true;
 }
 
-/**
- * Linear validation for UPPER_SNAKE env-name middle segments.
- */
 function isOpenAiCompatibleNamedEnvSlug(segment: string): boolean {
   if (
     segment.length === 0 ||
@@ -149,13 +130,6 @@ function isOpenAiCompatibleNamedEnvSlug(segment: string): boolean {
   return true;
 }
 
-/**
- * Normalize a user-entered connection name into a stable slug, or null when
- * the value is empty or cannot form a valid id segment.
- *
- * Intentionally uses a linear character scan (no global regex) so pathological
- * hyphen/underscore sequences cannot turn request validation quadratic.
- */
 export function normalizeOpenAiCompatibleConnectionSlug(
   value: string | null | undefined,
 ): string | null {
@@ -186,8 +160,6 @@ export function normalizeOpenAiCompatibleConnectionSlug(
       continue;
     }
 
-    // Collapse any non-alphanumeric run into a single hyphen once content has
-    // started.
     if (normalized.length > 0 && !lastWasHyphen) {
       normalized += '-';
       lastWasHyphen = true;
@@ -202,7 +174,6 @@ export function normalizeOpenAiCompatibleConnectionSlug(
     return null;
   }
 
-  // Keep the mismatch with the default id when someone types the built-in name.
   if (normalized === OPENAI_COMPATIBLE_PROVIDER_ID) {
     return null;
   }
@@ -305,12 +276,6 @@ export function getOpenAiCompatibleProviderInstance(
   );
 }
 
-/**
- * Translate catalog-template additional values onto a connection's env names.
- * The primary URL is supplied separately by callers; preserve or omit a duplicate
- * template URL explicitly so each save surface keeps its validation contract.
- * Unknown values pass through for downstream credential validation to reject.
- */
 export function remapOpenAiCompatibleAdditionalEnvValues(options: {
   instance: OpenAiCompatibleProviderInstance;
   additionalEnvValues?: Readonly<Record<string, string>>;
@@ -350,10 +315,6 @@ export function remapOpenAiCompatibleAdditionalEnvValues(options: {
   return values;
 }
 
-/**
- * Parse a deployment env var name into an OpenAI-compatible instance when it
- * is a BASE_URL credential for either the default or a named connection.
- */
 export function parseOpenAiCompatibleBaseUrlEnvVarName(
   envVarName: string,
 ): OpenAiCompatibleProviderInstance | null {
@@ -377,8 +338,6 @@ export function parseOpenAiCompatibleBaseUrlEnvVarName(
     return null;
   }
 
-  // Avoid treating OPENAI_COMPATIBLE_API_KEY as a base-url env by requiring
-  // the middle segment (already needed for named env vars).
   const slug = envSegmentToSlug(middle);
   if (!isOpenAiCompatibleConnectionSlug(slug)) {
     return null;

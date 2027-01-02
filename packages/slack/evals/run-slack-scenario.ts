@@ -1,37 +1,4 @@
 #!/usr/bin/env tsx
-/**
- * Slack behavior eval runner: drives the mock Slack harness through a
- * scenario, captures everything Roomote posted back, and writes a
- * criterion-eval bundle for judging (see RooCodeInc/opencode-bench,
- * scripts/judge-criteria.ts).
- *
- * Prerequisites: local dev stack running (pnpm dev) with
- * SLACK_API_BASE_URL pointing at the mock port used here, and the mock
- * Slack installation/user mapping seeded (see
- * .claude/skills/mock-slack-testing/SKILL.md).
- *
- * Usage:
- *   pnpm --filter @roomote/slack eval:scenario \
- *     --scenario evals/scenarios/slack-fast-answer.json \
- *     --webhook http://localhost:13101/api/webhooks/slack \
- *     --target roomote@local-dev --episode 1 --out /tmp/slack-eval-bundles
- *
- * Validate a scenario without Slack or API prerequisites:
- *   pnpm --filter @roomote/slack eval:scenario \
- *     --scenario evals/scenarios/slack-fast-answer.json --validate-only
- *
- * Replay the Fast conversation continuity scenario:
- *   pnpm --filter @roomote/slack eval:scenario \
- *     --scenario evals/scenarios/slack-fast-conversation-continuity.json \
- *     --webhook http://localhost:13101/api/webhooks/slack \
- *     --target roomote@local-dev --episode 1 --out /tmp/slack-eval-bundles
- *
- * Replay requires a local API on port 13101 started with
- * SLACK_API_BASE_URL=http://127.0.0.1:3012/api/, the same existing
- * R_SLACK_SIGNING_SECRET available to the API and this command, and existing
- * TROOMOTE/UGRACE Slack installation and user-mapping fixtures. This runner
- * does not create or modify those prerequisites.
- */
 
 import { parseArgs } from 'node:util';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -90,9 +57,6 @@ if (values['validate-only']) {
 
 const episode = Number.parseInt(values.episode!, 10) || 1;
 
-// Substitute run-unique tokens so episodes never collide on Slack event
-// dedup or thread locks: every "$E<n>" becomes a unique event id and every
-// "$TS<n>" a unique Slack timestamp — the same token maps to the same value.
 const runId = `${Date.now().toString(36)}-ep${episode}`;
 const tokens = new Map<string, string>();
 let tsSeq = 0;
@@ -144,7 +108,6 @@ const startedAt = Date.now();
 const dispatched: { at: string; envelope: unknown; result: unknown }[] = [];
 
 try {
-  // Preflight: the webhook must answer a url_verification handshake.
   const handshake = await server.dispatch({
     kind: 'url_verification',
     challenge: `preflight-${runId}`,
@@ -169,8 +132,6 @@ try {
     );
   }
 
-  // Settle: wait until the message log has been stable for settleMs (with
-  // at least one bot message), or give up at timeoutMs and judge as-is.
   let lastCount = -1;
   let stableSince = Date.now();
   let timedOut = false;

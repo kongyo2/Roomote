@@ -3,16 +3,6 @@ import type { SourceControlProvider } from '@roomote/types';
 
 import { toHostFromUrl } from './utils';
 
-/**
- * Fire-and-forget PR-fact upsert for non-GitHub provider webhooks, mirroring
- * the GitHub handler's syncPullRequestFact. Terminal PR events (merged or
- * closed) flow into `pull_request_facts` immediately so the merged-PR audit
- * automations see them without waiting for the next scheduled sync pass.
- *
- * Timestamps missing from a provider's webhook payload fall back through the
- * available ones (merge time ≈ updated time) and finally to the event time;
- * the scheduled sync later overwrites the row with list-API values.
- */
 export function scheduleSourceControlPullRequestFactSync(params: {
   provider: SourceControlProvider;
   repositoryFullName: string;
@@ -22,7 +12,6 @@ export function scheduleSourceControlPullRequestFactSync(params: {
     title: string;
     url: string;
     authorLogin?: string | null;
-    /** Omit when the event payload does not carry it; the list sync fills it and an omission never erases it. */
     body?: string | null;
     labels?: string[] | null;
     state: 'closed' | 'merged';
@@ -47,10 +36,6 @@ export function scheduleSourceControlPullRequestFactSync(params: {
   upsertSourceControlPullRequestFactFromWebhook({
     provider: params.provider,
     repositoryFullName: params.repositoryFullName,
-    // The PR web URL carries the instance host for every non-GitHub provider,
-    // and `repositories.host` is derived from the same instance base URL, so
-    // this scopes the fact write to the webhook's own instance instead of
-    // every same-name repository across self-managed hosts.
     host: toHostFromUrl(pullRequest.url),
     pullRequest: {
       authorLogin: pullRequest.authorLogin ?? null,
@@ -75,11 +60,6 @@ export function scheduleSourceControlPullRequestFactSync(params: {
   );
 }
 
-/**
- * Normalize a provider webhook timestamp to ISO-8601, accepting GitLab's
- * `YYYY-MM-DD HH:MM:SS UTC` format alongside ISO strings. Returns null for
- * missing or unparseable values.
- */
 export function toValidIsoString(
   value: string | null | undefined,
 ): string | null {

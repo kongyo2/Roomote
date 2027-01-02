@@ -5,10 +5,6 @@ import { postTelegramMessageInNewTopicBestEffort } from '../../telegram/replies.
 import { buildSuggestionBadgePrefix } from '../../slack/helpers/suggestion-workspace.js';
 import type { PersistedAutomationWorkItem } from './types.js';
 
-/**
- * Resolves the captured Telegram primary chat. The caller applies provider
- * precedence before invoking this fallback.
- */
 export async function resolveAutomationTelegramTarget(): Promise<{
   provider: 'telegram';
   chatId: string;

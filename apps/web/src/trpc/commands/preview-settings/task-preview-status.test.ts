@@ -427,8 +427,6 @@ describe('startPreviewSetupTaskCommand', () => {
     };
     expect(enqueueInput.title).toMatch(/^Fix live previews: /);
     expect(enqueueInput.task.payload.environmentId).toBe(environment.id);
-    // Repair prompts are standalone coding-task briefs, not $environment-setup
-    // skill invocations: the skill prohibits application source changes.
     expect(
       enqueueInput.task.payload.description.startsWith('$environment-setup'),
     ).toBe(false);

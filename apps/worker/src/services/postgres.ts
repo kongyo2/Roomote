@@ -6,13 +6,6 @@ import { withAptLock } from '../commands/setup/package-manager';
 import type { ServiceDefinition } from './types';
 import { SERVICE_CONFIG } from './constants';
 
-/**
- * Creates a PostgreSQL service definition for the specified major version.
- *
- * Ubuntu-based workers prefer the PGDG packages baked into newer worker
- * images, with binaries available under `/usr/lib/postgresql/<ver>/bin/`.
- * Older images still fall back to the runtime apt install path.
- */
 export function createPostgresService(majorVersion: string): ServiceDefinition {
   const serviceName = `postgres${majorVersion}` as keyof typeof SERVICE_CONFIG;
 
@@ -74,9 +67,6 @@ export function createPostgresService(majorVersion: string): ServiceDefinition {
         return;
       }
 
-      // Detect currently installed PostgreSQL version to avoid unnecessary
-      // package operations when the default installation already matches.
-      // Check both psql (client) and initdb (server) to ensure full installation.
       const versionResult = await executor.execute({
         name: 'Check installed PostgreSQL version',
         run: `psql --version 2>/dev/null || echo "not_installed"`,
@@ -84,7 +74,6 @@ export function createPostgresService(majorVersion: string): ServiceDefinition {
         continue_on_error: true,
       });
 
-      // Check if server tools are installed (initdb comes from postgresql-server).
       const serverResult = await executor.execute({
         name: 'Check PostgreSQL server tools',
         run: `command -v initdb >/dev/null 2>&1 && command -v initdb || echo "not_installed"`,
@@ -92,13 +81,11 @@ export function createPostgresService(majorVersion: string): ServiceDefinition {
         continue_on_error: true,
       });
 
-      // Parse major version from output like "psql (PostgreSQL) 16.1"
       const versionMatch = versionResult.stdout?.match(/PostgreSQL\)\s+(\d+)/);
       const installedMajorVersion = versionMatch?.[1];
       const serverInstalled = !serverResult.stdout?.includes('not_installed');
 
       if (installedMajorVersion === majorVersion && serverInstalled) {
-        // Correct version already installed with server tools - just ensure prerequisites exist.
         console.log(
           `PostgreSQL ${majorVersion} server already installed, skipping package operations`,
         );
@@ -117,8 +104,6 @@ export function createPostgresService(majorVersion: string): ServiceDefinition {
         executor.execute({
           name: 'Add PostgreSQL APT repository',
           run: `sudo apt-get update && sudo apt-get install -y gnupg2 lsb-release && sudo sh -c 'echo "deb http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" > /etc/apt/sources.list.d/pgdg.list' && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --batch --yes --dearmor -o /etc/apt/trusted.gpg.d/postgresql.gpg && sudo apt-get update -o Dir::Etc::sourcelist='sources.list.d/pgdg.list' -o Dir::Etc::sourceparts='-' -o APT::Get::List-Cleanup='0'`,
-          // PGDG mirror refreshes can legitimately exceed two minutes on slow
-          // sandboxes, and timing out here causes a full bootstrap failure.
           timeout: 240,
           continue_on_error: false,
         }),
@@ -133,8 +118,6 @@ export function createPostgresService(majorVersion: string): ServiceDefinition {
         }),
       );
 
-      // Debian/Ubuntu installs PG with an auto-created cluster; stop it so we
-      // manage our own instance.
       await executor.execute({
         name: 'Stop auto-started PostgreSQL cluster',
         run: `sudo pg_ctlcluster ${majorVersion} main stop 2>/dev/null || true`,
@@ -142,8 +125,6 @@ export function createPostgresService(majorVersion: string): ServiceDefinition {
         continue_on_error: true,
       });
 
-      // Ensure PG binaries are on PATH (Debian/Ubuntu puts them in
-      // /usr/lib/postgresql/<ver>/bin/).
       await executor.execute({
         name: 'Symlink PostgreSQL binaries to /usr/local/bin',
         run: `for bin in psql initdb pg_ctl pg_isready pg_dump pg_restore; do sudo ln -sf /usr/lib/postgresql/${majorVersion}/bin/$bin /usr/local/bin/$bin; done`,
@@ -183,8 +164,6 @@ for socket_path in ${socketPaths.join(' ')}; do \
   sudo rm -f "$lock_path" "$socket_path"; \
 done`;
 
-      // Create Unix socket directory (required for PostgreSQL to start).
-      // Explicitly set 755 permissions so non-postgres users can connect via psql.
       await executor.execute({
         name: 'Create PostgreSQL socket directory',
         run: `sudo mkdir -p /var/run/postgresql && sudo chown postgres:postgres /var/run/postgresql && sudo chmod 755 /var/run/postgresql`,
@@ -192,10 +171,6 @@ done`;
         continue_on_error: false,
       });
 
-      // Check if a valid data directory already exists (e.g., from a snapshot).
-      // PG_VERSION is created last during initdb, so its presence indicates
-      // a complete initialization. This preserves existing data (migrations,
-      // seeds) when resuming from a snapshot.
       const dataCheckResult = await executor.execute({
         name: 'Check PostgreSQL data directory',
         run: `sudo test -f "${config.dataDir}/PG_VERSION" && echo "exists" || echo "missing"`,
@@ -228,7 +203,6 @@ done`;
           );
         }
       } else {
-        // Delete any partial/corrupted data directory.
         await executor.execute({
           name: 'Delete existing PostgreSQL data directory',
           run: `sudo rm -rf ${config.dataDir}`,
@@ -236,8 +210,6 @@ done`;
           continue_on_error: false,
         });
 
-        // Create fresh data directory with correct ownership.
-        // PostgreSQL requires 700 permissions on data directory for security.
         await executor.execute({
           name: 'Create fresh PostgreSQL data directory',
           run: `sudo mkdir -p ${config.dataDir} && sudo chown -R postgres:postgres ${config.dataDir} && sudo chmod 700 ${config.dataDir} && sudo touch ${config.logFile} && sudo chown postgres:postgres ${config.logFile}`,
@@ -245,7 +217,6 @@ done`;
           continue_on_error: false,
         });
 
-        // Initialize database.
         await executor.execute({
           name: 'Initialize PostgreSQL database',
           run: `sudo -u postgres initdb -D ${config.dataDir} --auth=trust`,
@@ -254,11 +225,6 @@ done`;
         });
       }
 
-      // Remove stale PID and socket files that may remain after snapshot
-      // restore or abrupt termination. Resume runs in a fresh sandbox, so a
-      // leftover PID or socket artifact is not enough to prove a live
-      // postmaster still exists. Verify liveness before keeping any runtime
-      // file around.
       await executor.execute({
         name: 'Clean up stale PostgreSQL PID and socket files',
         run: cleanupStaleRuntimeFilesCommand,
@@ -266,8 +232,6 @@ done`;
         continue_on_error: true,
       });
 
-      // Start PostgreSQL with custom port (run as postgres user).
-      // This always runs - processes don't survive snapshot restore.
       try {
         await executor.execute({
           name: 'Start PostgreSQL',
@@ -306,7 +270,6 @@ done`;
         throw new Error(parts.join(''));
       }
 
-      // Wait for PostgreSQL to be ready.
       await executor.execute({
         name: 'Wait for PostgreSQL to be ready',
         run: `for i in {1..30}; do pg_isready -h localhost -p ${port} && break || sleep 1; done`,

@@ -1,4 +1,3 @@
-/** JSON values persisted in Fast parent-event JSONB payloads. */
 type FastAgentParentEventJsonValue =
   | null
   | boolean
@@ -7,13 +6,6 @@ type FastAgentParentEventJsonValue =
   | FastAgentParentEventJsonValue[]
   | { [key: string]: FastAgentParentEventJsonValue | undefined };
 
-/**
- * Remove code points PostgreSQL cannot store inside JSONB strings.
- *
- * A changed object is rebuilt, so callers must not rely on its identity. If
- * two keys collapse after NUL removal, sanitization rejects the value instead
- * of silently dropping one of the properties.
- */
 export function sanitizeFastAgentParentEventJson(
   value: FastAgentParentEventJsonValue,
 ): FastAgentParentEventJsonValue {

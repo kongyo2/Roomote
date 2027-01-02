@@ -8,7 +8,6 @@ import {
 } from './openai-compatible-providers';
 import { ROOMOTE_INFERENCE_API_KEY_ENV_VAR_NAME } from './model-provider-config';
 
-/** Fallback direct-mode base URL for default and named OpenAI-compatible ids. */
 const OPENAI_COMPATIBLE_DEFAULT_FALLBACK_BASE_URL = 'http://127.0.0.1:4000/v1';
 
 const DEFAULT_OPENAI_COMPATIBLE_INSTANCE =
@@ -19,7 +18,6 @@ export const TASK_MODEL_CONTEXT_WINDOWS_ENV_VAR_NAME =
 
 export const TASK_MODEL_COSTS_ENV_VAR_NAME = 'R_TASK_MODEL_COSTS' as const;
 
-/** USD per million tokens, the models.dev/OpenCode cost convention. */
 export type TaskModelCost = { input: number; output: number };
 
 export function parseTaskModelCosts(
@@ -103,7 +101,6 @@ const STATIC_OPENAI_COMPATIBLE_PROVIDER_CONFIGS = {
       | string
       | undefined,
     keyless: false,
-    // Arbitrary endpoints must not inherit OPENAI_* credentials.
     allowOpenAiEnvFallback: false,
   },
   ollama: {
@@ -266,9 +263,6 @@ export function mergeOpenAiCompatibleProviderConfig(
 
     const existingProvider = asRecord(merged[providerId]);
     const instance = getOpenAiCompatibleProviderInstance(providerId);
-    // Saving and qualification reject an unrecognized protocol. At run time it
-    // falls back to the default instead of throwing: this config is generated
-    // for every task, so one mistyped variable must not stop unrelated models.
     const responses =
       instance &&
       runtimeEnv[instance.protocolEnvVarName]?.trim().toLowerCase() ===
@@ -302,8 +296,6 @@ export function mergeOpenAiCompatibleProviderConfig(
           ...existingOptions,
           baseURL,
           ...apiKeyOptions,
-          // Native OpenAI otherwise reads OPENAI_API_KEY, even for an arbitrary
-          // custom endpoint. A keyless connection must never inherit that key.
           ...(responses && !directApiKey ? { apiKey: 'not-needed' } : {}),
         },
         models: {
@@ -316,9 +308,6 @@ export function mergeOpenAiCompatibleProviderConfig(
                 options.audioVideoModel === qualifiedModelId;
               const existingModel = asRecord(existingModels[modelId]);
               const contextWindow = modelContextWindows[qualifiedModelId];
-              // Without cost data OpenCode reports zero spend for these
-              // models: custom providers are invisible to its models.dev
-              // pricing, so the catalog's prices ride in explicitly.
               const cost = modelCosts[qualifiedModelId];
               const existingCost = asRecord(existingModel.cost);
               const existingLimit = asRecord(existingModel.limit);

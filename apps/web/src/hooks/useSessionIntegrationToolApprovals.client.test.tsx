@@ -40,7 +40,6 @@ it('removes the web approval after a provider decides it and the query refetches
       </QueryClientProvider>,
     );
     await screen.findByTestId('pending-tool-approvals');
-    // The provider callback commits the decision on the same database row.
     pending = [];
     await client.invalidateQueries({
       queryKey: ['session-integration-tool-approvals', 'session-1'],

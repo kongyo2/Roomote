@@ -213,7 +213,6 @@ describe('explicit draft intent with real persistence', () => {
     await updateDraft(false);
     expect(draft).toBe(false);
     expect(await isPullRequestAutoReadyBlocked(repository, 42)).toBe(false);
-    // A subsequent remote draft/new review retains default automatic behavior.
     draft = true;
     await expect(promote()).resolves.toBe('marked_ready');
   });
@@ -241,7 +240,6 @@ describe('explicit draft intent with real persistence', () => {
     );
     expect(await isPullRequestAutoReadyBlocked(repository, 42)).toBe(true);
     await expect(promote()).resolves.toBe('draft_requested');
-    // Retry uses the actual update path and restores remote state.
     await updateDraft(true);
     expect(draft).toBe(true);
   });
@@ -302,7 +300,6 @@ describe('explicit draft intent with real persistence', () => {
     await readStarted.promise;
     const drafting = updateDraft(true);
     try {
-      // A second owner cannot perform a read/mutation while promotion owns the lock.
       await expect
         .poll(async () =>
           getRedis().exists(
@@ -378,7 +375,6 @@ describe('explicit draft intent with real persistence', () => {
       });
       expect(await isPullRequestAutoReadyBlocked(repository, 42)).toBe(true);
       const readyRequest = updateDraft(false);
-      // Controlled ordering: the child is the only owner until explicitly released.
       await expect.poll(() => protocol.lockAttempt.mock.calls.length).toBe(1);
       expect(protocol.graphql).not.toHaveBeenCalled();
       child.send('release');
@@ -391,7 +387,6 @@ describe('explicit draft intent with real persistence', () => {
           `pr-review-synchronize:github:github.com:${repository.fullName}:42`,
         ),
       ).toBe(0);
-      // Reacquiring after independent owner cleanup remains functional.
       await updateDraft(true);
       await expect(promote()).resolves.toBe('draft_requested');
     } finally {

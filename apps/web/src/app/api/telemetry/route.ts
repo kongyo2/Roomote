@@ -33,13 +33,6 @@ const bodySchema = z.object({
   events: z.array(eventSchema).min(1).max(MAX_TELEMETRY_BATCH_SIZE),
 });
 
-/**
- * Anonymous analytics relay: the browser never talks to the Ping service
- * directly. Events are attributed server-side to the session user's
- * anonymous analytics id, and the deployment's analytics gate (Roomote Cloud,
- * a configured Ping endpoint, and the environment) is enforced here regardless
- * of what the client sends.
- */
 export async function POST(request: NextRequest) {
   const authResult = await authorize();
 
@@ -54,8 +47,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
   }
 
-  // captureEvent re-checks this per event; checking once up front just
-  // avoids pointless id resolution work when analytics is disabled.
   if (
     !(await isAnonymousAnalyticsEnabled(
       isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED),

@@ -36,11 +36,6 @@ const sessionRefreshEventSchema = z
 type FastSessionLiveEvent = AcpMessage | FastAgentSessionRefresh;
 type ChunkListener = (event: FastSessionLiveEvent) => void;
 
-/**
- * One subscriber connection per process, shared by every open session
- * stream: a Redis connection in subscriber mode can do nothing else, so the
- * channels multiplex over it instead of each stream holding its own.
- */
 let subscriber: Redis | null = null;
 const listenersByChannel = new Map<string, Set<ChunkListener>>();
 
@@ -62,12 +57,6 @@ function getSubscriber(): Redis {
   return connection;
 }
 
-/**
- * Live reply text for a session, published by the turn while the model
- * is still writing as `assistant_message_chunk` events (the same envelope
- * the task runtime streams). Best effort: without Redis the transcript still
- * fills in from the persisted rows.
- */
 export async function subscribeFastSessionReplyStream(
   sessionId: string,
   onChunk: ChunkListener,

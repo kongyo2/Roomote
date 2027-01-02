@@ -102,10 +102,6 @@ export default function SandboxPage() {
     });
   }, [queryClient, trpc]);
 
-  // Track this task as recently visited for command palette ordering.
-  // Record immediately with the URL param so visits are captured even when the
-  // session fails to initialise. If the resolved taskId differs (e.g. alias
-  // resolution), record that too so the canonical id is promoted.
   const { recordVisit } = useRecentTasks();
 
   useEffect(
@@ -127,9 +123,6 @@ export default function SandboxPage() {
     }
   }, [sessionState]);
 
-  // Refresh transcript history when the active run phase changes, or when
-  // task activity advances (e.g. out-of-band PR self-review summaries written
-  // while the page is open on an idle/historical session).
   const taskActivityAtMs =
     task?.activityAt == null
       ? null
@@ -153,7 +146,6 @@ export default function SandboxPage() {
       return;
     }
 
-    // Skip the very first signal (initial load already fetches envelopes).
     if (lastHistoryRefreshSignalRef.current === null) {
       lastHistoryRefreshSignalRef.current = historyRefreshSignal;
       return;
@@ -180,8 +172,6 @@ export default function SandboxPage() {
     persistedTaskPhase: taskRun?.taskPhase as TaskPhase | null | undefined,
   });
 
-  // Notify with a beep + green-dot favicon when the task finishes work, needs
-  // input, or wakes from sleep and becomes ready again while the tab is hidden.
   useTaskCompletionNotification(taskPhase ?? undefined, { sessionState });
 
   if (isSessionLoading) {

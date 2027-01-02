@@ -82,8 +82,6 @@ export async function answerUserInputRequestFromWorker(
   ctx: Context,
 ) {
   const userId =
-    // Deployment-principal run tokens have a null userId; treat them as no
-    // acting user rather than fabricating one.
     ctx.auth && 'userId' in ctx.auth
       ? (ctx.auth.userId ?? undefined)
       : undefined;

@@ -12,27 +12,18 @@ import {
 import { cn } from '@/lib/utils';
 import { Button, ChevronDownIcon } from '../system';
 
-/** Default collapsed height in pixels. */
 const DEFAULT_MAX_HEIGHT = 300;
 
-/** Props passed to a custom toggle renderer. */
 export type CollapsibleToggleRenderProps = {
   isExpanded: boolean;
   toggle: () => void;
 };
 
 type CollapsibleContentProps = HTMLAttributes<HTMLDivElement> & {
-  /** Maximum height (px) before content is collapsed. @default 300 */
   maxCollapsedHeight?: number;
-  /**
-   * Custom renderer for the expand/collapse toggle button.
-   * Receives the current expanded state and a toggle callback.
-   * When omitted a default "More / Less" button is rendered.
-   */
   renderToggle?: (props: CollapsibleToggleRenderProps) => ReactNode;
 };
 
-/** Default toggle button used when no `renderToggle` prop is provided. */
 const DefaultCollapsibleToggle = ({
   isExpanded,
   toggle,
@@ -45,10 +36,6 @@ const DefaultCollapsibleToggle = ({
   </Button>
 );
 
-/**
- * Wraps children and collapses content that exceeds `maxCollapsedHeight`.
- * Shows a gradient fade overlay and a toggle (customisable via `renderToggle`).
- */
 export const CollapsibleContent = ({
   children,
   className,
@@ -71,7 +58,6 @@ export const CollapsibleContent = ({
   useEffect(() => {
     measure();
 
-    // Re-measure if images or other async content loads.
     const el = contentRef.current;
     if (!el) return;
 

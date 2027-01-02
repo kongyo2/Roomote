@@ -218,10 +218,6 @@ function buildServer(overrides: Partial<ListedServer> = {}): ListedServer {
   };
 }
 
-/**
- * Renders what the hook produces: custom servers become plain integration
- * items, so the assertions below mirror what the Integrations grids show.
- */
 function Harness() {
   const { isEnabled, items, openAddDialog, dialogs } = useCustomMcpServers();
 
@@ -314,7 +310,6 @@ describe('useCustomMcpServers', () => {
     expect(screen.getByTestId('description')).toHaveTextContent(
       'https://mcp.example.com/mcp',
     );
-    // Disabled custom servers group with "Configured", never "Available".
     expect(screen.getByTestId('configured')).toHaveTextContent('true');
     expect(screen.getByTestId('utility')).toHaveTextContent('Manage tools');
     expect(screen.getByTestId('secondary')).toHaveTextContent('Edit');
@@ -833,8 +828,6 @@ describe('useCustomMcpServers', () => {
     expect(await screen.findByTestId('description')).toHaveTextContent(
       'npx -y @example/server',
     );
-    // Local servers bypass the proxy, so there is nothing to enforce tool
-    // filtering and no Manage tools affordance.
     expect(screen.getByTestId('utility')).toBeEmptyDOMElement();
   });
 
@@ -1011,7 +1004,6 @@ describe('useCustomMcpServers', () => {
       renderHarness();
 
       fireEvent.click(await screen.findByTestId('open-add'));
-      // Local (stdio) servers stay with administrators.
       expect(screen.queryByLabelText('Local (stdio)')).toBeNull();
       expect(
         screen.getByLabelText('Everyone in this deployment'),
@@ -1098,7 +1090,6 @@ describe('personal MCP servers in Personal settings', () => {
     openKeyDialogMock.mockClear();
   });
 
-  /** Opens one of the two choices behind "Add personal integration". */
   async function chooseAddOption(name: 'Custom MCP' | 'API-key based') {
     fireEvent.keyDown(
       await screen.findByRole('button', { name: 'Add personal integration' }),
@@ -1184,7 +1175,6 @@ describe('personal MCP servers in Personal settings', () => {
     state.servers = [buildServer({ visibility: 'owner' })];
     renderSection();
 
-    // The picker collapses to a plain button once availability resolves.
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Add personal integration' }),

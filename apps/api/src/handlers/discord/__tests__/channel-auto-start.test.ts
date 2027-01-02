@@ -122,8 +122,6 @@ const IMAGE_ATTACHMENT = {
   url: 'https://cdn.discordapp.com/attachments/context.png',
 };
 
-// Fast mode always answers linked-human text messages, so launch-path tests
-// use an attachment-only human message (no text for Fast mode to answer).
 function attachmentOnlyPayload(overrides: Record<string, unknown> = {}) {
   return messagePayload({
     content: '',
@@ -177,7 +175,6 @@ async function runHandler(input: {
 }
 
 async function flushBackgroundWork() {
-  // The launch pipeline runs in a detached IIFE after the handler returns.
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
 }
@@ -185,11 +182,9 @@ async function flushBackgroundWork() {
 describe('maybeHandleDiscordChannelAutoStart', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Cache: monitored-channel hit with a live TTL.
     mocks.redis.sismember.mockResolvedValue(1);
     mocks.redis.ttl.mockResolvedValue(42);
     mocks.redis.scard.mockResolvedValue(1);
-    // Routing lock + nudge dedupe acquire successfully.
     mocks.redis.set.mockResolvedValue('OK');
     mocks.redis.eval.mockResolvedValue(1);
     mocks.redis.get.mockResolvedValue(null);
@@ -206,8 +201,6 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
     mocks.findInstallation.mockResolvedValue({
       installedByUserId: 'installer-1',
     });
-    // Bot-authored coverage below exercises the not-accepted path unless a
-    // test opts into an accepted Fast turn explicitly.
     mocks.startFastResponse.mockResolvedValue({
       accepted: false,
       reason: 'Session is busy.',
@@ -309,8 +302,8 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
 
   it('fast-rejects via the empty cache sentinel without loading settings', async () => {
     mocks.redis.sismember
-      .mockResolvedValueOnce(0) // channel membership
-      .mockResolvedValueOnce(1); // empty sentinel
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(1);
 
     await expect(runHandler({})).resolves.toBe(false);
     expect(mocks.getBackgroundAgentSettings).not.toHaveBeenCalled();
@@ -354,7 +347,6 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
       }),
     );
     expect(mocks.addReaction).not.toHaveBeenCalled();
-    // The gate is not consulted when no launch criteria are configured.
     expect(mocks.evaluateGate).not.toHaveBeenCalled();
   });
 
@@ -389,7 +381,7 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
 
   it('dedupes the link nudge per user', async () => {
     mocks.findMappedUserId.mockResolvedValue(null);
-    mocks.redis.set.mockResolvedValue(null); // dedupe key already present
+    mocks.redis.set.mockResolvedValue(null);
     mocks.redis.get.mockResolvedValue('sent');
 
     await expect(runHandler({})).resolves.toBe(true);
@@ -534,7 +526,6 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
     expect(mocks.startFastResponse).not.toHaveBeenCalled();
     expect(mocks.addReaction).not.toHaveBeenCalled();
     expect(mocks.postMessage).not.toHaveBeenCalled();
-    // The routing lock is released so a redelivery can re-evaluate.
     expect(mocks.redis.del).toHaveBeenCalledWith(
       'discord:auto-start-lock:message-1',
     );
@@ -626,14 +617,13 @@ describe('maybeHandleDiscordChannelAutoStart', () => {
     await flushBackgroundWork();
 
     expect(mocks.postMessage).not.toHaveBeenCalled();
-    // The routing lock is still released so a redelivery can re-evaluate.
     expect(mocks.redis.del).toHaveBeenCalledWith(
       'discord:auto-start-lock:message-1',
     );
   });
 
   it('dedupes concurrent deliveries via the launch lock', async () => {
-    mocks.redis.set.mockResolvedValue(null); // lock already held
+    mocks.redis.set.mockResolvedValue(null);
 
     await expect(runHandler({})).resolves.toBe(true);
     await flushBackgroundWork();

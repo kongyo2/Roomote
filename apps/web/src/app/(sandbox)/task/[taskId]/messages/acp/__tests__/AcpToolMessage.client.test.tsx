@@ -1010,8 +1010,6 @@ describe('AcpToolMessage', () => {
       'w-auto',
       'max-w-[min(100%,40rem)]',
     );
-    // The subagent row keeps its collapsible prompt/details alongside the
-    // always-visible preview.
     expect(toolHeaderSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         collapsible: true,

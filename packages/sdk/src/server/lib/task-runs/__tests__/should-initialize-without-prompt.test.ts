@@ -1,7 +1,6 @@
 import { TaskPayloadKind, standardTaskSchema } from '@roomote/types';
 import { shouldInitializeWithoutPrompt } from '../dequeue-task-run';
 
-// Minimal shared fields required by all TaskSpec variants.
 const sharedFields = {
   userId: 'user_123',
 };
@@ -34,8 +33,6 @@ describe('shouldInitializeWithoutPrompt', () => {
       payload: { repo: 'owner/repo', description: undefined, blank: true },
     });
 
-    // After Zod parsing, description key is stripped (optional + undefined).
-    // The function should still detect this as a blank task via the blank flag.
     expect(shouldInitializeWithoutPrompt(task)).toBe(true);
   });
 

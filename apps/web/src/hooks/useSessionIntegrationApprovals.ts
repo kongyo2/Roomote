@@ -3,12 +3,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ServiceCredentialApprovals } from '@roomote/types';
 
-/**
- * The owner's view of a Session's integration keys: approvals still waiting
- * for a key, plus the integrations already usable. Read from the same
- * owner-only route the key dialog submits to; the card, the dialog, and the
- * transcript trigger all share this one query.
- */
 function sessionIntegrationApprovalsQueryKey(sessionId: string) {
   return ['session-integration-approvals', sessionId] as const;
 }

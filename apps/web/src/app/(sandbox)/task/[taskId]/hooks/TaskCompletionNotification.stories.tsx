@@ -7,10 +7,6 @@ import { Button } from '@/components/system';
 
 import { _testUtils } from './use-task-completion-notification';
 
-// ---------------------------------------------------------------------------
-// Meta
-// ---------------------------------------------------------------------------
-
 const meta: Meta = {
   title: 'Surfaces/Task Workspace/Lifecycle/TaskCompletionNotification',
   parameters: {
@@ -29,17 +25,12 @@ const meta: Meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// ---------------------------------------------------------------------------
-// Interactive demo
-// ---------------------------------------------------------------------------
-
 function NotificationDemo() {
   const [active, setActive] = useState(false);
   const faviconStateRef = useRef<ReturnType<
     typeof _testUtils.saveFaviconState
   > | null>(null);
 
-  // Capture the original favicon once on mount.
   useEffect(() => {
     faviconStateRef.current = _testUtils.saveFaviconState();
   }, []);

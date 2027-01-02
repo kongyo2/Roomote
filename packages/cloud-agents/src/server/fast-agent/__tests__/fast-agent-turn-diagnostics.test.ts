@@ -105,7 +105,6 @@ describe('FastAgentTurnDiagnostics', () => {
       eventSubscribeMs: 15,
       totalMs: 500,
     });
-    // A retry attempt's setup must not overwrite the first attempt's spawn.
     diagnostics.recordInferenceSetupTiming({ serverLeaseMs: 1, totalMs: 2 });
     diagnostics.recordAssistantMessageStarted();
     currentTime = 8_500;
@@ -139,7 +138,6 @@ describe('FastAgentTurnDiagnostics', () => {
         cacheWrite: 0,
       },
     });
-    // The final prompt result repeats the last message; count it once.
     diagnostics.recordAssistantMessageCompleted({
       id: 'msg-2',
       sessionId: 'ses-1',
@@ -172,8 +170,6 @@ describe('FastAgentTurnDiagnostics', () => {
     expect(logMessage).toContain('environmentCount=3');
     expect(logMessage).toContain('activeTaskCount=1');
 
-    // Telemetry carries the same set so the event can back the same
-    // analysis as the log line.
     expect(captureEvent).toHaveBeenCalledWith(
       'fast_turn_settled',
       expect.objectContaining({

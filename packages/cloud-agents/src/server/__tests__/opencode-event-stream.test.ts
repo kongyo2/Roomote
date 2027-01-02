@@ -109,7 +109,6 @@ describe('streamOpenCodeEventsAcrossDisposal', () => {
       for await (const event of events) order.push(event.id ?? event.type);
     })();
     await new Promise((resolve) => setTimeout(resolve, 150));
-    // Still connecting: nothing has been read for the gap yet.
     expect(order).toEqual(['server.instance.disposed']);
     connect();
     await reading;
@@ -123,7 +122,6 @@ describe('streamOpenCodeEventsAcrossDisposal', () => {
   it('reports a stream that cannot be reopened, however it fails', async () => {
     const signal = new AbortController().signal;
 
-    // The subscription itself fails.
     const subscribeFailed = vi.fn();
     await expect(
       collect(
@@ -139,7 +137,6 @@ describe('streamOpenCodeEventsAcrossDisposal', () => {
     ).rejects.toThrow('subscribe failed');
     expect(subscribeFailed).toHaveBeenCalledOnce();
 
-    // The reopened stream never connects.
     const neverConnected = vi.fn();
     await expect(
       collect(
@@ -158,7 +155,6 @@ describe('streamOpenCodeEventsAcrossDisposal', () => {
     ).rejects.toThrow('did not connect');
     expect(neverConnected).toHaveBeenCalledOnce();
 
-    // The catch-up after reconnecting fails.
     const catchUpFailed = vi.fn();
     await expect(
       collect(

@@ -8,7 +8,6 @@ export const OpenSessionTaskPanelContext = createContext<
 export const OpenSessionTasksPanelContext = createContext<(() => void) | null>(
   null,
 );
-/** Artifact the Session workspace can show in its side-panel viewer. */
 export type SessionArtifactViewerSelection = {
   owner: { taskId: string } | { sessionId: string };
   path: string;
@@ -18,8 +17,6 @@ export const OpenSessionArtifactViewerContext = createContext<
   ((selection: SessionArtifactViewerSelection) => void) | null
 >(null);
 export const SessionRunningTaskCountContext = createContext(0);
-/** Fingerprint of the session's delegated-task state; see
- * `computeTaskStateRevision`. Drives composer-suggestion refreshes. */
 export const SessionTaskStateRevisionContext = createContext('');
 
 export function useOpenSessionTaskPanel() {

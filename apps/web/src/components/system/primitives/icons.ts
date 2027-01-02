@@ -1,8 +1,3 @@
-// The icons of the web app, drawn by the kit in apps/web/scripts/kit-icons.
-// This barrel centralizes icon imports so consumers import from '@/components/system'
-// instead of directly from 'lucide-react'. Names follow lucide-react, including
-// its legacy aliases. For a name without a kit drawing, re-export it from
-// 'lucide-react' below.
 export {
   Activity,
   CircleAlert as AlertCircle,
@@ -247,7 +242,6 @@ export {
   CircleStop,
 } from './kit-icons.generated';
 
-// Third-party marks are not redrawn.
 export { Github, GithubIcon, Slack } from 'lucide-react';
 
 export type { LucideIcon } from 'lucide-react';

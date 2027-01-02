@@ -72,8 +72,6 @@ async function fixture() {
   };
 }
 
-// Keep the real router, protected procedure, database and signing path. Return
-// verified claims rather than credentials so assertion failures cannot log JWTs.
 async function mint(
   auth: UserAuthSuccess,
   input: { runId: number; timeoutMs?: number },

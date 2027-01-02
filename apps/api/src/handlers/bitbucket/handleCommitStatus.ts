@@ -27,9 +27,6 @@ function normalizeHost(host: string | null | undefined): string {
   return (host ?? '').trim().toLowerCase();
 }
 
-/**
- * True when statusHost is the configured Bitbucket web host (or www.apex).
- */
 function isBitbucketPipelineStatusHost(
   statusHost: string | null | undefined,
   configuredHost: string,
@@ -48,15 +45,6 @@ function isBitbucketPipelineStatusHost(
   return false;
 }
 
-/**
- * Parse a Bitbucket Pipelines results URL into build number or UUID.
- * Examples:
- * - .../addon/pipelines/home#!/results/42
- * - .../pipelines/results/{uuid}
- *
- * When `configuredHost` is set, the URL host must match that Bitbucket host
- * before any path is trusted (blocks external CI URLs with a similar path).
- */
 export function parseBitbucketPipelineIdentityFromUrl(
   url: string | null | undefined,
   configuredHost?: string | null,
@@ -73,9 +61,6 @@ export function parseBitbucketPipelineIdentityFromUrl(
     }
   }
 
-  // UUID segments can start with hex digits; match them before bare build
-  // numbers so ".../results/01234567-89ab-..." is not treated as 1234567.
-  // Require a Pipelines path so external CI URLs are not treated as Pipeline ids.
   const uuidMatch = href.match(
     /pipelines\/(?:results\/|home#!\/results\/)(\{?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}?)/i,
   );
@@ -83,8 +68,6 @@ export function parseBitbucketPipelineIdentityFromUrl(
     return { pipelineUuid: stripUuidBraces(uuidMatch[1]) };
   }
 
-  // Require a Pipelines path segment so external CI URLs that happen to
-  // contain "/results/<n>" are not treated as Pipeline identities.
   const buildMatch =
     href.match(
       /pipelines\/(?:home#!\/*results\/|results\/)(\d+)(?:\b|[/?#]|$)/i,
@@ -96,14 +79,6 @@ export function parseBitbucketPipelineIdentityFromUrl(
   return {};
 }
 
-/**
- * Bitbucket adapter: map failed default-branch Pipelines commit statuses into
- * FailedCiRun and hand off to the shared CI failure triage launch core.
- *
- * Bitbucket Cloud surfaces Pipeline completion as repo:commit_status_* events.
- * Those events also cover external CI (Jenkins, etc.), so only launch when the
- * status URL identifies a Pipelines run that resolves via the Bitbucket API.
- */
 export async function handleBitbucketCommitStatus(
   payload: BitbucketCommitStatusWebhook,
 ): Promise<WebhookResponse> {
@@ -156,8 +131,6 @@ export async function handleBitbucketCommitStatus(
     };
   }
 
-  // Prefer repository HTML links so external CI hosts (Jenkins, etc.) do not
-  // break host-scoped repository matching before pipeline resolution.
   const webhookHost = toHostFromUrl(
     payload.repository.links?.html?.href ??
       status.links?.self?.href ??
@@ -215,7 +188,6 @@ export async function handleBitbucketCommitStatus(
             buildNumber: buildNumber!,
           });
 
-    // If build-number lookup used status ref and missed, retry on default branch.
     if (
       !pipeline &&
       buildNumber !== undefined &&

@@ -4,7 +4,6 @@ import { validatePreviewToken } from '@roomote/auth';
 import type { PreviewTokenContext } from '@roomote/types';
 import type { TaskRun } from '@roomote/db';
 
-// Backward compatibility wrapper for validateToken
 export async function validateToken(
   token: string,
 ): Promise<PreviewTokenContext | null> {
@@ -55,10 +54,6 @@ interface AuthValidationResult {
   reason?: 'missing' | 'invalid' | 'job_not_found';
 }
 
-/**
- * Validate an auth cookie against a known TaskRun.
- * This avoids repeating DB lookups when the caller already has the run.
- */
 export async function validateAuthCookieForTaskRun(
   authCookie: string | undefined,
   taskRun: TaskRun,

@@ -15,9 +15,6 @@ export const isMention = (comment: {
     return false;
   }
 
-  // GitHub only treats `@name` as a mention when it stands alone; a bare
-  // substring check would also fire on longer logins (`@<slug>-fan`) and on
-  // email addresses (`grace@<slug>.example.com`).
   const appSlug = getEffectiveGitHubAppSlug();
   const acceptedSlugs = isGitHubRoomoteMentionEnabled()
     ? [appSlug, 'roomote']

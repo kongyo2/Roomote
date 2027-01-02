@@ -11,25 +11,15 @@ import {
 } from './integration-key-dialog';
 
 interface OpenIntegrationKeyRequest {
-  /** Event id of the request; a new id refetches the approvals. */
   eventId: string;
-  /** The approval that request created, when the tool output named it. */
   pendingRef: string | null;
 }
 
-/**
- * The card for the approval the Session owner is being asked for right now,
- * shown at the end of the conversation while the agent's request is the open
- * ask. It goes away once the key is saved, the approval expires, or the owner
- * replies and the conversation moves on. Earlier approvals the owner never
- * answered stay open in the key dialog but get no card of their own.
- */
 export function PendingIntegrationKeys({
   sessionId,
   openRequest,
 }: {
   sessionId: string;
-  /** The key request the conversation is still waiting on; null hides the card. */
   openRequest: OpenIntegrationKeyRequest | null;
 }) {
   const { data, error, errorUpdatedAt, isFetching, refetch } =
@@ -46,16 +36,12 @@ export function PendingIntegrationKeys({
       window.removeEventListener(INTEGRATION_KEYS_CHANGED_EVENT, handleChange);
   }, [refetch]);
 
-  // Only the open request's approval gets a card. When the request did not
-  // name one, every open approval shows rather than none.
   const pending = useMemo(() => {
     const all = data?.pending ?? [];
     return openPendingRef
       ? all.filter((item) => item.pendingRef === openPendingRef)
       : all;
   }, [data, openPendingRef]);
-  // Approvals stop accepting a key at expiresAt; refetch then so the card
-  // disappears without waiting for another trigger.
   const nextExpiry = useMemo(
     () =>
       pending.reduce<number | null>((soonest, item) => {
@@ -76,7 +62,6 @@ export function PendingIntegrationKeys({
   }, [nextExpiry, refetch]);
 
   if (!openRequestId) return null;
-  // React Query clears error during an initial retry, but keeps its timestamp.
   if (!data && (error || (isFetching && errorUpdatedAt > 0))) {
     return (
       <RetryableLoadError

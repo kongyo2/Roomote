@@ -35,21 +35,12 @@ import {
   type GatewayUpstreamResolution,
 } from './registry';
 
-/**
- * Client headers never forwarded upstream. The client's own credential
- * headers (its bearer token is the Roomote run token) are replaced with the
- * provider key; hop-by-hop and proxy-added routing headers are dropped so the
- * upstream sees a clean direct request.
- */
 const REQUEST_HEADER_DENYLIST = new Set([
   'authorization',
   'api-key',
   'x-api-key',
   'x-goog-api-key',
-  // The gateway sets the ChatGPT account-id authoritatively from the OAuth
-  // record; a sandbox must not be able to smuggle its own.
   'chatgpt-account-id',
-  // Copilot request classification is set authoritatively by the gateway.
   'openai-intent',
   'x-initiator',
   'copilot-vision-request',
@@ -146,11 +137,6 @@ function buildUpstreamRequestHeaders(
   return headers;
 }
 
-/**
- * Silence budget before the gateway emits an SSE comment. Edge proxies on the
- * sandbox-to-API path have reset streams that carried no bytes for well under
- * a minute; provider reasoning gaps regularly exceed that.
- */
 export const INFERENCE_SSE_KEEPALIVE_INTERVAL_MS = 15_000;
 
 function isEventStreamResponse(headers: Headers): boolean {
@@ -171,8 +157,6 @@ function buildInferenceResponseHeaders(upstreamHeaders: Headers): Headers {
   const directives =
     cacheControl?.split(',').map((directive) => directive.trim()) ?? [];
 
-  // Keep intermediaries from compressing provider SSE. OpenCode's Bun runtime
-  // can otherwise complete the request without exposing any stream events.
   if (
     !directives.some((directive) => directive.toLowerCase() === 'no-transform')
   ) {
@@ -186,10 +170,6 @@ function buildInferenceResponseHeaders(upstreamHeaders: Headers): Headers {
 }
 
 function rewriteRoomoteRequestModel(bodyText: string): string {
-  // The sandbox OpenCode config already sends upstream (prefix-stripped)
-  // model ids, so the dominant path never needs the rewrite; the substring
-  // check skips the full-body JSON parse and re-serialization for it. The
-  // rewrite exists for clients that address models by their catalog id.
   if (!bodyText.includes(`"${ROOMOTE_INFERENCE_PROVIDER_ID}/`)) {
     return bodyText;
   }
@@ -218,10 +198,6 @@ function rewriteRoomoteRequestModel(bodyText: string): string {
   }
 }
 
-/**
- * The upstream path is everything after the provider segment. The router
- * only matches `/:provider/*`, so the marker is always present.
- */
 function extractUpstreamPath(pathname: string, providerId: string): string {
   const marker = `/${providerId}/`;
   const markerIndex = pathname.indexOf(marker);
@@ -231,11 +207,6 @@ function extractUpstreamPath(pathname: string, providerId: string): string {
     : pathname.slice(markerIndex + marker.length - 1);
 }
 
-/**
- * Mirror OpenCode's GitHub Copilot vision detection so gateway-mode requests
- * set `Copilot-Vision-Request` when the body carries image content across the
- * common OpenAI, Responses, and Anthropic-compatible shapes.
- */
 function copilotRequestBodyHasVisionContent(bodyText: string): boolean {
   if (!bodyText.trim()) {
     return false;
@@ -298,7 +269,6 @@ function messagesContainVisionContent(messages: unknown[]): boolean {
         return true;
       }
 
-      // Anthropic-style images can nest under tool_result content.
       if (typed.type === 'tool_result' && Array.isArray(typed.content)) {
         return typed.content.some(
           (nested) =>
@@ -334,15 +304,6 @@ function inputContainsVisionContent(input: unknown[]): boolean {
   });
 }
 
-/**
- * Inference gateway: forwards LLM API traffic from task sandboxes to model
- * providers, injecting the deployment's provider key server-side. Sandboxes
- * authenticate with their run-scoped token and never hold the key itself.
- *
- * Requests stream through in both directions; inference responses are
- * long-lived SSE streams, so upstream fetches use the no-body-timeout
- * dispatcher and rely on caller disconnects for cleanup.
- */
 export const inference = new Hono<{ Variables: Variables }>();
 
 inference.use('/jevgrep/*', bodyLimit({ maxSize: 2 * 1024 * 1024 }));
@@ -477,9 +438,6 @@ inference.on(['POST', 'GET'], '/:provider/*', async (c) => {
   let requestBody: BodyInit | null = c.req.raw.body;
   let useDuplexHalf = Boolean(c.req.raw.body);
 
-  // GitHub Copilot's OAuth path normally labels vision traffic. Gateway mode
-  // holds that token server-side, so inspect the request body here and restore
-  // the same header OpenCode would have set.
   if (providerId === 'github-copilot' && method === 'POST') {
     const bodyText = await c.req.text();
     requestBody = bodyText;
@@ -490,16 +448,12 @@ inference.on(['POST', 'GET'], '/:provider/*', async (c) => {
     }
   }
 
-  // Roomote model ids are an aliased namespace over OpenRouter; rewrite a
-  // catalog-id model reference onto the upstream slug OpenRouter expects.
   if (providerId === ROOMOTE_INFERENCE_PROVIDER_ID && method === 'POST') {
     requestBody = rewriteRoomoteRequestModel(await c.req.text());
     useDuplexHalf = false;
   }
 
   try {
-    // GET catalog/metadata reads are free; every POST attempt (including failed
-    // requests and provider retries) consumes one durable admission before fetch.
     if (
       method === 'POST' &&
       (!taskRun.taskId ||
@@ -526,7 +480,6 @@ inference.on(['POST', 'GET'], '/:provider/*', async (c) => {
         ),
         body: requestBody,
         signal: c.req.raw.signal,
-        // Required by undici when streaming a request body.
         ...(useDuplexHalf ? { duplex: 'half' as const } : {}),
       },
     );

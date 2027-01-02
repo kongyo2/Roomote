@@ -232,8 +232,6 @@ type AutomationDiscordDestinationField =
 type AutomationEmailDestinationField =
   (typeof AUTOMATION_DESTINATION_DESCRIPTORS)[number]['emailField'];
 
-// The form field holding the same automation's Discord destination; the
-// destination picker is one-of, so selecting one provider clears the other.
 const SLACK_TO_DISCORD_DESTINATION_FIELDS = Object.fromEntries(
   AUTOMATION_DESTINATION_DESCRIPTORS.map((descriptor) => [
     descriptor.slackField,
@@ -254,18 +252,12 @@ type AutomationDefinition = {
   icon: ComponentType<{ className?: string }>;
   category: AutomationCategory;
   searchTerms?: string[];
-  /** Compact label for the chat surfaces the automation can report to. */
   commsBadge?: string;
-  /** Compact label for the source-control providers the automation supports. */
   scmBadge?: string;
 };
 
 type AutomationCategory = 'source-code' | 'communication' | 'operations';
 
-/**
- * A launched-task entry in an automation's run history
- * (tasks.initiator_automation = key).
- */
 type AutomationRunSummary = {
   taskId: string;
   title: string | null;
@@ -274,10 +266,6 @@ type AutomationRunSummary = {
   createdAt: Date | string;
 };
 
-/**
- * lastRunAt/lastError status from the automations row, shown for automations
- * that post directly to Slack instead of launching tasks.
- */
 type AutomationStatusSummary = {
   enabled: boolean;
   lastRunAt: Date | string | null;
@@ -346,12 +334,6 @@ const TRIGGERABLE_AUTOMATION_SCHEDULE_LABELS = {
   monthly: 'Monthly',
 } as const;
 
-/**
- * Exception-only capability badges derived from the automation descriptor:
- * a badge appears only when an automation is LIMITED relative to full
- * provider coverage. Full coverage (or no applicable surface at all) shows
- * nothing — the absence of a warning is the signal.
- */
 function getAutomationCapabilityBadges(
   automationKey: BackgroundAutomationKey,
 ): Pick<AutomationDefinition, 'commsBadge' | 'scmBadge' | 'searchTerms'> {
@@ -364,9 +346,6 @@ function getAutomationCapabilityBadges(
 
   const comms: readonly CommunicationProvider[] =
     descriptor.supportedCommunicationProviders;
-  // Built-in automations post broadcast-style to chat only (Email is a
-  // custom-automation destination), so full coverage is measured against
-  // the automation-capable chat providers.
   const automationCapableProviderCount = communicationProviders.filter(
     (provider) => provider !== 'agentmail',
   ).length;
@@ -1915,8 +1894,6 @@ export function AutomationsSettings({
 
   const [formState, setFormState] = useState<FormState | null>(null);
   const [savedState, setSavedState] = useState<FormState | null>(null);
-  // A provider picked before its channel is chosen. The form stores only the
-  // channel, so without this the picker would snap back to Default.
   const [pendingDestinationProviders, setPendingDestinationProviders] =
     useState<
       Partial<
@@ -2756,8 +2733,6 @@ export function AutomationsSettings({
   );
   const showChannelAutoStartSlackChannelWarning =
     shouldShowChannelAutoStartWarning({
-      // Access warnings are a Slack concept (the bot must be invited);
-      // Discord rows come from the catalog of channels the bot can see.
       formRows: formState?.channelAutoStartChannels.filter(
         (row) => row.provider === 'slack',
       ),
@@ -2821,9 +2796,6 @@ export function AutomationsSettings({
     formState?.defaultDestinationChannelId,
     formState?.defaultDestinationProvider,
   ]);
-  // Unprefixed catalog options for the auto-respond editor's Discord rows
-  // (provider is explicit per row, unlike the shared destination combobox).
-  // A persisted channel missing from the catalog stays selectable by raw id.
   const channelAutoStartDiscordOptions = useMemo(() => {
     const catalog = (discordChannelsQuery.data?.channels ?? []).map(
       (channel) => ({
@@ -2900,10 +2872,8 @@ export function AutomationsSettings({
       savedDiscordChannelId: string | null;
       warningChannelId: string | null;
       reportsToFallbackText?: string;
-      /** Suggest Ideas: offer sticky Telegram primary-chat topic. */
       allowTelegram?: boolean;
       savedTelegramSelected?: boolean;
-      /** Suggest Ideas: offer primary Teams conversation. */
       allowTeams?: boolean;
       savedTeamsSelected?: boolean;
     }) => {

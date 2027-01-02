@@ -55,7 +55,6 @@ describe('startBackgroundProcess', () => {
       logfile,
     });
 
-    // Give the process time to write and flush output.
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     const content = readFileSync(logfile, 'utf-8');
@@ -74,7 +73,6 @@ describe('startBackgroundProcess', () => {
       logfile,
     }).catch(() => {});
 
-    // Give the process time to write and flush output.
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     const content = readFileSync(logfile, 'utf-8');

@@ -33,8 +33,6 @@ async function readTailLines(
     let nextByte = -1;
     let boundariesNeeded = lineLimit;
 
-    // A final terminator creates the empty line that tailLines removes.
-    // Unterminated tails need no extra boundary before their first line.
     while (end > 0 && lineBreaks < boundariesNeeded) {
       const start = Math.max(0, end - READ_CHUNK_BYTES);
       const buffer = Buffer.allocUnsafe(end - start);
@@ -52,7 +50,6 @@ async function readTailLines(
       end = start;
     }
 
-    // Decode after joining so UTF-8 characters split across reads stay intact.
     return tailLines(
       Buffer.concat(chunks.reverse()).toString('utf8'),
       lineLimit,

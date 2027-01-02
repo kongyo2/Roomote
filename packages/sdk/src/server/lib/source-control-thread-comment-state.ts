@@ -51,12 +51,6 @@ export async function getSourceControlFooterRecord(
   }
 }
 
-/**
- * Returns false when the supplied lease no longer owns the destination lock,
- * or when a `keepTtl` write found no record to update (it expired since it
- * was read). Ownership and the write happen in one Redis operation, so a
- * lease that lapses after `assertLock` cannot repoint a newer carrier.
- */
 export async function setSourceControlFooterRecord(
   record: SourceControlFooterRecord,
   options: { keepTtl?: boolean; lock?: ThreadReplyFooterLock } = {},
@@ -113,12 +107,6 @@ export async function clearSourceControlFooterRecord(
   );
 }
 
-/**
- * The comment a Session last opened inside a review thread, so later turns
- * that report on the same thread (a delegated task finishing, a pull request
- * opening) extend that comment instead of stacking new ones. The body rides
- * along because providers replace a comment's whole text on edit.
- */
 type SourceControlThreadCommentRecord = {
   messageId: string;
   body: string;

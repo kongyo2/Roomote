@@ -65,7 +65,6 @@ describe('settled setup turns', () => {
       });
       await mockAfter.mock.calls[0]![0]();
     };
-    // The first run admits the durable row, then ends without a reply.
     await poll();
     expect(answer).toHaveBeenCalledOnce();
 
@@ -115,7 +114,6 @@ describe('settled setup turns', () => {
         }),
       }),
     ]);
-    // A following retry has to make sense to the model too.
     const [notice] = await messages();
     expect(await conversation()).toMatchObject({
       compatibilityMessages: [

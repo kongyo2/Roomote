@@ -105,14 +105,10 @@ describe('sandbox live retry policy', () => {
 
     expect(reportedState.hasReportedExhaustion).toBe(true);
 
-    // Auto-recovery clears the retry budget before each new chain; the
-    // already-reported flag must survive so dead sandboxes do not re-report
-    // on every recovery cycle.
     const clearedState = clearSandboxReconnectRetryBudget(reportedState);
 
     expect(clearedState.hasReportedExhaustion).toBe(true);
 
-    // Only a successful connection starts a fresh episode.
     const connectedState = markSandboxReconnectConnected(clearedState);
 
     expect(connectedState.hasReportedExhaustion).toBe(false);

@@ -31,7 +31,6 @@ type StartPinnedFastSessionLaunchInput = {
   text: string;
   images?: string[];
   attachmentTexts?: string[];
-  /** Task model override; the deployment default applies when omitted. */
   model?: string | null;
   reasoningEffort?: ReasoningEffort | null;
   pinnedLaunch: PinnedFastSessionLaunchInput;
@@ -73,11 +72,6 @@ async function describeLaunchTarget(
     : pinnedLaunch.repo;
 }
 
-/**
- * Starts a task whose workspace the person chose in the launcher. The owning
- * Session records the request and the delegation without a model turn, then
- * the task runs exactly as a Fast-delegated child would.
- */
 export async function startPinnedFastSessionLaunch(
   auth: UserAuthSuccess,
   input: StartPinnedFastSessionLaunchInput,
@@ -162,8 +156,6 @@ export async function startPinnedFastSessionLaunch(
       kickoffMessage,
     });
 
-    // No Fast turn runs for a pinned launch, so nothing else titles the
-    // Session; derive one from the recorded request once the response is out.
     after(() =>
       refreshFastAgentSessionTitleWithRetry({
         sessionId: launch.fastConversationId,

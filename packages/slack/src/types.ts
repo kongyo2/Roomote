@@ -17,7 +17,6 @@ export interface SlackMessage {
   unfurl_links?: boolean;
   unfurl_media?: boolean;
   metadata?: SlackMessageMetadata;
-  /** Slack request idempotency key for retry-safe chat.postMessage calls. */
   client_msg_id?: string;
 }
 
@@ -30,17 +29,10 @@ export interface SlackResponse {
   message?: Record<string, unknown>;
 }
 
-/**
- * Structured outcome of a chat.postMessage attempt. Exactly one of the
- * fields is set: `ts` on success, otherwise the failure discriminator.
- */
 export interface SlackPostMessageResult {
   ts?: string;
-  /** Slack API error code (e.g. `not_in_channel`) when Slack rejected the post. */
   slackErrorCode?: string;
-  /** The HTTP call itself failed (non-2xx status or network error); retryable. */
   transportError?: boolean;
-  /** Threaded reply skipped because the thread root message no longer exists. */
   skippedMissingThreadRoot?: boolean;
 }
 
@@ -51,7 +43,7 @@ export interface SlackMessageMetadata {
 
 export interface SlackThreadMessage {
   user: string;
-  username?: string; // Display name fetched from Slack API, fallback to user ID if not available
+  username?: string;
   text: string;
   authoredText?: string;
   ts: string;
@@ -105,7 +97,6 @@ export interface SlackEvent {
   authoredText?: string;
   agentContext?: string;
   ts: string;
-  /** Internal turn ID when an event is synthesized from another Slack event. */
   deliveryTs?: string;
   thread_ts?: string;
   bot_id?: string;
@@ -117,7 +108,6 @@ export interface SlackEvent {
   processedAttachmentTexts?: string[];
   processedVideoDescriptions?: string[];
   channel_type?: string;
-  /** Captured once at routing time so Slack interactions do not refetch it. */
   statuspageWarningText?: string;
 }
 
@@ -195,22 +185,8 @@ export interface SlackInteractivePayload {
   trigger_id: string;
 }
 
-/**
- * Slack `link_shared` event payload.
- *
- * Extends the base SlackEvent with link metadata for URLs that have been
- * shared in a channel, which is used as the entry point for building
- * unfurls and Work Object previews.
- */
 export interface SlackLinkSharedEvent extends SlackEvent {
   type: 'link_shared';
-  /**
-   * Timestamp of the message that contained the shared links.
-   *
-   * Note: For `link_shared` events Slack uses `message_ts` instead of `ts` to
-   * reference the original message. This is the value that must be passed to
-   * `chat.unfurl`.
-   */
   message_ts: string;
   links: {
     domain: string;
@@ -218,13 +194,6 @@ export interface SlackLinkSharedEvent extends SlackEvent {
   }[];
 }
 
-/**
- * Slack `entity_details_requested` event payload.
- *
- * This event is fired when a user clicks on a Work Object in Slack's flexpane
- * to view more details. The handler should respond by calling the entities.update
- * API with fresh entity data.
- */
 export interface SlackEntityDetailsRequestedEvent extends SlackEvent {
   type: 'entity_details_requested';
   trigger_id: string;
@@ -234,12 +203,6 @@ export interface SlackEntityDetailsRequestedEvent extends SlackEvent {
   };
 }
 
-/**
- * Slack `member_joined_channel` event payload.
- *
- * Triggered when a member joins a channel. Roomote uses this to detect when
- * the installed bot user is added to a new channel for the first time.
- */
 export interface SlackMemberJoinedChannelEvent {
   type: 'member_joined_channel';
   channel: string;
@@ -250,12 +213,6 @@ export interface SlackMemberJoinedChannelEvent {
   team?: string;
 }
 
-/**
- * Slack `reaction_added` event payload.
- *
- * Triggered when a user adds a reaction to a message. Used for
- * reaction-driven automations (for example suggestion execution).
- */
 export interface SlackReactionAddedEvent {
   type: 'reaction_added';
   user: string;
@@ -269,21 +226,11 @@ export interface SlackReactionAddedEvent {
   event_ts: string;
 }
 
-/**
- * Data required to construct a task unfurl for Slack Work Objects.
- *
- * This represents the domain-specific task information that is mapped onto
- * a Slack Work Object entity before being sent as part of an unfurl.
- */
 export interface TaskUnfurlData {
   taskId: string;
   title: string;
   status: string;
   createdBy: string;
-  /**
-   * Slack user ID of the creator when a mapping exists.
-   * If present, Slack can render a proper @mention instead of plain text.
-   */
   createdBySlackUserId?: string;
   assignee: string | null;
   createdAt: number;
@@ -292,18 +239,8 @@ export interface TaskUnfurlData {
 }
 
 interface SlackWorkObjectUser {
-  /**
-   * Slack user ID (e.g. `U123ABC456`). When provided, this is the
-   * canonical identifier for the user.
-   */
   user_id?: string;
-  /**
-   * Fallback display name when a Slack user ID is not available.
-   */
   text?: string;
-  /**
-   * Optional email address for additional context.
-   */
   email?: string;
 }
 
@@ -313,36 +250,17 @@ export interface SlackWorkObjectUserField {
 }
 
 export interface SlackWorkObjectDescriptionField {
-  /**
-   * Display text shown in the Work Object field.
-   */
   value: string;
-  /**
-   * Optional formatting hint for Slack. Defaults to plain text when
-   * omitted.
-   */
   format?: 'markdown' | 'plain_text';
 }
 
 export interface SlackWorkObjectTimestampField {
-  /**
-   * UNIX timestamp value (in seconds).
-   */
   value: number;
 }
 
 export interface SlackWorkObjectStatusField {
-  /**
-   * Human-readable status label (e.g. `open`, `Completed`).
-   */
   value: string;
-  /**
-   * Optional tag color used for the colored status chip.
-   */
   tag_color?: string;
-  /**
-   * Optional URL to open when the status chip is clicked.
-   */
   link?: string;
 }
 
@@ -351,102 +269,36 @@ type SlackWorkObjectDateFieldType =
   | 'slack#/types/timestamp';
 
 export interface SlackWorkObjectDateField {
-  /**
-   * Date value – either a `YYYY-MM-DD` string (for `date`) or a UNIX
-   * timestamp (for `timestamp`).
-   */
   value: string | number;
   type: SlackWorkObjectDateFieldType;
 }
 
 interface SlackWorkObjectPriorityIcon {
-  /**
-   * Alt text for the icon.
-   */
   alt_text: string;
-  /**
-   * Publicly-accessible URL for the icon image.
-   */
   url: string;
 }
 
 export interface SlackWorkObjectPriorityField {
-  /**
-   * Priority label (e.g. `high`, `medium`, `low`).
-   */
   value: string;
-  /**
-   * Optional icon rendered to the left of the text.
-   */
   icon?: SlackWorkObjectPriorityIcon;
-  /**
-   * Optional link opened when the priority field is clicked.
-   */
   link?: string;
 }
 
-/**
- * Slack Work Object entity payload for a task.
- *
- * This mirrors Slack's documented `entity_payload` structure for a
- * `slack#/entities/task` Work Object. It is used inside the Work Objects
- * `metadata.entities[].entity_payload` container passed to `chat.unfurl`.
- */
 export interface WorkObjectEntity {
-  /**
-   * Structured Work Object fields that Slack expects in the entity payload.
-   * Each key maps to a strongly-typed field configuration.
-   */
   fields: {
-    /**
-     * Short task description or title.
-     */
     description?: SlackWorkObjectDescriptionField;
-    /**
-     * User who created the task.
-     */
     created_by?: SlackWorkObjectUserField;
-    /**
-     * Task creation time.
-     */
     date_created?: SlackWorkObjectTimestampField;
-    /**
-     * Task last-updated time.
-     */
     date_updated?: SlackWorkObjectTimestampField;
-    /**
-     * Current assignee for the task.
-     */
     assignee?: SlackWorkObjectUserField;
-    /**
-     * Current status of the task.
-     */
     status?: SlackWorkObjectStatusField;
-    /**
-     * Optional due date for the task.
-     */
     due_date?: SlackWorkObjectDateField;
-    /**
-     * Optional priority field with icon and link.
-     */
     priority?: SlackWorkObjectPriorityField;
-    /**
-     * Optional product icon for the task (Roomote app icon URL).
-     */
     product_icon?: string;
-    /**
-     * Allow for additional provider-specific fields.
-     */
     [key: string]: unknown;
   };
 }
 
-/**
- * Attributes section for a Slack Work Object entity payload.
- *
- * This reflects the common fields used in `entity_payload.attributes` for
- * task entities.
- */
 export interface WorkObjectEntityAttributes {
   title: {
     text: string;
@@ -460,10 +312,6 @@ export interface WorkObjectEntityAttributes {
   };
 }
 
-/**
- * Single Work Object entity metadata entry used in the `metadata.entities`
- * array for `chat.unfurl`.
- */
 export interface WorkObjectMetadataEntity {
   app_unfurl_url?: string;
   url: string;
@@ -481,20 +329,10 @@ export interface WorkObjectMetadataEntity {
   };
 }
 
-/**
- * Container type for the Work Object metadata passed to `chat.unfurl`.
- */
 export interface WorkObjectMetadata {
   entities: WorkObjectMetadataEntity[];
 }
 
-/**
- * Unfurl payload for displaying a Roomote task in the Slack message.
- *
- * This structure is used as the value in the `unfurls` map for
- * `chat.unfurl`. The Work Object definition itself is carried separately in
- * the `metadata.entities` payload.
- */
 export interface WorkObjectUnfurl {
   blocks: {
     type: 'section';

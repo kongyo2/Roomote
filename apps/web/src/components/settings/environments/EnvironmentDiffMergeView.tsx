@@ -20,10 +20,6 @@ const fontTheme = EditorView.theme({
   },
 });
 
-// githubLight/githubDark supply the syntax and selection colors, matching the
-// shiki-based code blocks elsewhere in the app. The editor surface itself uses
-// the app's own tokens so that it sits on the page like the YAML field does.
-// The active line is translucent because the selection is painted beneath it.
 const ACTIVE_LINE_BACKGROUND =
   'color-mix(in oklab, var(--accent) 60%, transparent)';
 
@@ -58,15 +54,11 @@ function sideExtensions(dark: boolean) {
 }
 
 interface EnvironmentDiffMergeViewProps {
-  /** Saved/baseline YAML, shown read-only on the left. */
   original: string;
-  /** Editable draft YAML, shown on the right. */
   modified: string;
   onModifiedChange: (value: string) => void;
   className?: string;
-  /** Label for the left (read-only) pane. Defaults to "Saved configuration". */
   originalLabel?: string;
-  /** Label for the right (editable) pane. Defaults to "Editing". */
   modifiedLabel?: string;
 }
 
@@ -123,9 +115,6 @@ export function EnvironmentDiffMergeView({
       mergeView.destroy();
       mergeViewRef.current = null;
     };
-    // A theme change is the only prop that should tear down and rebuild the whole view;
-    // `original`/`modified` updates are pushed into the live view by the effects below instead,
-    //  so they don't clobber in-progress edits or cursor position on every keystroke.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dark]);
 

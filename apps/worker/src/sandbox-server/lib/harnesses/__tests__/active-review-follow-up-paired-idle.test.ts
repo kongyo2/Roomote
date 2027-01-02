@@ -1,12 +1,3 @@
-/**
- * Paired-idle regression coverage for deferred run completion. OpenCode 1.17
- * emits `session.status(idle)` followed by a legacy `session.idle` for a
- * single turn boundary. When the status-sourced completion drains a queued
- * hidden follow-up (submitting a new prompt and re-arming `inFlight`), the
- * trailing `session.idle` must not re-enter turn completion: doing so emits a
- * second taskCompleted with an empty queue, which finalizes the run (onExit)
- * while the drained re-review turn is still running.
- */
 import { TaskEventName, type TaskEvent } from '@roomote/types';
 
 import { HarnessManager } from '../../harness-manager';
@@ -126,10 +117,6 @@ function createFinalAssistantMessage(
   };
 }
 
-/**
- * Finish a turn the way OpenCode 1.17 does live: `session.status` with
- * `status.type === 'idle'` followed by the paired legacy `session.idle`.
- */
 async function completeTurnWithPairedIdle(
   client: FakeOpenCodeServerClient,
   messageId: string,
@@ -241,7 +228,6 @@ describe('active PR review follow-up lifecycle (paired session.status idle + ses
         expect(client.promptAsync).toHaveBeenCalledTimes(1);
       });
 
-      // The new turn's busy status arrives before the hidden follow-up.
       await client.emit({
         type: 'session.status',
         properties: { sessionID: 'ses_1', status: { type: 'busy' } },
@@ -260,9 +246,6 @@ describe('active PR review follow-up lifecycle (paired session.status idle + ses
         expect(harness.getQueuedMessageSnapshots?.() ?? []).toHaveLength(1);
       });
 
-      // The review turn finishes with the follow-up still queued, using the
-      // live paired idle sequence. Completion must stay deferred while the
-      // drain starts the re-review turn.
       await completeTurnWithPairedIdle(
         client,
         'msg_1',
@@ -279,8 +262,6 @@ describe('active PR review follow-up lifecycle (paired session.status idle + ses
         'Re-review the PR head after new commits.',
       );
 
-      // Only once the re-review turn settles with an empty queue does the
-      // run finalize.
       await client.emit({
         type: 'session.status',
         properties: { sessionID: 'ses_1', status: { type: 'busy' } },

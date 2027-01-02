@@ -23,39 +23,18 @@ import type { Variables } from '../../types';
 
 const LOG_PREFIX = '[Brain Inference]';
 
-/**
- * Sentinel chat-model id the Brain requests in gateway mode. It is not a real
- * provider model: the gateway answers it itself through the deployment's
- * helper ("small") model, which is what lets a Brain synthesize without any
- * Brain-specific provider key. An operator's `R_BRAIN_MODEL` still wins — the
- * sentinel is only the default the gbrain entrypoint configures.
- */
 export const BRAIN_HELPER_MODEL_ID = 'roomote/helper';
 
-/** How long a helper-model synthesis call may run before failing the request. */
 const HELPER_SYNTHESIS_TIMEOUT_MS = 120_000;
 
-/**
- * gbrain caps its own synthesis output; when it does not say, stay modest —
- * the helper model is a summarizer, not a long-form writer.
- */
 const HELPER_SYNTHESIS_DEFAULT_MAX_OUTPUT_TOKENS = 2048;
 
-/**
- * The Brain's whole inference surface: embeddings for recall and chat for
- * sourced synthesis and query expansion. Deliberately narrower than the
- * task-sandbox gateway's allowlist, because this credential is a static
- * deployment secret rather than a short-lived run token. Reranking is not
- * part of the Brain: retrieval is hybrid RRF, and the reranker is disabled
- * per-brain by the gbrain entrypoint.
- */
 const BRAIN_ALLOWED_PATHS = new Set([
   '/v1/embeddings',
   '/v1/chat/completions',
   '/v1/responses',
 ]);
 
-/** Never forwarded upstream: the Brain's gateway token is not a provider key. */
 const REQUEST_HEADER_DENYLIST = new Set([
   'authorization',
   'x-api-key',
@@ -95,14 +74,11 @@ function presentedToken(header: string | undefined): string | null {
   return match?.[1]?.trim() || null;
 }
 
-/** Constant-time compare that does not leak length through early return. */
 function tokenMatches(presented: string, expected: string): boolean {
   const a = Buffer.from(presented);
   const b = Buffer.from(expected);
 
   if (a.length !== b.length) {
-    // Still burn a comparison so a wrong-length guess is not measurably
-    // faster than a right-length one.
     timingSafeEqual(a, a);
     return false;
   }
@@ -110,12 +86,6 @@ function tokenMatches(presented: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/**
- * Rewrite the requested model into the resolved provider's naming. The Brain
- * always speaks OpenAI model names because it is configured as an
- * OpenAI-compatible client; the deployment may be routing through OpenRouter,
- * which namespaces the same models by vendor.
- */
 async function rewriteBody(
   rawBody: string,
   resolved: ResolvedBrainInference,
@@ -136,20 +106,10 @@ async function rewriteBody(
       model: mapBrainModelName(parsed.model, resolved),
     });
   } catch {
-    // Not JSON we understand; forward untouched rather than failing the call.
     return rawBody;
   }
 }
 
-/**
- * A self-run inference upstream for one gateway path. Embeddings are the
- * Brain's bulk data path (memory text in, vectors out), so they are the one
- * a deployment may want on its own hardware; chat synthesis stays with the
- * configured model provider. Model names pass through unrewritten — the
- * upstream owns its own model registry, and every Brain is locked to its
- * embedding model at creation, so the name must mean exactly one thing
- * forever.
- */
 function resolveLocalUpstream(
   upstreamPath: string,
 ): { baseUrl: string; apiKey?: string } | null {
@@ -168,10 +128,6 @@ function resolveLocalUpstream(
   };
 }
 
-/**
- * Flatten OpenAI-style message content to plain text. Array content keeps its
- * text parts (joined) and drops the rest; the helper path is text-only.
- */
 function messageContentText(content: unknown): string {
   if (typeof content === 'string') {
     return content;
@@ -193,12 +149,6 @@ function messageContentText(content: unknown): string {
   return '';
 }
 
-/**
- * Convert an OpenAI chat request into the system/prompt pair
- * generateTrackedNonTaskText speaks. System messages concatenate into the
- * system string; everything else concatenates in order into the prompt, with
- * non-user roles labeled so multi-turn context stays attributable.
- */
 function toHelperPromptParts(messages: unknown): {
   system: string;
   prompt: string;
@@ -235,11 +185,6 @@ function toHelperPromptParts(messages: unknown): {
   };
 }
 
-/**
- * gbrain relies on `response_format` for its structured synthesis calls, but
- * the helper path runs through a plain-text prompt; translate the contract
- * into a strict instruction instead of dropping it silently.
- */
 function jsonResponseInstruction(responseFormat: unknown): string | null {
   const record =
     responseFormat && typeof responseFormat === 'object'
@@ -257,12 +202,9 @@ function jsonResponseInstruction(responseFormat: unknown): string | null {
   return null;
 }
 
-/** Translate the native OpenAI Responses text contract into the helper input. */
 function responsesHelperBody(
   body: Record<string, unknown>,
 ): Record<string, unknown> | null {
-  // The helper is stateless and text-only; do not silently drop tool/image
-  // input or pretend a previous response has been loaded.
   if (
     (Array.isArray(body.tools) && body.tools.length > 0) ||
     body.previous_response_id
@@ -325,28 +267,12 @@ function responsesHelperBody(
   };
 }
 
-/**
- * Inference gateway for this deployment's Brain.
- *
- * The Brain container holds no provider credential. It is pointed at this
- * route with a shared gateway token, and Roomote injects whichever provider
- * key an admin configured, resolved per request. That is what makes the
- * Brain's credential a Settings value rather than a container environment
- * variable: rotating or switching it takes effect on the next call, with no
- * redeploy and no key ever present in the Brain.
- *
- * The route authenticates its own caller (policy class `webhook`): the token
- * is a deployment secret shared with exactly one sibling service.
- */
 export const brainInference = new Hono<{ Variables: Variables }>();
 
 brainInference.post('/*', async (c) => {
   const expectedToken = getBrainGatewayToken();
 
   if (!expectedToken) {
-    // No token configured means no Brain is wired to this deployment. Closed
-    // rather than open: an unauthenticated request must never reach a
-    // provider key.
     return c.json({ error: 'The Brain inference gateway is not enabled' }, 404);
   }
 
@@ -372,11 +298,6 @@ brainInference.post('/*', async (c) => {
     return c.json({ error: 'Path is not allowed through this gateway' }, 403);
   }
 
-  // The helper-model sentinel is answered here, before provider resolution,
-  // because it exists precisely for deployments with no Brain provider key:
-  // synthesis rides the deployment's helper model instead. An operator's
-  // R_BRAIN_MODEL still wins — the sentinel is rewritten to it and forwarded
-  // through the ordinary provider path below.
   let helperOverrideBody: string | undefined;
 
   const isResponses = upstreamPath === '/v1/responses';
@@ -396,8 +317,6 @@ brainInference.post('/*', async (c) => {
 
     const answerWithHelperModel = async (body: Record<string, unknown>) => {
       if (body.stream === true) {
-        // gbrain's gateway chat is non-streaming by design; refuse rather
-        // than pretend an SSE stream that would never come.
         return c.json(
           {
             error:
@@ -458,7 +377,6 @@ brainInference.post('/*', async (c) => {
                 content: [{ type: 'output_text', text, annotations: [] }],
               },
             ],
-            // Actual usage is recorded by the tracked helper call above.
             usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
           });
         }
@@ -474,8 +392,6 @@ brainInference.post('/*', async (c) => {
               finish_reason: 'stop',
             },
           ],
-          // Advisory only: gbrain logs usage but never bills from it, and
-          // the real usage is already recorded by the tracked call above.
           usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
         });
       } catch (error) {
@@ -505,12 +421,6 @@ brainInference.post('/*', async (c) => {
         return answerWithHelperModel(parsedBody);
       }
     } else if (parsedBody && !(await resolveBrainInferenceProvider())) {
-      // No Brain provider key configured. gbrain's expansion and chat send
-      // concrete model ids, not the sentinel, so without this they would
-      // 503 on the provider path below — instead every chat request rides
-      // the deployment's helper model, exactly like the sentinel. A
-      // Brain-specific key, when configured, still takes this path's place
-      // so an operator can bill Memory inference separately.
       return answerWithHelperModel(parsedBody);
     }
   }
@@ -520,8 +430,6 @@ brainInference.post('/*', async (c) => {
   if (localUpstream) {
     const headers = new Headers();
 
-    // Same denylist as the provider path: the gateway token in
-    // `authorization` must never reach any upstream.
     for (const [name, value] of c.req.raw.headers.entries()) {
       if (!REQUEST_HEADER_DENYLIST.has(name.toLowerCase())) {
         headers.set(name, value);
@@ -576,8 +484,6 @@ brainInference.post('/*', async (c) => {
   const resolved = await resolveBrainInferenceProvider();
 
   if (!resolved) {
-    // A deployed but unconfigured Brain lands here. 503 rather than 500: the
-    // deployment is healthy, it just has no model provider configured yet.
     return c.json(
       {
         error:
@@ -624,9 +530,6 @@ brainInference.post('/*', async (c) => {
 
   try {
     upstream = await fetch(
-      // Carry the query string: none of today's allowed paths use one, but
-      // dropping it silently is the kind of thing that only surfaces as a
-      // confusing upstream error much later (Azure's ?api-version=).
       `${provider.upstreamBaseUrl}${upstreamPath}${requestUrl.search}`,
       {
         method: 'POST',

@@ -14,12 +14,6 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 
-/**
- * Claims one stale task run in PostgreSQL before returning it to the
- * controller. `FOR UPDATE SKIP LOCKED` prevents two controllers from
- * recovering the same run, while refreshing `dequeued_at` persists the
- * recovery lease after the transaction releases its row lock.
- */
 async function claimOrphanedTaskRun(): Promise<TaskRun | null> {
   return db.transaction(async (tx) => {
     const [claimed] = await tx.execute<Pick<TaskRun, 'id'>>(sql`
@@ -85,11 +79,7 @@ export const getOrphanedTaskRun = async (): Promise<TaskRun | null> => {
     },
   );
 
-  // A stale dequeue may still own its old Redis lock. Owner-checked release
-  // cannot delete a newer run's lock even when both runs share a scope.
   await releaseTaskRun(taskRun);
-  // The run starts from the database now. Its Redis entry would otherwise
-  // linger, and a first-wins enqueue on the same scope would defer to it.
   await removeTaskRunQueueEntry(taskRun);
 
   return taskRun;

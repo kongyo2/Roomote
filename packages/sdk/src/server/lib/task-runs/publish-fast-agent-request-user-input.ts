@@ -48,11 +48,6 @@ function getCustomAutomationId(payload: unknown): string | null {
   return typeof value === 'string' && value ? value : null;
 }
 
-/**
- * Publish a structured prompt requested by a Fast-delegated child into the
- * parent Slack thread. The child never receives Slack credentials and never
- * owns prose delivery; this is a platform-rendered input control.
- */
 export async function publishFastAgentRequestUserInput(input: {
   runId: number;
   requestId: string;
@@ -191,8 +186,6 @@ export async function publishFastAgentRequestUserInput(input: {
     const existing = await getPendingSlackRequestUserInput(threadId);
 
     if (existing && existing.requestId !== input.requestId) {
-      // A child can only wait on one structured prompt at a time. Preserve the
-      // prompt already visible to the user instead of silently replacing it.
       return { published: false, messageTs: existing.promptMessageTs };
     }
 

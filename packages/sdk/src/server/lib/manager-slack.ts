@@ -60,8 +60,6 @@ function buildAutomationsSettingsUrl(hash?: string) {
 }
 
 export function buildAutomationIconUrl(icon: string) {
-  // The icons are served as immutable for a year, and Slack caches them by URL.
-  // Raise the version whenever the artwork changes.
   return new URL(
     `/automation-icons/${icon}.png?v=2`,
     process.env.R_APP_URL || DEFAULT_LOCAL_R_APP_URL,
@@ -196,12 +194,6 @@ export function buildAutomationSettingsMessage(
   };
 }
 
-/**
- * Degrades Slack mrkdwn automation text to standard markdown for non-Slack
- * communication providers: `<url|label>` links become `[label](url)` and
- * single-asterisk bold becomes double-asterisk bold. Other mrkdwn forms
- * (italic `_text_`, bullets, plain URLs) already read correctly as markdown.
- */
 export function degradeSlackMrkdwnToMarkdown(text: string): string {
   return convertSlackLinksToMarkdown(text).replace(
     /(?<!\*)\*(?!\*)([^*\n]+?)\*(?!\*)/g,

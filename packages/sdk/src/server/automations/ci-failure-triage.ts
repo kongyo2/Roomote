@@ -71,11 +71,6 @@ import {
 
 const LOG_PREFIX = '[ci-failure-triage]';
 
-/**
- * Manual "Run now" launches a single environment-backed investigate-and-fix
- * task for the first eligible repository that is free of an active claim.
- * The task focuses on the latest default-branch failure only.
- */
 export async function ciFailureTriageJob(
   opts: AutomationRunOpts,
 ): Promise<AutomationJobResult> {
@@ -138,16 +133,11 @@ export async function ciFailureTriageJob(
 
     let launched = 0;
     let consideredWithEnvironment = 0;
-    // Resolved once on first GitLab / Azure DevOps repository; each
-    // deployment holds a single credential/base URL, so only repositories on
-    // that host can be inspected with it.
     let deploymentGitLabHost: string | undefined;
     let deploymentAdoHost: string | undefined;
     let deploymentBitbucketHost: string | undefined;
     let deploymentGiteaHost: string | undefined;
 
-    // Walk every provider+host+fullName identity and resolve coverage through
-    // the repository-id environment mapping (not fullName).
     for (const selectedRepository of selectedRepositories) {
       const destination =
         legacyDestination ??
@@ -158,8 +148,6 @@ export async function ciFailureTriageJob(
           destination: opts.destination,
         }));
       if (!destination) continue;
-      // Prefer the provider+host-scoped mapping row. Path-only fullName fallback
-      // is GitHub-only so GitLab same-path hosts cannot mis-resolve workspaces.
       const mappedEnvironmentId = await findEnvironmentIdForRepositoryId(
         selectedRepository.id,
       );
@@ -195,11 +183,6 @@ export async function ciFailureTriageJob(
           continue;
         }
 
-        // Project ids are only unique per instance; querying another host's
-        // repository with the deployment credential would read (and possibly
-        // triage) an unrelated project. A hostless legacy row is an unknown
-        // instance, so it gets the same treatment; re-syncing GitLab
-        // repositories backfills `host`.
         const repositoryHost = selectedRepository.host?.trim().toLowerCase();
         if (repositoryHost !== deploymentGitLabHost) {
           console.log(
@@ -435,8 +418,6 @@ export async function ciFailureTriageJob(
           continue;
         }
 
-        // Run ids and host path uniqueness are instance-scoped; only inspect
-        // repositories that match the deployment Gitea base URL host.
         const repositoryHost = selectedRepository.host?.trim().toLowerCase();
         if (repositoryHost !== deploymentGiteaHost) {
           console.log(
@@ -503,7 +484,6 @@ export async function ciFailureTriageJob(
         }
       }
 
-      // Repo claim blocks double-start against an active webhook investigation.
       const fingerprint = buildCiFailureTriageFingerprint({
         repositoryFullName: selectedRepository.fullName,
         workflowName,
@@ -593,7 +573,6 @@ export async function ciFailureTriageJob(
 
         result.launchedTaskId = launchResult.taskId;
         launched = 1;
-        // One failure at a time — do not fan out.
         break;
       } catch (enqueueError) {
         await releaseCiFailureTriageInvestigation({

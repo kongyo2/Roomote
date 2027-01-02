@@ -62,18 +62,11 @@ const DOCKER_CONTAINER_READY_ARGS = ['infinity'];
 const DOCKER_WORKER_ARCHIVE_PATH = '/sandbox/worker.tar.gz';
 const DOCKER_WORKER_ROOT = '/sandbox';
 const DOCKER_INSTALL_WORKER_SCRIPT = `${DOCKER_WORKER_ROOT}/install-worker.sh`;
-// Image pulls and cold worker installs can exceed 15s on first boot (self-host).
 const DOCKER_WORKER_START_TIMEOUT_MS = 60_000;
 const DOCKER_WORKER_START_POLL_MS = 500;
 const DOCKER_TASK_DAEMON_IMAGE = 'docker:28-dind';
-/** Upper bound for fresh Docker provisioning so a stuck daemon cannot hang forever. */
 export const DOCKER_SPAWN_TIMEOUT_MS = 15 * 60 * 1_000;
 
-/**
- * Fail fast, with precise categories, on environment problems that otherwise
- * surface as opaque docker run failures or worker start timeouts. Runs before
- * any sandbox resources are created so nothing needs cleanup on failure.
- */
 export async function preflightDockerSpawn(
   runDocker: DockerCommand,
   image: string,
@@ -91,9 +84,6 @@ export async function preflightDockerSpawn(
     );
   }
 
-  // The daemon is reachable (checked above), so an empty inspect result means
-  // the image is absent locally. Pull explicitly so registry-hosted images
-  // still work and pull time is attributed to preflight, not the start wait.
   const imageId = await runDocker(
     ['image', 'inspect', '--format', '{{.Id}}', image],
     { allowFailure: true },
@@ -140,7 +130,6 @@ export async function spawnDockerWorker(
     localWorkerReleasePath?: string;
     deploymentSlug?: string;
     signal?: AbortSignal;
-    /** Session-egress registration/rotation; omitted in unit paths that do not exercise it. */
     credentialEgress?: CredentialEgressLifecycle;
   },
 ): Promise<{ containerId: string }> {
@@ -216,14 +205,9 @@ export async function spawnDockerWorker(
     ? []
     : namedPorts.flatMap(({ port }) => ['-p', `127.0.0.1::${port}`]);
 
-  // Retained containers are reaped by the standby retention policy instead of
-  // Docker's --rm lifecycle, so their writable layer remains resumable.
   const autoRemoveContainer = shouldAutoRemoveDockerWorkerContainer(
     resolveAppEnv(process.env),
   );
-  // Propagate cancellation to every provisioning docker CLI invocation. Cleanup
-  // after failure intentionally uses the unbound docker() helper so an aborted
-  // signal cannot skip sandbox teardown.
   const runDocker: DockerCommand = (args, options = {}) =>
     docker(args, { ...options, signal: config.signal ?? options.signal });
   const throwIfSpawnAborted = (): void => {
@@ -232,14 +216,10 @@ export async function spawnDockerWorker(
 
   throwIfSpawnAborted();
 
-  // Resume restarts a retained container, so daemon/image preflight only
-  // applies to fresh spawns.
   if (!isStandbyResume) {
     await preflightDockerSpawn(runDocker, config.image);
   }
 
-  // Network name is deterministic so outer cleanup can tear it down even if
-  // prepare is interrupted before returning.
   let dockerNetwork = isStandbyResume
     ? getDockerTaskNetworkName(sourceRunId)
     : getDockerTaskNetworkName(taskRun.id);
@@ -306,9 +286,6 @@ export async function spawnDockerWorker(
     }
 
     if (isStandbyResume) {
-      // Retain ownership before `docker start`. If cancel aborts the start
-      // call after Docker has begun starting the retained snapshot, catch must
-      // still take the non-destructive resume path and never delete it.
       containerId = containerName;
       await runDocker(['start', containerName]);
       await restoreDockerStandbyNetworking(
@@ -375,9 +352,6 @@ export async function spawnDockerWorker(
         config.localWorkerReleasePath!,
         `${containerName}:${DOCKER_WORKER_ARCHIVE_PATH}`,
       ]);
-      // docker cp preserves host-side ownership on the copied tree, which on
-      // macOS leaves /sandbox owned by the host uid instead of the image user
-      // and makes install-worker.sh unable to create /sandbox/worker.
       const workerOwner = await resolveDockerWorkerOwnershipTarget(
         containerName,
         runDocker,
@@ -479,10 +453,6 @@ export async function spawnDockerWorker(
       trpcUrl: process.env.TRPC_URL ?? Env.TRPC_URL,
       controlNetwork,
     });
-    // Substitutes are used through the API proxy at the same address the
-    // worker already reaches the API on (the `api` alias on a control
-    // network, or the container-reachable API URL); a public proxy hostname
-    // is not assumed reachable from a task network.
     const credentialEgressPlan = await config.credentialEgress?.planApiProxy({
       taskRun,
       provider: 'docker',
@@ -497,8 +467,6 @@ export async function spawnDockerWorker(
       extraEnv: {
         SANDBOX_TIMEOUT_MS: String(config.dockerTimeoutMs),
         TRPC_URL: workerTrpcUrl,
-        // Mock-Slack parity: worker-side SlackNotifier calls (question blocks,
-        // reactions) must reach the same mock harness the API uses.
         ...(process.env.SLACK_API_BASE_URL && {
           SLACK_API_BASE_URL: toContainerReachableUrl(
             process.env.SLACK_API_BASE_URL,
@@ -507,8 +475,6 @@ export async function spawnDockerWorker(
         R_APP_URL: toContainerReachableUrl(
           process.env.R_APP_URL ?? Env.R_APP_URL,
         ),
-        // Legacy alias for pre-rename workers inside resumed snapshots; must
-        // carry the same container-reachable override as R_APP_URL above.
         ROOMOTE_APP_URL: toContainerReachableUrl(
           process.env.R_APP_URL ?? Env.R_APP_URL,
         ),
@@ -528,8 +494,6 @@ export async function spawnDockerWorker(
           DOCKER_HOST: 'tcp://127.0.0.1:2375',
           DOCKER_TLS_CERTDIR: '',
         }),
-        // Bootstrap runs with ordinary connectivity but without any usable
-        // substitutes. Only the controller can publish verified admission.
         ...credentialEgressPlan?.bootstrapEnv,
       },
     });
@@ -537,10 +501,6 @@ export async function spawnDockerWorker(
     assertDockerWorkerLaunchEnv(workerEnv);
 
     const workerCommand = getDockerWorkerCommand(taskRun.payloadKind);
-    // Inject via `docker exec -e` so the worker process gets AUTH_TOKEN /
-    // TRPC_URL without baking secrets into `docker inspect` Config.Env.
-    // Operators checking a later plain `docker exec` shell will not see these
-    // keys — that is expected and does not mean spawn skipped injection.
     await runDocker([
       'exec',
       '-d',
@@ -553,9 +513,6 @@ export async function spawnDockerWorker(
 
     await assertDetachedWorkerStarted(containerName, taskRun.id, config.signal);
 
-    // The worker is waiting on the bootstrap nonce after its ordinary
-    // bootstrap; an admission failure fails the spawn rather than leaving a
-    // worker that expected substitutes without them.
     const credentialEgressWorkload = await credentialEgressPlan?.admit();
 
     console.log(
@@ -590,18 +547,12 @@ export async function spawnDockerWorker(
       await docker(['stop', '--time', '10', containerName], {
         allowFailure: true,
       });
-      // Nested Docker project daemons are started on standby resume. Stop the
-      // privileged `<worker>-docker` daemon so it does not keep running after a
-      // failed resume, but keep the container retained for later `docker start`
-      // (resume never recreates the daemon).
       if (usesDockerProjects) {
         await docker(['stop', '--time', '10', taskDaemonContainerName], {
           allowFailure: true,
         });
       }
     } else if (cleanupMode === 'preserve-dev') {
-      // Keep ordinary local spawn failures for debugging, but never retain a
-      // canceled or timed-out partial provision (autoRemove is false).
       console.error(
         `[spawnDockerWorker] Preserving failed Docker worker container ${containerName} for local debugging`,
       );
@@ -610,8 +561,6 @@ export async function spawnDockerWorker(
         containerName,
         taskNetwork: dockerNetwork,
       });
-      // updateTaskRunMachine may have already persisted routing for this
-      // container before abort; terminal cancel leaves those fields in place.
       await clearTaskRunMachine(taskRun.id);
     }
     throw error;
@@ -620,10 +569,6 @@ export async function spawnDockerWorker(
 
 type DockerSpawnCleanupMode = 'stop-retained' | 'preserve-dev' | 'remove';
 
-/**
- * Snapshot resume always stops and keeps the retained worker. Fresh spawn may
- * preserve ordinary development failures, but abort/timeout always tear down.
- */
 export function resolveDockerSpawnCleanupMode(params: {
   isStandbyResume: boolean;
   aborted: boolean;
@@ -647,11 +592,6 @@ export function resolveDockerSpawnCleanupMode(params: {
   return 'remove';
 }
 
-/**
- * Development preserves non-abort fresh-spawn failures for inspection. Cancel
- * and timeout must always tear down partial sandboxes because workers are not
- * auto-removed.
- */
 export function shouldPreserveFailedDockerWorkerContainer(params: {
   aborted: boolean;
   appEnv: string;
@@ -702,8 +642,6 @@ async function assertDetachedWorkerStarted(
 
     const containerState = await runDocker(
       ['inspect', containerName, '--format', '{{.State.Running}}'],
-      // An auto-removed (`--rm`) container that exits early no longer exists,
-      // so treat a failed inspect as "not running" instead of throwing raw.
       { allowFailure: true },
     );
 
@@ -765,11 +703,6 @@ async function assertDetachedWorkerStarted(
   );
 }
 
-/**
- * A worker that dies (or never appears) because it cannot reach the Roomote
- * API logs a `fetch failed` job error — a distinct, actionable category
- * (networking from inside Docker) rather than a generic start failure.
- */
 function classifyWorkerBootLogs(
   logs: string,
   fallback: TaskRunErrorCode,
@@ -995,7 +928,6 @@ export function resolveDockerWorkerOwnershipTargetFromLookup({
   return `${trimmedImageUser}:${groupName}`;
 }
 
-/** Retention owns cleanup, so Docker must not remove a resumable container. */
 export function shouldAutoRemoveDockerWorkerContainer(appEnv: string): boolean {
   void appEnv;
   return false;
@@ -1018,24 +950,12 @@ export function getDockerWorkerCommand(
   return payloadKind === TaskPayloadKind.SnapshotResume ? 'resume' : 'run';
 }
 
-/**
- * Docker Compose self-host/prod attaches the `api` service to each task
- * network. When a control network is configured, egress policy blocks packets
- * destined for the Docker bridge gateway so sandboxes cannot hairpin through
- * the public edge.
- * Workers must call the in-network API alias directly (no `/_roomote-api`
- * prefix — that path only exists on the public reverse proxy).
- */
 export const DOCKER_CONTROL_PLANE_TRPC_URL = 'http://api:3001';
 
 export function resolveDockerWorkerTrpcUrl(params: {
   trpcUrl: string | undefined;
   controlNetwork?: string;
 }): string {
-  // Control-plane isolation only trusts the `api` service on the task
-  // network at the app origin/root. Public reverse-proxy path prefixes such
-  // as `/_roomote-api` must not be preserved even when hostname is already
-  // `api`.
   if (params.controlNetwork?.trim()) {
     return DOCKER_CONTROL_PLANE_TRPC_URL;
   }
@@ -1043,11 +963,6 @@ export function resolveDockerWorkerTrpcUrl(params: {
   return toContainerReachableUrl(params.trpcUrl);
 }
 
-/**
- * Log-safe view of the worker TRPC URL: drops userinfo credentials and
- * query/hash so operator logs never capture embedded secrets while still
- * showing host + path for spawn diagnosis.
- */
 export function sanitizeDockerWorkerTrpcUrlForLog(trpcUrl: string): string {
   try {
     const url = new URL(trpcUrl);

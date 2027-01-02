@@ -43,10 +43,6 @@ const adminAuth: UserAuthSuccess = {
   },
 };
 
-/**
- * Records how many Slack calls are in flight at once so the test can tell a
- * serialized fan-out from a concurrent one.
- */
 function createSlackFetchRecorder() {
   const urls: string[] = [];
   let inFlight = 0;
@@ -92,15 +88,12 @@ describe('getBackgroundAgentSettingsCommand Slack fan-out', () => {
   beforeEach(async () => {
     process.env.SLACK_API_BASE_URL = 'https://slack.com/api/';
 
-    // Internal automation rows are referenced by other suites' task fixtures.
     await db
       .delete(automations)
       .where(inArray(automations.key, USER_FACING_AUTOMATION_KEYS));
     await db.delete(deploymentSettings);
     await db.delete(slackInstallations);
 
-    // Other suites share this database, so the fixture user is scoped to this
-    // file instead of clearing the whole users table.
     await db
       .insert(users)
       .values({
@@ -130,8 +123,6 @@ describe('getBackgroundAgentSettingsCommand Slack fan-out', () => {
       managerDiscordChannelId: MANAGER_DISCORD_CHANNEL_ID,
     });
 
-    // Only the manager-stats automation reports to its own channel; every
-    // other reporting automation falls back to the manager channel.
     await upsertAutomation(db, {
       key: 'manager_stats',
       enabled: true,
@@ -158,12 +149,8 @@ describe('getBackgroundAgentSettingsCommand Slack fan-out', () => {
   it('runs the warning, display-name and destination rounds concurrently and resolves each channel once', async () => {
     const result = await getBackgroundAgentSettingsCommand(adminAuth);
 
-    // The access-warning round only sees the stats channel and the
-    // display-name round only adds the manager channel, so two simultaneous
-    // conversations.info calls can only happen if the rounds overlap.
     expect(recorder.peakInFlight).toBeGreaterThanOrEqual(2);
 
-    // The per-request memo collapses the repeated lookups of each channel.
     expect(recorder.countFor(STATS_CHANNEL_ID)).toBe(1);
     expect(recorder.countFor(MANAGER_CHANNEL_ID)).toBe(1);
 
@@ -173,7 +160,6 @@ describe('getBackgroundAgentSettingsCommand Slack fan-out', () => {
     expect(result.slackChannelDisplayNames.managerStatsSlackChannel).toBe(
       '#reports',
     );
-    // The bot is a member of both channels, so nothing is flagged.
     expect(
       result.slackChannelAccessWarnings.managerStatsSlackChannel,
     ).toBeNull();

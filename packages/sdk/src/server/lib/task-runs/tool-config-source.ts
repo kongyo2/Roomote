@@ -3,7 +3,6 @@ import { TaskPayloadKind } from '@roomote/types';
 
 const GUARD_EVENT_MESSAGE = 'guard_repository_tool_config';
 
-/** Resolve a resume's source and append-only checkout guards on the server. */
 export async function findToolConfigSourceRun(runId: number) {
   const currentRun = await db.query.taskRuns.findFirst({
     where: eq(taskRuns.id, runId),

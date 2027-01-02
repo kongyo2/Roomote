@@ -154,7 +154,6 @@ describe('Discord component callbacks', () => {
     mocks.findSuggestionByMessage.mockResolvedValue('suggestion-1');
     mocks.processFastAgentMessage.mockResolvedValue({ accepted: true });
     mocks.releaseWorkItem.mockResolvedValue(true);
-    // The pinned-launch primitive runs the surface launcher inside a Session.
     mocks.launchPinned.mockImplementation(
       async (input: {
         launchId: string;
@@ -968,8 +967,6 @@ describe('Discord component callbacks', () => {
     });
 
     expect(result).toBe('handled');
-    // DM cards have no parent channel: the task launches in the DM itself
-    // instead of throwing and releasing the claim.
     expect(mocks.resolveChannel).not.toHaveBeenCalled();
     expect(mocks.startNewTask).toHaveBeenCalledWith(
       expect.objectContaining({

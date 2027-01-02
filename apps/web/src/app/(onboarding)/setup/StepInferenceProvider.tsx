@@ -128,8 +128,6 @@ export function StepInferenceProvider({
     }),
   );
   const chatgptStatus = chatgptStatusQuery.data ?? null;
-  // SuperGrok is dual-path with the xAI API key: onboarding offers both on the
-  // shared `xai` surface (and on the separate `xai-subscription` catalog id).
   const isXaiSurface =
     selectedProvider === 'xai' ||
     selectedProvider === XAI_SUBSCRIPTION_PROVIDER_ID;
@@ -171,9 +169,6 @@ export function StepInferenceProvider({
           : '',
     );
     setConnectionName('');
-    // Seeded from the catalog rather than the fetched status so this effect
-    // stays keyed on `selectedProvider` alone; depending on the status query
-    // would reset in-progress input on every refetch.
     setAdditionalEnvValues(
       getDefaultAdditionalEnvValues(
         selectedProvider
@@ -225,8 +220,6 @@ export function StepInferenceProvider({
   const primaryCredentialLabel =
     selectedProviderStatus?.envVarLabel ?? 'API key';
   const additionalEnvFields = selectedProviderStatus?.additionalEnvFields ?? [];
-  // Hidden (hosting-managed) providers are never user-selectable, even when
-  // connected — the catalog `hidden` flag is the single source of that rule.
   const sortedModelProviders = useMemo(
     () =>
       modelSetup.providers
@@ -242,8 +235,6 @@ export function StepInferenceProvider({
     !editingSavedValue;
   const shouldShowConfiguredMask =
     hasRuntimeProviderKey || shouldShowSavedValueMask;
-  // SuperGrok covers the `xai` surface without an API key, same pattern as
-  // ChatGPT covering openai/. Continue when either path is satisfied.
   const canContinueWithoutApiKey =
     hasRuntimeProviderKey ||
     hasSavedProviderKey ||

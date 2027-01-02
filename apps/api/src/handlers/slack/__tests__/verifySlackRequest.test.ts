@@ -1,18 +1,15 @@
-// pnpm test src/handlers/slack/__tests__/verifySlackRequest.test.ts
-
 import { createHmac } from 'node:crypto';
 
 import { verifySlackRequest } from '../verifySlackRequest';
 
 describe('verifySlackRequest', () => {
   const mockSigningSecret = 'test_signing_secret_123';
-  const mockTimestamp = '1609459200'; // 2021-01-01 00:00:00 UTC
+  const mockTimestamp = '1609459200';
   const mockBody = '{"type":"url_verification","challenge":"test_challenge"}';
 
   beforeEach(() => {
     vi.clearAllMocks();
-    // Mock current time to be within 5 minutes of mock timestamp.
-    vi.spyOn(Date, 'now').mockReturnValue(1609459200000 + 60000); // 1 minute later.
+    vi.spyOn(Date, 'now').mockReturnValue(1609459200000 + 60000);
   });
 
   afterEach(() => {
@@ -110,8 +107,8 @@ describe('verifySlackRequest', () => {
   });
 
   it('should return invalid for old timestamp (replay attack)', () => {
-    const oldTimestamp = '1609459200'; // Mock current time is much later
-    vi.spyOn(Date, 'now').mockReturnValue(1609459200000 + 400000); // 400 seconds later (> 300s limit)
+    const oldTimestamp = '1609459200';
+    vi.spyOn(Date, 'now').mockReturnValue(1609459200000 + 400000);
 
     const signature = createValidSignature(
       oldTimestamp,

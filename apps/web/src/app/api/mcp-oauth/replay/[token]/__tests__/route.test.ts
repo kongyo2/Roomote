@@ -55,7 +55,6 @@ vi.mock('@roomote/db/server', () => ({
 vi.mock('@roomote/sdk/server', () => ({
   getMcpOauthReplay: getMcpOauthReplayMock,
   resolveCustomMcpAuthTarget: resolveCustomMcpAuthTargetMock,
-  // The real rule, so these suites exercise who may authorize a custom server.
   canManageCustomMcpServer: (
     server: { ownerUserId: string | null; createdByUserId: string | null },
     actor: { userId: string; isAdmin: boolean },
@@ -257,8 +256,6 @@ describe('GET /api/mcp-oauth/replay/[token]', () => {
       '/api/mcp-oauth/initiate/connection-personal-1',
     );
 
-    // A deployment connection posing as the personal server's is refused,
-    // even for the owner: the connection must be the owner's own row.
     mcpConnectionsFindFirstMock.mockResolvedValue({
       id: 'connection-personal-1',
       userId: null,

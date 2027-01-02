@@ -26,7 +26,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic dialog
 export const Default: Story = {
   render: () => (
     <Dialog>
@@ -46,7 +45,6 @@ export const Default: Story = {
   ),
 };
 
-// Dialog with footer actions
 export const WithFooter: Story = {
   render: () => (
     <Dialog>
@@ -72,7 +70,6 @@ export const WithFooter: Story = {
   ),
 };
 
-// Dialog with form
 export const WithForm: Story = {
   render: () => (
     <Dialog>
@@ -116,7 +113,6 @@ export const WithForm: Story = {
   ),
 };
 
-// Different sizes
 export const Sizes: Story = {
   render: () => (
     <div className="flex gap-4">
@@ -191,7 +187,6 @@ export const Sizes: Story = {
   ),
 };
 
-// Without close button
 export const WithoutCloseButton: Story = {
   render: () => (
     <Dialog>
@@ -217,7 +212,6 @@ export const WithoutCloseButton: Story = {
   ),
 };
 
-// Scrollable content
 export const ScrollableContent: Story = {
   render: () => (
     <Dialog>
@@ -272,7 +266,6 @@ export const ScrollableContent: Story = {
   ),
 };
 
-// Controlled dialog with state
 export const Controlled: Story = {
   render: () => {
     const ControlledDialog = () => {
@@ -314,7 +307,6 @@ export const Controlled: Story = {
   },
 };
 
-// Nested dialogs
 export const NestedDialogs: Story = {
   render: () => (
     <Dialog>
@@ -357,7 +349,6 @@ export const NestedDialogs: Story = {
   ),
 };
 
-// Custom styled dialog
 export const CustomStyled: Story = {
   render: () => (
     <Dialog>

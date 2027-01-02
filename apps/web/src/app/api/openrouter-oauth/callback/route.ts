@@ -27,7 +27,6 @@ function withSetupRedirect(
   }
 
   const response = NextResponse.redirect(url);
-  // The one-time verifier is no longer needed after the callback runs.
   response.cookies.set(OPENROUTER_OAUTH_VERIFIER_COOKIE, '', {
     httpOnly: true,
     sameSite: 'lax',
@@ -50,8 +49,6 @@ export async function GET(request: NextRequest) {
   const codeVerifier =
     request.cookies.get(OPENROUTER_OAUTH_VERIFIER_COOKIE)?.value ?? null;
 
-  // Handle an explicit OAuth error (e.g. the admin cancelled or denied
-  // authorization) before treating the missing code as an anomaly.
   if (oauthError) {
     console.error(
       '[OpenRouter OAuth] OAuth error:',

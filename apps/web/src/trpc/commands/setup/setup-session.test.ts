@@ -914,7 +914,6 @@ describe('optional setup integration discovery', () => {
       db,
       memberConversation!.id,
     );
-    // The real status command is admin-only; a member turn must never reach it.
     mocks.getStatus.mockRejectedValue(new Error('Unauthorized'));
     try {
       const resolved = await resolveSetupSessionTurnContext(
@@ -1418,7 +1417,6 @@ describe('optional setup integration discovery', () => {
       ]);
       expect(mocks.after).toHaveBeenCalledOnce();
 
-      // A page that is opened again still shows the card and completes it.
       await resolve('completed');
       expect(mocks.schedule).toHaveBeenCalledOnce();
       expect(mocks.after).toHaveBeenCalledOnce();
@@ -1946,7 +1944,6 @@ describe('optional setup integration discovery', () => {
 
         await resolve(resolution);
 
-        // Only guided setup also moves on to its next step.
         expect(mocks.schedule).not.toHaveBeenCalled();
         expect(mocks.after).toHaveBeenCalledOnce();
         await mocks.after.mock.calls[0]![0]();
@@ -2014,12 +2011,10 @@ describe('optional setup integration discovery', () => {
         Date.parse(manual!.chosenAt),
       );
       expect(mocks.schedule).toHaveBeenCalledOnce();
-      // The earlier turn may have been discarded, so its id cannot run again.
       expect(mocks.schedule.mock.calls[0]![0].currentMessageId).not.toBe(
         earlierTurnId,
       );
 
-      // Opening guided setup once more is not another choice.
       await getOrCreateSetupSessionCommand(auth);
       expect(await getSetupModeChoice()).toEqual(guided);
       expect(mocks.schedule.mock.calls[1]![0].currentMessageId).toBe(
@@ -2179,7 +2174,6 @@ describe('optional setup integration discovery', () => {
             .set({ setupCompletedAt: new Date() })
             .where(eq(deploymentSettings.id, 'default'));
           outcome = choose().catch((error: unknown) => error);
-          // Commit only once the choice waits for this transaction.
           await vi.waitFor(async () => {
             const waiting = await db.execute(
               sql`SELECT 1 FROM pg_stat_activity
@@ -2228,7 +2222,6 @@ describe('optional setup integration discovery', () => {
         expect(mocks.schedule).not.toHaveBeenCalled();
         expect(await getSetupModeChoice()).toBeNull();
         expect(await readConversations()).toEqual(before);
-        // Scoring a repository needs no model request.
         expect(mocks.startRecommendations).toHaveBeenCalledTimes(
           kind === 'no linked session' ? 0 : 1,
         );

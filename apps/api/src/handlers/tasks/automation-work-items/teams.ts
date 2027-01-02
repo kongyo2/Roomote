@@ -5,10 +5,6 @@ import {
 import { buildSuggestionBadgePrefix } from '../../slack/helpers/suggestion-workspace.js';
 import type { PersistedAutomationWorkItem } from './types.js';
 
-/**
- * Resolves the Teams primary conversation. The caller applies provider
- * precedence before invoking this fallback.
- */
 export async function resolveAutomationTeamsTarget(): Promise<{
   provider: 'teams';
   conversationId: string;

@@ -412,8 +412,6 @@ async function resolveSettingsSkillEnvironments(
   });
 }
 
-/** Inline `manualSkills` from environment YAML share the same record format as
- * marketplace skills so prompt and tool inventories use one precedence path. */
 function collectManualSkillRecords(
   authorizedEnvironments: SettingsSkillEnvironment[],
   byId: Map<string, SettingsSkillRecord>,
@@ -456,9 +454,6 @@ function collectManualSkillRecords(
 }
 
 export type FastAgentSettingsPromptCatalog = {
-  /** Marketplace sources configured per authorized environment. The source
-   * names remain useful in the prompt even when their bounded skill listing is
-   * incomplete. */
   marketplaceSources: Array<{ environmentId: string; sources: string[] }>;
   skills: FastAgentSkillSummary[];
   warnings: string[];
@@ -651,10 +646,6 @@ export class RemoteFastAgentSettingsSkillSource implements FastAgentSettingsSkil
     };
   }
 
-  /** Inline environment skills plus the names of configured marketplace
-   * sources, for the system prompt. The bounded listing is shared with
-   * `list`, so IDs match and `load_skill` resolves them through any store
-   * instance. */
   async listPromptCatalog(): Promise<FastAgentSettingsPromptCatalog> {
     const listed = await this.list({});
     const environmentsList = await this.resolveEnvironments({});
@@ -719,9 +710,6 @@ export class RemoteFastAgentSettingsSkillSource implements FastAgentSettingsSkil
     id: string,
     resource = 'SKILL.md',
   ): Promise<FastAgentSkillDocument> {
-    // The system prompt lists settings skill IDs without going through the
-    // executor's `list`, so a fresh per-turn source must be able to resolve
-    // either an inline or marketplace record directly.
     if (!this.records.has(id) && id.startsWith('settings:')) {
       const marketplaceReference = parseMarketplaceSkillId(id);
       if (marketplaceReference) {
@@ -783,8 +771,6 @@ const promptMarketplaceSnapshotCache =
   new FastAgentPromptSkillSnapshotCache<SettingsSkillMarketplaceSnapshot>({
     cleanup: (snapshot) =>
       rm(dirname(snapshot.directory), { recursive: true, force: true }),
-    // The prompt lists names and descriptions; `load_skill` reads a skill's
-    // text and resources through its own source, so neither is kept here.
     retain: (snapshot) => ({
       ...snapshot,
       records: snapshot.records.map((record) => ({
@@ -795,11 +781,6 @@ const promptMarketplaceSnapshotCache =
     }),
   });
 
-/**
- * The settings source the system prompt lists from. Inline environment skills
- * are read from the database on every turn as before; marketplace snapshots,
- * which need a fetch, come from the process-wide prompt cache.
- */
 export function createFastAgentPromptSettingsSkillSource(
   allowedEnvironmentIds: string[],
 ): RemoteFastAgentSettingsSkillSource {

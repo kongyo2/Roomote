@@ -52,12 +52,6 @@ function classifySlackTaskRunRoute(webPath: string | null): SlackTaskRunRoute {
   };
 }
 
-/**
- * Resolve Slack routing for a run. Channel bindings are canonical on the
- * tasks row (slackChannelId/slackThreadTs); payloads are only a fallback for
- * the setup webPath and legacy payload-only routing. Instead of walking a
- * sourceRunId chain, this scans the sibling runs of the same task.
- */
 export async function resolveSlackTaskRunRouting(
   run: SlackTaskRunRoutingRecord,
 ): Promise<{

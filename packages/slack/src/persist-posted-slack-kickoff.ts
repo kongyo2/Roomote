@@ -6,11 +6,6 @@ import {
   type SlackStartedMessageData,
 } from './slack-messages';
 
-/**
- * After a Slack started/kickoff message is posted, persist Redis rebuild
- * metadata and record the transcript out-of-band row so task chat history
- * keeps a durable copy without requiring a duplicate opening acknowledgement.
- */
 export async function persistPostedSlackKickoff(input: {
   runId: number;
   taskId?: string | null;

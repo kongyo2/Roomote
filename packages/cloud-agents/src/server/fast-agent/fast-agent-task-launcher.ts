@@ -21,18 +21,11 @@ import type { LaunchFastAgentTask } from './fast-agent-conversation';
 import { fastAgentConversationRepository } from './fast-agent-conversation-repository';
 
 export type FastAgentTaskLaunchHooks = {
-  /**
-   * Runs after launch metadata is available and before queueing. Throwing
-   * cancels the launch.
-   */
   afterKickoff?: (
     taskRun: { id: number; taskId: string },
     context: { prompt: string; taskUrl: string },
   ) => Promise<void>;
-  /** Runs when queueing fails after afterKickoff completed. */
   onQueueFailure?: (taskRun: { id: number; taskId: string }) => Promise<void>;
-  /** The launcher renders the task link itself (for example on a card), so
-   * the parent kickoff message should not include one. */
   rendersTaskLink?: boolean;
 };
 
@@ -43,9 +36,7 @@ export function createFastAgentTaskLauncher(
     initiator?: TaskInitiator;
     trigger?: TaskTrigger;
     taskUrlCampaign: string;
-    /** Provider bindings recorded on the task, for example a Linear session. */
     channels?: TaskChannelBindings;
-    /** Pull request the task works on, recorded with the task at launch. */
     prLinkage?: TaskPrLinkage;
     buildTask: (input: {
       prompt: string;
@@ -90,8 +81,6 @@ export function createFastAgentTaskLauncher(
       ...builtTask,
       payload: {
         ...builtTask.payload,
-        // Bound automation threads retain a logical identity distinct from
-        // their provider reply target. Never reconstruct it from that target.
         ...buildFastAgentChildTaskMetadata({
           sessionId: parentSessionId,
           conversation: parent.conversation,
@@ -182,21 +171,10 @@ export type FastAgentSlackTaskLauncherParams = {
   channelId: string;
   threadTs: string;
   messageId?: string;
-  /** Attribution override for delegated tasks; automation-identity Fast
-   * turns pass their automation initiator so delegated work is not
-   * persisted as user-initiated by the launch owner. */
   initiator?: TaskInitiator;
-  /** Opt the child into the native Slack task card in the parent thread. */
   liveTaskStream?: boolean;
-  /** Explicit prompt-origin visibility from the launch surface; never inferred from the initiator. */
   visibleInTranscript?: boolean;
-  /** The custom automation this thread runs for; marks the child's settle as
-   * that automation's report. */
   customAutomationId?: string;
-  /**
-   * Repository the child runs against when the launch is pinned to a bare
-   * repository rather than an environment. Defaults to all repositories.
-   */
   repoForPayload?: string;
 } & FastAgentTaskLaunchHooks;
 

@@ -631,7 +631,6 @@ describe('GitHub Fast delivery', () => {
     });
     const delivery = await buildSourceControlFastDelivery(conversation);
 
-    // The human turn opens the thread's comment.
     const humanTurn = buildSourceControlFastAdapter({
       conversation,
       delivery: delivery!,
@@ -640,8 +639,6 @@ describe('GitHub Fast delivery', () => {
     });
     await humanTurn.postReply({ message: 'Rebasing now.' });
 
-    // A later platform-event turn (fresh adapter, no in-memory state)
-    // appends to that comment instead of posting a new one.
     const taskTurn = buildSourceControlFastAdapter({
       conversation,
       delivery: delivery!,
@@ -705,9 +702,6 @@ describe('GitHub Fast delivery', () => {
     ).resolves.toEqual({ messageId: '5003' });
     await taskTurn.postReply({ message: 'Checks are green.' });
 
-    // The stale comment was tried once, then this turn posted its own reply,
-    // tried to strip the footer the relocation displaced from the stale
-    // comment, and kept editing its own.
     expect(updateReviewComment).toHaveBeenCalledTimes(3);
     expect(updateReviewComment).toHaveBeenNthCalledWith(
       1,
@@ -732,8 +726,6 @@ describe('GitHub Fast delivery', () => {
       }),
     );
 
-    // The record now points at the new comment, so the next task turn
-    // adopts it rather than the deleted one.
     const nextTurn = buildSourceControlFastAdapter({
       conversation,
       delivery: delivery!,
@@ -787,7 +779,6 @@ describe('GitHub Fast delivery', () => {
       taskTurn.postReply({ message: 'Rebased and pushed.' }),
     ).rejects.toThrow('Bad Gateway');
 
-    // The edit may have landed; no second comment is posted.
     expect(request).toHaveBeenCalledTimes(1);
   });
 
@@ -874,7 +865,6 @@ describe('GitHub Fast delivery', () => {
       number: 42,
     });
     const delivery = await buildSourceControlFastDelivery(conversation);
-    // A fresh adapter, as a resumed process would build: no in-memory state.
     const adapter = buildSourceControlFastAdapter({
       conversation,
       delivery: delivery!,
@@ -1227,7 +1217,6 @@ describe('buildSourceControlReplyQuote', () => {
         text: '@roomote please rebase\n\nand rerun the checks',
       }),
     ).toBe('> @roomote please rebase\n>\n> and rerun the checks');
-    // Indentation and outer blank lines are preserved verbatim.
     expect(
       buildSourceControlReplyQuote({ text: '    indented code\nplain\n' }),
     ).toBe('>     indented code\n> plain\n>');

@@ -73,7 +73,6 @@ async function insertChannel(params: {
 
 describe('listAutomationDiscordChannelsCommand', () => {
   beforeEach(async () => {
-    // Cascades to discord_installation_channels.
     await db.delete(discordInstallations);
   });
 
@@ -109,7 +108,6 @@ describe('listAutomationDiscordChannelsCommand', () => {
       channelType: 5,
       position: 2,
     });
-    // Forum channels cannot take plain automation messages.
     await insertChannel({
       installationId: active.id,
       channelId: 'D-forum',
@@ -117,7 +115,6 @@ describe('listAutomationDiscordChannelsCommand', () => {
       channelType: 15,
       position: 3,
     });
-    // No longer visible to the bot.
     await insertChannel({
       installationId: active.id,
       channelId: 'D-hidden',
@@ -126,7 +123,6 @@ describe('listAutomationDiscordChannelsCommand', () => {
       isAvailable: false,
       position: 4,
     });
-    // Belongs to a deactivated installation.
     await insertChannel({
       installationId: inactive.id,
       channelId: 'D-stale',

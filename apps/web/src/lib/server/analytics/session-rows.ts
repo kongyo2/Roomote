@@ -105,8 +105,6 @@ export async function getSessionAnalyticsRows(
 
     const status = row.status ?? 'ready';
     const hasExecution = row.executionCount > 0 ? 'yes' : 'no';
-    // Session source surfaces are the task surfaces (plus 'automation', which
-    // maps to the System source like other non-user-facing surfaces).
     const sourceLabel = mapTaskSource(row.source as TaskSurface);
     return {
       id: row.id,

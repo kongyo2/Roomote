@@ -18,12 +18,6 @@ function currentRunId(): number | null {
   return Number.isInteger(runId) && runId > 0 ? runId : null;
 }
 
-/**
- * Agent-authored task memory: the agent writes what only it knows (what it
- * decided and why), and the platform places that text in the Brain under a
- * server-chosen slug after redaction. The agent never holds a Brain write
- * credential and cannot reach any page but its own task's.
- */
 export async function handleSaveTaskMemory(
   input: TaskMemoryInput,
 ): Promise<ToolResult> {

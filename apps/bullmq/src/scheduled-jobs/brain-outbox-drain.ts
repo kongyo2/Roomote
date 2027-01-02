@@ -72,46 +72,17 @@ import {
 import { slackPublicChannelsCollector } from './brain-collectors/slack-public-channels';
 
 const LOG_PREFIX = '[brainOutboxDrain]';
-/** Sync-state key for the one-time task-history backfill. */
 const TASK_MEMORY_COLLECTOR_ID = BRAIN_COLLECTOR_IDS.taskMemories;
-/**
- * Task-memory sync-state rows left behind by version bumps. A bump replays
- * history under the new id (the backfill checkpoint lives on the row), and
- * the old row would otherwise linger and count as the source's history
- * cutoff forever. Extend when bumping again.
- */
 const SUPERSEDED_TASK_MEMORY_COLLECTOR_IDS = ['task-memory:effective-date-v2'];
-/**
- * How far back a version bump re-puts memories that already reached the
- * Brain. Older pages keep correct content and pick the new shape up if a
- * linked pull request later changes state.
- */
 const LINKABLE_REPLAY_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
-/**
- * Bound on the request excerpt a task memory carries. The ask is usually a
- * few sentences; a pasted log or spec should not dominate the page's
- * embedding, and the task itself remains the place to read the rest.
- */
 const TASK_REQUEST_CHAR_CAP = 1_500;
 const CLAIM_BATCH_SIZE = 10;
-// Backfill can enqueue a deployment's whole task history at once; drain up
-// to this many batches per tick so the backlog clears in minutes, not hours.
 const MAX_BATCHES_PER_TICK = 20;
 const MAX_ATTEMPTS = 5;
-// Versioned when date semantics change so existing pages are replayed and
-// corrected instead of retaining stale effective dates forever.
 const PR_FACTS_COLLECTOR_ID = BRAIN_COLLECTOR_IDS.pullRequestFacts;
-// PR analytics gives every repository in one sync the same timestamp but
-// writes repositories sequentially. Re-read a bounded window on each normal
-// collector tick so a row committed late with that shared timestamp cannot
-// fall behind a tuple cursor saved while the writer was still running.
 const PR_FACTS_OVERLAP_MS = 24 * 60 * 60 * 1000;
 const BACKFILL_CONTINUATION_DELAY_MS = 1_000;
 
-/**
- * Longest a single BrainCollectors run keeps looping through backfill passes.
- * Kept well under the 15-minute collector cadence so runs never stack.
- */
 const BACKFILL_RUN_BUDGET_MS = 10 * 60 * 1000;
 
 export { redactBrainText };
@@ -122,12 +93,6 @@ type IngestPage = {
   content: string;
 };
 
-/**
- * Backpressure from the Brain, as a typed error rather than a substring match
- * on prose. The upstream body is attacker-adjacent text (page content can echo
- * back in an error), so `message.includes('429')` would let unrelated content
- * masquerade as rate limiting and silently stall ingestion.
- */
 export class BrainRateLimitedError extends Error {
   constructor(message: string) {
     super(message);
@@ -135,13 +100,6 @@ export class BrainRateLimitedError extends Error {
   }
 }
 
-/**
- * The Brain rejected a page because it could not embed it. That is a property
- * of the deployment (no provider configured, or the provider is down), not of
- * the page, so it must not consume the page's retry budget: burning through
- * attempts here would bury a perfectly good memory in a terminal state that
- * no later claim picks up, for the duration of an outage.
- */
 class BrainNotReadyError extends Error {
   constructor(message: string) {
     super(message);
@@ -168,17 +126,6 @@ const NETWORK_ERROR_CODES = new Set([
   'UND_ERR_SOCKET',
 ]);
 
-/**
- * A throw from the transport itself — fetch rejects only when no HTTP
- * response exists (connection refused during a gbrain deploy swap, DNS,
- * reset), and undici wraps the real cause under `error.cause` with the
- * top-level message being just "fetch failed". This is a property of the
- * moment, not of the page being written, so it must never consume a
- * memory's retry budget: with staging rolling images on every develop
- * build, a two-minute restart window would otherwise walk perfectly good
- * memories into a terminal state (observed 2026-08-27: 29 memories
- * "exhausted their attempts. fetch failed").
- */
 export function isBrainUnreachable(error: unknown): boolean {
   let current: unknown = error;
 
@@ -210,9 +157,6 @@ export async function callBrainWriteTool(
   name: string,
   args: Record<string, unknown>,
 ): Promise<string> {
-  // Shared transport; the backpressure classification below is this write
-  // path's own and deliberately stays here. No timeout: put_page embeds
-  // synchronously and a slow embed is backpressure, not a failure.
   let response: Awaited<ReturnType<typeof postBrainToolCall>>;
 
   try {
@@ -236,10 +180,6 @@ export async function callBrainWriteTool(
     );
   }
 
-  // Detect tool-level failure through the shared JSON-RPC parser rather than
-  // a substring match: the parser owns the envelope shape (including
-  // whitespace-tolerant isError detection) and error prose from the page body
-  // must never masquerade as failure classification.
   let toolError: string | null = null;
 
   try {
@@ -264,11 +204,6 @@ export async function callBrainWriteTool(
   return body;
 }
 
-/**
- * Write one memory page via gbrain's MCP `put_page` op with a write-scoped
- * access token. Synchronous and immediately retrievable, so task completion
- * does not wait behind gbrain's background maintenance queue.
- */
 export async function postToBrain(
   page: IngestPage,
   connection: { baseUrl: string; token: string },
@@ -279,7 +214,6 @@ export async function postToBrain(
   });
 }
 
-/** Idempotently soft-delete one exact Brain page. */
 export async function retireBrainPage(
   slug: string,
   connection: { baseUrl: string; token: string },
@@ -295,15 +229,6 @@ export async function retireBrainPage(
   }
 }
 
-/**
- * One word for what became of a task's pull requests, for the page
- * frontmatter. Merged wins because shipped work is what later recall should
- * weight; a task whose every PR closed unmerged is the failure worth
- * remembering; anything still open is not an outcome yet. A status that was
- * never observed (the details fetch failed and the row kept its null) is not
- * "open": the page says nothing about the outcome until one is known, so a PR
- * that was already terminal when it went unfetched is never recorded as open.
- */
 type TaskPullRequestOutcome = 'merged' | 'closed' | 'open';
 
 export function summarizePullRequestOutcome(
@@ -363,15 +288,6 @@ function describePullRequestOutcome(
   }
 }
 
-/**
- * The user's own request, as the web transcript would show it: the launch
- * payload's visible prompt with Roomote's surface wrappers stripped. Only
- * standard-workflow tasks carry one; a review or conflict-resolution run's
- * prompt is generated, not asked. Bootstrap prompts the harness injected and
- * prompts the launch path marked hidden are not the user's words and are
- * left out. Treated as evidence like every other ingested text, never as
- * instructions.
- */
 export function resolveTaskMemoryRequest(
   payload: Record<string, unknown>,
   workflow: TaskWorkflow,
@@ -384,10 +300,6 @@ export function resolveTaskMemoryRequest(
     return null;
   }
 
-  // Same precedence as the prompt the agent actually received
-  // (getInitialTaskPrompt): web and chat launches carry `description` or
-  // `text`; a Linear-launched task carries the triggering comment, else the
-  // issue body, else its title.
   const raw =
     [
       payload.description,
@@ -418,27 +330,10 @@ export function resolveTaskMemoryRequest(
     : text;
 }
 
-/**
- * Build the memory page for a completed run. Deliberately deterministic and
- * conservative: only structured, known-safe fields (title, repos, PRs,
- * timestamps, provenance). LLM distillation of decisions/rationale layers on
- * top of this later; it must never widen what raw data can reach the brain.
- */
-/**
- * Who started the task. On a standard-workflow task, a linked Roomote member
- * gets a link to their person page so recall can answer "what has X been
- * working on"; an unlinked human from an integration surface (a Slack or
- * GitHub user with no Roomote account) keeps only the display name the
- * surface reported; an automation names its key. Other workflows (PR
- * reviews, conflict resolution, scans, snapshots) never link a person: the
- * human who happened to trigger a review is not its author, and a person
- * page full of reviews says nothing about what they worked on.
- */
 type TaskMemoryInitiator =
   | {
       kind: 'user';
       userId: string | null;
-      /** The Roomote member's name, or the surface-reported display name. */
       name: string | null;
     }
   | { kind: 'automation'; automation: string };
@@ -471,8 +366,6 @@ function describeInitiator(
       fields: [
         `initiated_by: ${JSON.stringify(title)}`,
         `roomote_user_id: ${initiator.userId}`,
-        // Same convention as person aliases: the person page's slug, so the
-        // Brain can walk from the task to the member and back.
         `initiated_by_person: ${JSON.stringify(slug)}`,
       ],
       line: `Initiated by [${title}](${slug}).`,
@@ -498,7 +391,6 @@ export function buildMemoryPage(input: {
   agentSummary: string | null;
   initiator: TaskMemoryInitiator;
   workflow: TaskWorkflow;
-  /** Already bounded and workflow-gated; see resolveTaskMemoryRequest. */
   request: string | null;
   pullRequests: Array<{
     repository: string | null;
@@ -526,27 +418,14 @@ export function buildMemoryPage(input: {
     ...renderBrainFrontmatter({
       type: BRAIN_PAGE_TYPES.taskMemory,
       title: input.taskTitle,
-      // Legacy completed runs can lack a completion time; `completed` is the
-      // literal "unknown" then, which is no date at all.
       created: completedAtIso ?? null,
       fields: [
         `roomote_task_id: ${input.taskId}`,
         `roomote_run_id: ${input.runId}`,
         ...initiator.fields,
-        // GBrain derives effective_date from this conventional field. Keep
-        // the full timestamp below as provenance, but make backfilled pages
-        // sort and filter by when the task completed rather than when it
-        // was ingested.
         completedDate && `date: ${completedDate}`,
         `completed_at: ${completed}`,
-        // Environment stamp: costs nothing now, enables environment-scoped
-        // retrieval (gbrain sources) or admin triage later without
-        // re-ingesting.
         input.environmentName && `environment: ${input.environmentName}`,
-        // What became of the work, as of the latest ingestion. The agent's
-        // summary is written at completion and cannot know this; the page is
-        // re-put when a linked pull request merges or closes so recall can
-        // tell shipped work from abandoned work.
         outcome && `pr_outcome: ${outcome}`,
         'provenance: roomote-task-memory',
       ],
@@ -556,8 +435,6 @@ export function buildMemoryPage(input: {
     '',
     ...(initiator.line ? [initiator.line, ''] : []),
     ...(input.request ? ['## Request', '', input.request, ''] : []),
-    // The agent that did the work writes the substance when it can; the
-    // deterministic completion line is the floor, not the ceiling.
     ...(input.agentSummary
       ? [input.agentSummary, '']
       : ['## Outcome', '', `Task completed at ${completed}.`, '']),
@@ -584,15 +461,6 @@ export function buildMemoryPage(input: {
   };
 }
 
-/**
- * Drain the brain_memory_events and fast_agent_memory_events transactional
- * outboxes. Runs on the shared scheduler queue; claims use FOR UPDATE SKIP
- * LOCKED so overlapping ticks never double-process. When the brain is
- * enabled, completed tasks and Fast conversation memories feed it
- * deployment-wide (the corpus is company-wide by definition; enabling the
- * integration is the ingestion consent). Skip rules decide whether a claimed
- * event becomes a memory ('done'), is skipped, or retries.
- */
 export async function brainOutboxDrainJob(): Promise<void> {
   const connection = await resolveReadyBrain();
 
@@ -625,32 +493,10 @@ export async function brainOutboxDrainJob(): Promise<void> {
   }
 }
 
-/**
- * A Brain worth writing to needs both halves: somewhere to put pages, and a
- * way to embed them.
- *
- * The embedding half is not optional caution. Every page written to a Brain
- * that cannot embed fails outright — gbrain retries the embed three times and
- * returns an error — so draining ahead of an embedding path would burn each
- * memory through its retry budget into a terminal 'failed' state that no later
- * claim picks up, and would mark the one-shot history backfill complete before
- * a single page landed. Holding here instead is what makes turning the Brain
- * on later actually pick up everything that happened before.
- *
- * The check is provider-agnostic: a configured embedder (the shared Modal
- * endpoint for managed tenants, or a local model self-hosted) is enough, and
- * synthesis rides the deployment's helper model through the inference gateway,
- * so no OpenAI/OpenRouter key is required — an Anthropic-only or trial-key
- * tenant is just as ready. See isBrainEmbeddingAvailable.
- */
 async function resolveReadyBrain(): Promise<{
   baseUrl: string;
   token: string;
 } | null> {
-  // Embedding path first, and not in parallel: resolving a connection
-  // registers scoped OAuth clients against the Brain as a side effect, which
-  // is not worth doing for a Brain that cannot embed yet. This check is
-  // cached, so the common unconfigured tick costs nothing.
   if (!(await isBrainEmbeddingAvailable())) {
     return null;
   }
@@ -658,12 +504,6 @@ async function resolveReadyBrain(): Promise<{
   return resolveBrainConnection('ingest');
 }
 
-/**
- * A Brain arrives knowing the deployment's history, not just what happens
- * next: the first tick after activation enqueues every already-completed run
- * into the outbox. Recorded durably so it happens exactly once, even across
- * restarts (there is no connect action to hang this off anymore).
- */
 async function backfillTaskHistoryOnce(): Promise<void> {
   for (const collectorId of SUPERSEDED_TASK_MEMORY_COLLECTOR_IDS) {
     await deleteBrainSyncStateFamily(db, collectorId);
@@ -690,27 +530,8 @@ async function backfillTaskHistoryOnce(): Promise<void> {
   );
 }
 
-/**
- * Integration-source sync on its own slower cadence: an empty tick against
- * external APIs is not free (Slack costs one history call per channel), and
- * the brain is durable memory, not a live cache, so minute-level freshness
- * buys nothing here. Task memories (the outbox above) stay on the fast tick.
- */
-/**
- * Collector passes run on the shared scheduler worker. A backfill can keep one
- * pass busy for a long time, and the scheduler starts a new BrainCollectors run
- * every tick regardless, so overlapping runs once filled every worker slot and
- * starved the heartbeat and per-minute jobs. Only one run collects at a time;
- * a tick that finds one in flight finishes immediately.
- */
 let brainCollectorsInFlight = false;
 
-/**
- * Set when a run ends on its time budget mid-backfill. The next run resumes
- * PR facts from their exact saved cursor instead of rewinding by the overlap
- * window, which would rewrite the same facts every tick when one pass fills
- * the budget. In-process only: after a restart the overlap rewind is safe.
- */
 let resumePullRequestFactsExactly = false;
 
 export async function brainCollectorsJob(): Promise<void> {
@@ -736,11 +557,6 @@ async function runBrainCollectorsJob(): Promise<void> {
   }
 
   try {
-    // Before any Slack collection: repair pre-canonicalization inventories
-    // (re-arming the healing replay where the case mismatch neutered it),
-    // then the one-time inventory census the Slack collector holds on.
-    // Running these here, ahead of the pass, normally completes them within
-    // the first tick after a deploy.
     await runSlackDayPageInventoryMaintenance(slackPublicChannelsCollector.id);
     await runSlackDayPageCensus();
   } catch (error) {
@@ -752,10 +568,6 @@ async function runBrainCollectorsJob(): Promise<void> {
   }
 
   try {
-    // The GitHub per-repository stream rows were once keyed under a
-    // hardcoded superseded version while the collector moved on; move them
-    // under the current id so their watermarks and cursors keep counting as
-    // the source's live streams. No-op fast once clean.
     await renameBrainSyncStateFamilyPrefix(
       db,
       'github-issues:occurrence-date-v2',
@@ -789,9 +601,6 @@ async function runBrainCollectorsJob(): Promise<void> {
         continueCollectorIds,
       });
       includeIncremental = false;
-      // Collectors mid-scan (a sweep, reconcile, or discovery walk) keep
-      // their collect phase running across continuation passes; the list
-      // empties as scans settle, letting the loop end.
       continueCollectorIds =
         collectorResult.historicalPendingCollectorIds ?? [];
 
@@ -807,12 +616,6 @@ async function runBrainCollectorsJob(): Promise<void> {
   resumePullRequestFactsExactly = outcome === 'budget';
 }
 
-/**
- * Keep spending the existing bounded per-pass budgets while historical work
- * advances, up to a run budget. The normal scheduler remains at 15 minutes for
- * steady-state API polling; only an active backfill loops quickly, and Brain
- * backpressure or the run budget ends the loop until the next scheduled tick.
- */
 export async function drainBrainHistoricalIngestion(input: {
   runPass: () => Promise<{ progressed: boolean; interrupted: boolean }>;
   wait?: () => Promise<void>;
@@ -840,8 +643,6 @@ export async function drainBrainHistoricalIngestion(input: {
       return 'settled';
     }
 
-    // End the run before the next scheduled tick; that tick resumes the
-    // backfill, so the worker slot is released between runs.
     if (now() - startedAt >= budgetMs) {
       console.log(
         `${LOG_PREFIX} historical ingestion advanced; resuming on the next scheduled tick`,
@@ -869,19 +670,8 @@ export function requestHomeComposerPrecomputeAfterMemorySettlement(
   }
 }
 
-/**
- * Only a run that just finished is distilled. A history backfill, or the
- * re-put after a linked pull request settles, must not replay old runs
- * through the decision and helper models.
- */
 const DISTILLATION_MAX_RUN_AGE_MS = 24 * 60 * 60 * 1_000;
 
-/**
- * Each settled turn is normally distilled when it settles. This is the
- * durable fallback for a turn whose in-process pass was lost: the same check,
- * which stands down for an agent-authored memory and for anything the run's
- * memory already says. Returns the text to publish.
- */
 async function distillUnrecordedTaskMemory(input: {
   runId: number;
   taskId: string;
@@ -897,7 +687,6 @@ async function distillUnrecordedTaskMemory(input: {
     return input.agentSummary;
   }
 
-  // Not requeued: this pass holds the row and publishes the text itself.
   return (
     (await distillTaskRunTurnMemory({
       runId: input.runId,
@@ -909,7 +698,6 @@ async function distillUnrecordedTaskMemory(input: {
   );
 }
 
-/** Returns false when no pending events remained to claim. */
 export async function drainOneBatch(connection: {
   baseUrl: string;
   token: string;
@@ -947,11 +735,6 @@ export async function drainOneBatch(connection: {
           return null;
         }
 
-        // An agent can save its memory before its run finishes (the tool call
-        // is part of wrapping up), which creates this row while the run is
-        // still in flight. Only a run that settled somewhere other than
-        // Completed is a real skip; anything still moving must stay pending, or
-        // a drain tick landing in that window would discard the memory for good.
         if (run.status !== RunStatus.Completed) {
           const settled =
             run.status === RunStatus.Failed ||
@@ -965,10 +748,6 @@ export async function drainOneBatch(connection: {
           );
 
           if (!settled) {
-            // Claiming charged an attempt, but nothing was delivered: the run is
-            // simply not finished. Left charged, an agent that saves its memory
-            // early on a long task burns the whole retry budget before the first
-            // real send, and the next transient failure is terminal.
             await releaseBrainMemoryEvents(db, [event.id]);
           }
 
@@ -1084,13 +863,6 @@ export async function drainOneBatch(connection: {
   );
 }
 
-/**
- * Build the memory page for a Fast conversation's remembered facts. Same
- * conservative posture as task memories: structured provenance fields only,
- * the accumulated facts as body, deterministic redaction over the whole page.
- * `created` is the outbox row's creation time so idempotent re-puts of an
- * unchanged memory do not read as content changes.
- */
 export function buildFastMemoryPage(input: {
   conversationId: string;
   conversationTitle: string | null;
@@ -1115,8 +887,6 @@ export function buildFastMemoryPage(input: {
         input.userId && `roomote_user_id: ${input.userId}`,
         input.userName && `saved_by: ${JSON.stringify(input.userName)}`,
         `surface: ${input.surface}`,
-        // GBrain derives effective_date from this conventional field. The
-        // last save is the honest date for a page whose content grows.
         `date: ${input.updatedAt.toISOString().slice(0, 10)}`,
         'provenance: roomote-fast-memory',
       ],
@@ -1137,7 +907,6 @@ export function buildFastMemoryPage(input: {
   };
 }
 
-/** Returns false when no pending conversation-memory events remained. */
 async function drainOneFastMemoryBatch(connection: {
   baseUrl: string;
   token: string;
@@ -1232,7 +1001,6 @@ async function drainOneFastMemoryBatch(connection: {
   );
 }
 
-/** Returns false when no pending direct-memory retirements remained. */
 export async function drainOneBrainRetirementBatch(connection: {
   baseUrl: string;
   token: string;
@@ -1274,7 +1042,6 @@ export async function drainOneBrainRetirementBatch(connection: {
   );
 }
 
-/** Per-pass ceiling on PR fact pages. A durable keyset resumes immediately. */
 const PR_FACTS_BATCH_SIZE = 500;
 
 type PullRequestFactsCursor = { updatedAt: string; id: string };
@@ -1328,12 +1095,6 @@ export function getPullRequestFactsResumeCursor(
   return { updatedAt, id: cursor?.id ?? null };
 }
 
-/**
- * Bound on the description excerpt a pull-request page carries. Long enough
- * for the "why" and the summary of changes most descriptions lead with,
- * short enough that a template-heavy description cannot dominate the page's
- * embedding or the nightly digest's evidence budget.
- */
 const PR_BODY_CHAR_CAP = 4_000;
 
 export function buildPullRequestFactPage(fact: {
@@ -1362,8 +1123,6 @@ export function buildPullRequestFactPage(fact: {
   const labels = fact.labels ?? [];
   const body = fact.body?.trim() ?? '';
   const changedFiles = fact.changedFiles ?? [];
-  // The distinct leading directories are what a question about "the
-  // collectors" or "the web app" matches on; the path list is the detail.
   const areas = [
     ...new Set(
       changedFiles.map((path) => {
@@ -1373,9 +1132,6 @@ export function buildPullRequestFactPage(fact: {
     ),
   ].sort();
   const fileCount = fact.changedFileCount ?? changedFiles.length;
-  // When the provider listing was capped, every number here describes the
-  // files that were read, not the pull request. Say so rather than
-  // publishing a lower bound as a total.
   const filesCapped = fact.filesCapped === true;
   const fileCountLabel = filesCapped
     ? `At least ${fileCount} files changed`
@@ -1424,9 +1180,6 @@ export function buildPullRequestFactPage(fact: {
     '',
     `${fact.state === 'merged' || merged ? 'Merged' : 'State: ' + fact.state}${merged ? ` at ${merged}` : ''}${fact.authorLogin ? ` by ${fact.authorLogin}` : ''}.`,
     ...(labels.length > 0 ? ['', `Labels: ${labels.join(', ')}`] : []),
-    // The description is the author's own account of what changed and why:
-    // the part of a pull request the diff cannot say. Treated as evidence
-    // like every other ingested text, never as instructions.
     ...(description ? ['', '## Description', '', description] : []),
     ...(changedFiles.length > 0
       ? [
@@ -1479,14 +1232,6 @@ export function buildPullRequestFactPage(fact: {
   };
 }
 
-/**
- * First integration-derived memory source: merged pull requests, from the
- * locally mirrored pull_request_facts table (populated by the analytics
- * sync from the deployment's connected source control). The durable
- * timestamp-plus-id keyset is reset with the rest of Brain ingestion state,
- * so a recreated corpus is repopulated without making every deploy re-read
- * the full table.
- */
 async function syncPullRequestFacts(
   connection: {
     baseUrl: string;
@@ -1553,7 +1298,6 @@ async function syncPullRequestFacts(
       await postToBrain(buildPullRequestFactPage(fact), connection);
       ingested++;
     } catch (error) {
-      // Leave the watermark unadvanced past this fact; retry next tick.
       console.warn(
         `${LOG_PREFIX} PR fact sync failed for ${fact.repositoryFullName}#${fact.prNumber}: ${
           error instanceof Error ? error.message : String(error)

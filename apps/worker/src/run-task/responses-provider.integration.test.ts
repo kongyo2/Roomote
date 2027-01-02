@@ -6,8 +6,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { generateOpenCodeConfig } from './agent-home';
 
-// Opt-in with RUN_HARNESS_INTEGRATION_TESTS=1; uses the installed OpenCode CLI,
-// its native @ai-sdk/openai transport, and a Responses-only upstream.
 it('executes a native streamed Responses tool and sends its output back without Chat Completions', async () => {
   const home = mkdtempSync(path.join(tmpdir(), 'roomote-responses-'));
   const requests: Array<{
@@ -161,8 +159,6 @@ it('executes a native streamed Responses tool and sends its output back without 
       },
     });
     const config = JSON.parse(generated.configContent);
-    // Exercise the generated transport with a minimal local build agent, free
-    // from the task's unrelated MCP integrations and workflow instructions.
     const child = spawn(
       'opencode',
       [

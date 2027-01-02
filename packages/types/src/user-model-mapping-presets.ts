@@ -49,13 +49,6 @@ export type UserTaskModelMappingPreset = {
   roles: Record<TaskModelRole, UserTaskModelMappingRole | null>;
 };
 
-/**
- * Read saved JSON without rewriting it or weakening the create contract.
- * Absent inherited roles follow the saved coding selection. Explicitly invalid
- * entries stay invalid (including on repeated reads), never a different model.
- * Model availability and supported reasoning are checked against the live
- * catalog by consumers, not by this persisted-data reader.
- */
 export function readPersistedUserTaskModelMapping(
   value: unknown,
 ): UserTaskModelMappingPreset['roles'] {

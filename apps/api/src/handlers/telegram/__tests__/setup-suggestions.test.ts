@@ -148,13 +148,10 @@ describe('postSetupTaskSuggestionsToTelegram', () => {
     }>;
 
     expect(rows).toHaveLength(3);
-    // (kind, dedupeKey) is a unique index; identical values would make
-    // onConflictDoNothing silently drop all rows after the first.
     const dedupeKeys = new Set(rows.map((row) => row.dedupeKey));
     expect(dedupeKeys.size).toBe(3);
     expect(rows.every((row) => row.kind === 'suggestion_card')).toBe(true);
     expect(rows.every((row) => row.surface === 'telegram')).toBe(true);
-    // The backing work item id is the suggestion id (not the shared messageTs).
     expect(rows.map((row) => row.workItemId)).toEqual(['aaa', 'bbb', 'ccc']);
     expect(rows.map((row) => row.metadata.suggestionKey)).toEqual([
       'task-1:aaa',

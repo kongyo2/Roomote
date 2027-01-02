@@ -11,9 +11,6 @@ import type { GiteaIssueWebhook } from './types';
 
 const OPEN_ACTIONS = new Set(['opened', 'reopened']);
 
-/**
- * Launch plan-only issue triage when a plain Gitea issue is opened/reopened.
- */
 export async function handleGiteaIssue(
   payload: GiteaIssueWebhook,
 ): Promise<WebhookResponse> {
@@ -26,7 +23,6 @@ export async function handleGiteaIssue(
     };
   }
 
-  // Gitea can deliver issue-shaped payloads for pull requests as well; skip those.
   if (payload.pull_request || payload.is_pull === true) {
     return { status: 'ok', message: 'Ignoring Gitea pull-request issue event' };
   }

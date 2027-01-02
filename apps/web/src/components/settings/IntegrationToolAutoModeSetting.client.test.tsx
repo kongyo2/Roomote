@@ -74,7 +74,6 @@ describe('IntegrationToolAutoModeSetting', () => {
       }),
     );
 
-    // A mode saved by an earlier release is kept as it was.
     state.settings = {
       mode: 'on',
       policy: 'Existing guidance',

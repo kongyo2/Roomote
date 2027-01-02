@@ -20,10 +20,6 @@ export async function createTelegramLinkCode(userId: string): Promise<{
   return createCommunicationLinkCode('telegram', userId);
 }
 
-/**
- * Puts a consumed code back (with a fresh TTL) when linking fails after the
- * one-shot GETDEL, so a transient error does not burn the code.
- */
 export async function restoreTelegramLinkCode(
   code: string,
   userId: string,
@@ -31,7 +27,6 @@ export async function restoreTelegramLinkCode(
   await restoreCommunicationLinkCode('telegram', code, userId);
 }
 
-/** One-shot: a code is deleted the moment it resolves. */
 export async function consumeTelegramLinkCode(
   code: string,
 ): Promise<string | null> {

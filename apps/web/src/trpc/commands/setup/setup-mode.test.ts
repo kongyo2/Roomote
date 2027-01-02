@@ -172,7 +172,6 @@ describe('setup mode commands', () => {
       ts: Date.now(),
       source: 'web',
       contentBlocks: [{ type: 'text', text: 'Retrying automatically…' }],
-      // Setup turns keep their retry notices out of the transcript.
       metadata: {
         visibleInTranscript: false,
         purpose: 'progress',
@@ -207,7 +206,6 @@ describe('setup mode commands', () => {
     inferenceRetries: 1,
     retryAt: fromNow(60 * MINUTE_MS),
   };
-  /** Puts the conversation on a fallback, as a turn that then parked did. */
   async function switchToFallback() {
     await db
       .update(fastAgentConversations)
@@ -253,7 +251,6 @@ describe('setup mode commands', () => {
       .where(eq(fastAgentConversations.id, conversationId));
     return conversation!.model;
   }
-  /** Runs what the command left for after the response. */
   async function runAfterCallbacks() {
     for (const [callback] of mocks.after.mock.calls) await callback();
   }
@@ -408,7 +405,6 @@ describe('setup mode commands', () => {
         { ...ANSWER, userActionAt },
         { ...inline, retryAt: fromNow(MINUTE_MS) },
       ),
-      // Queued for the worker, and an owner that was interrupted.
       addRow(SETUP),
       addRow(SETUP, { ...inline, claimedUntil: fromNow(-MINUTE_MS) }),
     ]);
@@ -563,7 +559,6 @@ describe('setup mode commands', () => {
     const reply = await addRow({});
 
     await finishSetupCommand(auth);
-    // The running turn takes the reply in before the response is sent.
     await db
       .update(fastAgentParentEvents)
       .set({ deliveredAt: new Date() })
@@ -581,9 +576,7 @@ describe('setup mode commands', () => {
       claimedUntil: fromNow(10 * MINUTE_MS),
     });
     await Promise.all([
-      // Settled before the setup turn existed.
       addRow({}, { deliveredAt: fromNow(-MINUTE_MS) }),
-      // Turns of their own, and an answer that setup asked for.
       addRow({}, { admission: 'inline', deliveredAt: fromNow(0) }),
       addRow({ type: 'task_settled' }, { deliveredAt: fromNow(0) }),
       addRow(
@@ -653,7 +646,6 @@ describe('setup mode commands', () => {
       expect.stringContaining('Failed to end outstanding setup turns'),
     );
 
-    // The same holds for a failing stop after the response.
     await resetSettings({
       setupNewState: normalizeSetupNewState({
         setupSession: createSetupNewSetupSession({ sessionId }),
@@ -791,7 +783,6 @@ describe('setup mode commands', () => {
         status: 'started',
       });
 
-      // The turn for the unchanged state has settled and can never run again.
       await reconcileSetupPlatformEvents(auth);
       const [settled, continued, repeated] = turnIds();
       expect(repeated).toBe(settled);

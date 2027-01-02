@@ -29,7 +29,6 @@ function associationIdentity(repository: RepositoryRow, prNumber: number) {
   );
 }
 
-// Callers serialize reads/writes and provider transitions with the same lock.
 export async function setPullRequestAutoReadyBlocked(
   repository: RepositoryRow,
   prNumber: number,

@@ -81,8 +81,6 @@ vi.mock('@roomote/db/encryption', () => ({
 
 vi.mock('@roomote/sdk/server', () => ({
   getValidAccessToken: mockGetValidAccessToken,
-  // The resolver reads either table; here it serves the row the test staged,
-  // in the resolved shape the proxy consumes.
   findCustomMcpServerById: async () => {
     const row = (await mockFindCustomServer()) as
       | (Record<string, unknown> & { stdio?: unknown })
@@ -655,7 +653,6 @@ describe('createCustomMcpProxy', () => {
       });
       expect(gated.status).toBe(403);
 
-      // A tool someone chose to always allow needs no approval.
       const allowed = await postMcp(createApp(), {
         jsonrpc: '2.0',
         id: 6,
@@ -749,8 +746,6 @@ describe('createCustomMcpProxy', () => {
       buildServerRow({ url: upstreamUrl() }),
     );
 
-    // Deliberately invalid JSON: parsing first would answer 400, so a 413
-    // here proves the size check runs before the body is parsed at all.
     const response = await createApp().request(`/custom/${SERVER_ID}`, {
       method: 'POST',
       headers: {
@@ -770,8 +765,6 @@ describe('createCustomMcpProxy', () => {
       buildServerRow({ url: upstreamUrl() }),
     );
 
-    // No content-length, and the stream would never end on its own: only the
-    // streamed byte cap can stop this.
     let enqueuedChunks = 0;
     const chunk = new TextEncoder().encode('x'.repeat(64 * 1024));
     const body = new ReadableStream<Uint8Array>({
@@ -794,8 +787,6 @@ describe('createCustomMcpProxy', () => {
 
     expect(response.status).toBe(413);
     expect(lastUpstreamHeaders).toBeNull();
-    // The cap is 1 MiB, so the read stops long before an unbounded stream
-    // could exhaust memory.
     expect(enqueuedChunks).toBeLessThan(64);
   });
 });

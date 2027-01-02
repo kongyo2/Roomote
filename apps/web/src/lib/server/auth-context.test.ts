@@ -317,8 +317,6 @@ describe('authorize', () => {
   });
 
   it('admits a bootstrap sign-in as admin even when another user already exists', async () => {
-    // An aborted earlier attempt can leave a real account behind, so the
-    // setup-token holder must still come back in as an operator, not a member.
     mockAccessDecision.current = { allowed: true, via: 'bootstrap' };
     mockUsersFindFirst.mockResolvedValue(null);
     mockTxState.anyUser = { id: 'aborted-setup-user' };

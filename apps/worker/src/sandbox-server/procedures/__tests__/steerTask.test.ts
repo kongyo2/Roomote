@@ -549,8 +549,6 @@ describe('steerTask procedure', () => {
       images: undefined,
       userId: 'sender-user-1',
     });
-    // Tracked through an older API (no quoteId): the rollback stays pending
-    // rather than risking an unscoped clear.
     expect(mockClearSlackReplyQuote).not.toHaveBeenCalled();
   });
 

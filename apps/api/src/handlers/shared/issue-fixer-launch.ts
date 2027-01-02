@@ -28,11 +28,6 @@ type IssueFixerLaunchIssue = {
   authorLogin?: string | null;
 };
 
-/**
- * Shared launch path for webhook-driven issue triage across supported SCMs.
- * Caller has already resolved the active Roomote repository row and normalized
- * the issue payload.
- */
 export async function launchIssueFixerTriage({
   sourceControlProvider,
   repositoryId,
@@ -43,14 +38,11 @@ export async function launchIssueFixerTriage({
   githubAppSlug,
 }: {
   sourceControlProvider: IssueFixerSourceControlProvider;
-  /** Internal id of the host-scoped repository row resolved by the webhook. */
   repositoryId: string;
   repositoryFullName: string;
   sourceControlHost?: string | null;
   issue: IssueFixerLaunchIssue;
-  /** Provider-native follow-up tag humans should use (e.g. `@roomote`). */
   continueMention?: string;
-  /** Required for GitHub-hosted prompt mention recovery. */
   githubAppSlug?: string;
 }): Promise<WebhookResponse> {
   const settings = await getBackgroundAgentSettingsForDeployment();

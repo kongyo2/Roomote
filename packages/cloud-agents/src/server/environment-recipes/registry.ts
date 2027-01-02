@@ -7,13 +7,6 @@ const CONTROL_ADAPTERS: EnvironmentRecipeControlAdapter[] = [
   rBioconductorControlAdapter,
 ];
 
-/**
- * Control-plane environment recipe registry. Adding a new environment type
- * means: extend the `environmentRecipeSchema` union in `@roomote/types` and
- * register one control adapter here plus one worker adapter in
- * `apps/worker/src/recipes`. Fast orchestration never special-cases recipe
- * types.
- */
 export function getRecipeControlAdapter(
   type: EnvironmentRecipe['type'],
 ): EnvironmentRecipeControlAdapter | undefined {

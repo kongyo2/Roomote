@@ -21,8 +21,6 @@ describe('handleUpload', () => {
   beforeEach(async () => {
     const rawDir = join(tmpdir(), `upload-mcp-test-${Date.now()}`);
     await mkdir(rawDir, { recursive: true });
-    // Use realpathSync so the canonical path matches what the handler sees
-    // (on macOS, /tmp → /private/tmp).
     testDir = realpathSync(rawDir);
   });
 
@@ -178,7 +176,6 @@ describe('handleUpload', () => {
   });
 
   it('supports absolute /tmp image paths by storing a relative artifact path', async () => {
-    // Use /tmp directly (not os.tmpdir() which may differ, e.g. /var/folders on macOS)
     const tmpTestDir = realpathSync('/tmp');
     const nestedDir = join(
       tmpTestDir,

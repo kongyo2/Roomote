@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The lib module imports the db, github, and provider-read packages at load
-// time; stub them so the pure classification helpers can be exercised without
-// a database or any network access. `isRoomoteGitHubLogin` is stubbed to
-// recognize only `octomote[bot]` so the tests control the bot signal without
-// slug resolution.
 vi.mock('@roomote/db/server', () => ({
   db: {},
   repositories: {},
@@ -96,7 +91,6 @@ describe('buildRoomotePullRequestMetadata', () => {
   });
 
   it('lets authored win when a key has both authored and review rows', () => {
-    // Review row first, then the authoring row.
     const reviewThenAuthor = buildRoomotePullRequestMetadata([
       metadataRow({
         taskId: 'review-task',
@@ -117,7 +111,6 @@ describe('buildRoomotePullRequestMetadata', () => {
       'author-task',
     );
 
-    // Authoring row first, then a review of the same PR must not demote it.
     const authorThenReview = buildRoomotePullRequestMetadata([
       metadataRow({
         taskId: 'author-task',
@@ -212,11 +205,9 @@ describe('summarizeRoomotePullRequests', () => {
     const { authored, reviewed, roomotePullRequests } =
       summarizeRoomotePullRequests({
         pullRequests: [
-          analyticsPr({ number: 1 }), // authored via task metadata
-          analyticsPr({ number: 2 }), // reviewed via task metadata
-          // Bot-authored PR with no task row -> authored.
+          analyticsPr({ number: 1 }),
+          analyticsPr({ number: 2 }),
           analyticsPr({ number: 3, authorLogin: 'octomote[bot]' }),
-          // Unrelated PR that Roomote never touched -> excluded.
           analyticsPr({ number: 4, authorLogin: 'human-dev' }),
         ],
         metadataByKey,
@@ -237,13 +228,13 @@ describe('summarizeRoomotePullRequests', () => {
 
     const { mergedAuthored } = summarizeRoomotePullRequests({
       pullRequests: [
-        analyticsPr({ number: 1, state: 'merged' }), // authored + merged
-        analyticsPr({ number: 2, state: 'merged' }), // reviewed + merged -> not Roomote's merge
+        analyticsPr({ number: 1, state: 'merged' }),
+        analyticsPr({ number: 2, state: 'merged' }),
         analyticsPr({
           number: 3,
           state: 'merged',
           authorLogin: 'octomote[bot]',
-        }), // bot-authored + merged
+        }),
       ],
       metadataByKey,
     });
@@ -286,8 +277,6 @@ describe('summarizeRoomotePullRequests', () => {
         pullRequests: [
           analyticsPr({ sourceControlProvider: 'gitlab', number: 1 }),
           analyticsPr({ sourceControlProvider: 'ado', number: 2 }),
-          // The GitHub bot login on a non-GitHub provider is someone else's
-          // account name, not Roomote; without a task row it is excluded.
           analyticsPr({
             sourceControlProvider: 'gitea',
             number: 3,
@@ -313,7 +302,6 @@ describe('summarizeRoomotePullRequests', () => {
 
     const { roomotePullRequests } = summarizeRoomotePullRequests({
       pullRequests: [
-        // Same repo full name and number, but on GitHub -> not Roomote's.
         analyticsPr({ sourceControlProvider: 'github', number: 6 }),
       ],
       metadataByKey,
@@ -404,7 +392,6 @@ describe('toAnalyticsPullRequests', () => {
           createdAt: '2026-07-09T09:00:00.000Z',
           mergedAt: '2026-07-10T09:00:00.000Z',
         }),
-        // Created before the window -> excluded even though still open.
         summary({ number: 3, createdAt: '2026-07-01T09:00:00.000Z' }),
       ],
       since: WINDOW_START,
@@ -448,8 +435,6 @@ describe('toAnalyticsPullRequests', () => {
       provider: 'bitbucket',
       repoFullName: 'workspace/app',
       summaries: [
-        // Bitbucket merged lists carry no merge timestamp and, defensively,
-        // a row may lack created_on too; unknown age must not count.
         summary({
           number: 5,
           state: 'merged',
@@ -511,10 +496,6 @@ describe('toAnalyticsPullRequests', () => {
   });
 
   it('prefers the merged summary when a PR merges between the open and merged list reads', () => {
-    // The open and merged lists are fetched concurrently, so a PR that merges
-    // between the two requests appears in both. The merged row must win
-    // regardless of which list is concatenated first, or merged counts are
-    // underreported.
     const openFirst = toAnalyticsPullRequests({
       provider: 'gitlab',
       repoFullName: 'group/app',
@@ -794,8 +775,6 @@ describe('computeMostActiveRepo', () => {
       analyticsPr({ sourceControlProvider: 'gitlab', number: 3 }),
     ]);
 
-    // Combined across providers, the two acme/app repos would wrongly report
-    // 5 PRs; counted per provider, the GitLab one leads with 3.
     expect(result).toEqual({
       fullName: 'acme/app',
       pullRequestCount: 3,

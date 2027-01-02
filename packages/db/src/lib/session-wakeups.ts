@@ -14,10 +14,6 @@ import { fastAgentConversations, sessionWakeups } from '../schema';
 import type { SessionWakeup } from '../types';
 import { runInTransactionIfAvailable } from './transaction-utils';
 
-/**
- * Collapse whitespace and case so two prompts that read the same dedupe to
- * the same active wakeup.
- */
 export function buildSessionWakeupPromptSignature(prompt: string): string {
   return prompt.toLowerCase().replace(/\s+/g, ' ').trim();
 }
@@ -54,7 +50,6 @@ export function listActiveSessionWakeups(
     .orderBy(asc(sessionWakeups.nextRunAt), asc(sessionWakeups.createdAt));
 }
 
-/** Active first, then the most recent terminal rows for history. */
 export function listSessionWakeups(
   conversationId: string,
   options: { includeTerminal?: boolean; limit?: number } = {},
@@ -109,7 +104,6 @@ export type AdmitSessionWakeupResult =
   | { outcome: 'created' | 'duplicate'; wakeup: SessionWakeup }
   | { outcome: 'cap_reached' };
 
-/** Serialize create admission even when tools run concurrently within a turn. */
 export async function admitSessionWakeup(
   input: InsertSessionWakeupInput,
   database: DatabaseOrTransaction = db,
@@ -173,11 +167,6 @@ export async function insertSessionWakeup(
   return row;
 }
 
-/**
- * Cancel one active wakeup in a conversation. Returns the row when it was
- * active and is now cancelled, and null when it was missing, belonged to
- * another conversation, or had already reached a terminal state.
- */
 export async function cancelSessionWakeup(
   params: { id: string; conversationId: string },
   tx: DatabaseOrTransaction = db,
@@ -202,7 +191,6 @@ export async function cancelSessionWakeup(
   return row ?? null;
 }
 
-/** Cancel every active wakeup in a conversation, e.g. when it is archived. */
 export async function cancelSessionWakeupsForConversation(
   conversationId: string,
   tx: DatabaseOrTransaction = db,
@@ -228,19 +216,11 @@ export async function cancelSessionWakeupsForConversation(
 
 export type ClaimSessionWakeupFireInput = {
   id: string;
-  /** The occurrence the caller intends to fire; the claim fails if it moved. */
   expectedNextRunAt: Date;
-  /** The occurrence after this one, or null when this is the last run. */
   nextRunAt: Date | null;
   firedAt: Date;
 };
 
-/**
- * Compare-and-set claim of one occurrence. Two workers holding the same
- * delayed job cannot both fire it, and a stale job that arrives after the
- * row already advanced is a no-op. The row completes when there is no next
- * occurrence.
- */
 export async function claimSessionWakeupFire(
   input: ClaimSessionWakeupFireInput,
   tx: DatabaseOrTransaction = db,
@@ -267,10 +247,6 @@ export async function claimSessionWakeupFire(
   return row ?? null;
 }
 
-/**
- * Record how the turn a wakeup admitted ended. A success clears the failure
- * streak; enough consecutive failures retire a still-active wakeup.
- */
 export async function recordSessionWakeupOutcome(
   params: { id: string; status: 'succeeded' | 'failed'; error?: string },
   tx: DatabaseOrTransaction = db,
@@ -320,11 +296,6 @@ export async function recordSessionWakeupOutcome(
   return retired ?? row;
 }
 
-/**
- * Active wakeups whose occurrence is due on or before `dueBy`. The recovery
- * sweep uses this to re-add lost delayed jobs; the claim keeps duplicates
- * harmless.
- */
 export function listDueSessionWakeups(
   params: { dueBy: Date; limit?: number },
   tx: DatabaseOrTransaction = db,

@@ -3,17 +3,6 @@ import { z } from 'zod';
 
 import { getRedis } from '@roomote/redis';
 
-/**
- * Shared enqueue pipeline for the per-surface suggested-tasks onboarding
- * follow-ups (Slack, Telegram, Teams, Discord). Every surface uses the same delayed
- * BullMQ job shape: a Redis `SET NX` claim plus a deterministic jobId keep
- * the follow-up to one send per destination and source task.
- *
- * The queue names, jobId prefixes, and claim-key formats are part of the
- * deployed contract: delayed jobs live in Redis for 24 hours, so renaming a
- * queue would orphan everything already scheduled. Keep the per-surface
- * names stable and change only the shared mechanics here.
- */
 export const SUGGESTED_TASKS_ONBOARDING_FOLLOWUP_DELAY_MS = 24 * 60 * 60 * 1000;
 const SUGGESTED_TASKS_ONBOARDING_FOLLOWUP_CLAIM_TTL_SECONDS = 5 * 60;
 
@@ -38,9 +27,6 @@ function createSuggestedTasksOnboardingFollowupEnqueuer<
 }): (
   input: z.infer<Schema>,
 ) => Promise<EnqueueSuggestedTasksOnboardingFollowupResult> {
-  // Typed loosely because BullMQ's conditional name-type inference cannot
-  // resolve against a generic schema type; `requestSchema.parse` guarantees
-  // the payload shape before anything is added.
   let queue: Queue | null = null;
 
   function getQueue(): Queue {

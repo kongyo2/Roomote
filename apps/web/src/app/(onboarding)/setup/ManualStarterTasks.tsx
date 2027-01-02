@@ -19,7 +19,6 @@ type StarterTaskProgress = {
   error?: string;
 };
 
-/** Starts suggested tasks directly, without a setup conversation. */
 export function ManualStarterTasks({
   repositoryConnected,
   sandboxReady,
@@ -35,7 +34,6 @@ export function ManualStarterTasks({
   const [progress, setProgress] = useState<
     Partial<Record<SetupStarterTaskId, StarterTaskProgress>>
   >({});
-  // Also knows the tasks started before this page was loaded.
   const startedTasks = useQuery(trpc.setup.startedStarterTasks.queryOptions());
   const startedTaskIds = new Map(
     startedTasks.data?.map(({ starterTaskId, taskId }) => [
@@ -43,9 +41,6 @@ export function ManualStarterTasks({
       taskId,
     ]),
   );
-  // The server starts each task once per request id. Keep the id until every
-  // task submitted with it is known to have started, so no retry can start a
-  // second copy.
   const request = useRef<{
     id: string;
     unconfirmed: Set<SetupStarterTaskId>;
@@ -85,7 +80,6 @@ export function ManualStarterTasks({
         void queryClient.invalidateQueries({ queryKey });
       },
       onError: () => {
-        // Setup may have changed elsewhere, and tasks may have started.
         for (const queryKey of [
           trpc.setup.sessionStatus.queryKey(),
           trpc.setupNew.status.queryKey(),
@@ -147,7 +141,6 @@ export function ManualStarterTasks({
                 <div className="flex items-start gap-2">
                   <CircleCheck className="mt-0.5 size-4 shrink-0 text-success" />
                   <div>
-                    {/* A new tab keeps the checklist open. */}
                     <Link
                       href={`/task/${taskId}`}
                       target="_blank"

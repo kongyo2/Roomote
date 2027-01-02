@@ -55,12 +55,6 @@ type SelfServicePasswordResetOutcome =
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/**
- * Deployment-wide mutex for membership mutations (role changes, removals).
- * Serializing on the single deployment_settings row keeps two concurrent
- * mutations from each passing the "another admin remains" check and leaving
- * the deployment with zero admins.
- */
 async function lockDeploymentMembership(tx: Transaction): Promise<void> {
   await tx
     .select({ id: deploymentSettings.id })
@@ -88,15 +82,6 @@ async function hasOtherActiveAdmin(
   return otherAdmin != null;
 }
 
-/**
- * Change a user's deployment role, preserving the invariant that at least
- * one active admin always remains.
- *
- * Admins cannot change their own role; promoting someone else first is the
- * only way for the last admin to step down. If a deployment still ends up
- * admin-less (e.g. via manual database edits), recovery is a direct database
- * update — see SELF_HOSTING.md.
- */
 export async function updateUserRole({
   actorUserId,
   targetUserId,
@@ -138,18 +123,6 @@ export async function updateUserRole({
   });
 }
 
-/**
- * Remove a user from the deployment, under the same guards and lock as role
- * changes: you cannot remove yourself, and removing the last active admin is
- * refused.
- *
- * The app user row is soft-deleted so task history keeps its attribution,
- * while the Better Auth user row is hard-deleted — cascading away sessions
- * (immediate sign-out) and OAuth account links, and freeing the unique email
- * so the same person can sign up again later. A re-signup arrives as a
- * brand-new user and must pass the sign-in access checks (invite or org
- * membership) like anyone else.
- */
 export async function removeUser({
   actorUserId,
   targetUserId,
@@ -200,8 +173,6 @@ export async function removeUser({
   });
 
   if (result.removed) {
-    // A removal changes the instance's user counts; refresh the anonymous
-    // report instead of waiting for the daily tick.
     void requestInstancePing('user-removed');
   }
 
@@ -263,10 +234,6 @@ export async function createPasswordResetLinkForUser({
   };
 }
 
-/**
- * Request an emailed reset without revealing whether the address belongs to an
- * active credential account. The public route intentionally ignores the result.
- */
 export async function requestSelfServicePasswordReset(
   email: string,
 ): Promise<SelfServicePasswordResetOutcome> {

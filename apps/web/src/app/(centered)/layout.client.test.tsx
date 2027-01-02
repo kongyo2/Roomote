@@ -44,10 +44,6 @@ vi.mock('@/components/layout', () => ({
 
 import Layout from './layout';
 
-/**
- * Mirrors the `<base64url payload>.<signature>` shape produced by
- * createSignedGitHubAuthState; the layout never verifies the signature.
- */
 function encodeSignedStyleState(payload: Record<string, unknown>): string {
   const encoded = btoa(JSON.stringify(payload))
     .replace(/\+/g, '-')

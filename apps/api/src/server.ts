@@ -87,10 +87,7 @@ const SELF_AUTHENTICATING_WEBHOOK_PATHS = new Set([
   '/api/webhooks/teams',
   '/api/webhooks/telegram',
   '/api/webhooks/agentmail',
-  // Signed one-click answer links from question emails authenticate via
-  // their own token; see handlers/agentmail.
   '/api/webhooks/agentmail/answer',
-  // Signed List-Unsubscribe links/one-click posts, same token trust model.
   '/api/webhooks/agentmail/unsubscribe',
   '/api/internal/discord/events',
   '/api/internal/discord/events/process',
@@ -122,10 +119,6 @@ function observedFetchImpl(
   input: RequestInfo | URL,
   init?: RequestInit,
 ): Promise<Response> {
-  // The API installs an observed global fetch wrapper for outbound slow-request
-  // logging. Route that wrapper through Undici directly so any custom
-  // dispatcher attached by call sites (for example bodyTimeout=0 on long-lived
-  // proxy streams) is still honored by the underlying transport.
   return undiciFetch(
     input as Parameters<typeof undiciFetch>[0],
     init as Parameters<typeof undiciFetch>[1],
@@ -155,9 +148,6 @@ export function createApiApp(): ApiApp {
   app.onError((error, c: Context<{ Variables: Variables }>) => {
     if (error instanceof HTTPException) {
       if (error.status >= 500) {
-        // Sentry capture is a no-op when Sentry is disabled (the local-dev
-        // default), so always log server-side too — a 500 must never be
-        // invisible in the logs.
         console.error(
           `[api] Unhandled error ${c.req.method} ${redactCustomAutomationWebhookPath(c.req.path)}:`,
           error,
@@ -177,18 +167,6 @@ export function createApiApp(): ApiApp {
     return c.json({ error: 'internal_server_error' }, { status: 500 });
   });
 
-  /**
-   * Middleware
-   */
-
-  // Uncomment this to enable verbose per-request logging.
-  // app.use(logger());
-
-  // A deployment may serve the credential egress proxy at the root of its own
-  // hostname so host-only SDK clients need no path prefix. The alias
-  // re-dispatches through the app, so the request still passes observability,
-  // token handling, route policy, and rate limits exactly once before it
-  // reaches the same route as `/api/credential-egress`.
   if (Env.R_CREDENTIAL_EGRESS_PROXY_HOST)
     app.use(
       '*',
@@ -232,10 +210,6 @@ export function createApiApp(): ApiApp {
     return tokenAuth(c, next);
   });
 
-  // Central default-deny authorization gate: every request must match a
-  // declared route policy (see route-policies.ts) and satisfy it before any
-  // handler runs. Registered after token auth so validated auth contexts are
-  // available for enforcement.
   app.use('*', routePolicyMiddleware);
 
   if (Env.NODE_ENV !== 'development') {
@@ -244,10 +218,6 @@ export function createApiApp(): ApiApp {
       basicAuth({ username: 'admin', password: getDashboardPassword() }),
     );
   }
-
-  /**
-   * Routes
-   */
 
   app.route('/', apiHealth);
   app.route('/health/api', apiHealth);

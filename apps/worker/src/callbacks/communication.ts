@@ -19,9 +19,6 @@ import {
   supportsIntegrationRequestUserInput,
 } from './request-user-input';
 
-// AgentMail (email) renders request_user_input as a question email whose
-// options are signed one-click answer links, with free-text reply as the
-// fallback; the other providers use interactive chat prompts.
 const COMMUNICATION_RUI_PROVIDERS = new Set<CommunicationProvider>([
   'discord',
   'telegram',
@@ -48,7 +45,6 @@ function supportsCommunicationAckReactionCleanup(taskRun: TaskRun): boolean {
     return false;
   }
 
-  // Wire onStart when intake or snapshot-wake pinned eyes on a durable target.
   return (
     getDiscordIntakeAckReactionTargetFromTaskPayload(taskRun.payload) !== null
   );
@@ -110,8 +106,6 @@ async function handleRequestUserInput(
     return;
   }
 
-  // OpenCode streams the question tool before options land. Skip the empty
-  // shell so chat surfaces only show the real structured prompt.
   if (isOpenCodeQuestionPlaceholderRequest(event.request)) {
     return;
   }

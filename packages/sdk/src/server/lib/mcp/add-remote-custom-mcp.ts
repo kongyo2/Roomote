@@ -59,7 +59,6 @@ type RemoteMcpTool = { name: string; description: string | null };
 type ServerResultIdentity = {
   integrationId: string;
   name: string;
-  /** `owner`: private to the requesting member. `deployment`: shared with everyone. */
   visibility: CustomMcpServerVisibility;
   usage: string;
 };
@@ -90,7 +89,6 @@ export type AddRemoteCustomMcpResult =
       status: 'client_registration_required';
       authorizeUrl?: string;
       settingsUrl: string;
-      /** The provider's own explanation when it refused to register this deployment. */
       reason?: string;
       reused: boolean;
     })
@@ -100,11 +98,6 @@ export type AddRemoteCustomMcpResult =
       reused: true;
     })
   | (ServerResultIdentity & {
-      /**
-       * A shared server someone else added still needs setup only they or an
-       * administrator can finish. No link is returned: it would not work for
-       * this member.
-       */
       status: 'pending_owner';
       reused: true;
     });
@@ -452,13 +445,6 @@ async function prepareOAuthReplay(input: {
 const REGISTRATION_REASON_MAX_CHARS = 300;
 const CALLBACK_PATH = '/api/mcp-oauth/callback';
 
-/**
- * The provider's own explanation of a refused client registration, in a
- * form safe to hand to the agent: the OAuth `error_description` (or `error`)
- * when the body is JSON, otherwise the plain text, with control characters
- * and markup delimiters (angle brackets, quotes, ampersands) removed and the
- * length bounded. Undefined when there is nothing usable.
- */
 export function describeRegistrationRefusal(
   error: unknown,
 ): string | undefined {
@@ -493,13 +479,6 @@ export function describeRegistrationRefusal(
     : cleaned;
 }
 
-/**
- * Register this deployment with the server's authorization server now, so
- * the authorization link handed to the human is one that can succeed. A
- * provider that only accepts approved clients refuses here, which is the
- * fact the agent needs before suggesting the route. The initiate route
- * reuses the stored client and skips its own registration.
- */
 async function ensureRegisteredClient(
   server: { name: string; url: string | null },
   connectionId: string,
@@ -543,9 +522,6 @@ async function ensureRegisteredClient(
       options,
     );
   } catch (error) {
-    // Only the provider's own decision is a refusal. A timeout, a guarded
-    // fetch failure, or a 5xx is left unresolved so the next attempt retries
-    // instead of routing this server to manual setup for good.
     if (error instanceof ClientRegistrationRejectedError && error.isRefusal) {
       return { ok: false, reason: describeRegistrationRefusal(error) };
     }
@@ -578,10 +554,6 @@ export async function prepareDeploymentCustomMcpOAuthConnection(
   );
 }
 
-/**
- * Mint or reset the pending OAuth connection that belongs to a server: the
- * deployment row for a shared server, the owner's own row for a personal one.
- */
 export async function prepareCustomMcpOAuthConnection(
   server: { id: string; ownerUserId: string | null },
   options: { resetClient?: boolean } = {},
@@ -626,9 +598,6 @@ async function resultForServer(input: {
   if (!serverUrl) throw new Error('The matching custom MCP is not remote.');
   const identity = serverResultIdentity(server);
   const settingsUrl = settingsUrlFor(server);
-  // Setup (headers, client registration, authorization) is for whoever may
-  // manage the server. Another member who asks for the same shared server is
-  // told it is waiting on its owner, never handed a link that cannot work.
   const canManage = canManageCustomMcpServer(server, actor);
   const pendingOwner = (): AddRemoteCustomMcpResult => ({
     status: 'pending_owner',
@@ -761,19 +730,12 @@ async function resultForServer(input: {
   };
 }
 
-/** Resolve a freshly written or matched row into the shared server shape. */
 async function requireServer(id: string): Promise<ResolvedCustomMcpServer> {
   const server = await findCustomMcpServerById(id);
   if (!server) throw new Error('The custom MCP server could not be loaded.');
   return server;
 }
 
-/**
- * Add, or find again, a remote MCP server for a session. Any active
- * member may call this, mirroring integration keys: `deployment` (the
- * default) shares the server with everyone, `owner` keeps it private to the
- * requesting member under Personal settings.
- */
 export async function addRemoteCustomMcpForFast(input: {
   userId: string;
   sessionId: string;

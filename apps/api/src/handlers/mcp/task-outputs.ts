@@ -228,7 +228,6 @@ taskOutputsRouter.onError((error, c) => {
 });
 taskOutputsRouter.post('/read', readTaskOutputs);
 
-/** Download URLs are not bearer capabilities: authorization is rechecked per GET. */
 export async function downloadMemberTaskArtifact(
   c: Context<{ Variables: Variables }>,
 ): Promise<Response> {

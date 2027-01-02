@@ -142,12 +142,6 @@ function ensureSharedNpmCliWrappers(options: {
   }
 }
 
-/**
- * Ensures external CLIs needed for interactive authentication flows are
- * available at the expected version. The worker image bakes them in, while
- * this installer remains as a compatibility fallback for older images and
- * local environments.
- */
 export async function installAgentClis(logger: StartupLogger): Promise<void> {
   const npmInstallCommand = await resolveNpmInstallCommand();
   const runtimePaths = resolveWorkerRuntimePaths({
@@ -260,11 +254,6 @@ function resolveZeroCliInstallDebugChannel(
   return logger;
 }
 
-/**
- * Installs the Zero CLI only when the Zero integration is admin-enabled for
- * the deployment. Kept out of unconditional setup so non-Zero sandboxes never
- * pay for the package or surface the binary.
- */
 export async function installZeroCli(
   logger: ZeroCliInstallLogger,
 ): Promise<void> {

@@ -21,11 +21,6 @@ function countChar(text: string, char: string): number {
   return count;
 }
 
-/**
- * Trims sentence punctuation that trails a bare URL. Closing parentheses and
- * brackets stay attached while they balance an opener inside the URL, so
- * `https://en.wikipedia.org/wiki/Function_(mathematics)` keeps its `)`.
- */
 function trimTrailingUrlPunctuation(raw: string): string {
   let url = raw;
   while (TRAILING_URL_PUNCTUATION.test(url)) {
@@ -75,7 +70,6 @@ function SlackLink({ url, label }: { url: string; label: string | null }) {
   );
 }
 
-/** Plain text with bare http(s) URLs turned into links. */
 function renderTextWithBareUrls(text: string, keyPrefix: number): ReactNode[] {
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
@@ -159,13 +153,6 @@ function renderToken(
   }
 }
 
-/**
- * Renders persisted Slack message text with `<@U…>`, `<#C…>`, `<!…>`, and
- * `<url|label>` tokens shown as readable mentions and links, and bare URLs
- * linkified. User mentions resolve to display names and link to the member's
- * Slack profile, channel mentions resolve to channel names and link to the
- * channel; the stored text is never rewritten.
- */
 export function SlackMessageText({ text }: { text: string }) {
   const { tokens, references } = useSlackMessageReferences(text);
 

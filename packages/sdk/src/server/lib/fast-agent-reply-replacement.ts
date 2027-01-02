@@ -31,13 +31,6 @@ import { recordFastAgentConversationMessageBestEffort } from './fast-agent-provi
 import { buildFastAgentSlackReplyBodyBlocks } from './fast-agent-slack-reply-blocks';
 import type { FastAgentReplyImage } from './fast-agent-session-images';
 
-/**
- * Edit-in-place reply replacement per surface. A Fast turn edits its own
- * retry notice into the eventual answer, and a turn the durable queue
- * resumes on another process inherits that notice, so every adapter that
- * can run a resumed turn needs the same replacement behavior as the
- * webhook handler that posted the notice.
- */
 type FastAgentReplyReplacer = NonNullable<FastAgentTurnAdapter['replaceReply']>;
 
 export function createSlackFastReplyReplacer(params: {
@@ -49,9 +42,6 @@ export function createSlackFastReplyReplacer(params: {
   footerContext: FastSessionReplyFooterContext;
 }): FastAgentReplyReplacer {
   return async (handle, { message, charts }) => {
-    // Keep the sticky footer when the edited message is its current
-    // carrier; the lookup and edit share the footer lock so a concurrent
-    // relocation cannot slip in between them.
     const updated = await withSlackThreadReplyFooterLock({
       channel: params.channelId,
       threadTs: params.threadTs,
@@ -120,7 +110,6 @@ export function createDiscordFastReplyReplacer(params: {
   sessionId: string;
   footerContext: FastSessionReplyFooterContext;
   resolveImages: (artifactIds: string[]) => Promise<FastAgentReplyImage[]>;
-  /** Posts the replacement as a new message when it does not fit an edit. */
   postReplacement: (
     text: string,
     artifactIds?: string[],
@@ -139,9 +128,6 @@ export function createDiscordFastReplyReplacer(params: {
     const footerStateThreadId = params.threadId ?? 'root';
     const editChannelId = params.threadId ?? params.channelId;
 
-    // The carrier check, edit, and record write must share the footer lock,
-    // or a concurrent reply can relocate the footer in between and this
-    // replacement would re-mark the old message as carrier.
     const replaced = await withThreadReplyFooterLock({
       lockKey: `discord:thread_reply_footer_lock:${params.channelId}:${footerStateThreadId}`,
       fn: async (assertLock, lock) => {
@@ -169,9 +155,6 @@ export function createDiscordFastReplyReplacer(params: {
               : placeholder,
           });
           if (isFooterCarrier) {
-            // The relocation that follows rewrites this message to its
-            // stored footerless text; keep that text current so the edit
-            // does not resurrect the pre-retry notice.
             await rememberThreadReplyFooterAfterEdit({
               provider: 'discord',
               channelId: params.channelId,
@@ -229,8 +212,6 @@ export function createDiscordFastReplyReplacer(params: {
     });
 
     if (!replaced) {
-      // The oversized replacement posts as a new message; the sticky post
-      // takes the footer lock itself, so it runs outside ours.
       const posted = await params.postReplacement(text, imageArtifactIds);
       return posted ?? { messageId };
     }

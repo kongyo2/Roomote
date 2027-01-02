@@ -462,7 +462,6 @@ describe('custom automations helpers', () => {
     );
     expect(claim).toBeInstanceOf(Date);
 
-    // The claim fence still guards concurrent launches.
     expect(
       await tryClaimCustomAutomationLaunch(created.id, created.lastRunAt),
     ).toBeNull();
@@ -474,8 +473,6 @@ describe('custom automations helpers', () => {
       lastLaunchedTaskId: activeTask.id,
     });
 
-    // An evaluator that read the old due state cannot relaunch after the first
-    // evaluator completes and clears its claim.
     expect(
       await tryClaimCustomAutomationLaunch(created.id, created.lastRunAt),
     ).toBeNull();

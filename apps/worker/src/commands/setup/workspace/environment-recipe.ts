@@ -14,16 +14,6 @@ import { getRecipeWorkerAdapter } from '../../../recipes/registry';
 import { getRoomoteConfig } from '../../../mcp/roomote-mcp-server/config.js';
 import { finalizeEnvironmentRecipeResolution } from '../../../mcp/roomote-mcp-server/tasks-api-client.js';
 
-/**
- * Environment recipe setup driven by the worker recipe registry. Resolved
- * recipes restore from their persisted lock only; unresolved recipes resolve
- * from official repositories, then finalize through the trusted API path so
- * the environment keeps its current verification binding.
- */
-/**
- * Run a command plan from the recipe registry, driving setup-status
- * lifecycle callbacks.
- */
 async function runRecipeCommandPlan(
   logger: StartupLogger,
   input: {
@@ -63,9 +53,6 @@ async function runRecipeCommandPlan(
   }
 }
 
-/**
- * Command plan names for setup-status initialization before execution starts.
- */
 export function getEnvironmentRecipeSetupPlan(recipe: EnvironmentRecipe): {
   planName: string;
   commandNames: string[];
@@ -149,17 +136,12 @@ export async function setupEnvironmentRecipe(
       recipe: resolved,
     });
     recipe = resolved;
-    // Resolution plans must prove the result from a clean restore before it is
-    // finalized, so the current workspace is already ready. Do not repeat the
-    // potentially hour-long restore immediately after resolution.
     resolutionPreparedRuntime = true;
   }
 
   if (!resolutionPreparedRuntime) {
     await adapter.materializeResolution?.({ recipe, recipePath });
 
-    // Resolved recipes restore from their persisted resolution only;
-    // dependency resolution never reruns in a fresh task.
     await runRecipeCommandPlan(logger, {
       planName,
       commands: adapter.buildRestoreCommands({ recipe, recipePath }),

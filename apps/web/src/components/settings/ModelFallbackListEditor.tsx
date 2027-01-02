@@ -63,7 +63,6 @@ function FallbackRow({
   entry: ModelFallbackEntry;
   modelName: string;
   options: ModelReasoningPickerModel[];
-  /** Level used without a saved one, or null without reasoning support. */
   modelDefaultReasoningEffort: ReasoningEffort | null;
   defaultReasoningEffort: ReasoningEffort;
   disabled: boolean;
@@ -72,9 +71,6 @@ function FallbackRow({
   onRemove: (event: MouseEvent) => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
-  // Every save disables the picker, which would cut a drag of the reasoning
-  // slider short. The level is therefore saved once, when the picker closes.
-  // A refetch can put another model in this row, which must not get the level.
   const [draft, setDraft] = useState<ModelFallbackEntry | null>(null);
   const draftReasoningEffort =
     draft?.modelId === entry.modelId ? draft.reasoningEffort : null;
@@ -107,7 +103,6 @@ function FallbackRow({
           open={pickerOpen}
           onOpenChange={handleOpenChange}
           trigger={
-            // One width for every row, so that the buttons line up.
             <ModelReasoningPickerTrigger
               label={modelName}
               reasoningEffort={
@@ -187,7 +182,6 @@ function FallbackRow({
   );
 }
 
-/** Edits the ordered fallbacks of one model role. Every change is complete. */
 export function ModelFallbackListEditor({
   roleLabel,
   entries,
@@ -200,7 +194,6 @@ export function ModelFallbackListEditor({
 }: {
   roleLabel: string;
   entries: ModelFallbackEntry[];
-  /** Enabled models without the role's default model. */
   options: ModelReasoningPickerModel[];
   getModelName: (modelId: string) => string;
   getModelDefaultReasoning: (modelId: string) => ReasoningEffort | null;
@@ -218,8 +211,6 @@ export function ModelFallbackListEditor({
   const canAdd =
     entries.length < MAX_MODEL_FALLBACKS_PER_ROLE && unusedOptions.length > 0;
 
-  // Controls are disabled while a change is saved, which drops keyboard focus.
-  // Return it to the control that continues the same action.
   useEffect(() => {
     const isSaveSettled = wasDisabledRef.current && !disabled;
     wasDisabledRef.current = disabled;
@@ -236,8 +227,6 @@ export function ModelFallbackListEditor({
         buttons.find((button) => button.getAttribute('aria-label') === label),
       )
       .find((button) => button instanceof HTMLElement);
-    // An open picker restores its own focus and returns it to its trigger on
-    // closing.
     if (target?.getAttribute('aria-expanded') !== 'true') target?.focus();
   }, [disabled]);
 
@@ -246,7 +235,6 @@ export function ModelFallbackListEditor({
     onChange(next);
   };
 
-  // A click without a pointer comes from the keyboard.
   const forKeyboard = (event: MouseEvent, labels: string[]) =>
     event.detail === 0 ? labels : null;
 
@@ -298,7 +286,6 @@ export function ModelFallbackListEditor({
         <ol className="space-y-2">
           {entries.map((entry, index) => (
             <FallbackRow
-              // Keyed by position: another model must not close the open picker.
               key={index}
               roleLabel={roleLabel}
               index={index}
@@ -348,7 +335,6 @@ export function ModelFallbackListEditor({
           model=""
           onModelChange={addEntry}
           reasoningEffort={null}
-          // The level depends on the model and can be changed once it is listed.
           supportedReasoningEfforts={[]}
           onReasoningEffortChange={() => {}}
           disabled={disabled}

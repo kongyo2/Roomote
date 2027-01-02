@@ -55,8 +55,6 @@ export async function createSessionArtifact(input: {
     contentType: input.contentType,
     path: input.path,
     size: content.length,
-    // The Session row lock in deletion prevents a new record, while this
-    // lease covers the object write after the record transaction commits.
     uploadUrlExpiresAt: new Date(
       Date.now() + ARTIFACT_UPLOAD_URL_MAX_AGE_SECONDS * 1_000,
     ),
@@ -103,7 +101,6 @@ export async function createFastAgentSessionArtifact(
     artifactType: artifact.artifactType as 'general' | 'plan',
     contentType: artifact.contentType,
     size: artifact.size,
-    // Keep the contextual link aligned with getSessionArtifactViewUrl in apps/web.
     viewUrl: `${baseUrl}/sessions/${input.sessionId}?artifact=${encodeURIComponent(artifact.path)}&v=${artifact.version}`,
     standaloneViewUrl: buildStandaloneArtifactViewUrl(
       baseUrl,

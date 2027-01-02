@@ -98,7 +98,6 @@ function normalizeHost(host: string | null | undefined): string | null {
   }
 }
 
-/** Update only associations bound to the event's source-control instance. */
 export async function updateTaskPrStatus(
   provider: SourceControlProvider,
   repository: string,
@@ -139,9 +138,6 @@ export async function updateTaskPrStatus(
         ) {
           return false;
         }
-        // Legacy associations may predate host/repositoryId. Their persisted
-        // repository or absolute PR URL can still identify the instance; an
-        // unknown instance must never fall back to name/number-only matching.
         let rowHost = normalizeHost(row.host ?? row.repository?.host);
         if (row.host == null && row.repository?.host == null) {
           try {
@@ -165,7 +161,6 @@ export async function updateTaskPrStatus(
       matchingPullRequest,
       inArray(taskPullRequests.id, ids),
     );
-    // Replayed terminal statuses must not requeue the same memories again.
     const matchingStatus = and(
       scopedPullRequest,
       ...(status === 'merged' || status === 'closed'
@@ -197,8 +192,6 @@ export async function updateTaskPrStatus(
       for (const taskId of [
         ...new Set(linkedTasks.map((row) => row.taskId)),
       ].sort()) {
-        // Match enqueue's task-before-PR lock order. Idle/running siblings
-        // still derive active, so legitimate follow-up tasks stay open.
         await syncTaskStateFromRuns(tx, taskId);
       }
 
@@ -264,9 +257,6 @@ export async function updateTaskPrStatus(
   }
 
   if ((status === 'merged' || status === 'closed') && updated.length > 0) {
-    // The task's memory pages were written at completion, before anyone knew
-    // whether the work would ship. Re-ingest them so recall carries the
-    // outcome. Best-effort: a Memory hiccup must not fail the webhook.
     const taskIds = [...new Set(updated.map((row) => row.taskId))].sort();
     try {
       await requeueBrainMemoryEventsForTasks(db, taskIds);

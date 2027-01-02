@@ -1,15 +1,3 @@
-// Real-DB coverage for the setup-new onboarding-queue launch lifecycle after
-// its migration onto the shared fenced claim/finalize/release helpers
-// (packages/db/src/lib/work-item-claims.ts).
-//
-// `launchQueuedSetupTasksIfReady` claims each queued onboarding item through the
-// shared CAS (open OR stale-`launching`, guarded on `launched_task_id IS NULL`),
-// enqueues a task, then finalizes with the claim's fencing token, stamps
-// `targetEnvironmentId`, and mirrors the launched state onto the source
-// suggestion. This suite keeps `@roomote/db/server` real (per-item claims,
-// finalize/release, mirror all run against Postgres) and mocks only the cloud
-// task enqueue and the source-control provider resolution.
-
 const {
   mockEnqueueTask,
   mockCancelTaskRunDirect,
@@ -19,9 +7,6 @@ const {
 } = vi.hoisted(() => ({
   mockEnqueueTask: vi.fn(),
   mockCancelTaskRunDirect: vi.fn(),
-  // Overridable, but delegate to the real implementations by default (reset in
-  // beforeEach) so every test but the failure-injection ones keeps real
-  // finalize/claim behavior against the database.
   mockFinalizeWorkItemLaunched: vi.fn(),
   mockClaimWorkItem: vi.fn(),
   actualDbServer: {
@@ -44,13 +29,6 @@ vi.mock('@roomote/cloud-agents/server', () => ({
   enqueueTask: mockEnqueueTask,
 }));
 
-// Keep the real database (and all shared launch helpers) while overriding only
-// the orphan-cancel writer so the lost-finalize path can be observed without
-// seeding real task_runs rows. `finalizeWorkItemLaunched` and `claimWorkItem`
-// are also routed through overridable spies that delegate to the real
-// implementations by default (re-bound in beforeEach), so individual tests can
-// inject a throw at the finalize or suggestion-mirror boundary while every other
-// test exercises the true fenced CAS against Postgres.
 vi.mock('@roomote/db/server', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/db/server')>();
   actualDbServer.current = actual;
@@ -85,8 +63,6 @@ vi.mock('@roomote/sdk/server', () => ({
   recordSlackConversationMessageBestEffort: vi.fn(),
 }));
 
-// The launch path resolves the environment's source-control provider; stub it
-// to null so the enqueue payload is deterministic.
 vi.mock('@/lib/server/source-control-provider', () => ({
   resolveEnvironmentSourceControlProvider: vi.fn(async () => null),
 }));
@@ -258,8 +234,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
   beforeEach(async () => {
     vi.clearAllMocks();
 
-    // Restore the delegate-to-real defaults after clearing so failure-injection
-    // in one test never leaks into the next.
     mockFinalizeWorkItemLaunched.mockReset();
     mockFinalizeWorkItemLaunched.mockImplementation((tx, params) =>
       actualDbServer.current!.finalizeWorkItemLaunched(tx, params),
@@ -287,14 +261,10 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
       await db.delete(workItems).where(inArray(workItems.id, workItemIds));
       workItemIds.length = 0;
     }
-    // Launch-target and setup tasks are cleaned up explicitly (onboarding rows
-    // cascade-delete with their source task, but they are already removed
-    // above).
     if (taskIds.length > 0) {
       await db.delete(tasks).where(inArray(tasks.id, taskIds));
       taskIds.length = 0;
     }
-    // Delete the environment before the user it was created by (FK).
     if (environmentId) {
       await db.delete(environments).where(eq(environments.id, environmentId));
     }
@@ -357,7 +327,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
 
     await launch();
 
-    // Only the open item and the stale (crash-recovered) item launch.
     expect(mockEnqueueTask).toHaveBeenCalledTimes(2);
 
     expect((await readRow(openItem))?.status).toBe('launched');
@@ -366,7 +335,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
     expect(recovered?.status).toBe('launched');
     expect(recovered?.launchedTaskId).not.toBeNull();
 
-    // The fresh in-flight claim is left untouched (only that item is skipped).
     const skipped = await readRow(freshItem);
     expect(skipped?.status).toBe('launching');
     expect(skipped?.launchedTaskId).toBeNull();
@@ -434,8 +402,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
     mockCancelTaskRunDirect.mockResolvedValue(true);
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    // Simulate another launcher reclaiming this row while our enqueue is in
-    // flight: re-stamp launchClaimedAt to a token that no longer matches ours.
     mockEnqueueTask.mockImplementationOnce(async () => {
       await db
         .update(workItems)
@@ -448,14 +414,11 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
       await launch();
 
       const row = await readRow(onboardingId);
-      // Finalize rejected: state stays launching under the superseding token,
-      // never launched, and targetEnvironmentId is never stamped.
       expect(row?.status).toBe('launching');
       expect(row?.launchedTaskId).toBeNull();
       expect(row?.targetEnvironmentId).toBeNull();
       expect(row?.launchClaimedAt?.getTime()).toBe(supersededClaimAt.getTime());
 
-      // The orphaned run is best-effort canceled while still pre-sandbox.
       expect(mockCancelTaskRunDirect).toHaveBeenCalledWith(
         expect.objectContaining({ runId: 909 }),
       );
@@ -489,12 +452,10 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
     try {
       await launch();
 
-      // The onboarding item still finalizes normally.
       const onboarding = await readRow(onboardingId);
       expect(onboarding?.status).toBe('launched');
       expect(onboarding?.launchedTaskId).toBe(launchedTaskId);
 
-      // The suggestion's fresh claim from the other surface is not overwritten.
       const suggestion = await readRow(suggestionId);
       expect(suggestion?.status).toBe('launching');
       expect(suggestion?.launchedTaskId).toBeNull();
@@ -549,8 +510,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
       expect(row?.launchClaimedAt).toBeNull();
       expect(mockEnqueueTask).not.toHaveBeenCalled();
 
-      // Failed work items are not claimable, so later readiness passes leave
-      // the item terminal instead of producing an infinite retry loop.
       await launch();
       expect(mockEnqueueTask).not.toHaveBeenCalled();
       expect((await readRow(onboardingId))?.status).toBe('failed');
@@ -570,10 +529,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
     });
     mockCancelTaskRunDirect.mockResolvedValue(true);
 
-    // The task is already enqueued when the finalize UPDATE throws (transient
-    // db error). Post-enqueue this must be treated as a lost finalize — cancel
-    // the orphaned run, do NOT release the claim (releasing would invite an
-    // immediate duplicate launch; stale-claim recovery retries safely later).
     mockFinalizeWorkItemLaunched.mockImplementationOnce(async () => {
       throw new Error('finalize transient failure');
     });
@@ -583,7 +538,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
     try {
       await launch();
 
-      // The orphaned run is best-effort canceled with the enqueue's run id.
       expect(mockCancelTaskRunDirect).toHaveBeenCalledWith(
         expect.objectContaining({ runId: 'task-run-throw' }),
       );
@@ -591,9 +545,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
         expect.stringContaining('orphaned run canceled'),
       );
 
-      // The claim is left in place (never released back to `open`): still
-      // `launching` with its claim token intact and no launched link, so
-      // stale-claim recovery — not an immediate re-claim — retries it.
       const row = await readRow(onboardingId);
       expect(row?.status).toBe('launching');
       expect(row?.launchClaimedAt).not.toBeNull();
@@ -617,9 +568,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
       id: 'task-run-mirror',
     });
 
-    // The onboarding-queue claim passes through to the real CAS; only the
-    // suggestion mirror's claim throws. The mirror is the sole claim that opts
-    // `dismissed` into the claimable set, so key the failure off that param.
     mockClaimWorkItem.mockImplementation((tx, params) => {
       if (params.additionalClaimableStatuses) {
         throw new Error('suggestion mirror claim failure');
@@ -632,21 +580,17 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
     try {
       await launch();
 
-      // The onboarding launch finalizes and stays finalized: the mirror throw is
-      // swallowed and never rolls back the committed launch link.
       const onboarding = await readRow(onboardingId);
       expect(onboarding?.status).toBe('launched');
       expect(onboarding?.launchedTaskId).toBe(launchedTaskId);
       expect(onboarding?.targetEnvironmentId).toBe(environmentId);
       expect(onboarding?.launchClaimedAt).toBeNull();
 
-      // The mirror failure is best-effort: logged, no orphan cancel.
       expect(mockCancelTaskRunDirect).not.toHaveBeenCalled();
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('failed to mirror launched state'),
       );
 
-      // The suggestion is untouched by the failed mirror.
       const suggestion = await readRow(suggestionId);
       expect(suggestion?.status).toBe('open');
       expect(suggestion?.launchedTaskId).toBeNull();
@@ -669,10 +613,6 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
       id: 'task-run-mirror-finalize-throw',
     });
 
-    // The onboarding finalize passes through to the real CAS; only the
-    // suggestion mirror's finalize throws. The mirror finalize is the sole call
-    // that passes `clearDismissedAt` without a `targetEnvironmentId`, so key the
-    // failure strictly off those params to avoid breaking the onboarding call.
     mockFinalizeWorkItemLaunched.mockImplementation((tx, params) => {
       if (params.clearDismissedAt && !params.targetEnvironmentId) {
         throw new Error('suggestion mirror finalize failure');
@@ -685,23 +625,17 @@ describe('launchQueuedSetupTasksIfReady (fenced onboarding-queue launch)', () =>
     try {
       await launch();
 
-      // The onboarding launch finalizes and stays finalized: the mirror finalize
-      // throw rolls back only its own transaction, never the committed launch.
       const onboarding = await readRow(onboardingId);
       expect(onboarding?.status).toBe('launched');
       expect(onboarding?.launchedTaskId).toBe(launchedTaskId);
       expect(onboarding?.targetEnvironmentId).toBe(environmentId);
       expect(onboarding?.launchClaimedAt).toBeNull();
 
-      // The suggestion is fully untouched: the claim+finalize transaction rolled
-      // back, so the row never lingers in `launching` with a live claim. Without
-      // the transaction it would be `launching` with a stranded claim token.
       const suggestion = await readRow(suggestionId);
       expect(suggestion?.status).toBe('open');
       expect(suggestion?.launchClaimedAt).toBeNull();
       expect(suggestion?.launchedTaskId).toBeNull();
 
-      // The mirror failure is best-effort: logged, no orphan cancel.
       expect(mockCancelTaskRunDirect).not.toHaveBeenCalled();
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('failed to mirror launched state'),

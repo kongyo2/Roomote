@@ -849,10 +849,6 @@ describe('manageSourceControl timeout', () => {
   });
 
   it('fails as a retryable tool error instead of hanging when the API stalls', async () => {
-    // Regression: create_or_update_pull_request calls hung for over an hour
-    // when the API stopped responding mid-request; the bare fetch had no
-    // deadline, so the MCP tool call — and with it the whole task turn —
-    // wedged until a human stopped the task.
     process.env.ROOMOTE_MCP_PLATFORM_API_TIMEOUT_MS = '25';
     global.fetch = vi.fn((_url: unknown, options?: RequestInit) => {
       return new Promise<Response>((_resolve, reject) => {

@@ -143,7 +143,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
         chatId: input.channelId,
         richMessage: chunk.richMessage,
         threadId,
-        // Buttons attach to the last message so they sit under the content.
         replyMarkup: index === lastSendIndex ? replyMarkup : undefined,
       });
 
@@ -213,8 +212,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
       return parsed.result;
     }
 
-    // Telegram fetches the photo URL itself and can reject it (size limits,
-    // unreachable host, unsupported type) — fall back to sending the link.
     const [chunk] = planTelegramRichMessages({
       text: params.caption ? `${params.caption}: ${params.url}` : params.url,
       textFormat: 'plain',
@@ -257,7 +254,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     );
   }
 
-  /** Acknowledge a callback query so the button stops showing a spinner. */
   async answerCallbackQuery(input: {
     callbackQueryId: string;
     text?: string;
@@ -268,12 +264,10 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /** Replace one rich text message and its keyboard in place. */
   async editMessageText(input: {
     channelId: string;
     messageId: string;
     text: string;
-    /** Provider-native HTML with `text` retained for size planning. */
     htmlText?: string;
     footerText?: string;
     footerHtmlText?: string;
@@ -323,7 +317,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     );
   }
 
-  /** Replace or remove the inline keyboard on an existing message. */
   async editMessageReplyMarkup(input: {
     channelId: string;
     messageId: string;
@@ -338,12 +331,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /**
-   * Show a chat action (default `typing`). Telegram displays it for ~5s then
-   * clears it automatically, and any message the bot sends clears it early —
-   * so this is a fire-and-forget burst, re-sent on a heartbeat to span a
-   * longer reply delivery, never a state that must be turned off.
-   */
   async sendChatAction(input: {
     channelId: string;
     action?: string;
@@ -357,7 +344,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /** Update a private-chat rich draft. The durable reply uses sendRichMessage. */
   async sendRichMessageDraft(input: {
     channelId: string;
     draftId: number;
@@ -404,10 +390,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /**
-   * Read the bot capability flag Telegram exposes for private-chat Threaded
-   * Mode. This avoids probing createForumTopic for bots that have it disabled.
-   */
   async getBotInfo(): Promise<TelegramBotInfo> {
     const result = (await this.callBotApi('getMe', {})) as {
       has_topics_enabled?: boolean;
@@ -416,15 +398,10 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     return { hasTopicsEnabled: result.has_topics_enabled === true };
   }
 
-  /** Verifies that the bot can access a configured destination chat. */
   async getChat(channelId: string): Promise<void> {
     await this.callBotApi('getChat', { chat_id: channelId });
   }
 
-  /**
-   * Create a task-owned topic in a forum supergroup or a private chat whose
-   * bot has Threaded Mode enabled in BotFather.
-   */
   async createForumTopic(input: {
     channelId: string;
     name: string;
@@ -449,7 +426,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     };
   }
 
-  /** Resolve the first requested emoji that Telegram supports as a topic icon. */
   async resolveForumTopicIconCustomEmojiId(
     emojis: readonly string[],
   ): Promise<string | undefined> {
@@ -481,7 +457,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     return undefined;
   }
 
-  /** Update an existing forum topic, including private-chat bot topics. */
   async editForumTopic(input: {
     channelId: string;
     threadId: string;
@@ -504,7 +479,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /** Delete a message the bot sent (Bot API allows this within 48 hours). */
   async deleteMessage(input: {
     channelId: string;
     messageId: string;
@@ -515,10 +489,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /**
-   * Point Telegram's webhook at the deployment and enable the update types
-   * the integration depends on (button clicks arrive as callback_query).
-   */
   async registerWebhook(input: {
     url: string;
     secretToken: string;
@@ -530,7 +500,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /** Keep Telegram's slash-command picker in sync with supported commands. */
   async registerCommands(): Promise<void> {
     await this.callBotApi('setMyCommands', {
       commands: [
@@ -556,7 +525,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
     });
   }
 
-  /** Resolve and download a Telegram-hosted file without exposing the token. */
   async downloadFile(
     fileId: string,
     maxBytes: number,
@@ -788,11 +756,6 @@ export class TelegramCommunicationProvider implements CommunicationProviderAdapt
   }
 }
 
-/**
- * Telegram bots may only react with a fixed emoji set
- * (https://core.telegram.org/bots/api#reactiontypeemoji). Map the
- * Slack-style reaction names used across Roomote onto that set.
- */
 const TELEGRAM_REACTION_EMOJI_BY_NAME: Record<string, string> = {
   eyes: '👀',
   thumbsup: '👍',
@@ -822,7 +785,6 @@ function resolveTelegramReactionEmoji(name: string): string | undefined {
     return mapped;
   }
 
-  // Allow passing a supported Telegram reaction emoji through directly.
   return Object.values(TELEGRAM_REACTION_EMOJI_BY_NAME).includes(name)
     ? name
     : undefined;

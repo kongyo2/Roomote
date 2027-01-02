@@ -233,11 +233,6 @@ async function relocateSlackThreadFooter<TResult>(params: {
   });
 }
 
-/**
- * Post a Slack thread message carrying the given footer text as the thread's
- * sticky footer: attach the footer block, remove the footer from the prior
- * tracked message, and persist the new location.
- */
 export async function postSlackThreadMessageWithFooterText(params: {
   slack: Pick<
     SlackNotifier,
@@ -247,7 +242,6 @@ export async function postSlackThreadMessageWithFooterText(params: {
   channel: string;
   threadTs: string;
   text: string;
-  /** Body blocks without the footer context block. */
   bodyBlocks: unknown[];
   footerText: string;
   clientMsgId?: string;
@@ -274,7 +268,6 @@ export async function postSlackThreadMessageWithFooterText(params: {
   });
 }
 
-/** Post and register a new DM root as its thread's initial footer carrier. */
 export async function postSlackRootMessageWithFooterText(params: {
   slack: Pick<
     SlackNotifier,
@@ -343,11 +336,6 @@ export async function postSlackRootMessageWithFooterText(params: {
   return messageId;
 }
 
-/**
- * Rewrites an existing thread message (for example one that was streamed)
- * into its final body and makes it the sticky footer carrier, the same way a
- * freshly posted reply would be.
- */
 export async function updateSlackThreadMessageWithFooterText(params: {
   slack: Pick<SlackNotifier, 'getMessageBlocks' | 'updateMessage'> &
     Partial<Pick<SlackNotifier, 'getWorkspaceId'>>;
@@ -355,10 +343,8 @@ export async function updateSlackThreadMessageWithFooterText(params: {
   threadTs: string;
   messageTs: string;
   text: string;
-  /** Body blocks without the footer context block. */
   bodyBlocks: unknown[];
   footerText: string;
-  /** Leave a later reply's sticky footer in place during recovery retries. */
   preserveNewerCarrier?: boolean;
 }): Promise<boolean> {
   const footerBlock = buildSlackThreadReplyFooterBlock({
@@ -388,14 +374,6 @@ export async function updateSlackThreadMessageWithFooterText(params: {
   return result ?? false;
 }
 
-/**
- * Posts a Slack thread reply that becomes the sticky navigation footer
- * message for the thread: attaches the current footer, then removes it from
- * whatever prior reply still carries the tracked footer.
- *
- * Used by out-of-band posts (PR review updates, PR terminal status) so the
- * footer rides on the latest thread message the same way MCP thread replies do.
- */
 export async function postSlackThreadMessageWithStickyFooter(params: {
   slack: Pick<
     SlackNotifier,
@@ -405,13 +383,8 @@ export async function postSlackThreadMessageWithStickyFooter(params: {
   threadTs: string;
   taskId: string;
   text: string;
-  /** Body blocks without the footer context block. */
   blocks?: unknown[];
   utmCampaign?: string;
-  /**
-   * `reply-only` omits PR links for terminal PR events. Task status and any
-   * available preview remain independent of the PR lifecycle.
-   */
   footerStyle?: 'active' | 'reply-only';
 }): Promise<string | null> {
   const taskUrl = buildOutOfBandTaskUrl(
@@ -462,7 +435,6 @@ export async function rememberSlackThreadFooterRefresh(
   },
   assertLock: () => Promise<void>,
 ): Promise<void> {
-  // Registration is best effort, separate from successful carrier persistence.
   try {
     const teamId = await params.slack.getWorkspaceId?.();
     if (!teamId) return;
@@ -487,15 +459,6 @@ export async function rememberSlackThreadFooterRefresh(
   }
 }
 
-/**
- * Unregister a Slack destination, but only if its pointer still matches what
- * this refresh pass read: a delivery that raced in owns the registration now.
- */
-/**
- * Bring the current carrier's footer block up to date. Resolution happens
- * outside the destination lock; the blocks are re-read under the lock before
- * editing so an in-place body update cannot be overwritten.
- */
 export async function refreshSlackThreadReplyFooter(params: {
   slack: Pick<SlackNotifier, 'getMessageBlocks' | 'updateMessage'>;
   channel: string;

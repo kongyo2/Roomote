@@ -2258,8 +2258,6 @@ describe('SessionWorkspace', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Live Preview' }));
 
-    // The first task's primary preview opens by default, with the task title
-    // folded into the service picker since several tasks expose previews.
     expect(
       screen.getByRole('button', {
         name: /Live Preview: Web App - First execution/,

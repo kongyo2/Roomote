@@ -9,11 +9,6 @@ export type AutomationOnboardingStatus = {
   hasEnabledAutomations: boolean;
 };
 
-/**
- * Minimal projection for the home onboarding nudge: only whether any
- * automation is enabled. Reads local rows and makes no Slack calls, so it can
- * sit on the dashboard's critical path (unlike the full settings read).
- */
 export async function getAutomationOnboardingStatusCommand(
   auth: UserAuthSuccess,
 ): Promise<AutomationOnboardingStatus> {

@@ -51,7 +51,6 @@ function getTaskSleepQueueEvents(): QueueEvents {
   return taskSleepQueueEvents;
 }
 
-/** Enqueue an immediate provider-neutral sleep request for a task run. */
 export async function enqueueTaskSleep(
   request: TaskSleepRequest,
 ): Promise<boolean> {

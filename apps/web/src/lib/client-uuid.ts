@@ -1,10 +1,3 @@
-/**
- * UUID generation that works outside secure contexts.
- *
- * `crypto.randomUUID` is only exposed on https and localhost origins, so
- * client code that runs on plain-http LAN deployments (e.g. a self-hosted
- * instance reached at http://192.168.x.x) must not call it directly.
- */
 export function generateClientUuid(): string {
   const cryptoObj = globalThis.crypto;
 
@@ -22,7 +15,6 @@ export function generateClientUuid(): string {
     }
   }
 
-  // RFC 4122 version 4 layout.
   bytes[6] = (bytes[6]! & 0x0f) | 0x40;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
 

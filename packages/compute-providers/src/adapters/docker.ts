@@ -43,7 +43,6 @@ function getTaskWorkspaceVolumeName(instanceId: string): string {
   return `${instanceId}-workspace`;
 }
 
-/** Session-egress connector sidecar (controller-provisioned, keys never in the worker). */
 function getCredentialEgressConnectorContainerName(instanceId: string): string {
   return `${instanceId}-connector`;
 }
@@ -64,11 +63,6 @@ async function docker(
   }
 }
 
-/**
- * Whether the command failed because there is no such container. A missing
- * docker CLI counts too: this deployment has no containers it could manage. An
- * unreachable daemon does not ("no such file or directory" for its socket).
- */
 function isMissingContainerError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
   const { code, message, stderr } = error as {
@@ -135,10 +129,6 @@ async function removeTaskNetwork(
   });
 }
 
-/**
- * Idempotent. Rejects when the worker container itself could not be removed,
- * so callers retry instead of recording it as gone.
- */
 export async function destroyDockerInstance(
   input: DestroyInstanceInput,
   runDocker: DockerCommand = docker,
@@ -178,15 +168,12 @@ export async function destroyDockerInstance(
   return {};
 }
 
-/** Rejects when Docker could not be asked; a missing container is `unknown`. */
 export async function getDockerInstanceStatus(
   input: GetInstanceStatusInput,
   runDocker: DockerCommand = docker,
 ): Promise<GetInstanceStatusResult> {
   let state: string;
   try {
-    // Not a bare `inspect`: for a missing container that also probes plugins,
-    // which the bundled Docker socket proxy answers with 403, not "no such".
     state = await runDocker(
       [
         'container',
@@ -251,8 +238,6 @@ export class DockerClient implements ComputeProviderClient {
     await docker(['stop', '--time', '10', input.instanceId], {
       signal: input.signal,
     });
-    // The connector holds this generation's client certificate; the resume
-    // path registers a new generation and provisions a fresh connector.
     await docker(
       ['rm', '-f', getCredentialEgressConnectorContainerName(input.instanceId)],
       { signal: input.signal, allowFailure: true },

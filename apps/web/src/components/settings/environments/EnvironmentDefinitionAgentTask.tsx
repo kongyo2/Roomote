@@ -123,9 +123,6 @@ export function useEnvironmentDefinitionAgentState({
   const taskIsActive =
     !!session.taskRun && !isExitedRunStatus(session.taskRun.status);
 
-  // Resolve verification state from the linked/updated environment metadata,
-  // which is the source of truth for the web UI. Setup/configuration success is
-  // distinct from environment verification, which continues asynchronously.
   const resolvedEnvironment =
     mode === 'create' ? matchingEnvironment : updatedEnvironment;
 
@@ -146,9 +143,6 @@ export function useEnvironmentDefinitionAgentState({
   const verificationError = resolvedEnvironment?.verificationError ?? null;
 
   useEffect(() => {
-    // Keep polling while the definition task is unresolved, and also while the
-    // environment exists but verification is still pending, so the UI can move
-    // from configured -> pending -> verified/failed on its own.
     if ((succeeded || failed) && !verificationPending) {
       return;
     }

@@ -73,8 +73,6 @@ export function createSlackWebClient(
     timeout: timeoutMs,
   });
 
-  // Wrap apiCall — the single entry point for all Slack Web API HTTP requests
-  // (chat.postMessage, reactions.add, etc. all route through it internally).
   const originalApiCall = client.apiCall.bind(client);
 
   client.apiCall = (async (method, options) => {

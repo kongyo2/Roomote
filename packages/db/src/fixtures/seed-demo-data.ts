@@ -157,17 +157,6 @@ interface DemoSeedSummary {
   skipped: string[];
 }
 
-/**
- * Inserts a small, stable set of demo data (a demo user, GitHub installation,
- * repositories, an environment, and a few tasks with task runs) so task
- * sandboxes and preview deployments do not start from an empty dashboard. It
- * also marks setup as complete so a seeded app is not gated behind /setup.
- *
- * Every entity is keyed by a stable identifier and only inserted when missing,
- * so the seed is safe to re-run on every sandbox boot or preview deploy.
- * Existing demo rows are not overwritten; missing setup and task-run lifecycle
- * fields from older seed versions are backfilled in place.
- */
 export async function seedDemoData(): Promise<DemoSeedSummary> {
   if (resolveAppEnv(process.env) === 'production') {
     throw new Error('Refusing to seed demo data in production.');
@@ -195,10 +184,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
 
   const now = new Date();
 
-  // Deployment settings. The web app gates everything behind /setup until the
-  // singleton settings row has `setupCompletedAt`, so a seeded sandbox gets
-  // setup marked complete. Repair an incomplete singleton left by an earlier
-  // sandbox boot while preserving every other setting.
   const existingSettings = await db.query.deploymentSettings.findFirst({
     where: eq(deploymentSettings.id, 'default'),
   });
@@ -217,7 +202,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
 
   record('deployment settings default', !existingSettings || setupIncomplete);
 
-  // Demo user.
   const demoUser: CreateUser = {
     id: demoSeedUserId,
     name: 'Roomote Demo',
@@ -243,8 +227,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
 
   record(`user ${demoSeedUserId}`, !existingUser);
 
-  // A complete session keeps the standard seed useful for validating the
-  // canonical Session detail route, transcript, and Slack origin metadata.
   const existingFastConversation =
     await db.query.fastAgentConversations.findFirst({
       where: eq(fastAgentConversations.id, demoSeedFastSession.conversationId),
@@ -364,7 +346,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
     !existingFastSessionParticipant,
   );
 
-  // Demo GitHub installation owned by the demo user.
   let installation = await db.query.githubInstallations.findFirst({
     where: eq(githubInstallations.installedByUserId, demoSeedUserId),
   });
@@ -380,7 +361,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
     record(`github installation ${demoSeedGithubAccountLogin}`, false);
   }
 
-  // Demo repositories linked through the demo installation.
   for (const repo of demoSeedRepositories) {
     const existingRepository = await db.query.repositories.findFirst({
       where: and(
@@ -402,7 +382,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
     record(`repository ${repo.fullName}`, !existingRepository);
   }
 
-  // Demo environment pointing at the demo repositories.
   const existingEnvironment = await db.query.environments.findFirst({
     where: and(
       eq(environments.createdByUserId, demoSeedUserId),
@@ -426,10 +405,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
 
   record(`environment ${demoSeedEnvironmentName}`, !existingEnvironment);
 
-  // Demo tasks in a few representative states. Each task gets a matching
-  // task_run because the task-history views only render tasks that have at
-  // least one run, and initiatorUserId so the tasks show up under the demo
-  // user's initiator filter.
   for (const task of demoSeedTasks) {
     const existingTask = await db.query.tasks.findFirst({
       where: eq(tasks.id, task.id),
@@ -490,8 +465,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
     record(`task run for ${task.id}`, taskRunChanged);
   }
 
-  // This deployment-scoped custom server resolves to a development-only,
-  // read-only local MCP adapter. It has no credentials or external egress.
   const existingDevelopmentIntegration =
     await db.query.customMcpServers.findFirst({
       where: eq(customMcpServers.id, demoSeedDevelopmentIntegration.id),
@@ -505,9 +478,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
   }
   record('development fixture integration', !existingDevelopmentIntegration);
 
-  // Stable lifecycle records support real Ready-filter checks while services
-  // keep running. The active control derives from its linked running task. The
-  // legacy null-status row is the one development-only reconciliation preserve.
   for (const fixture of Object.values(demoSeedLifecycleSessions)) {
     const existingSession = await db.query.sessions.findFirst({
       where: eq(sessions.id, fixture.id),
@@ -582,8 +552,6 @@ export async function seedDemoData(): Promise<DemoSeedSummary> {
     }
   }
 
-  // A single-PR task and a split task keep the seeded dashboard useful for
-  // exercising task-level PR presentation without requiring remote GitHub data.
   for (const pullRequest of demoSeedPullRequests) {
     const existingPullRequest = await db.query.taskPullRequests.findFirst({
       where: and(

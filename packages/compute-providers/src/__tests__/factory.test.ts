@@ -156,7 +156,6 @@ describe('createComputeProviderClient', () => {
       expect.objectContaining({ appName: 'roomote-acme' }),
     );
 
-    // The plain Modal provider ignores the deployment slug entirely.
     createComputeProviderClient({
       provider: 'modal',
       config: {
@@ -227,8 +226,6 @@ describe('createComputeProviderClient', () => {
       }),
     );
 
-    // Registry pull credentials are broker-side by design; the tenant
-    // client must never receive them.
     const config = roomoteBrokerClientMock.mock.calls[0]![0] as Record<
       string,
       unknown

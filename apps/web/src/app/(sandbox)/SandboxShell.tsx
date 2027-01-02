@@ -82,7 +82,6 @@ export function SandboxShell({
     user?.isAdmin === true &&
     setupStatus?.setupCompletedAt == null &&
     setupSessionStatus?.completed !== true;
-  // Manual setup has no session to return to, and tasks can be open during it.
   const isManualSetupOpen =
     isAdminSetupOpen && setupSessionStatus?.mode === 'manual';
   const needsAdminSetup = isAdminSetupOpen && !isManualSetupOpen;
@@ -94,9 +93,6 @@ export function SandboxShell({
   );
 
   useEffect(() => {
-    // Wait for the setup-session lookup before routing. Otherwise a direct
-    // visit to the in-progress setup session can briefly see no session ID
-    // and be redirected to /setup before the lookup resolves.
     if (needsAdminSetup && !isSetupSessionLoading && !isAllowedSetupSession) {
       router.replace(setupSessionPath ?? '/setup');
     } else if (needsOnboarding || isOnboardingError) {
@@ -130,7 +126,6 @@ export function SandboxShell({
             </div>
           </div>
         ) : null}
-        {/* Mobile-only top bar */}
         <div
           className={`md:hidden top-0 ${zIndex('NAV_HEADER')} w-full shrink-0 bg-sidebar`}
         >
@@ -145,7 +140,6 @@ export function SandboxShell({
           )}
         </div>
 
-        {/* Main layout with side nav on desktop */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {isSignedIn && <SideNav />}
           <SandboxLayoutContext.Provider value={sandboxLayoutValue}>

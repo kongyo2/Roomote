@@ -535,7 +535,6 @@ it.each([
   'https://169.254.169.254',
   'https://[::1]',
 ])('rejects SSRF origin %s without dialing', async (origin) => {
-  // HTTP is rejected by the manifest. Literal private IPs are also guarded at request time.
   if (origin.startsWith('http:')) {
     vi.mocked(readFileSync).mockReturnValue(
       JSON.stringify([{ ...entry, origin }]),

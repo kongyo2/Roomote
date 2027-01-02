@@ -158,12 +158,6 @@ let cachedGitLabDeploymentUser: {
   user: GitLabCurrentUser;
 } | null = null;
 
-/**
- * Resolves the GitLab identity behind the deployment OAuth connection via
- * `GET /user`.
- * The result is cached per token value so webhook handlers can call this on
- * every delivery without re-hitting the GitLab API.
- */
 export async function getGitLabDeploymentUser(options?: {
   apiBaseUrl?: string;
   fetchImpl?: typeof fetch;
@@ -281,11 +275,6 @@ export async function resolveGitLabBaseUrl(): Promise<string> {
   return normalizeGitLabBaseUrl(baseUrl ?? DEFAULT_GITLAB_BASE_URL);
 }
 
-/**
- * Host (`hostname[:port]`) of the deployment-configured GitLab instance. The
- * deployment holds one GitLab credential and base URL, so API calls made with
- * it must only target repositories on this host.
- */
 export async function resolveGitLabInstanceHost(): Promise<string> {
   return hostFromBaseUrl(await resolveGitLabBaseUrl());
 }
@@ -314,15 +303,6 @@ export class GitLabApiError extends Error {
   }
 }
 
-/**
- * GitLab responds with 400 ("User does not have permission to create project
- * access token"), 403, or 404 when the deployment token cannot mint scoped
- * project tokens — most commonly on gitlab.com Free-tier namespaces, where
- * project access tokens require a Premium or Ultimate subscription.
- * 401 is deliberately excluded: it means the deployment token itself failed
- * to authenticate, and falling back would just route the same bad token to
- * git clones and mask the misconfiguration.
- */
 export function isGitLabPermissionError(error: unknown): boolean {
   return (
     error instanceof GitLabApiError && [400, 403, 404].includes(error.status)
@@ -368,7 +348,6 @@ export async function requestGitLab(
     body?: Record<string, unknown>;
     accept?: string;
     signal?: AbortSignal;
-    /** Opt-in interactive read/write limits; existing background callers are unchanged. */
     bounded?: boolean;
   },
   expectedStatuses: number[],
@@ -687,11 +666,6 @@ async function ensureGitLabProjectWebhook({
   return 'updated';
 }
 
-/**
- * Creates or refreshes the Roomote source-control webhook on each project.
- * Failures are collected per project (for example when the token identity is
- * not a Maintainer of a project) instead of failing the whole batch.
- */
 export async function ensureGitLabWebhooksForProjects({
   projects,
   webhookUrl,
@@ -762,13 +736,6 @@ export type GitLabWebhookRemoveResult = {
   error?: string;
 };
 
-/**
- * Removes the Roomote webhook (matched by exact webhook URL) from each
- * project. Sync uses this to keep webhooks scoped to repositories the
- * deployment actually uses: synced projects without an environment mapping
- * get their Roomote hook removed instead of refreshed. Failures are
- * collected per project instead of failing the whole batch.
- */
 export async function removeGitLabWebhooksForProjects({
   projects,
   webhookUrl,
@@ -1276,11 +1243,8 @@ export async function createTaskRunScopedGitLabTokens(
   credentials: GitLabScopedProjectTokenCredential[];
   proxyCredentials: GitLabScopedProjectTokenCredential[];
   artifactsPatch: Record<string, GitLabScopedProjectTokenDescriptor[]>;
-  /** OAuth access-token expiry for the worker refresh loop, if known. */
   expiresAt: Date | null;
 }> {
-  // `options.fetchImpl` is the GitLab *API* fetch used to mint project tokens
-  // below, so it is deliberately not forwarded to the OAuth token endpoint.
   const oauthToken = await resolveGitLabOAuthAccessTokenWithMetadata();
   const deploymentToken = oauthToken?.accessToken;
 
@@ -1295,10 +1259,6 @@ export async function createTaskRunScopedGitLabTokens(
   const host = hostFromBaseUrl(baseUrl);
   const repositoriesList = await resolveGitLabRepositoryRowsForTaskRun(taskRun);
 
-  // OAuth grants are deployment-scoped and already carry the repository
-  // permissions needed by the worker. Do not attempt to mint GitLab project
-  // tokens with an OAuth access token; this also keeps the refresh token out
-  // of task artifacts and preserves the PAT-only isolation path below.
   if (isGitLabOAuthAccessToken(deploymentToken)) {
     return {
       credentials: [],
@@ -1386,13 +1346,6 @@ export async function createTaskRunScopedGitLabTokens(
     }).catch(() => undefined);
 
     if (isGitLabPermissionError(error)) {
-      // The deployment token cannot mint scoped project tokens (for example
-      // gitlab.com Free-tier namespaces, where project access tokens require
-      // a paid plan). Fall back to the deployment token itself, routed
-      // through the worker-local git proxy so the raw token never lands in a
-      // task-readable credential file. All-or-nothing per job: mixing scoped
-      // credential-helper entries with proxy insteadOf rewrites on the same
-      // host would send scoped-credential clones through the proxy too.
       return {
         credentials: [],
         proxyCredentials: repositoriesList.map((repository) => ({
@@ -1476,7 +1429,6 @@ export type GitLabMergeRequestDetails = z.infer<
   typeof gitLabMergeRequestDetailsSchema
 >;
 
-/** Fetches a merge request by project path (or id) and iid. */
 export async function getGitLabMergeRequest({
   projectId,
   mergeRequestIid,
@@ -1514,7 +1466,6 @@ export async function getGitLabMergeRequest({
   return data;
 }
 
-/** Replaces the body of an existing merge request or issue note. */
 export async function updateGitLabNote({
   projectId,
   noteableType,

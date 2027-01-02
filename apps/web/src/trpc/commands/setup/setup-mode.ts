@@ -45,18 +45,11 @@ type PendingTurnRow = {
   retryAt: Date | null;
 };
 
-/**
- * Whether a pending turn may be running in some process right now. A claim
- * alone does not tell: turns the queue worker delivers never hold one, and a
- * turn it resumes has none until its first renewal. Those only count an
- * attempt and keep no future retry time.
- */
 export function mayTurnBeExecuting(row: PendingTurnRow, now: Date): boolean {
   if (row.claimedUntil && row.claimedUntil > now) return true;
   return row.attempts > 0 && (!row.retryAt || row.retryAt <= now);
 }
 
-/** The pending turns {@link mayTurnBeExecuting} rejects, as a condition. */
 function waitingTurnWhere(now: Date) {
   return and(
     isNull(fastAgentParentEvents.deliveredAt),
@@ -93,7 +86,6 @@ async function readPendingTurns(fastConversationId: string) {
     );
 }
 
-/** Discard a pending turn, unless it started or settled since it was read. */
 async function discardWaitingTurn(
   id: string,
   reason: string,
@@ -107,11 +99,6 @@ async function discardWaitingTurn(
   return discarded.length > 0;
 }
 
-/**
- * Settle the session after some of its setup turns were discarded: close what
- * a parked turn left open for its resumed run and, if asked to, undo its model
- * switch. Best effort, because the turns are already gone.
- */
 async function settleDiscardedSetupTurns(
   fastConversationId: string,
   { returnToStartingModel }: { returnToStartingModel: boolean },
@@ -122,8 +109,6 @@ async function settleDiscardedSetupTurns(
     );
   });
   if (!returnToStartingModel) return;
-  // A turn that fails on its last fallback returns the session to the model it
-  // started with. One that was discarded while it waited never gets there.
   await returnFastAgentConversationToStartingModel(fastConversationId).catch(
     (error) => {
       console.error(
@@ -133,13 +118,6 @@ async function settleDiscardedSetupTurns(
   );
 }
 
-/**
- * Whether a turn that has been pending since `since` may be answering a reply
- * that is not setup's own. A running turn takes queued replies in and marks
- * their rows delivered at once, so such a reply is lost if that turn stops.
- * Nothing records which turn took a reply in: one that had a turn of its own
- * since then counts too, which only means that the setup turn is not stopped.
- */
 async function mayHaveTakenInReply(
   fastConversationId: string,
   since: Date,
@@ -152,7 +130,6 @@ async function mayHaveTakenInReply(
       and(
         eq(fastAgentParentEvents.conversationId, fastConversationId),
         gte(fastAgentParentEvents.deliveredAt, since),
-        // Inline-admitted rows always are turns of their own.
         isNull(fastAgentParentEvents.admission),
         sql`${fastAgentParentEvents.event} ->> 'type' = ${FAST_AGENT_HUMAN_FOLLOW_UP_EVENT_TYPE}`,
       ),
@@ -160,10 +137,6 @@ async function mayHaveTakenInReply(
   return replies.some(({ event }) => !isClosedSetupEvent(event, closedAt));
 }
 
-/**
- * Discard the setup turns that are waiting although setup was left, and
- * report what may still be running in the conversation.
- */
 async function discardWaitingSetupTurns(
   fastConversationId: string,
 ): Promise<{ setupTurnMayRun: boolean; otherWorkMayRun: boolean }> {
@@ -190,14 +163,12 @@ async function discardWaitingSetupTurns(
       discardedRetry ||= row.inferenceRetries > 0;
       continue;
     }
-    // Running, or it started or settled since the rows were read.
     result.setupTurnMayRun = true;
     if (!runningSince || row.createdAt < runningSince) {
       runningSince = row.createdAt;
     }
   }
 
-  // Read after the pending rows, so that a reply taken in meanwhile is seen.
   if (runningSince && !result.otherWorkMayRun) {
     result.otherWorkMayRun = await mayHaveTakenInReply(
       fastConversationId,
@@ -208,7 +179,6 @@ async function discardWaitingSetupTurns(
 
   if (discardedCount > 0) {
     await settleDiscardedSetupTurns(fastConversationId, {
-      // A turn that may be running decides about its model itself.
       returnToStartingModel:
         discardedRetry && !result.setupTurnMayRun && !result.otherWorkMayRun,
     });
@@ -216,12 +186,6 @@ async function discardWaitingSetupTurns(
   return result;
 }
 
-/**
- * End the setup turns that are still outstanding once the administrator left
- * guided setup. Call it only after that choice is committed: a turn that
- * starts later sees the choice and ends itself. Best effort, because those
- * same checks also retire whatever this misses.
- */
 async function endSetupTurns(): Promise<void> {
   try {
     const conversation = await findSetupSessionConversationRecord();
@@ -232,13 +196,9 @@ async function endSetupTurns(): Promise<void> {
       await discardWaitingSetupTurns(fastConversationId);
     if (!setupTurnMayRun) return;
 
-    // Stopping waits for the running turn to settle, so it must not hold up
-    // the response.
     after(async () => {
       try {
         const current = await discardWaitingSetupTurns(fastConversationId);
-        // A stop ends whichever turn holds the conversation, so it is only
-        // safe while that turn can only be working for setup.
         if (!current.setupTurnMayRun || current.otherWorkMayRun) return;
         await requestFastAgentTurnStop({
           surface: conversation.surface,
@@ -258,7 +218,6 @@ async function endSetupTurns(): Promise<void> {
   }
 }
 
-/** Complete setup with whatever is configured and end its outstanding turns. */
 export async function finishSetupCommand(
   auth: UserAuthSuccess,
   input?: { productUpdatesEnabled?: boolean },
@@ -273,10 +232,6 @@ export async function finishSetupCommand(
   return result;
 }
 
-/**
- * Continue setup without a conversation. The setup session stays linked, so
- * the administrator can return to it.
- */
 export async function chooseManualSetupCommand(
   auth: UserAuthSuccess,
 ): Promise<{ success: true }> {
@@ -285,8 +240,6 @@ export async function chooseManualSetupCommand(
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${SETUP_SESSION_ADVISORY_LOCK}))`,
     );
-    // Completion does not always take the lock above, but always writes this
-    // row, so the row lock keeps a choice from being stored after it.
     const [settings] = await tx
       .select({
         setupCompletedAt: deploymentSettings.setupCompletedAt,
@@ -315,11 +268,6 @@ export async function chooseManualSetupCommand(
   return { success: true };
 }
 
-/**
- * Discard the setup turns that wait for a retry or for a process to pick them
- * up, because a new turn is about to take their place. Returns false when a
- * turn of the conversation may be running, which then answers instead.
- */
 async function replaceWaitingSetupTurns(
   fastConversationId: string,
 ): Promise<boolean> {
@@ -356,7 +304,6 @@ async function replaceWaitingSetupTurns(
   return replaced;
 }
 
-/** Ask Roomote for the next step of guided setup, whatever ended the last one. */
 export async function continueGuidedSetupCommand(
   auth: UserAuthSuccess,
 ): Promise<{ status: 'already_running' | 'started' | 'completed' }> {

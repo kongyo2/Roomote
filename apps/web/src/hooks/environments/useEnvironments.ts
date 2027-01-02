@@ -30,8 +30,6 @@ export function useEnvironments({
 
   useEffect(() => {
     if (!poll || !enabled) return;
-    // Keep polling while a snapshot is being created or an environment's
-    // verification is still in progress, so status badges update on their own.
     setHasActiveWork(
       query.data?.some((environment) => {
         const isSnapshotting = Object.values(environment.snapshots).some(

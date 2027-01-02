@@ -10,9 +10,6 @@ import {
 } from './error-logging';
 import { withProcedureTiming } from './request-timing';
 
-// See:
-// - https://trpc.io/docs/server/context
-// - https://trpc.io/docs/server/authorization
 export const createContext = async (options?: {
   allowSessionRefresh?: boolean;
 }) => {
@@ -22,8 +19,6 @@ export const createContext = async (options?: {
 
 type Context = Awaited<ReturnType<typeof createContext>>;
 
-// See:
-// - https://trpc.io/docs/server/data-transformers
 const t = initTRPC.context<Context>().create({
   transformer: superjson,
   errorFormatter({ error, shape }) {
@@ -63,10 +58,6 @@ const reportProcedureErrors = t.middleware(async (opts) => {
     throw error;
   }
 });
-// Outermost middleware, so a procedure's reported duration covers everything
-// that runs on its behalf (input parsing, error reporting, the auth check on
-// protected procedures and the resolver itself). Both `publicProcedure` and
-// `protectedProcedure` are built from this, so every procedure is timed.
 const timeProcedures = t.middleware((opts) =>
   withProcedureTiming(opts.path, () => opts.next()),
 );

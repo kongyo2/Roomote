@@ -18,7 +18,6 @@ type SessionEntry = {
 
 type FastAgentOpenCodeSessionRunInput<T> = {
   conversationId: string;
-  /** `null` means the durable session was forgotten or never recorded. */
   persistedSessionId?: string | null;
   prompt: string;
   bootstrapPrompt: string | (() => string);
@@ -43,11 +42,6 @@ type FastAgentOpenCodeSessionManagerOptions = {
   onConversationEnd?: (conversationId: string) => Promise<void> | void;
 };
 
-/**
- * Process-local ownership for warm Fast OpenCode conversations. The map is
- * deliberately disposable: Roomote persists the last known session id, while
- * OpenCode owns the native transcript in its best-effort local storage.
- */
 export class FastAgentOpenCodeSessionManager {
   private readonly entries = new Map<string, SessionEntry>();
   private readonly idleTtlMs: number;
@@ -58,8 +52,6 @@ export class FastAgentOpenCodeSessionManager {
   ) => Promise<void> | void;
 
   constructor(options: FastAgentOpenCodeSessionManagerOptions = {}) {
-    // The OpenCode server can restart after its own idle timeout without
-    // losing sessions. Keep their ids until bounded LRU eviction instead.
     this.idleTtlMs = options.idleTtlMs ?? Number.POSITIVE_INFINITY;
     this.maxEntries =
       options.maxEntries ?? DEFAULT_FAST_AGENT_OPENCODE_SESSION_LIMIT;
@@ -101,8 +93,6 @@ export class FastAgentOpenCodeSessionManager {
           entry.session.id = persistedSessionId;
           entry.resumeValidationPending = true;
         } else if (persistedSessionId === null) {
-          // Another process may have forgotten the durable session so that
-          // this turn rebuilds from history; a warm id here would skip that.
           entry.session.id = undefined;
           entry.resumeValidationPending = false;
         }
@@ -126,9 +116,6 @@ export class FastAgentOpenCodeSessionManager {
         try {
           return await execute(entry.session, nextPrompt, context);
         } catch (error) {
-          // OpenCode persists the user turn before inference. Clear the failed
-          // session before releasing queued work so the next turn cannot send
-          // a delta into a poisoned transcript.
           entry.session.id = undefined;
           this.endConversation(conversationId);
           throw error;
@@ -168,10 +155,6 @@ export class FastAgentOpenCodeSessionManager {
     this.entries.clear();
   }
 
-  /**
-   * Discard a failed live transcript without disturbing queued turns. The next
-   * run will rebuild the conversation from Roomote's compatibility history.
-   */
   invalidate(conversationId: string): void {
     const entry = this.entries.get(conversationId);
     if (entry) {

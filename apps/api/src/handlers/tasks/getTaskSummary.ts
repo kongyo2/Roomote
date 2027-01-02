@@ -45,11 +45,6 @@ function buildArtifactViewUrl(input: {
   return `${baseUrl}/task/${encodeURIComponent(input.taskId)}/artifacts/${encodedPath}?v=${input.version}`;
 }
 
-/**
- * GET /api/tasks/:taskId/summary
- *
- * Get a summary of a specific task including MCP-facing metadata.
- */
 export async function getTaskSummary(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -121,9 +116,6 @@ export async function getTaskSummary(
     const terminalError =
       getTerminalProviderErrorFromMessageData(terminalMessage?.metadata) ??
       getTerminalProviderErrorFromMessageData(terminalMessage?.payload);
-    // Terminal provider errors end a turn without making the session unresumable.
-    // Only a later closeout from this attempt can supersede that blocker. Compare
-    // database timestamps here, not the sandbox clock used by message.ts.
     const unresolvedProviderError =
       terminalError &&
       !(
@@ -134,7 +126,6 @@ export async function getTaskSummary(
       )
         ? terminalError.errorSummary
         : null;
-    // reportToParentSession durably stores the task's literal response here.
     const summary =
       !unresolvedProviderError &&
       typeof latestReport?.event.message === 'string'

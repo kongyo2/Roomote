@@ -28,12 +28,6 @@ type DeviceAuthStartResult = {
 type ChatGptConnectDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /**
-   * Invoked once after the device-code flow succeeds, in addition to the
-   * shared provider/status query invalidations. Callers that surface the
-   * connection in a different status surface (e.g. the setup wizard's
-   * `setupNew.status`) use this to refresh that surface after a connect.
-   */
   onConnected?: () => void | Promise<void>;
 };
 

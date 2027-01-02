@@ -42,11 +42,6 @@ type RecordPrStatusChangeInTaskHistoryResult = {
   reason?: string;
 };
 
-/**
- * Provider-native shorthand for a pull/merge request number.
- * GitHub/Gitea/Bitbucket use `#n`, GitLab uses `!n`, Azure DevOps has no
- * short sigil so the number is labeled as a PR.
- */
 export function formatPullRequestReference({
   repository,
   prNumber,
@@ -69,10 +64,6 @@ export function formatPullRequestReference({
   }
 }
 
-/**
- * Builds the plain-text task-history line for a terminal PR status change so
- * the agent (and transcript) see the same event signal as users do in chat.
- */
 export function formatPrStatusChangeTaskHistoryText({
   repository,
   prNumber,
@@ -111,17 +102,6 @@ function buildStatusRecordedKey({
   )}#${prNumber}:${status}:${taskId}`;
 }
 
-/**
- * Persists an out-of-band assistant task-history message for each Roomote task
- * linked to a pull request when that PR is merged or closed. Mirrors the
- * PR-review notification source-of-truth path so the next agent turn re-surfaces
- * the status change without starting a new turn here.
- *
- * Message timestamps use `Date.now()` (not provider event times) so two
- * terminal events in the same second cannot collide on the
- * `(taskId, protocol, ts, eventType)` unique key. Webhook-retry idempotency is
- * owned by the Redis claim key below.
- */
 export async function recordPrStatusChangeInTaskHistory(
   input: RecordPrStatusChangeInTaskHistoryInput,
 ): Promise<RecordPrStatusChangeInTaskHistoryResult> {
@@ -159,8 +139,6 @@ export async function recordPrStatusChangeInTaskHistory(
   let skippedAlreadyRecorded = 0;
 
   for (const taskId of taskIds) {
-    // Claim once per task so webhook redeliveries and mid-loop failures do not
-    // rewrite history for tasks that already succeeded.
     const claimKey = buildStatusRecordedKey({
       sourceControlProvider,
       repository: parsedInput.repository,
@@ -218,8 +196,6 @@ export async function recordPrStatusChangeInTaskHistory(
         runId: latestRun.id,
         taskId,
         envelope: {
-          // Fresh wall-clock ms avoids second-granularity provider clock
-          // collisions across distinct PR status events on the same task.
           ts: Date.now(),
           eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
           role: 'assistant',
@@ -245,8 +221,6 @@ export async function recordPrStatusChangeInTaskHistory(
 
       recordedTaskCount += 1;
     } catch (error) {
-      // Release so a later webhook delivery can retry this task instead of
-      // staying silent for the full TTL after a transient write failure.
       await redis.del(claimKey).catch(() => undefined);
       throw error;
     }

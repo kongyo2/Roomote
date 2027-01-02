@@ -88,19 +88,15 @@ const SEARCH_SNIPPET_CONTEXT_CHARS = 60;
 const SEARCH_SNIPPET_LENGTH = 180;
 
 function sessionScope(auth: SessionAuth) {
-  // Ordinary Sessions remain deployment-collaborative by ID.
   return customAutomationSessionAccess(auth);
 }
 
-// The /sessions listing mirrors the /tasks listing instead: admins see every
-// Session, other users see the Sessions they own, participate in, or spoke in.
 function sessionListScope(auth: SessionAuth) {
   if (auth.isAdmin) return sessionScope(auth);
   return and(
     sessionScope(auth),
     or(
       eq(sessions.ownerUserId, auth.userId),
-      // The access scope above resolves the human owner of custom runs.
       eq(sessions.ownerAutomation, 'custom_automation'),
       exists(
         db
@@ -340,8 +336,6 @@ async function getSessionSearchSnippets(
   }
   const accessCondition = sessionListScope(auth) ?? sql`true`;
 
-  // Keep context retrieval page-bounded so it reuses relationship indexes
-  // instead of repeating the global transcript scan used to find matches.
   const rows = await db.execute<{ session_id: string; snippet: string }>(sql`
     with matching_text as (
       select
@@ -672,9 +666,6 @@ function externalVisibleFastMessageConditions(userId: string) {
       sql`${fastAgentMessages.metadata} ->> 'userId' IS NULL`,
       sql`${fastAgentMessages.metadata} ->> 'userId' <> ${userId}`,
     ),
-    // Only events the transcript (and therefore the read cursor) can reach
-    // may count as unread, or invisible platform events would pin the badge
-    // forever.
     sql`coalesce(${fastAgentMessages.metadata} ->> 'visibleInTranscript', 'true') <> 'false'`,
   ];
 }
@@ -708,9 +699,7 @@ async function hydrateSessionRows(
     }
   >,
   options: {
-    /** Skip the linked-tasks query when the caller already fetched them. */
     preloadedLinkedTasks?: HydratedLinkedTask[];
-    /** Board judgments are only loaded when the board view needs them. */
     includeJudgedStatus?: boolean;
   } = {},
 ) {
@@ -1070,7 +1059,6 @@ export async function findAccessibleSession(
   return session ?? null;
 }
 
-/** Direct-link reads remain collaborative for shared Sessions. */
 export async function findReadableSession(
   auth: SessionAuth,
   sessionId: string,
@@ -1128,14 +1116,10 @@ async function getSessionTasks(sessionId: string) {
     .from(sessionTasks)
     .innerJoin(tasks, eq(tasks.id, sessionTasks.taskId))
     .where(and(eq(sessionTasks.sessionId, sessionId), isNull(tasks.deletedAt)))
-    // attachedAt ties are common (tasks attached in one statement share a
-    // timestamp), so break them deterministically.
     .orderBy(sessionTasks.attachedAt, sessionTasks.taskId);
 
   if (linked.length === 0) return [];
 
-  // Four batched lookups regardless of task count; the per-task N+1 version
-  // multiplied badly under the session workspace's polling.
   const taskIds = linked.map((task) => task.taskId);
   const [latestRuns, artifactRows, pullRequestRows, usageRows, previewConfig] =
     await Promise.all([
@@ -1278,8 +1262,6 @@ async function getSessionArtifacts(sessionId: string) {
 export async function getSessionById(auth: SessionAuth, sessionId: string) {
   const session = await findReadableSession(auth, sessionId);
   if (!session) return null;
-  // Fetch the task rollups once and feed them into hydration; this endpoint
-  // is polled, so the duplicate linked-tasks join was pure waste.
   const [sessionTaskDetails, artifacts, goal] = await Promise.all([
     getSessionTasks(session.id),
     getSessionArtifacts(session.id),
@@ -1398,12 +1380,6 @@ export async function getSessionTimeline(
   };
 }
 
-/**
- * Latest event another participant produced in this session, matching the
- * unread computation in hydrateSessionRows exactly: max of live task activity
- * and visible non-own fast messages. Used by markRead so clients don't have
- * to fetch a whole timeline to advance their read cursor.
- */
 export async function getLatestExternalSessionEvent(
   auth: SessionAuth,
   sessionId: string,

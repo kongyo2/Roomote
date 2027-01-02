@@ -18,8 +18,6 @@ import { Env } from '@/lib/server/env';
 
 const PRESIGNED_DOWNLOAD_URL_EXPIRY_SECONDS = 3600;
 
-// Lazy initialization to avoid importing Env at module level
-// This prevents errors when the module is imported by client-side code
 let s3ClientInstance: S3Client | null = null;
 let s3PresignClientInstance: S3Client | null = null;
 
@@ -102,7 +100,6 @@ export async function generateOwnedDownloadUrl(
   path: string,
   version: number,
 ): Promise<string> {
-  // Extract filename for Content-Disposition header
   const filename = basename(path);
 
   const command = new GetObjectCommand({
@@ -116,10 +113,6 @@ export async function generateOwnedDownloadUrl(
   });
 }
 
-/**
- * Fetch raw artifact content from S3.
- * Returns the S3 response with Body stream, ContentType, and ContentLength.
- */
 export async function getOwnedArtifactObject(
   owner: ArtifactStorageOwner,
   artifactId: string,
@@ -134,9 +127,6 @@ export async function getOwnedArtifactObject(
   return getS3Client().send(command);
 }
 
-/**
- * Delete a single artifact from S3.
- */
 export async function deleteArtifact(
   taskId: string,
   artifactId: string,
@@ -157,10 +147,6 @@ type OwnedArtifactDelete = ArtifactStorageOwner & {
   version: number;
 };
 
-/**
- * Delete multiple artifacts from S3 in a batch.
- * S3 allows up to 1000 objects per batch delete request.
- */
 export async function deleteArtifactsBatch(
   artifacts: OwnedArtifactDelete[],
 ): Promise<{ deleted: number; errors: number }> {
@@ -168,7 +154,6 @@ export async function deleteArtifactsBatch(
     return { deleted: 0, errors: 0 };
   }
 
-  // S3 DeleteObjects has a limit of 1000 objects per request
   const BATCH_SIZE = 1000;
   let totalDeleted = 0;
   let totalErrors = 0;
@@ -189,7 +174,7 @@ export async function deleteArtifactsBatch(
             artifact.version,
           ),
         })),
-        Quiet: false, // Return info about deleted objects
+        Quiet: false,
       },
     });
 

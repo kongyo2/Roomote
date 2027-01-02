@@ -29,9 +29,6 @@ import {
   type Harness,
 } from './harness';
 
-/**
- * Event names used by the HarnessManager.
- */
 const HarnessEvent = {
   Message: 'message',
   TaskStarted: 'taskStarted' satisfies TaskStateEvent,
@@ -40,9 +37,6 @@ const HarnessEvent = {
   QueuedMessagesUpdated: 'queuedMessagesUpdated',
 } as const;
 
-/**
- * Command names sent to the harness.
- */
 const HarnessCommand = {
   StartNewTask: 'StartNewTask',
   SendMessage: 'SendMessage',
@@ -54,9 +48,6 @@ const HarnessCommand = {
   CloseTask: 'CloseTask',
 } as const;
 
-/**
- * Task lifecycle state tracked by the HarnessManager.
- */
 export interface TaskState {
   sessionId: string | undefined;
   lastMessageAt: number | undefined;
@@ -81,7 +72,6 @@ export function createInitialTaskState(): TaskState {
   };
 }
 
-/** Task event names that represent observable task state transitions. */
 const TASK_STATE_EVENTS = new Set([
   HarnessEvent.TaskStarted,
   HarnessEvent.TaskCompleted,
@@ -94,7 +84,6 @@ interface HarnessManagerEvents {
   shutdown: [state: TaskState];
 }
 
-/** Say types that indicate provider errors. */
 const ERROR_SAY_TYPES = new Set([
   'error',
   'api_req_failed',
@@ -103,8 +92,6 @@ const ERROR_SAY_TYPES = new Set([
 ]);
 
 const ACTIVE_SLEEP_HEARTBEAT_INTERVAL_MS = 45 * 1_000;
-// Active turns need a small lease floor so zero-idle policies do not make
-// in-flight work immediately eligible for external due-sleep handling.
 const MIN_ACTIVE_SLEEP_WINDOW_MS = 60 * 1_000;
 
 const UNEXPECTED_DISCONNECT_ERROR =
@@ -158,9 +145,7 @@ export type HarnessManagerCompletionDecision =
 interface HarnessManagerConfig {
   harness: Harness;
   keepaliveMs: number;
-  /** Sandbox hard-deadline override. Defaults to {@link SANDBOX_TIMEOUT_MS}. */
   sandboxTimeoutMs?: number;
-  /** Absolute machine expiry deadline in epoch milliseconds, if known. */
   sandboxExpiresAtMs?: number;
   runId?: number;
   taskId?: string | null;
@@ -227,8 +212,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
   private runtimeQueuedMessagesCount = 0;
   private deferredTurnSettlement: DeferredTurnSettlement | null = null;
   private terminalProviderErrorPending = false;
-  // Set by a terminal cancel so the brief `stopped` phase it passes through on
-  // the way to shutdown never publishes a resumable sleep deadline.
   private terminalCancelPending = false;
   private completionDecisionPending = false;
   private completionDecisionSequence = 0;
@@ -236,7 +219,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
   private fallbackCompletionSequence = 0;
   private pendingCompletionId: string | null = null;
 
-  /** Last task state event received for the parent task. */
   private lastTaskStateEvent: TaskStateEvent | null = null;
 
   constructor(config: HarnessManagerConfig) {
@@ -264,11 +246,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     return this.harness.supportsNativeTurnSteering;
   }
 
-  /**
-   * Send a follow-up prompt to the currently running task and transition
-   * to running phase. Clears completion timestamps so the keepalive timer
-   * doesn't fire prematurely.
-   */
   sendFollowUpPrompt(options: HarnessFollowUpPromptOptions): boolean {
     if (this.phase === 'shutting_down') {
       this.logger.warn(
@@ -301,8 +278,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
         return true;
       }
 
-      // A successful send means we're attempting recovery from any previous
-      // provider error; clear stale error UI until a new error arrives.
       this.state.lastErrorMessage = undefined;
       this.terminalProviderErrorPending = false;
 
@@ -310,13 +285,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
         (this.harness.getPendingUserInputRequests?.() ?? []).length > 0;
 
       if (hasPendingUserInput) {
-        // The harness cannot inject a prompt while a question blocks the
-        // turn — the message is at best queued (or about to trigger an
-        // abort-and-replay that abandons the question, whose drained
-        // user_prompt then promotes the phase back to running). Report the
-        // blocked state for now instead of claiming active work, so the UI
-        // shows the question rather than "Working". (shutting_down already
-        // returned above.)
         if (
           this.phase !== 'waiting_for_user_input' &&
           this.phase !== 'stopped'
@@ -361,20 +329,12 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     });
   }
 
-  /**
-   * Prioritize a queued follow-up and interrupt the current turn so the
-   * promoted message becomes the next runtime turn without transitioning the
-   * parent task into the user-visible stopped/idle state.
-   */
   steerQueuedMessage(id: string): boolean {
     const canNativeSteerQueuedMessage =
       this.supportsNativeTurnSteering &&
       this.harness.isConnected &&
       (isActiveTaskPhase(this.phase) || this.phase === 'waiting_for_prompt');
 
-    // Native steering can still interrupt delegated/subagent work after the
-    // parent task settles back to waiting_for_prompt, but it must not wake a
-    // disconnected or shutting-down task back up.
     if (canNativeSteerQueuedMessage) {
       const queuedMessage = this.harness
         .getQueuedMessageSnapshots?.()
@@ -416,8 +376,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     }
 
     if (this.phase === 'running' || this.phase === 'waiting_for_user_input') {
-      // Steering swaps the active turn for queued work inside the same task.
-      // Unlike a user-initiated cancel, it should stay live/running.
       this.clearTurnSettlementState();
 
       if (this.phase !== 'running') {
@@ -441,11 +399,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     });
   }
 
-  /**
-   * Record user activity (e.g. preview navigation) to extend the keepalive
-   * timer without sending a prompt. Only effective while in
-   * `waiting_for_prompt` phase.
-   */
   touchKeepalive(): void {
     this.state.lastActivityAt = Date.now();
 
@@ -469,13 +422,7 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     this.executeStartNewTask(options);
   }
 
-  /**
-   * Initialize the HarnessManager with a configuration but without starting a task.
-   * Used for Session jobs.
-   */
   initializeWithoutPrompt(): void {
-    // Seed a stable idle anchor for brand-new sessions so the initial keepalive
-    // window counts down instead of resetting on every getSleepAt() call.
     if (
       !this.state.lastMessageAt &&
       !this.state.lastActivityAt &&
@@ -488,10 +435,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     this.setPhase('waiting_for_prompt');
   }
 
-  /**
-   * Start a new task, reusing the stored base configuration.
-   * Returns false if no base configuration is available.
-   */
   startNewTaskFromPrompt(options: {
     prompt: string;
     images?: string[];
@@ -504,7 +447,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     userImageUrl?: string;
     clientMessageId?: string;
   }): boolean {
-    // If a task is currently running, cancel and close it first.
     if (this.state.sessionId && this.phase === 'running') {
       this.logger.info(
         `[HarnessManager#startNewTaskFromPrompt] Canceling current task ${this.state.sessionId}`,
@@ -519,17 +461,11 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     return true;
   }
 
-  /**
-   * Resume a task from a snapshot (used by the worker for SnapshotResume runs).
-   */
   resumeTask(harnessSessionId: string): void {
     this.resetState();
 
     this.state.sessionId = harnessSessionId;
 
-    // Snapshot resumes restore a prompt-ready parent task. If the resumed
-    // session starts doing work immediately, parent activity will promote it
-    // back to running.
     this.setPhase('waiting_for_prompt');
 
     this.logger.info(
@@ -537,9 +473,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     );
   }
 
-  /**
-   * Resume a stopped task using implicit runtime semantics.
-   */
   resumeCurrentTask(): boolean {
     if (this.phase !== 'stopped') {
       this.logger.warn(
@@ -561,7 +494,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       `[HarnessManager] Resuming stopped task ${this.state.sessionId}`,
     );
 
-    // Reset completion timestamps so the task is considered active again.
     this.state.taskFinishedAt = undefined;
     this.state.taskAbortedAt = undefined;
     this.state.cancelTriggeredAt = undefined;
@@ -573,20 +505,11 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     this.fallbackCompletionSequence = 0;
     this.pendingCompletionId = null;
 
-    // Keep stopped-task resume as an inert handoff until the caller sends or
-    // resumes work explicitly.
     this.setPhase('idle');
 
     return true;
   }
 
-  /**
-   * Cancel the current task. Soft cancel keeps the sandbox in a resumable
-   * stopped state. Pass `terminate: true` for provider Cancel buttons so the
-   * sandbox shuts down and the run can finalize as canceled.
-   * Pass `cancelledBy` only for explicit user stops — it makes the harness
-   * leave a visible `task_cancelled` marker in the transcript.
-   */
   cancelTask(options?: {
     cancelledBy?: CancelTaskAttribution;
     terminate?: boolean;
@@ -608,8 +531,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     ) {
       this.logger.warn('[HarnessManager#cancelTask] No active task');
 
-      // Terminal cancel still tears the sandbox down even if the turn already
-      // settled — provider Cancel should never leave a live machine behind.
       if (options?.terminate && this.phase !== 'shutting_down') {
         this.terminalCancelPending = true;
         this.state.cancelTriggeredAt =
@@ -645,17 +566,11 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     });
 
     if (options?.terminate) {
-      // Stamp abort so finalization maps to Canceled even if the harness
-      // abort event races with process teardown.
       this.state.taskAbortedAt = this.state.taskAbortedAt ?? Date.now();
       this.triggerShutdown();
     }
   }
 
-  /**
-   * Cancel the current turn and wait until the cancellation has fully settled
-   * before returning.
-   */
   async cancelTaskAndWaitForTurnExit(options?: {
     timeoutMs?: number;
   }): Promise<boolean> {
@@ -720,9 +635,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     });
   }
 
-  /**
-   * Get the current task status for tRPC queries.
-   */
   getStatus(): {
     phase: TaskPhase;
     taskStateEvent: TaskStateEvent | null;
@@ -744,15 +656,7 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     };
   }
 
-  /**
-   * Compute the authoritative auto-sleep deadline.
-   * This is the single deadline that should drive both the UI countdown and
-   * BullMQ auto-snapshot eligibility.
-   */
   getSleepAt(): number | null {
-    // A soft stop keeps the sandbox resumable, but only for the ordinary idle
-    // window. Without a deadline nothing retires it, and it holds a provider
-    // slot until the provider's own timeout.
     if (this.phase === 'stopped') {
       if (this.terminalCancelPending) {
         return null;
@@ -769,15 +673,10 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       return Math.min(anchor + this.keepaliveMs, this.getHardSleepAt());
     }
 
-    // Terminal cancel must not publish a due sleep deadline. That would turn a
-    // deliberate stop into a resumable snapshot/standby handoff.
     if (this.state.cancelTriggeredAt) {
       return null;
     }
 
-    // Failures without a usable runtime session still need terminal
-    // finalization. A provider error from an existing session is a failed turn
-    // instead, so it remains eligible for the ordinary idle retention path.
     if (
       this.phase === 'shutting_down' &&
       this.state.lastErrorMessage &&
@@ -823,11 +722,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     return hardSleepAt;
   }
 
-  /**
-   * Compute how many ms remain before the sandbox auto-sleeps.
-   * Returns null when the current state should not auto-sleep (for example
-   * while a task is actively running or explicitly stopped).
-   */
   getKeepaliveRemainingMs(): number | null {
     if (isActiveTaskPhase(this.phase)) {
       return null;
@@ -842,24 +736,14 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     return Math.max(0, sleepAt - Date.now());
   }
 
-  /**
-   * Get a snapshot of the current task state.
-   */
   getState(): Readonly<TaskState> {
     return { ...this.state };
   }
 
-  /**
-   * Returns a promise that resolves when the container should shut down.
-   * This replaces the worker's waitForCompletion().
-   */
   waitForShutdown(): Promise<TaskState> {
     return this.shutdownPromise;
   }
 
-  /**
-   * Clean up timers and listeners.
-   */
   dispose(): void {
     this.clearKeepaliveTimer();
     this.clearSleepHeartbeatTimer();
@@ -870,10 +754,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     this.unsubscribeCommandError?.();
     this.unsubscribeCommandError = null;
   }
-
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
 
   private createFreshState(): TaskState {
     return createInitialTaskState();
@@ -1101,10 +981,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     return this.lastTaskStateEvent;
   }
 
-  // Abort finalization only transitions the phase — it does not invoke
-  // onExit / onTaskUpdate callbacks because the runtime session is still alive
-  // and may resume with queued follow-up work.  Compare with
-  // finalizeTaskCompletion() which fires both callbacks.
   private finalizeTaskAbort(): void {
     this.deferredTurnSettlement = null;
 
@@ -1132,9 +1008,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       pendingSettlement === HarnessEvent.TaskCompleted ? 'completion' : 'abort';
 
     if (updateCause === 'dequeue') {
-      // A queued follow-up is starting — absorb the deferred settlement so
-      // the new turn runs cleanly.  Returns false (not "fully handled") so
-      // the caller continues with normal queue-update processing.
       this.logger.info(
         `[HarnessManager] Deferred ${settlementLabel} for task ${sessionLabel} absorbed by a queued runtime follow-up starting`,
       );
@@ -1217,7 +1090,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
 
       this.emit('stateChange', this.phase, this.state);
 
-      // ReconnectableHarness absorbs inner disconnects until reconnect retries fail.
       if (this.phase !== 'shutting_down') {
         captureWorkerMessage(
           'Harness exhausted reconnect attempts and is shutting down the sandbox runtime',
@@ -1266,14 +1138,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
         this.completionDecisionSequence += 1;
       }
       this.continuationStartPending = false;
-      // A user prompt entering the session means a turn is starting — a
-      // drained queue follow-up, a steered replay, or a question answer.
-      // Those paths do not go through startNewTask/sendFollowUpPrompt, so
-      // without this the phase stays settled and the UI keeps showing the
-      // idle countdown (or a stale question-blocked state) while the agent
-      // is actively working. Do not promote past a question that is still
-      // genuinely pending for this session — a steered replay abandons the
-      // question and clears it, so only a live one blocks promotion.
       const promotableFromPhase =
         this.phase === 'idle' ||
         this.phase === 'waiting_for_prompt' ||
@@ -1399,7 +1263,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
         break;
     }
 
-    // Promote idle → running when we see activity for the resumed task.
     if (eventName === HarnessEvent.TaskStarted && payload?.[0]) {
       this.promoteIdleIfActive(payload[0] as string);
     } else if (eventName === HarnessEvent.Message && payload?.[0]) {
@@ -1409,8 +1272,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       }
     }
 
-    // Emit task state events so subscribers can track the granular state
-    // (active, idle, interactive, etc.).
     if (
       TASK_STATE_EVENTS.has(eventName as TaskStateEvent) &&
       payload &&
@@ -1423,8 +1284,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
         `[HarnessManager] TaskStateEvent: ${eventName} (taskId=${taskId}, isParent=${isParent})`,
       );
 
-      // Preserve the deferred abort event even if the runtime sends a
-      // trailing completion while queued follow-up work is pending.
       const tracked =
         eventName === HarnessEvent.TaskCompleted &&
         this.deferredTurnSettlement === HarnessEvent.TaskAborted
@@ -1454,18 +1313,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     this.state.lastMessageAt = Date.now();
   }
 
-  /**
-   * Fail closed on async StartNewTask failures (e.g. OpenCode session create
-   * timeout). TaskAborted is intentionally not used for the plain failure
-   * path: it is resumable and resolveStatus maps it to Canceled. Terminal
-   * Failed is lastErrorMessage without abort/finish stamps, then immediate
-   * shutdown.
-   *
-   * If the user already canceled before a session existed, CancelTask is
-   * effectively a no-op and leaves phase `stopped` with getSleepAt() null —
-   * do not silent-ignore the later StartNewTask settle; still shut down so
-   * the sandbox cannot linger forever.
-   */
   private handleCommandError(commandName: string, error: unknown): void {
     if (commandName !== HarnessCommand.StartNewTask) {
       this.logger.error(
@@ -1482,8 +1329,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
 
     if (this.state.cancelTriggeredAt) {
       if (!this.state.taskAbortedAt) {
-        // Preserve cancel semantics for resolveStatus while closing the
-        // session-create race where CancelTask had nothing to abort yet.
         this.state.taskAbortedAt = this.state.cancelTriggeredAt;
       }
       this.logger.info(
@@ -1517,17 +1362,11 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       this.state.sessionId = taskId;
       this.invokeOnStart(taskId);
       this.invokeOnTaskUpdate({ taskId });
-      // Emit stateChange so polling state gets the sessionId.
-      // setPhase('running') may have already been called by startNewTask(),
-      // which means the phase-change in handleTaskEvent won't fire again.
       this.emit('stateChange', this.phase, this.state);
       return;
     }
 
     if (this.state.sessionId !== taskId) {
-      // Subtasks are not supported in Roomote harnesses. If we receive a
-      // different task ID, reconcile to the runtime task ID so lifecycle
-      // tracking remains consistent.
       this.logger.warn(
         `[HarnessManager] Reconciled task ID from ${this.state.sessionId} to ${taskId}`,
       );
@@ -1545,15 +1384,11 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     if (payload[0] === this.state.sessionId) {
       this.logger.info(`[HarnessManager] Task aborted: ${payload[0]}`);
 
-      // A terminal provider error ends the current model turn, not the live
-      // task session. Keep its error visible and leave the session available
-      // for follow-ups until the ordinary idle keepalive expires.
       if (!this.terminalProviderErrorPending || this.state.cancelTriggeredAt) {
         this.state.taskAbortedAt = Date.now();
       }
 
       if (this.runtimeQueuedMessagesCount > 0) {
-        // Abort takes priority: never downgrade a deferred abort to completion.
         this.deferredTurnSettlement = HarnessEvent.TaskAborted;
 
         if (this.phase !== 'stopped') {
@@ -1595,9 +1430,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       );
 
       if (this.runtimeQueuedMessagesCount > 0) {
-        // A deferred abort takes priority — don't overwrite it with a
-        // trailing completion, and skip clearing settlement timestamps so
-        // the abort state is preserved for finalizeTaskAbort().
         const abortTakesPriority =
           this.deferredTurnSettlement === HarnessEvent.TaskAborted;
 
@@ -1641,9 +1473,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     this.resetState();
     this.setPhase('running');
 
-    // When a pre-allocated taskId is provided, set it on the state
-    // immediately so downstream callers (e.g., recordUserPrompt) can
-    // reference it without waiting for the CLI's taskStarted event.
     if (options.taskId) {
       this.state.sessionId = options.taskId;
     }
@@ -1676,7 +1505,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     );
   }
 
-  /** Promote restored prompt-ready state to running once the parent is active. */
   private promoteIdleIfActive(taskId: string): void {
     if (
       this.state.sessionId === taskId &&
@@ -1694,8 +1522,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       );
     }
 
-    // Keep a buffer before the provider hard timeout so BullMQ has room to
-    // capture a snapshot without racing sandbox termination.
     const remainingMs = Math.max(
       0,
       this.sandboxTimeoutMs -
@@ -1726,11 +1552,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
     }, ACTIVE_SLEEP_HEARTBEAT_INTERVAL_MS);
   }
 
-  /**
-   * Schedule a keepalive shutdown timer. Called when entering
-   * `waiting_for_prompt`. Replaces the old 5-second polling interval
-   * with a precise setTimeout.
-   */
   private scheduleKeepaliveShutdown(): void {
     this.clearKeepaliveTimer();
 
@@ -1743,9 +1564,6 @@ export class HarnessManager extends EventEmitter<HarnessManagerEvents> {
       return;
     }
 
-    // Runtime follow-ups may already be queued for execution even though the
-    // latest turn reported completion; don't start keepalive countdown until
-    // the queue drains.
     if (this.runtimeQueuedMessagesCount > 0) {
       this.logger.info(
         `[HarnessManager] Deferring keepalive shutdown: queued runtime prompts=${this.runtimeQueuedMessagesCount}`,

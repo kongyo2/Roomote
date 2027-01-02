@@ -26,9 +26,6 @@ const MYSQL_REPO_DEFAULT_CODENAME = 'bookworm';
 function buildMysqlAptInstallCommand(): string {
   const supported = MYSQL_REPO_SUPPORTED_CODENAMES.join(' ');
 
-  // Written as a readable shell script. The native-package path is tried
-  // first (Ubuntu 24.04+); the MySQL Community repo is the fallback for
-  // Debian hosts that don't ship native MySQL packages.
   return `\
 sudo apt-get update && \
 if apt-cache show ${MYSQL_NATIVE_APT_CLIENT_PACKAGE} >/dev/null 2>&1 \
@@ -84,16 +81,6 @@ function buildMysqlBootstrapCommand(dataDir: string) {
   ].join('; ');
 }
 
-/**
- * Creates a MySQL 8 Community Server service definition.
- * Uses MySQL's default paths (/var/lib/mysql) to avoid permission issues.
- *
- * - **apt (Ubuntu)**: Native `mysql-client` + `mysql-server-core-8.0` packages,
- *   with explicit worker-managed bootstrap of the `mysql` system user and
- *   datadir because the full `mysql-server-8.0` postinst is not reliable in
- *   headless worker environments.
- * - **apt (Debian)**: MySQL Community apt repo + `mysql-community-server`.
- */
 export function createMysqlService(_majorVersion: string): ServiceDefinition {
   const config = SERVICE_CONFIG.mysql8;
 
@@ -101,7 +88,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
     defaultPort: config.defaultPort,
 
     async install(executor) {
-      // Check if MySQL 8 Community Server is fully installed.
       const versionResult = await executor.execute({
         name: 'Check installed MySQL version',
         run: `mysql --version 2>/dev/null | grep -q "8.0" && command -v mysqld >/dev/null 2>&1 && echo "mysql8_installed" || echo "not_installed"`,
@@ -124,8 +110,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
     },
 
     async start(executor, port) {
-      // The apt-installed packages do not reliably leave behind a worker-ready
-      // mysql system user or datadir, so bootstrap them explicitly.
       await executor.execute({
         name: 'Ensure MySQL system user and data directory',
         run: buildMysqlBootstrapCommand(config.dataDir),
@@ -140,9 +124,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
         continue_on_error: true,
       });
 
-      // Initialize MySQL data directory only when it is empty. Ubuntu's
-      // native packages may pre-create files directly under /var/lib/mysql
-      // without the old nested directory sentinel.
       await executor.execute({
         name: 'Initialize MySQL data directory',
         run: `sudo find ${config.dataDir} -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null | grep -q . || sudo mysqld --initialize-insecure --user=mysql`,
@@ -157,7 +138,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Clean up stale socket/pid files.
       await executor.execute({
         name: 'Clean up stale files',
         run: `sudo rm -f ${config.socketPath} ${config.socketPath}.lock ${MYSQL_PID_FILE} ${config.dataDir}/*.pid 2>/dev/null || true`,
@@ -179,7 +159,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Wait for MySQL to start.
       await executor.execute({
         name: 'Wait for MySQL to start',
         run: `for i in {1..30}; do sudo mysqladmin --protocol=socket --socket=${config.socketPath} ping -u root 2>/dev/null && break || sleep 1; done`,
@@ -187,7 +166,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Configure root user for passwordless access.
       await executor.execute({
         name: 'Configure root user',
         run: `sudo mysql --protocol=socket --socket=${config.socketPath} -u root -e "FLUSH PRIVILEGES; ALTER USER 'root'@'localhost' IDENTIFIED BY ''; CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY ''; GRANT ALL PRIVILEGES ON *.* TO 'root'@'localhost' WITH GRANT OPTION; GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION; FLUSH PRIVILEGES;"`,
@@ -195,7 +173,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
         continue_on_error: true,
       });
 
-      // Restart MySQL.
       await executor.execute({
         name: 'Restart MySQL',
         run: `sudo pkill -9 mysqld 2>/dev/null || true; sleep 2; sudo rm -f ${config.socketPath} ${config.socketPath}.lock ${MYSQL_PID_FILE} ${config.dataDir}/*.pid 2>/dev/null || true; ${buildMysqlStartCommand(
@@ -212,7 +189,6 @@ export function createMysqlService(_majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Wait for restart.
       await executor.execute({
         name: 'Wait for MySQL to restart',
         run: `for i in {1..30}; do sudo mysqladmin --protocol=socket --socket=${config.socketPath} ping -u root 2>/dev/null && break || sleep 1; done`,

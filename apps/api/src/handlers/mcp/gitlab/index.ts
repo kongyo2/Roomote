@@ -313,7 +313,6 @@ export function createGitlabMcp() {
             },
             [200],
           );
-          // Response.text() strips a BOM; keep the original file bytes here.
           content = new TextDecoder('utf-8', {
             fatal: true,
             ignoreBOM: true,
@@ -484,7 +483,6 @@ export function createGitlabMcp() {
           if (!Array.isArray(data) || data.length > Number(params.per_page))
             throw new Error('Invalid page');
           if (call.name === 'get_repository_tree') {
-            // Extract only the cursor. Never fetch or expose provider-supplied URLs.
             const link = response.headers
               .get('link')
               ?.split(',')

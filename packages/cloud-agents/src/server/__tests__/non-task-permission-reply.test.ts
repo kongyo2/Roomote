@@ -63,7 +63,6 @@ describe('replyToPermissionAsk', () => {
   });
 
   it('treats a returned SDK error as a failed attempt, retries, then throws', async () => {
-    // The SDK resolves with `{ error }` instead of rejecting.
     const reply = vi.fn(async () => ({ error: { name: 'NotFound' } }));
     await expect(
       replyToPermissionAsk(clientWith(reply), '/dir', 'req-1', 'once'),

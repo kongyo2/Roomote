@@ -9,7 +9,6 @@ const store = vi.hoisted(() => ({
   >(),
   items: new Map<string, FakeItem>(),
   seeded: [] as Array<{ itemId: string; slug: string; lastSeenAt: Date }>,
-  /** Each entry is one list_pages window answered in order. */
   listings: [] as Array<Array<{ slug: string; updated_at?: string }>>,
   listCalls: [] as Array<Record<string, unknown>>,
   connection: { baseUrl: 'http://brain.test', token: 'read' } as {
@@ -131,7 +130,6 @@ const CENSUS_STATE_ID = 'slack-public-channels:day-pages:census';
 function daySlug(first: string, last: string, day = '2026-08-13') {
   const part = (iso: string) =>
     (Date.parse(iso) / 1000).toFixed(6).replace('.', '-');
-  // Canonical (lowercase) like both emission and the corpus store.
   return `slack/t1/c1/${day}/${part(first)}-${part(last)}`;
 }
 
@@ -172,9 +170,6 @@ describe('parseSlackDayPageSlug', () => {
   });
 
   it('parses a mixed-case slug into the canonical lowercase form', () => {
-    // Inventory rows written before canonicalization carry the raw Slack
-    // team/channel case; they must still parse, into the form the corpus
-    // actually stores, or retirement can never find their pages.
     const parsed = parseSlackDayPageSlug(
       'slack/T08ELT3D154/C08ELT40A8N/2026-08-13/1755079500-000000-1755080400-000000',
     );
@@ -185,7 +180,6 @@ describe('parseSlackDayPageSlug', () => {
   it('rejects anything that is not a slack day page', () => {
     expect(parseSlackDayPageSlug('notion/abc123')).toBeNull();
     expect(parseSlackDayPageSlug('people/roomote-member-abc')).toBeNull();
-    // Namespace without the day/range tail (e.g. a hypothetical index page).
     expect(parseSlackDayPageSlug('slack/t1/c1/2026-08-13')).toBeNull();
     expect(parseSlackDayPageSlug('slack/t1/c1/2026-08-13/summary')).toBeNull();
   });
@@ -224,8 +218,6 @@ describe('reconcileSlackDayPages', () => {
   });
 
   it('unions coverage across the chunks of one day', async () => {
-    // A busy day splits into several 200-message chunks; an old page inside
-    // the union is superseded even though no single chunk contains it.
     const straddlesChunks = daySlug(
       '2026-08-13T10:30:00Z',
       '2026-08-13T11:30:00Z',
@@ -258,8 +250,6 @@ describe('reconcileSlackDayPages', () => {
   });
 
   it('leaves tracked rows it cannot parse alone', async () => {
-    // An inventory row from a future slug shape must not be deleted by an
-    // older reader that cannot prove coverage.
     store.items.set('slack/t1/c1/2026-08-13/unparseable', {
       collectorId: SLACK_DAY_PAGE_ITEMS_ID,
       itemId: 'slack/t1/c1/2026-08-13/unparseable',
@@ -290,7 +280,6 @@ describe('runSlackDayPageCensus', () => {
       Date.parse('2026-08-01T00:00:00Z') + minute * 60_000,
     ).toISOString();
 
-  /** Rows in ascending updated_at order, one per minute from `fromMinute`. */
   function listingOf(count: number, fromMinute: number) {
     return Array.from({ length: count }, (_, index) => ({
       slug: daySlug(
@@ -302,7 +291,6 @@ describe('runSlackDayPageCensus', () => {
     }));
   }
 
-  /** Rows all sharing ONE updated_at, with distinct slugs. */
   function clusterOf(count: number, fromMinute: number, stampedAt: string) {
     return listingOf(count, fromMinute).map((row) => ({
       ...row,
@@ -330,10 +318,6 @@ describe('runSlackDayPageCensus', () => {
   });
 
   it('walks by updated_at keyset, not by listing offset', async () => {
-    // The first full window advances the boundary to its last FULLY seen
-    // timestamp (minute 98) and re-reads the trailing row from there, so a
-    // page written between windows can shift positions without any row being
-    // skipped.
     store.listings = [listingOf(100, 0), listingOf(38, 99)];
 
     await runSlackDayPageCensus();
@@ -345,7 +329,6 @@ describe('runSlackDayPageCensus', () => {
       sort: 'updated_asc',
       updated_after: minuteIso(98),
     });
-    // Minutes 0..136, with the boundary row read twice and seeded once.
     expect(store.seeded).toHaveLength(138);
     expect(store.items.size).toBe(137);
     expect(store.syncState.get(CENSUS_STATE_ID)?.backfillCursor).toBeNull();
@@ -372,8 +355,6 @@ describe('runSlackDayPageCensus', () => {
   });
 
   it('restarts a cursor from before the keyset walk existed', async () => {
-    // A raw listing offset is not stable under concurrent writes, so a
-    // stored pre-keyset cursor is not trusted as a position.
     store.syncState.set(CENSUS_STATE_ID, {
       backfillCursor: JSON.stringify({ offset: 200 }),
       backfillCompletedAt: null,
@@ -388,10 +369,6 @@ describe('runSlackDayPageCensus', () => {
   });
 
   it('pages through a tie cluster wider than one window with an overlap row', async () => {
-    // Bulk imports stamp identical updated_at across a transaction; strict
-    // updated_after alone can never cross such a cluster. The walk holds the
-    // boundary, pages by offset, and re-reads the last seen row so a shifted
-    // cluster is detected rather than skipped over.
     const stamp = minuteIso(700);
     const cluster = clusterOf(120, 0, stamp);
     store.listings = [cluster.slice(0, 100), cluster.slice(99)];
@@ -415,14 +392,11 @@ describe('runSlackDayPageCensus', () => {
       }),
       backfillCompletedAt: null,
     });
-    // The row at the overlap position is not the one the cursor remembers:
-    // a cluster member was re-stamped and everything shifted.
     store.listings = [cluster.slice(5, 25), cluster];
 
     await runSlackDayPageCensus();
 
     expect(store.listCalls[0]).toMatchObject({ offset: 99 });
-    // Restarted from the cluster's beginning; nothing was skipped.
     expect(store.listCalls[1]!.offset).toBeUndefined();
     expect(store.items.size).toBe(30);
     expect(await isSlackDayPageCensusComplete()).toBe(true);
@@ -434,8 +408,6 @@ describe('runSlackDayPageCensus', () => {
 
     await runSlackDayPageCensus();
 
-    // Two identical full windows advance nothing: seeding is idempotent and
-    // the census completes rather than walking the same window forever.
     expect(store.listCalls).toHaveLength(2);
     expect(store.items.size).toBe(100);
     expect(await isSlackDayPageCensusComplete()).toBe(true);
@@ -484,8 +456,6 @@ describe('runSlackDayPageInventoryMaintenance', () => {
     );
 
     expect(store.canonicalizeCalls).toEqual([SLACK_DAY_PAGE_ITEMS_ID]);
-    // The deployment ran the replay with the case mismatch live and retired
-    // nothing; clearing the cursor makes the backfill re-cover history.
     expect(
       store.syncState.get('slack-public-channels:entity-timeline-v3'),
     ).toMatchObject({ backfillCursor: null, backfillCompletedAt: null });
@@ -502,7 +472,6 @@ describe('runSlackDayPageInventoryMaintenance', () => {
     expect(
       store.syncState.has('slack-public-channels:entity-timeline-v3'),
     ).toBe(false);
-    // Superseded-version rows are still dropped.
     expect(store.deletedFamilies).toEqual([
       'slack-public-channels:entity-timeline-v2',
     ]);

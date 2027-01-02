@@ -1,10 +1,3 @@
-// Unit coverage for the Telegram suggestion-button launch lifecycle in
-// handleTelegramCallbackQuery: the claim's launchClaimedAt fencing token must
-// be threaded through finalizeWorkItemLaunched on success and
-// releaseWorkItemClaim on every no-launch/failure path, so a suggestion that
-// launched a task can never be relaunched after the stale-claim window and a
-// failed launch is retryable immediately instead of dead for 10 minutes.
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TelegramCallbackQuery } from '@roomote/communication/telegram-update';
@@ -202,7 +195,6 @@ beforeEach(() => {
   getSessionForTaskMock.mockResolvedValue({ id: 'session-origin' });
   finalizeWorkItemLaunchedMock.mockResolvedValue(true);
   launchTelegramTaskMock.mockResolvedValue({ id: 7, taskId: 'task-1' });
-  // The pinned-launch primitive runs the surface launcher inside a Session.
   launchPinnedMock.mockImplementation(
     async (input: {
       launchId: string;
@@ -243,7 +235,6 @@ beforeEach(() => {
     async ({ conversation }) => conversation,
   );
   fastAbortMock.mockResolvedValue(undefined);
-  // Admission fires before the turn runs; the default turn then completes.
   continueFastAgentSurfaceReplyMock.mockImplementation(
     async ({ onAccepted }: { onAccepted?: (abort: unknown) => void }) => {
       onAccepted?.(fastAbortMock);
@@ -586,7 +577,6 @@ describe('handleTelegramCallbackQuery suggestion launch lifecycle', () => {
       launchTarget: '__fast__',
       launchClaimedAt: CLAIMED_AT,
     });
-    // The turn itself never settles; the launcher must not depend on it.
     continueFastAgentSurfaceReplyMock.mockImplementation(
       ({ onAccepted }: { onAccepted?: (abort: unknown) => void }) => {
         onAccepted?.(fastAbortMock);
@@ -691,7 +681,6 @@ describe('handleTelegramCallbackQuery suggestion launch lifecycle', () => {
       brief: 'The retry loop never terminates.',
       investigationContext: null,
       targetRepositoryFullName: null,
-      // The environment FK cleared the column; the card still names it.
       targetEnvironmentId: null,
       launchTarget: 'env-1',
       launchClaimedAt: CLAIMED_AT,
@@ -735,8 +724,6 @@ describe('handleTelegramCallbackQuery suggestion launch lifecycle', () => {
     expect(apiLoggerMock.warn).toHaveBeenCalledWith(
       expect.stringContaining('orphaned run canceled'),
     );
-    // The earlier "Starting: ..." answer and started post point at the
-    // canceled orphan, so the user gets a corrective reply.
     expect(postTelegramMessageBestEffortMock).toHaveBeenCalledWith(
       expect.objectContaining({
         text: expect.stringContaining('was already started elsewhere'),
@@ -747,7 +734,6 @@ describe('handleTelegramCallbackQuery suggestion launch lifecycle', () => {
 
   it('still logs the loud warn when the orphaned-run cancel reports a failure', async () => {
     finalizeWorkItemLaunchedMock.mockResolvedValue(false);
-    // The helper never throws; a failed cancel comes back as a note.
     cancelOrphanedWorkItemRunBestEffortMock.mockResolvedValue(
       'orphaned run cancel failed: db unavailable',
     );
@@ -784,7 +770,6 @@ describe('handleTelegramCallbackQuery suggestion launch lifecycle', () => {
       id: WORK_ITEM_ID,
       claimedAt: CLAIMED_AT,
     });
-    // The user still gets the visible failure reply.
     expect(postTelegramMessageBestEffortMock).toHaveBeenCalledWith(
       expect.objectContaining({
         text: expect.stringContaining('Could not start'),

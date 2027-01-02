@@ -77,7 +77,6 @@ describe('CommandExecutor', () => {
         onChunk: (chunk) => {
           if (chunk.type !== 'stdout') return;
           output += chunk.data;
-          // Only append after tail has flushed the read containing the first byte.
           if (!appended && output.includes('READY\n')) {
             appended = true;
             fs.appendFileSync(
@@ -106,18 +105,14 @@ describe('CommandExecutor', () => {
         onChunk: (chunk) => chunks.push(chunk),
       });
 
-      // Wait for initial output (tail -f outputs last 10 lines immediately).
       await new Promise((resolve) => setTimeout(resolve, 100));
 
-      // Should have received stdout.
       const stdoutChunks = chunks.filter((c) => c.type === 'stdout');
       expect(stdoutChunks.length).toBeGreaterThan(0);
 
-      // Kill the process.
       handle.kill();
       await handle.promise;
 
-      // Should have exit chunk after kill.
       const exitChunk = chunks.find((c) => c.type === 'exit');
       expect(exitChunk).toBeDefined();
     });
@@ -202,10 +197,8 @@ describe('CommandExecutor', () => {
         onChunk: (chunk) => chunks.push(chunk),
       });
 
-      // Wait for initial output.
       await new Promise((resolve) => setTimeout(resolve, 100));
 
-      // Kill and wait for exit.
       handle.kill();
       await handle.promise;
 

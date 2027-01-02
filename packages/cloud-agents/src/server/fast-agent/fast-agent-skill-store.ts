@@ -125,7 +125,6 @@ export function getDefaultSkillRootCandidates(
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
   const candidates = [
-    // Unbundled package source (tests and direct TypeScript execution).
     resolve(dirname(fileURLToPath(moduleUrl)), '../workflows/skills/standard'),
   ];
   const checkoutCandidates = [
@@ -141,14 +140,9 @@ export function getDefaultSkillRootCandidates(
       checkoutCandidates.some((candidate) => existsSync(candidate)),
     )
   ) {
-    // A Roomote checkout started inside another Roomote task runs bundled
-    // services from apps/<service>, while ordinary local development needs
-    // the same checkout path. Production keeps the original candidates.
     candidates.push(...checkoutCandidates);
   }
 
-  // Existing runtime-app image layout: /roomote/apps/<service> ->
-  // /roomote/skills/standard.
   candidates.push(resolve(cwd, '../../skills/standard'));
   return candidates;
 }
@@ -222,11 +216,6 @@ function packagedSkillId(name: string): string {
   return `packaged:${name}`;
 }
 
-// Packaged and instance skills never depend on the caller's scope, so their
-// failures (missing runtime files, an unauthorized actor) stay hard errors.
-// Settings and repository lookups depend on an optional model scope or remote
-// state, so an unknown/filler scope or source failure degrades to a warning
-// instead of hiding the whole catalog.
 async function collectOptionalSource(
   label: string,
   list: () => Promise<FastAgentSkillListResult>,

@@ -96,7 +96,6 @@ export interface SandboxSetupCommandStatus {
   exitCode?: number;
   durationMs?: number;
   error?: string;
-  /** Workspace-relative path to the command's captured output. */
   logFile?: string;
   startedAt?: string;
   finishedAt?: string;
@@ -119,7 +118,6 @@ export interface SandboxSetupStatusResult {
 
 export interface SandboxSendPromptInput {
   prompt?: string;
-  /** Original user text before trusted platform context is prepended. */
   quoteText?: string;
   taskTool?: TaskToolDispatchPayload;
   images?: string[];
@@ -128,9 +126,7 @@ export interface SandboxSendPromptInput {
   userName?: string;
   userImageUrl?: string;
   autoSteerWhenQueued?: boolean;
-  /** Keep the prompt queued until the current turn finishes. */
   queueOnly?: boolean;
-  /** Hide the prompt from the user-facing transcript (platform machinery). */
   visibleInTranscript?: boolean;
 }
 
@@ -167,19 +163,10 @@ export interface SandboxAnswerUserInputRequestInput {
 }
 
 export interface SandboxCancelTaskInput {
-  /**
-   * Attribution for an explicit user stop; makes the harness leave a visible
-   * `task_cancelled` marker in the transcript.
-   */
   cancelledBy?: {
     name?: string;
     source?: string;
   };
-  /**
-   * When true, cancel is terminal: after aborting the turn the sandbox shuts
-   * down so provider Cancel buttons tear down the machine. Soft stops (web
-   * stop control) omit this and remain resumable.
-   */
   terminate?: boolean;
 }
 
@@ -189,11 +176,6 @@ export interface SandboxSuccessResult {
 
 export interface SandboxApplyTaskModelSettingsResult {
   success: true;
-  /**
-   * How the live harness took the persisted model settings: restarted now
-   * (idle), deferred to the next queued-prompt delivery, or unavailable
-   * because the harness is shutting down.
-   */
   application: 'restarted' | 'deferred' | 'unavailable';
 }
 
@@ -223,16 +205,13 @@ export interface SandboxListedRepository {
   private: boolean;
   description?: string;
   checkedOut: boolean;
-  /** Present when `checkedOut` is true. */
   path?: string;
 }
 
 export interface SandboxListRepositoriesResult {
   success: true;
   repositories: SandboxListedRepository[];
-  /** Authorized repositories matching the query, across every page. */
   totalCount: number;
-  /** Present when more matches follow; pass it back as `offset`. */
   nextOffset?: number;
 }
 

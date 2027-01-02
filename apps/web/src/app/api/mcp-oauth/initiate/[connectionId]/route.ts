@@ -173,10 +173,6 @@ export async function GET(
     DEFAULT_REDIRECT_PATH;
   const replayToken = requestUrl.searchParams.get('replayToken');
 
-  // Kill-switch checks happen after the connection lookup: catalog
-  // connections are gated by the curated flag, custom-server connections by
-  // their own flag.
-
   const authResult = await authorize();
   if (!authResult.success) {
     return NextResponse.redirect(
@@ -228,9 +224,6 @@ export async function GET(
       }
     }
 
-    // Catalog connections are deployment-scoped (admin) or the member's own.
-    // A custom server follows its own rule: its owner for a personal one, an
-    // administrator or its creator for a deployment one.
     const requiresOrgAdmin = customTarget
       ? false
       : isDeploymentScopedMcpIntegration(
@@ -261,9 +254,6 @@ export async function GET(
     let protectedResourceMetadata: OAuthProtectedResourceMetadata | undefined;
 
     if (customTarget) {
-      // Discovery for operator URLs runs through the SSRF-guarded fetch,
-      // including hops the server itself supplies. The AS metadata is
-      // persisted on the server row and pinned for callback and refresh.
       serverMetadata = await ensureCustomMcpServerMetadata(customTarget);
       protectedResourceMetadata = await discoverOAuthProtectedResourceMetadata(
         serverUrl,
@@ -283,8 +273,7 @@ export async function GET(
 
     const redirectUri = new URL('/api/mcp-oauth/callback', webUrl).toString();
     const requestedScope = customTarget
-      ? // MCP auth spec: request the scopes the protected resource
-        // advertises; otherwise let the server apply its defaults.
+      ?
         protectedResourceMetadata?.scopes_supported?.join(' ') || undefined
       : getRequestedScope(
           protectedResourceMetadata?.scopes_supported ??
@@ -293,8 +282,6 @@ export async function GET(
           connection.connectionRole,
         );
 
-    // Manual client credentials on the custom-server row are the analogue of
-    // deployment-static catalog credentials: authoritative when present.
     const staticClientInfo = customTarget
       ? customTarget.manualClient
       : await resolveDeploymentStaticOauthClientInformation(
@@ -304,9 +291,6 @@ export async function GET(
     let clientInfo: OAuthClientInformation | undefined;
 
     if (staticClientInfo) {
-      // Configured deployment credentials are authoritative. Replacing the
-      // stored client also migrates connections created by the old dynamic
-      // registration flow before their next authorization or token refresh.
       await storeClientInformation(connectionId, staticClientInfo, redirectUri);
       clientInfo = staticClientInfo;
     } else {
@@ -316,7 +300,6 @@ export async function GET(
     }
 
     if (!clientInfo && serverMetadata.registration_endpoint) {
-      // Dynamic client registration (RFC 7591)
       const tokenEndpointAuthMethod =
         getPreferredTokenEndpointAuthMethod(serverMetadata);
       const clientMetadata: OAuthClientMetadata = {
@@ -328,8 +311,6 @@ export async function GET(
         ...(requestedScope ? { scope: requestedScope } : {}),
       };
 
-      // Catalog registrations keep their historical call shape; custom
-      // targets add the guarded fetch options.
       let registeredClient: OAuthClientInformation;
       try {
         registeredClient = customTarget
@@ -344,17 +325,12 @@ export async function GET(
             );
       } catch (error) {
         if (!customTarget) throw error;
-        // Only the provider's decision is a refusal; a timeout or a 5xx is
-        // rethrown so the connection stays pending and retryable.
         if (
           !(error instanceof ClientRegistrationRejectedError && error.isRefusal)
         ) {
           throw error;
         }
         await updateAuthStatus(connectionId, 'error', false);
-        // The link came from a Session: tell that Session why authorization
-        // never started so the agent can say so and move on, instead of the
-        // human landing on a page that shows nothing.
         if (replayToken) {
           await resumeFastSessionFromReplay({
             replayToken,
@@ -415,8 +391,6 @@ export async function GET(
     }
 
     if (customTarget?.oauthOptions.resource) {
-      // RFC 8707 resource indicator, required of MCP clients by the current
-      // authorization spec; per-server opt-out for servers that reject it.
       authUrl.searchParams.set('resource', customTarget.oauthOptions.resource);
     }
 

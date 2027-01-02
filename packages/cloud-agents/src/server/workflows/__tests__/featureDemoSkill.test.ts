@@ -48,13 +48,9 @@ describe('feature-demo skill', () => {
     expect(skillContent).toContain(
       'Delegate the creative plan to the `advisor` subagent with the Task tool',
     );
-    // The advisor cannot see the live page; the parent must verify selectors.
     expect(skillContent).toContain(
       "Treat the advisor's plan as internal guidance, not finished work",
     );
-    // Repository-backed surfaces verify against source; external public
-    // pages have no local source, so they rely on capture's own loud
-    // per-selector failure within the allowed retry.
     expect(skillContent).toContain('Repository-backed surface');
     expect(skillContent).toContain('External public page named by the user');
     expect(skillContent).toContain(
@@ -86,8 +82,6 @@ describe('feature-demo skill', () => {
       'utf8',
     );
 
-    // The sandbox-side script talks to the control plane with the run token
-    // and must never reference the provider or its key directly.
     expect(narrationScript).toContain('/api/tts/narration');
     expect(narrationScript).toContain('ROOMOTE_CLOUD_TOKEN');
     expect(narrationScript.toLowerCase()).not.toContain('elevenlabs.io');
@@ -121,8 +115,6 @@ describe('feature-demo skill', () => {
       'utf8',
     );
 
-    // The skill only authors its documented beat vocabulary and uses scrolling
-    // and cursor effects to guide attention.
     expect(captureRunner).toContain("beat.a === 'show'");
     expect(skillContent).toContain('THE DEFAULT NARRATED MOVE');
     expect(skillContent).toContain('MOVE BY SCROLLING');
@@ -178,10 +170,6 @@ describe('feature-demo skill', () => {
       'utf8',
     );
 
-    // Native headless recording is the capture path. A headed path
-    // existed for WebGL/3D surfaces but wedged the agent-browser daemon on
-    // exactly the longer sessions a narrated demo produces, so those
-    // surfaces are now reported as unrecordable by the honest-state gate.
     expect(captureRunner).not.toMatch(/--headed|script\.headed/);
     expect(skillContent).not.toMatch(/"headed":\s*true/);
     expect(captureRunner).not.toContain('TICKER_JS');
@@ -197,8 +185,6 @@ describe('feature-demo skill', () => {
         scriptPath,
         JSON.stringify({ url: 'https://example.com', fps, beats: [] }),
       );
-      // Mock only subprocesses: execute the real runner and timeline writer,
-      // without launching a browser, sleeping, or encoding media.
       const mock = `
         import cp from 'node:child_process';
         import { syncBuiltinESMExports } from 'node:module';
@@ -401,8 +387,6 @@ describe('feature-demo skill', () => {
 
   it('frames the render project as an adaptable reference template', () => {
     expect(skillContent).toContain('**reference template**');
-    // Pin to the three skills relevant to editing a composition, not the
-    // full bundle.
     expect(skillContent).toContain(
       'npx -y skills add remotion-dev/skills --skill remotion-markup --skill remotion-render --skill remotion-docs --yes',
     );
@@ -419,8 +403,6 @@ describe('feature-demo skill', () => {
   });
 
   it('reuses the image-baked render dependencies instead of installing', () => {
-    // Fast path copies the baked node_modules; npm install is only the
-    // adapted-deps / old-snapshot fallback.
     expect(skillContent).toContain(
       'cp -R /opt/feature-demo/render/node_modules /tmp/feature-demo/render/node_modules',
     );

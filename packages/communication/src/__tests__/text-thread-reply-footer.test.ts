@@ -87,7 +87,6 @@ describe('text provider current carriers', () => {
       },
       footerText: 'old footer',
     });
-    // Like Slack and Discord, the caller's footer is posted as written.
     expect(postMessage).toHaveBeenCalledWith(
       expect.objectContaining({ text: 'Body\n\nold footer', images }),
     );

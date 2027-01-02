@@ -28,7 +28,6 @@ function databaseReturning(applied: unknown, publicTables = 0) {
 function databaseThrowing(code: string, publicTables = 0) {
   return {
     execute: vi.fn(async (query: { queryChunks?: unknown[] }) => {
-      // The bookkeeping read fails; the fallback table count answers.
       if (JSON.stringify(query).includes('information_schema')) {
         return [{ count: publicTables }];
       }
@@ -74,7 +73,6 @@ describe('migration readiness', () => {
   });
 
   it('treats an empty bookkeeping table over a populated schema as unmanaged', async () => {
-    // drizzle-kit push leaves the table behind with no rows in dev and tests.
     await expect(
       checkMigrationReadiness(databaseReturning(null, 92)),
     ).resolves.toEqual({ state: 'unmanaged' });
@@ -93,8 +91,6 @@ describe('migration readiness', () => {
   });
 
   it('waits on a brand-new database whose first migration has not run', async () => {
-    // Fresh Railway/Render databases have neither the drizzle schema nor
-    // any application table until the api pre-deploy migration starts.
     await expect(
       checkMigrationReadiness(databaseThrowing('3F000', 0)),
     ).resolves.toEqual({ state: 'pending', appliedMillis: null });

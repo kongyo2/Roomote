@@ -74,7 +74,6 @@ describe('isClosedSetupEvent', () => {
       ['answered before setup was left', BEFORE, true],
       ['answered at the same time', CLOSED_AT, true],
       ['answered after setup was left', AFTER, false],
-      // 11:30 UTC, although its text sorts after CLOSED_AT.
       [
         'answered before, written in another time zone',
         '2026-09-09T13:30:00.000+02:00',

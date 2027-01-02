@@ -18,9 +18,6 @@ export const pullRequestMergeabilityCheckRequestSchema = z
   .object({
     installationId: z.number().int().positive(),
     repository: z.string().min(3),
-    // Scope is resolved by the job at run time so tracked rows inserted after
-    // the webhook (opened events race the task's own PR persistence) are
-    // still picked up.
     baseRef: z.string().min(1).optional(),
     prNumber: z.number().int().positive().optional(),
     taskPullRequestIds: z.array(z.guid()).min(1).optional(),
@@ -43,7 +40,6 @@ export type PullRequestMergeabilityCheckRequest = z.infer<
   typeof pullRequestMergeabilityCheckRequestSchema
 >;
 
-/** The one user-facing conflict sentence shared by chat and Fast-parent notifications. */
 export function buildPullRequestConflictMessage(params: {
   title: string;
   url: string;
@@ -104,9 +100,6 @@ export async function enqueuePullRequestMergeabilityCheck(
         delay,
         deduplication: {
           id: deduplicationId,
-          // The key must not outlive the job's promotion: BullMQ only replaces
-          // DELAYED jobs, so a longer TTL would silently drop pushes that arrive
-          // while the job runs or shortly after it completes.
           ttl: delay,
           extend: true,
           replace: true,

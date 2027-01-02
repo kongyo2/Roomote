@@ -3,11 +3,6 @@ import type { BundledLanguage } from 'shiki';
 import { type FileDiff } from '../../hooks';
 import { type DiffLine } from '@/components/ai-elements';
 
-/**
- * Map the worker's GitDiffLine (which includes 'header') to the
- * DiffLine type used by CodeBlockDiffContent (which only accepts
- * 'add' | 'remove' | 'context').
- */
 export function toDiffLines(file: FileDiff): DiffLine[] {
   const contentLines = file.lines
     .filter((l) => l.type !== 'header')
@@ -20,8 +15,6 @@ export function toDiffLines(file: FileDiff): DiffLine[] {
     return contentLines;
   }
 
-  // Binary/untracked files can produce header-only diffs.
-  // Preserve them as context so the file still renders in the panel.
   return file.lines
     .filter((l) => l.type === 'header')
     .map((l) => ({
@@ -30,7 +23,6 @@ export function toDiffLines(file: FileDiff): DiffLine[] {
     }));
 }
 
-/** Create a stable DOM id from a repo name and file path. */
 export function fileId(repoName: string, path: string) {
   return `diff-${repoName.replace(/[^a-zA-Z0-9-_]/g, '-')}-${path.replace(/[^a-zA-Z0-9-_]/g, '-')}`;
 }
@@ -82,9 +74,6 @@ const EXT_MAP: Record<string, BundledLanguage> = {
   prisma: 'prisma',
 };
 
-/**
- * Infer a shiki-compatible BundledLanguage from a file path extension.
- */
 export function inferLanguageFromPath(path: string): BundledLanguage {
   const filename = path.split('/').pop() ?? '';
 

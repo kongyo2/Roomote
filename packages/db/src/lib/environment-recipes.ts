@@ -32,14 +32,6 @@ function resolutionsMatch(left: unknown, right: unknown): boolean {
   );
 }
 
-/**
- * Environment recipes: on-demand environments created through the trusted
- * Fast provisioning path with an unresolved recipe, then resolved by a
- * worker-owned nested-Docker resolution and finalized through a dedicated
- * endpoint instead of the ordinary environment-update helper. Keeping these
- * helpers package-owned prevents API, Fast, and worker paths from drifting.
- */
-
 export const ENVIRONMENT_RECIPE_NAME_UNAVAILABLE = 'name_unavailable';
 
 export class EnvironmentRecipeNameUnavailableError extends Error {
@@ -81,15 +73,6 @@ export async function getActiveRecipeVerificationTaskId(
   return active?.taskId ?? null;
 }
 
-/**
- * Create-or-reuse the environment-recipe candidate for a normalized request.
- *
- * An advisory transaction lock keyed by the recipe request fingerprint
- * prevents concurrent sessions from creating duplicate candidates; an
- * identical call reuses the first candidate (also the failed-enqueue retry).
- * A name owned by a different request fingerprint is reported as
- * `name_unavailable` rather than silently suffixed.
- */
 export async function ensureEnvironmentRecipeCandidate(
   input: EnsureEnvironmentRecipeCandidateInput,
 ): Promise<EnsureEnvironmentRecipeCandidateResult> {
@@ -143,8 +126,6 @@ export async function ensureEnvironmentRecipeCandidate(
         name: input.config.name,
         description: input.config.description,
         config: input.config,
-        // Unresolved candidates are never routable and intentionally have no
-        // config-version history; finalization records version 1.
         isVerified: false,
         verificationTaskId: null,
         verificationError: null,
@@ -173,10 +154,6 @@ export type FinalizeEnvironmentRecipeResolutionInput = {
   environmentId: string;
   verificationTaskId: string;
   recipe: EnvironmentRecipe;
-  /**
-   * Control-adapter acceptance pinned-runtime/metadata/hash check, executed
-   * inside the row lock. Returns null when the recipe is acceptable.
-   */
   acceptRecipeResolution: AcceptRecipeResolution;
 };
 
@@ -185,13 +162,6 @@ export type FinalizeEnvironmentRecipeResolutionResult =
   | { status: 'stale' }
   | { status: 'rejected'; reason: string };
 
-/**
- * Persist a worker-resolved recipe through the trusted finalization path.
- * Unlike `updateEnvironmentDefinition`, this never clears or rewrites the
- * current verification binding and never touches repositories. Idempotent
- * for an identical resolution; stale runs and differing resolutions are
- * rejected.
- */
 export async function finalizeEnvironmentRecipeResolution(
   dbOrTx: DatabaseOrTransaction,
   input: FinalizeEnvironmentRecipeResolutionInput,
@@ -214,7 +184,6 @@ export async function finalizeEnvironmentRecipeResolution(
     }
 
     if (current.verificationTaskId !== input.verificationTaskId) {
-      // A newer verification attempt or an edit superseded this run.
       return { status: 'stale' };
     }
 
@@ -245,8 +214,6 @@ export async function finalizeEnvironmentRecipeResolution(
     };
 
     if (currentRecipe.resolution) {
-      // Identical-resolution retries stay successful; a differing resolution
-      // is rejected rather than silently overwriting prior evidence.
       if (resolutionsMatch(currentRecipe.resolution, input.recipe.resolution)) {
         return { status: 'applied' };
       }
@@ -262,8 +229,6 @@ export async function finalizeEnvironmentRecipeResolution(
       .set({ config: nextConfig })
       .where(eq(environments.id, input.environmentId));
 
-    // The resolved configuration becomes history version 1; the unresolved
-    // candidate never produced a history entry.
     await createEnvironmentConfigVersionSnapshot(tx, {
       environmentId: input.environmentId,
       config: nextConfig,
@@ -276,12 +241,6 @@ export async function finalizeEnvironmentRecipeResolution(
   });
 }
 
-/**
- * A verification task failed or was canceled before it could report a result
- * (for example a Docker/bootstrap failure before the agent harness started).
- * Mark the bound environment failed only when that task is still the current
- * attempt and no success has been recorded.
- */
 export async function markEnvironmentVerificationFailedIfCurrent(
   dbOrTx: DatabaseOrTransaction,
   input: {

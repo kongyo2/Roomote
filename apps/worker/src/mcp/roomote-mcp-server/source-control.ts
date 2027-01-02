@@ -69,10 +69,6 @@ export async function handleManageSourceControl(
 
     if (params.action === 'create_or_update_pull_request') {
       const sourceBranch = params.sourceBranch?.trim();
-      // targetBranch is only required when the platform has to create a new
-      // pull request; when an open one exists for sourceBranch, the platform
-      // defaults to its current base. Blank values (models emit them for
-      // unused optional fields) must not be forwarded as present-but-empty.
       const targetBranch = params.targetBranch?.trim() || undefined;
       const title = params.title?.trim();
 
@@ -288,9 +284,6 @@ export async function handleManageSourceControl(
       }
     }
 
-    // Models often emit empty strings for unused optional fields. blank values
-    // must not be forwarded as present ids (GitHub routes issue vs review
-    // comment updates using the presence of threadId).
     const threadId = params.threadId?.trim() || undefined;
     const commentId = params.commentId?.trim() || undefined;
     const reviewId = params.reviewId?.trim() || undefined;

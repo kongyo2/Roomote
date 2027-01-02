@@ -29,10 +29,6 @@ describe('worker CLI', () => {
     expect(result.stdout).toContain('postgres17');
   }, 120_000);
 
-  // Regression test: Commander derives option keys from flag names, so
-  // `--task-run-id` arrives as `options.taskRunId`. Reading `options.runId`
-  // instead sent `id: undefined` to every SDK call and made all
-  // snapshot_environment workers exit 1 at startup.
   it('passes the parsed --task-run-id through to the snapshot SDK calls', async () => {
     const requests: Array<{ url: string; body: string }> = [];
 
@@ -41,9 +37,6 @@ describe('worker CLI', () => {
       req.on('data', (chunk: Buffer) => (body += chunk.toString()));
       req.on('end', () => {
         requests.push({ url: req.url ?? '', body });
-        // Fail every call with a non-retryable tRPC error so the CLI
-        // aborts after its first few requests instead of proceeding to
-        // workspace setup.
         res.writeHead(400, { 'content-type': 'application/json' });
         res.end(
           JSON.stringify([
@@ -93,10 +86,8 @@ describe('worker CLI', () => {
         },
       );
 
-      // The stub rejects every call, so the run must fail...
       expect(result.exitCode).toBe(1);
 
-      // ...but the first taskRuns.update call must carry the parsed run id.
       const updateRequest = requests.find((request) =>
         request.url.includes('taskRuns.update'),
       );

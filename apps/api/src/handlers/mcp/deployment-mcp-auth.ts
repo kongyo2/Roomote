@@ -21,8 +21,6 @@ export async function resolveDeploymentMcpAuth(
   if (isRunTokenContext(authContext)) {
     await assertTaskRunTokenTargetExists(authContext);
 
-    // The run-scoped token is the authorization. Its user is mint-time
-    // attribution and may differ from the task's current acting user.
     return {
       userId: authContext.userId,
       tokenType: 'run',

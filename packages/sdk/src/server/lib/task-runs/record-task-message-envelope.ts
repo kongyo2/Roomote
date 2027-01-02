@@ -454,9 +454,6 @@ async function maybeStopTaskAfterEnvVarRequest(
     return;
   }
 
-  // Automation tasks have no acting user (actingUserId null); they must still
-  // trigger the env-var auto-stop as the deployment service principal, so pass
-  // null through instead of early-returning when no user resolves.
   await withSandboxServerRpcClient({
     runId: run.id,
     userId: input.userId ?? run.actingUserId ?? null,
@@ -627,9 +624,6 @@ async function refreshTaskTitle(input: {
     desiredCheckpoint === 0 ||
     taskRow.llmTitleCheckpoint >= desiredCheckpoint
   ) {
-    // Early title may have locked checkpoint 1 before the provider rename
-    // landed (or while a prior race left the surface on a provisional name).
-    // Re-push the canonical title once on the opening user prompt.
     if (
       input.mode === 'checkpoint' &&
       desiredCheckpoint === 1 &&
@@ -643,12 +637,6 @@ async function refreshTaskTitle(input: {
     return;
   }
 
-  // The completion-time refresh regenerates the title from the full
-  // transcript so single-prompt tasks get a better title than their earliest
-  // truncated snapshot. Once the task has already reached the highest
-  // incremental checkpoint (or the locked sentinel for deterministic titles),
-  // the title already reflects the full conversation, so skip the final
-  // refresh to avoid biasing it toward wrap-up messages.
   if (
     input.mode === 'final' &&
     taskRow.llmTitleCheckpoint >= TITLE_MAX_CHECKPOINT
@@ -687,28 +675,16 @@ async function refreshTaskTitle(input: {
     return;
   }
 
-  // Always push the current canonical title to task-owned provider threads.
-  // Even when generation fell back and left a prior title in place, surface
-  // rename retries still need a chance after checkpoint moves forward.
   await syncTaskCommunicationThreadTitleBestEffort({
     taskId: updatedTask.id,
   });
 }
 
-/**
- * Regenerate the LLM task title from the full transcript when a task run
- * reaches a terminal state. Incremental checkpoints only fire on user
- * messages, so single-prompt tasks (e.g. webhook-triggered PR reviews)
- * otherwise keep whatever title was generated from the earliest truncated
- * snapshot even after the task succeeds.
- */
 export async function refreshTaskTitleOnCompletion(input: {
   taskId: string;
   runId: number;
   userId?: string;
 }): Promise<void> {
-  // Let any in-flight incremental refresh for this task settle first so the
-  // final regeneration is last-writer and sees the complete transcript.
   const pendingRefresh = pendingTaskTitleRefreshes.get(input.taskId);
 
   if (pendingRefresh) {
@@ -850,13 +826,6 @@ export async function recordTaskMessageEnvelope(
     );
   });
 
-  // A terminal provider error ends the model turn without ending the task, so
-  // the run settles idle and never reaches the terminal-failure notifications in
-  // `finishRun` -- and the agent cannot report it either because its own turn is
-  // already dead. Report it from the message itself so the originating chat
-  // thread is told regardless of what the task does next.
-  // Wait through durable Session admission before acknowledging the persisted
-  // envelope. Direct chat delivery remains best effort inside the helper.
   await maybeNotifySourceThreadOfTerminalProviderError({
     runId,
     taskId,

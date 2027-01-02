@@ -135,7 +135,6 @@ async function grant(
   });
 }
 
-/** Register the run the way a connector-less controller would; returns substitutes by grant. */
 async function register() {
   const registration = await registerCredentialEgressWorkload({
     runId,
@@ -265,7 +264,6 @@ it('is a handler-authenticated public surface with one shared base URL', () => {
   expect(findRoutePolicyRule(`${base}/v1/items`)).toMatchObject({
     name: 'credential-egress-proxy',
     policy: 'webhook',
-    // Unauthenticated callers are bounded before the handler touches the database.
     rateLimits: [{ keySource: 'client', limit: 300, windowSeconds: 60 }],
   });
   expect(credentialEgressProxyBaseUrl('https://api.roomote.test/')).toBe(
@@ -290,7 +288,6 @@ it('serves the same route at the root of a dedicated hostname through the full m
       'Egress.Roomote.Test',
     ),
   );
-  // Registered ahead of the default-deny policy gate, like the real health routes.
   app.get('/health', (c) => c.text('ok'));
   app.use('*', tokenAuthMiddleware());
   app.use('*', async (c, next) => {
@@ -307,10 +304,7 @@ it('serves the same route at the root of a dedicated hostname through the full m
   expect(String(vi.mocked(fetch).mock.calls[0]![0])).toBe(
     'https://1.1.1.1/v1/items?x=1',
   );
-  // The aliased request reached the policy gate exactly once, on the
-  // re-rooted path, so rate limits and policy apply as on the path form.
   expect(policyPasses).toEqual([`${base}/v1/items`]);
-  // Other hosts and other paths are untouched.
   const other = await app.request('https://api.roomote.test/health');
   expect(await other.text()).toBe('ok');
   const viaPath = await app.request(
@@ -444,8 +438,6 @@ it('routes each substitute to its own approved origin from one base URL', async 
     origin: 'https://1.0.0.1',
     headerPrefix: 'Token ',
   });
-  // Registering again rotates the workload generation, so both tokens must
-  // come from the same registration.
   const registration = await register();
   const tokenFor = (ref: string) =>
     registration.substitutes.find((issue) => issue.secretRef === ref)!
@@ -544,9 +536,6 @@ it('re-roots paths on the approved origin and refuses escapes', async () => {
     'https://1.1.1.1/v1/items?x=1',
   );
   vi.mocked(fetch).mockClear();
-  // Dot segments that climb above the mount are resolved by the URL layer
-  // before routing, so they never reach the proxy; a protocol-relative path
-  // does reach the handler and is refused there.
   const climbed = await request('/v1/../../evil');
   expect(climbed.status).toBe(404);
   const escaped = await request('//evil.example.com/steal');

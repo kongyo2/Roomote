@@ -21,8 +21,6 @@ function buildStatus(input: {
 describe('getInitialSourceControlCardStage', () => {
   it('starts with provider choices until the admin explicitly selects one', () => {
     const status = {
-      // Runtime credentials make the derived setup status report GitHub as
-      // selected even though setupNewState has no explicit user choice.
       ...buildStatus({ selectedProvider: 'github' }),
       runtimeConfiguredProvider: 'github' as const,
     };

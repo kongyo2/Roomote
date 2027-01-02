@@ -189,11 +189,6 @@ export async function launchClaimedSuggestedTask(input: {
   };
 }
 
-/**
- * Fast reports can produce suggestions without a source task. Their tracked
- * cards retain the canonical Session; older task-backed cards resolve via the
- * task instead. Neither path derives ownership from message timestamps.
- */
 export async function resolveSuggestionOriginSessionId(
   sourceTaskId: string | null | undefined,
   originSessionId?: unknown,
@@ -237,8 +232,6 @@ export async function resolveSuggestionFastConversation(input: {
   if (!session) {
     throw new Error('The suggestion origin session is no longer available.');
   }
-  // Look up the origin before creating by the clicked card's identity: the
-  // original conversation also owns the reply destination and existing owner.
   if (session.fastConversationId) {
     const existing = await fastAgentConversationRepository.findById({
       id: session.fastConversationId,

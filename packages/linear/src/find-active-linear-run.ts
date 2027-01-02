@@ -12,7 +12,6 @@ import { activeRunStatuses } from '@roomote/types';
 
 import type { ActiveLinearTaskRunResult } from './types';
 
-/** Column subset returned by active-run lookups. */
 const ACTIVE_JOB_SELECTION = {
   id: taskRuns.id,
   status: taskRuns.status,
@@ -23,26 +22,6 @@ const ACTIVE_JOB_SELECTION = {
   result: taskRuns.result,
 } as const;
 
-/**
- * Find an active run for a given Linear agent session.
- *
- * Linear channel bindings live on tasks (tasks.linearSessionId /
- * tasks.linearIssueId, 1:N by design), so lookups join task_runs to tasks
- * and return the most recent task run that is not yet completed, failed, or
- * canceled. This includes runs in any active state: Pending, Dequeued,
- * Processing, Preparing, Spawning, Connecting, Running, or Idle.
- *
- * When `linearIssueId` is provided the function first tries an
- * exact match by `linearSessionId`. If that yields nothing it falls back to
- * searching by issue, which catches resumed task runs that were created under
- * a different Linear session (Linear generates a new session ID for every
- * @ mention).
- *
- * Note: We don't require machineId or taskId to be set because:
- * - Task runs may be canceled before they're fully started
- * - The machineId may not be set in all deployment environments
- * - We identify task runs by linearSessionId which is unique per session
- */
 export async function findActiveLinearTaskRun(
   linearSessionId: string,
   linearIssueId?: string,
@@ -51,7 +30,6 @@ export async function findActiveLinearTaskRun(
     `[findActiveLinearTaskRun] Searching for active task run with session ${linearSessionId}`,
   );
 
-  // First: exact match by session ID (current behaviour).
   const [sessionMatch] = await db
     .select(ACTIVE_JOB_SELECTION)
     .from(taskRuns)
@@ -73,8 +51,6 @@ export async function findActiveLinearTaskRun(
     return sessionMatch;
   }
 
-  // Fallback: match by issue so we detect resumed task runs from a
-  // different session on the same Linear issue.
   if (linearIssueId) {
     console.log(
       `[findActiveLinearTaskRun] No session match – falling back to issue ${linearIssueId}`,
@@ -108,10 +84,6 @@ export async function findActiveLinearTaskRun(
   return null;
 }
 
-/**
- * Find an active run by Linear organization ID.
- * Useful for finding any active task run in a Linear workspace.
- */
 export async function findActiveLinearTaskRunByOrganization(
   linearOrganizationId: string,
 ): Promise<ActiveLinearTaskRunResult | null> {

@@ -255,7 +255,6 @@ describe('ElevenLabs credential-only integration', () => {
         voiceId: 'v1',
       }),
     ).toBe(true);
-    // Missing voiceId, wrong type, and empty configs must not pass.
     expect(
       isMcpConnectionElevenLabsConfig({
         type: 'elevenlabs',

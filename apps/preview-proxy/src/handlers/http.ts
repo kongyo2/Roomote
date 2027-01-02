@@ -24,9 +24,6 @@ import { config } from '../config';
 import type { AccessLogContext } from '../lib/access-log';
 import { getRequestContext, setRequestContext } from '../lib/request-context';
 
-/**
- * Extract cookie value from request headers.
- */
 function getCookie(req: IncomingMessage, name: string): string | undefined {
   const cookies = req.headers.cookie;
   if (!cookies) return undefined;
@@ -39,10 +36,6 @@ function getCookie(req: IncomingMessage, name: string): string | undefined {
   return match ? match.slice(name.length + 1) : undefined;
 }
 
-/**
- * Filter out a named cookie from the cookie header.
- * Other cookies are allowed through since sandboxes may have their own auth.
- */
 function filterCookie(cookieHeader: string, name: string): string {
   return cookieHeader
     .split(';')
@@ -67,20 +60,13 @@ function applyTrustedAuthProxyBypassHeader(
   ] = resolution.authBypassHeaderValue;
 }
 
-/**
- * Check if a request is a browser navigation (vs fetch/XHR/resource load).
- * Uses Sec-Fetch-Mode header which is set by modern browsers.
- */
 function isNavigationRequest(req: IncomingMessage): boolean {
   const secFetchMode = req.headers['sec-fetch-mode'];
 
-  // 'navigate' = top-level navigation (address bar, link clicks)
-  // 'nested-navigate' = iframe/frame navigation
   if (secFetchMode === 'navigate' || secFetchMode === 'nested-navigate') {
     return true;
   }
 
-  // Fallback for older browsers
   if (!secFetchMode) {
     const accept = req.headers.accept || '';
     return accept.includes('text/html');
@@ -92,17 +78,12 @@ function isNavigationRequest(req: IncomingMessage): boolean {
 function getRequestProtocol(req: IncomingMessage): string {
   const forwardedProto = req.headers['x-forwarded-proto'];
   if (typeof forwardedProto === 'string' && forwardedProto.length > 0) {
-    // Can be a comma-separated list, take first (closest client)
     return forwardedProto.split(',')[0]!.trim();
   }
 
   return config.NODE_ENV === 'production' ? 'https' : 'http';
 }
 
-/**
- * Build the auth redirect URL for a request that needs authentication.
- * Auth redirects are keyed by task_id.
- */
 function buildAuthRedirectUrl(
   host: string,
   protocol: string,
@@ -130,7 +111,6 @@ function buildCorsHeaders(req: IncomingMessage): Record<string, string> {
   return headers;
 }
 
-// Response helpers
 function sendHtml(res: ServerResponse, status: number, html: string): void {
   res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(html);
@@ -161,10 +141,6 @@ const AUTH_REQUIRED_PAYLOAD = {
   message: 'This preview requires authentication.',
 };
 
-/**
- * Escape a string for safe interpolation into HTML attributes.
- * Prevents XSS from attacker-controlled query parameters.
- */
 function escapeHtmlAttr(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -174,10 +150,6 @@ function escapeHtmlAttr(str: string): string {
     .replace(/>/g, '&gt;');
 }
 
-/**
- * HTML page served when __preview_token redirect detected but cookie was
- * rejected by the browser (e.g. Safari < 18.4 blocking third-party cookies).
- */
 function renderCookieBlockedPage(previewUrl: string): string {
   const safeUrl = escapeHtmlAttr(previewUrl);
   return `<!DOCTYPE html>
@@ -255,18 +227,12 @@ function renderCookieBlockedPage(previewUrl: string): string {
 </html>`;
 }
 
-/**
- * Handle redirect_to_direct status: validate auth, then redirect to direct sandbox URL.
- * This is used for unproxied ports where we want to enforce auth before revealing
- * the direct sandbox URL.
- */
 async function handleRedirectToDirect(
   req: IncomingMessage,
   res: ServerResponse,
   host: string,
   resolution: ResolvedRequest,
 ): Promise<void> {
-  // Check auth if required
   if (resolution.requiresAuth && resolution.taskRun) {
     const authCookie = getCookie(req, config.PREVIEW_AUTH_COOKIE_NAME);
     const authResult = await validateAuthCookieForTaskRun(
@@ -300,7 +266,6 @@ async function handleRedirectToDirect(
     }
   }
 
-  // Auth valid (or not required) - redirect to direct sandbox URL
   logger.info(
     {
       host: escapeForLog(host),
@@ -311,10 +276,6 @@ async function handleRedirectToDirect(
   sendRedirect(res, resolution.directUrl!);
 }
 
-/**
- * Handle resumable status: auto-resume sandbox from snapshot if authenticated.
- * Shows a progress page that polls for run status and redirects when ready.
- */
 async function handleResumableRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -322,7 +283,6 @@ async function handleResumableRequest(
   resolution: ResolvedRequest,
   displayId: string,
 ): Promise<void> {
-  // Always require auth for auto-resume
   if (!resolution.taskRun) {
     sendHtml(res, 410, renderCompletedPage(displayId));
     return;
@@ -335,7 +295,6 @@ async function handleResumableRequest(
   );
 
   if (!authResult.valid || !authResult.token) {
-    // Not authenticated - redirect to auth flow
     if (isNavigationRequest(req)) {
       if (resolution.taskId) {
         const state = crypto.randomUUID();
@@ -351,7 +310,6 @@ async function handleResumableRequest(
         );
         sendRedirect(res, authUrl);
       } else {
-        // No task ID is a data invariant violation — return 500 like other paths
         logger.error(
           { host: escapeForLog(host), displayId: escapeForLog(displayId) },
           'Resumable auth redirect failed: no task ID available',
@@ -365,7 +323,6 @@ async function handleResumableRequest(
     return;
   }
 
-  // User is authenticated - trigger auto-resume
   logger.info(
     {
       host: escapeForLog(host),
@@ -382,7 +339,6 @@ async function handleResumableRequest(
   const resumeStatusId = resumeResult.newRunId?.toString();
 
   if (!resumeResult.success || !resumeStatusId) {
-    // Failed to resume - show error
     logger.error(
       {
         error: resumeResult.error,
@@ -391,7 +347,6 @@ async function handleResumableRequest(
       'Auto-resume failed',
     );
 
-    // For non-navigation requests, return JSON error
     if (!isNavigationRequest(req)) {
       sendJson(res, req, 500, {
         error: 'Resume failed',
@@ -400,12 +355,10 @@ async function handleResumableRequest(
       return;
     }
 
-    // For navigation, show completed page (resume not available)
     sendHtml(res, 410, renderCompletedPage(displayId));
     return;
   }
 
-  // For non-navigation requests, return JSON with the resume status ID.
   if (!isNavigationRequest(req)) {
     sendJson(res, req, 202, {
       status: 'resuming',
@@ -418,14 +371,9 @@ async function handleResumableRequest(
     return;
   }
 
-  // Show resuming progress page
   sendHtml(res, 200, renderResumingPage(displayId, resumeStatusId));
 }
 
-/**
- * Shared logic: auth check, cookie handling, header setup, and proxying.
- * Used by both the normal and nested paths.
- */
 async function resolveAuthAndProxy(
   req: IncomingMessage,
   res: ServerResponse,
@@ -435,7 +383,6 @@ async function resolveAuthAndProxy(
   displayId: string,
   accessLog: AccessLogContext,
 ): Promise<void> {
-  // Handle non-active states and special cases
   switch (resolution.status) {
     case 'redirect':
       accessLog.outcome = 'redirect';
@@ -463,12 +410,9 @@ async function resolveAuthAndProxy(
       return;
   }
 
-  // 3. Check for inline __preview_token (used by iframe trampoline)
   const requestUrl = new URL(req.url || '/', `http://${host}`);
   const inlineToken = requestUrl.searchParams.get('__preview_token');
 
-  // Check for __preview_token_redirect failure detection:
-  // The value is a nonce stored in Redis when we issued the redirect, preventing forgery.
   const tokenRedirectNonce = requestUrl.searchParams.get(
     '__preview_token_redirect',
   );
@@ -476,13 +420,10 @@ async function resolveAuthAndProxy(
     const nonceKey = `preview:redirect_nonce:${tokenRedirectNonce}`;
     const nonceValid = await redis.get(nonceKey);
     if (nonceValid) {
-      // Consume the nonce so it can't be replayed
       await redis.del(nonceKey);
 
       const authCookie = getCookie(req, config.PREVIEW_AUTH_COOKIE_NAME);
       if (!authCookie) {
-        // Browser blocked the Set-Cookie from __preview_token redirect.
-        // Serve fallback UX page.
         requestUrl.searchParams.delete('__preview_token_redirect');
         const protocol = getRequestProtocol(req);
         const cleanUrl = `${protocol}://${host}${requestUrl.pathname}${requestUrl.search}`;
@@ -491,7 +432,6 @@ async function resolveAuthAndProxy(
         return;
       }
     }
-    // Nonce invalid/missing (forged or expired) or cookie set successfully — strip and continue
     requestUrl.searchParams.delete('__preview_token_redirect');
     req.url = requestUrl.pathname + requestUrl.search;
   }
@@ -503,8 +443,6 @@ async function resolveAuthAndProxy(
     );
 
     if (tokenResult.valid && tokenResult.token) {
-      // Strip the token from the URL and add a nonce-based redirect detection flag.
-      // The nonce is stored in Redis so forged query params are rejected.
       const redirectNonce = crypto.randomUUID();
       await redis.setWithExpiry(
         `preview:redirect_nonce:${redirectNonce}`,
@@ -516,15 +454,12 @@ async function resolveAuthAndProxy(
       const protocol = getRequestProtocol(req);
       const cleanUrl = `${protocol}://${host}${requestUrl.pathname}${requestUrl.search}`;
 
-      // Set preview_auth cookie (replaces old preview_session)
       const cookieDomain = await getCookieDomain();
       const cookieValue = buildSetCookieHeader(
         config.PREVIEW_AUTH_COOKIE_NAME,
         inlineToken,
         {
           httpOnly: true,
-          // SameSite=None and Partitioned cookies require Secure. Browsers
-          // treat localhost as a trustworthy origin for local development.
           secure: true,
           sameSite: 'None',
           maxAge: parseInt(config.PREVIEW_TOKEN_TTL_SECONDS),
@@ -547,16 +482,13 @@ async function resolveAuthAndProxy(
       );
       return;
     } else {
-      // Invalid token - strip it and fall through to normal auth
       requestUrl.searchParams.delete('__preview_token');
       req.url = requestUrl.pathname + requestUrl.search;
     }
   }
 
-  // 3b. Check bypass escape hatches before auth
   let requiresAuth = resolution.requiresAuth;
 
-  // Path-prefix bypass: skip auth for requests matching configured path prefixes
   if (requiresAuth && resolution.authBypassPaths) {
     const pathname = new URL(req.url || '/', `http://${host}`).pathname;
     if (
@@ -570,7 +502,6 @@ async function resolveAuthAndProxy(
     }
   }
 
-  // Header bypass: skip auth when request includes the correct bypass header value
   if (requiresAuth && resolution.authBypassHeaderValue) {
     const bypassHeader =
       resolution.authBypassHeaderName ?? DEFAULT_AUTH_BYPASS_HEADER_NAME;
@@ -588,7 +519,6 @@ async function resolveAuthAndProxy(
     }
   }
 
-  // 3c. Check auth if required
   const previewAuthCookie = getCookie(req, config.PREVIEW_AUTH_COOKIE_NAME);
   const authResult =
     requiresAuth && resolution.taskRun
@@ -632,9 +562,6 @@ async function resolveAuthAndProxy(
 
   applyTrustedAuthProxyBypassHeader(req, resolution);
 
-  // Handle auth cookie forwarding based on hasAuthProxy
-  // Forward preview_auth ONLY when an auth-proxy instance sits in front of this port.
-  // Otherwise, filter it out to prevent leakage to application backends.
   const originalCookie = req.headers.cookie;
   if (resolution.hasAuthProxy) {
     // Keep preview_auth for sandbox auth-proxy validation
@@ -651,26 +578,16 @@ async function resolveAuthAndProxy(
     }
   }
 
-  // Set forwarding headers
   const xForwardedFor =
     (req.headers['x-forwarded-for'] as string) ||
     (req.headers['cf-connecting-ip'] as string) ||
     req.socket.remoteAddress ||
     '';
 
-  // In inner mode, strip the suffix from the host for forwarding headers.
-  // The inner sandbox's auth-proxy expects the inner-only hostname
-  // (e.g., "ug61pirkutxl-editor.preview.roomote.run"), not the full nested
-  // hostname with the outer suffix still attached.
   const suffix = config.PREVIEW_PROXY_SUBDOMAIN_SUFFIX;
   const forwardHost = suffix ? stripSuffixFromHost(host, suffix) : host;
 
-  // Set Roomote-specific forwarding headers for sandbox auth-proxy.
-  // These are preferred over x-forwarded-* headers when building redirect/callback URLs.
   req.headers['x-roomote-forwarded-host'] = forwardHost;
-  // Preserve the original public host separately so downstream apps can
-  // generate canonical redirects without
-  // breaking nested routing, which depends on the stripped host above.
   if (suffix) {
     req.headers['x-roomote-public-host'] = host;
   } else {
@@ -678,7 +595,6 @@ async function resolveAuthAndProxy(
   }
   req.headers['x-roomote-forwarded-proto'] = protocol;
 
-  // Standard forwarding headers for compatibility
   req.headers['x-forwarded-for'] = xForwardedFor;
   req.headers['x-forwarded-proto'] = 'https';
   req.headers['x-forwarded-host'] = forwardHost;
@@ -712,7 +628,6 @@ async function resolveAuthAndProxy(
     'Routing request to sandbox',
   );
 
-  // Proxy the request - all async work is done
   proxyRequest(proxy, req, res, resolution.sandboxUrl!, (err) => {
     accessLog.outcome = 'proxy_error';
     accessLog.upstreamError = err.message;
@@ -724,25 +639,12 @@ async function resolveAuthAndProxy(
   });
 }
 
-/**
- * Handle an HTTP request.
- * Performs all async operations before proxying.
- *
- * Supports nested preview-proxy URLs:
- * - Inner mode (suffix configured): strips suffix from hostname before parsing
- * - Outer mode (no suffix): on not_found, tries nested URL parsing to route
- *   through a wildcard_prefix port on an outer sandbox
- */
 export async function handleHttpRequest(
   req: IncomingMessage,
   res: ServerResponse,
   proxy: httpProxy,
   accessLog: AccessLogContext,
 ): Promise<void> {
-  // In inner mode (suffix configured), prefer x-roomote-forwarded-host over
-  // the host header. The sandbox auth-proxy rewrites host to a loopback
-  // address (e.g. localhost:8081), but preserves the original public
-  // hostname in x-roomote-forwarded-host.
   const host = config.PREVIEW_PROXY_SUBDOMAIN_SUFFIX
     ? (req.headers['x-roomote-forwarded-host'] as string) || req.headers.host
     : req.headers.host;
@@ -763,11 +665,9 @@ export async function handleHttpRequest(
     const { portName, taskId } = parsed;
     const identifier: ResolverIdentifier = { taskId: taskId! };
 
-    // 1. Resolve sandbox URL and request context
     resolution = await resolveRequest(identifier, portName);
     displayId = taskId!;
 
-    // 2. In outer mode, if not_found, try nested URL fallback
     if (resolution.status === 'not_found' && !suffix) {
       const nestedResolution = await tryNestedFallback(host, 'HTTP');
       if (nestedResolution) {
@@ -776,10 +676,6 @@ export async function handleHttpRequest(
       }
     }
   } else if (!suffix) {
-    // In outer mode, try nested URL parsing before rejecting.
-    // Nested URLs like {inner}-{port}-{outer}-{port}.domain may not parse
-    // via the normal parseHost path (e.g. if the inner ID is not a valid
-    // valid taskId from this proxy's perspective).
     resolution = await tryNestedFallback(host, 'HTTP');
     displayId = `nested-${host.split('.')[0]}`;
   }
@@ -791,7 +687,6 @@ export async function handleHttpRequest(
     return;
   }
 
-  // 3. Handle via shared auth+proxy logic
   await resolveAuthAndProxy(
     req,
     res,

@@ -21,7 +21,6 @@ it('preserves synthetic Better Stack discovery schemas and arguments through reg
       },
     ],
   };
-  // Synthetic transport fixtures, not verification of the live provider contract.
   const schemas = {
     sources: {
       name: z.string().optional(),
@@ -74,7 +73,6 @@ it('preserves synthetic Better Stack discovery schemas and arguments through reg
   try {
     await upstream.connect(upstreamServerTransport);
     await upstreamClient.connect(upstreamClientTransport);
-    // Replace only catalog/transport boundaries, as in the Sentry regression.
     vi.spyOn(integration, 'loadOnDemandMcpCatalog').mockReturnValue(catalog);
     const listTools = vi.fn(
       async () => (await upstreamClient.listTools()).tools,

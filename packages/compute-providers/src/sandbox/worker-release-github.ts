@@ -233,13 +233,6 @@ async function fetchRunnableWorkerReleaseMetadata(
   };
 }
 
-/**
- * Resolves the runnable worker release for a selection.
- *
- * Pinned versions fetch the exact release by tag. Latest selections discover
- * matching Git tag refs first, choose the numerically latest matching worker
- * tag, then validate that the exact release and archive asset exist.
- */
 export async function fetchWorkerReleaseMetadata(
   selection?: Partial<WorkerReleaseSelection>,
 ): Promise<WorkerReleaseMetadata> {

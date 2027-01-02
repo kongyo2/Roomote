@@ -7,7 +7,6 @@ import {
   type SessionWakeupSchedule,
 } from '@roomote/types';
 
-/** The structured form the schedule-string parser produces before validation. */
 export type SessionWakeupScheduleInput =
   | { mode: 'once'; inMinutes?: number; at?: string }
   | { mode: 'interval'; everyMinutes: number }
@@ -15,7 +14,6 @@ export type SessionWakeupScheduleInput =
 
 const MINUTE_MS = 60_000;
 
-/** A schedule or option the agent supplied that cannot be honoured. */
 export class SessionWakeupValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -66,11 +64,6 @@ export type NormalizedSessionWakeupSchedule = {
   firstRunAt: Date;
 };
 
-/**
- * Validate the agent-supplied schedule and resolve its first occurrence.
- * Relative delays are resolved against `now`; cron expressions default to
- * the deployment timezone.
- */
 export function normalizeSessionWakeupSchedule(
   input: SessionWakeupScheduleInput,
   options: { now: Date; defaultTimeZone: string },
@@ -78,8 +71,6 @@ export function normalizeSessionWakeupSchedule(
   const { now } = options;
   switch (input.mode) {
     case 'once': {
-      // Models often send a computed `at` alongside `inMinutes`; the relative
-      // form is authoritative because it cannot be off by a clock skew.
       const hasDelay = input.inMinutes !== undefined;
       const hasAt = input.at !== undefined;
       if (!hasDelay && !hasAt) {
@@ -163,10 +154,6 @@ export function normalizeSessionWakeupSchedule(
   }
 }
 
-/**
- * The occurrence after `from` for a stored schedule, ignoring run caps. A
- * once schedule has no occurrence after it fires.
- */
 export function computeNextSessionWakeupRunAt(
   schedule: SessionWakeupSchedule,
   from: Date,
@@ -185,12 +172,6 @@ export function computeNextSessionWakeupRunAt(
   }
 }
 
-/**
- * The occurrence to schedule after a fire, or null when the wakeup is done.
- * Missed occurrences are computed from `firedAt`, not from the missed slot,
- * so a deployment that was down for hours fires a monitor once on recovery
- * rather than once per missed slot.
- */
 export function resolveSessionWakeupNextRun(params: {
   schedule: SessionWakeupSchedule;
   firedAt: Date;
@@ -208,11 +189,6 @@ export function resolveSessionWakeupNextRun(params: {
   return next;
 }
 
-/**
- * Enforce the run-cap rules for a normalized schedule: caps only apply to
- * recurring schedules, tight intervals must be capped, and `until` must lie
- * ahead of the first occurrence.
- */
 export function validateSessionWakeupCaps(params: {
   schedule: SessionWakeupSchedule;
   firstRunAt: Date;
@@ -221,8 +197,6 @@ export function validateSessionWakeupCaps(params: {
 }): void {
   const { schedule } = params;
   const uncapped = params.maxRuns === null && params.until === null;
-  // A once schedule is inherently a single run; a stray maxRuns or until from
-  // the model is ignored rather than rejected.
   if (schedule.mode === 'once') return;
   if (params.until && params.until.getTime() <= params.firstRunAt.getTime()) {
     throw new SessionWakeupValidationError(
@@ -238,8 +212,6 @@ export function validateSessionWakeupCaps(params: {
       `Intervals under ${SESSION_WAKEUP_UNCAPPED_MIN_INTERVAL_MINUTES} minutes need a run count ("x<count>") or an end time ("until <ISO date-time>") so they cannot run forever.`,
     );
   }
-  // A cron expression can fire as often as every minute; hold it to the same
-  // bound as an interval by sampling the gap between upcoming occurrences.
   if (
     schedule.mode === 'cron' &&
     uncapped &&
@@ -254,11 +226,6 @@ export function validateSessionWakeupCaps(params: {
 
 const CRON_GAP_SAMPLES = 24;
 
-/**
- * The smallest gap, in minutes, between the next `CRON_GAP_SAMPLES`
- * occurrences after `from`. A sample is enough to catch every-minute and
- * every-few-minutes patterns, which are the ones the cap exists for.
- */
 function estimateCronMinGapMinutes(
   schedule: Extract<SessionWakeupSchedule, { mode: 'cron' }>,
   from: Date,

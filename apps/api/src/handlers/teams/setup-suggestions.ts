@@ -31,13 +31,6 @@ async function hasTelegramOnboardingDestination(): Promise<boolean> {
   return Boolean(await findTelegramPrimaryChatId());
 }
 
-/**
- * Teams counterpart of the Slack/Telegram starter-suggestions intro, for
- * deployments whose only chat surface is Teams. One markdown message to the
- * primary conversation keeps notification noise to a single ping (see the
- * guardrails in slack-onboarding.md). Teams has no inline start buttons yet,
- * so the intro asks the user to reply with the idea they want.
- */
 export async function postSetupTaskSuggestionsToTeams(params: {
   sourceTaskId: string;
   createdByUserId: string | null;
@@ -49,8 +42,6 @@ export async function postSetupTaskSuggestionsToTeams(params: {
     return;
   }
 
-  // Telegram outranks Teams for onboarding output, matching the automation
-  // fallback ordering; callers already checked there is no Slack destination.
   if (await hasTelegramOnboardingDestination()) {
     return;
   }

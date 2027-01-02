@@ -1,8 +1,3 @@
-// Real-DB coverage for the Fast conversation-memory outbox. The
-// unique(conversationId) contract is load-bearing: every save_memory call in
-// a conversation converges on one accumulating row, which the ingestion
-// drainer re-puts idempotently at one conversation-specific slug.
-
 import { FAST_AGENT_MEMORY_MAX_CHARS } from '@roomote/types';
 
 import {
@@ -133,7 +128,6 @@ describe('claim/release/mark', () => {
     expect(claimed[0]!.status).toBe('processing');
     expect(claimed[0]!.attempts).toBe(1);
 
-    // A fresh (non-stale) processing row is not reclaimed.
     expect(await claimPendingFastAgentMemoryEvents(db, 10)).toHaveLength(0);
   });
 
@@ -158,9 +152,6 @@ describe('claim/release/mark', () => {
     await appendFastAgentMemory(db, conversation.id, 'first fact');
     const [claimed] = await claimPendingFastAgentMemoryEvents(db, 10);
 
-    // A save lands between the claim and the drainer's completion. The row
-    // stays 'processing' (no second writer can claim it), but its revision
-    // moves past the drainer's snapshot.
     await appendFastAgentMemory(db, conversation.id, 'late fact');
 
     expect(await claimPendingFastAgentMemoryEvents(db, 10)).toHaveLength(0);
@@ -183,7 +174,6 @@ describe('claim/release/mark', () => {
     expect(row!.processedAt).toBeNull();
     expect(row!.memory).toContain('late fact');
 
-    // The next tick re-claims it and completes normally.
     const [reclaimed] = await claimPendingFastAgentMemoryEvents(db, 10);
 
     expect(
@@ -207,7 +197,6 @@ describe('claim/release/mark', () => {
     const conversation = await makeConversation();
     await appendFastAgentMemory(db, conversation.id, 'first fact');
 
-    // Writer A claims, then hangs in its page write past the reclaim window.
     const [claimedA] = await claimPendingFastAgentMemoryEvents(db, 10);
     await appendFastAgentMemory(db, conversation.id, 'late fact');
     await db
@@ -215,7 +204,6 @@ describe('claim/release/mark', () => {
       .set({ updatedAt: sql`now() - interval '16 minutes'` })
       .where(eq(fastAgentMemoryEvents.id, claimedA!.id));
 
-    // Writer B stale-reclaims the newer revision, writes it, settles done.
     const [claimedB] = await claimPendingFastAgentMemoryEvents(db, 10);
     expect(claimedB!.revision).toBeGreaterThan(claimedA!.revision);
     expect(
@@ -227,9 +215,6 @@ describe('claim/release/mark', () => {
       ),
     ).toBe('settled');
 
-    // A's stale page write finally lands and A settles: the fence miss must
-    // re-queue the row even though it is already 'done', so the next tick
-    // re-puts the newest content over A's stale snapshot.
     expect(
       await settleFastAgentMemoryEvent(
         db,

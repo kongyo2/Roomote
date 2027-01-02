@@ -20,9 +20,7 @@ type FastSessionSubmission = {
   attachmentTexts?: string[];
   model?: string | null;
   reasoningEffort?: ReasoningEffort | null;
-  /** Open the Session for a voice call; it may start with nothing typed. */
   voiceCall?: boolean;
-  /** Start the session with Auto tool approvals on. */
   autoToolApprovals?: boolean;
 };
 
@@ -52,8 +50,6 @@ export function useFastSessionLauncher(options?: {
       payload: FastSessionSubmission,
       launchOptions: { voice?: boolean } = {},
     ): Promise<void> => {
-      // A second submit while the first is in flight would mint a second
-      // Session and orphan one of them.
       if (inFlightRef.current || mutation.isPending) return;
       inFlightRef.current = true;
       setError(null);
@@ -92,16 +88,11 @@ export function useFastSessionLauncher(options?: {
             : `/sessions/${sessionId}`,
         );
       } catch (error) {
-        // Validation failures keep the composer untouched and explain
-        // themselves in the shared dialog; retrying them unchanged cannot
-        // succeed, so they never become a retryable launch.
         if (isComposerValidationError(error)) {
           failedLaunchRef.current = null;
           setError(error);
           return;
         }
-        // Anything else may be transient: keep the exact submission so Retry
-        // replays it with the same conversation identity.
         const startError =
           error instanceof Error
             ? new Error(
@@ -128,16 +119,8 @@ export function useFastSessionLauncher(options?: {
     isPending: mutation.isPending,
     mutation,
     startFastSession,
-    /**
-     * The last server-side validation failure. Render ComposerErrorDialog
-     * with it so the failure is visible; clearError dismisses it.
-     */
     error,
     clearError,
-    /**
-     * The last non-validation start failure. Render it with a Retry action;
-     * retryFastSession replays the original submission unchanged.
-     */
     retryableError,
     retryFastSession,
   };

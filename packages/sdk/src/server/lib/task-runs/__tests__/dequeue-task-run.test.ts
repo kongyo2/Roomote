@@ -360,8 +360,6 @@ describe('dequeueTaskRun', () => {
       slackThreadTs: null,
       linearSessionId: null,
     });
-    // Per-attempt prompt/artifacts persist on the run; generated harness
-    // instructions persist on the task.
     expect(mockTxUpdateSet).toHaveBeenCalledWith(
       expect.objectContaining({
         prompt: 'prompt',

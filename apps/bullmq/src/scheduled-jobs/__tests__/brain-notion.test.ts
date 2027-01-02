@@ -135,7 +135,6 @@ describe('Notion page mapping', () => {
     );
     expect(mapped?.content).toContain('- **Ticket**: ROO-42');
     expect(mapped?.content).toContain('- **Score**: 8.5');
-    // Empty values and the title property never render as property lines.
     expect(mapped?.content).not.toContain('**Empty**');
     expect(mapped?.content).not.toContain('**Name**');
   });
@@ -189,8 +188,6 @@ describe('Notion page mapping', () => {
     const mapped = buildNotionPage(
       {
         ...page,
-        // Authorship fields carry partial users ({object, id} only); the
-        // stored directory resolves them or they fall back to a stable id.
         created_by: { object: 'user', id: 'notion-ada' },
         last_edited_by: { object: 'user', id: 'unknown-user' },
         properties: {
@@ -240,9 +237,6 @@ describe('Notion page mapping', () => {
   });
 
   it('uses only verified inline emails for canonical reconciliation', () => {
-    // Full user objects (with type/person.email) appear only in people
-    // properties and rich-text mentions, never in created_by/last_edited_by,
-    // which Notion returns as partial users.
     const canonical = {
       slug: 'people/roomote-member-ada',
       title: 'Ada',
@@ -378,15 +372,12 @@ describe('Notion page mapping', () => {
     expect(result.itemDeletes).toEqual([
       { collectorId: 'notion-pages', itemIds: [page.id] },
     ]);
-    // A completed reconcile now hands off to the traversal phase, which
-    // hunts pages Notion's search index never surfaced before going idle.
     expect(JSON.parse(result.stateUpdates?.[0]?.cursor ?? '{}')).toEqual({
       mode: 'traverse',
       lastSweepAt: '2026-08-15T00:00:00.000Z',
       scanStartedAt: '2026-08-15T00:00:00.000Z',
       traverse: { afterItemId: '', pending: [] },
     });
-    // The handed-off traversal keeps the fast continuation loop open.
     expect(result.historicalPending).toBe(true);
   });
 
@@ -445,8 +436,6 @@ describe('Notion traversal discovery', () => {
     mode: 'traverse' as const,
     lastSweepAt: '2026-08-27T00:00:00.000Z',
     scanStartedAt: '2026-08-27T00:00:00.000Z',
-    // Most tests focus on the block/inventory walk; the shared data-source
-    // enumeration that runs first has its own tests below.
     traverse: { afterItemId: '', pending: [], dataSourcesDone: true },
   };
   const pageObject = (id: string, title: string) => ({
@@ -463,7 +452,6 @@ describe('Notion traversal discovery', () => {
     mockedListCollectorItemsAfter
       .mockResolvedValueOnce([itemRow(parent)])
       .mockResolvedValue([]);
-    // The child is unknown to the inventory (search never returned it).
     mockedListCollectorItemsBySlugPrefix.mockResolvedValue([]);
     mockNotionApiRequestJson.mockImplementation(async ({ path }) => {
       if (path === `blocks/${encodeURIComponent(parent)}/children`) {
@@ -508,7 +496,6 @@ describe('Notion traversal discovery', () => {
     mockedListCollectorItemsAfter
       .mockResolvedValueOnce([itemRow(parent)])
       .mockResolvedValue([]);
-    // Search already found this child during the sweep.
     mockedListCollectorItemsBySlugPrefix.mockResolvedValue([itemRow(child)]);
     mockNotionApiRequestJson.mockImplementation(async ({ path }) => {
       if (path.startsWith('blocks/')) {
@@ -558,12 +545,9 @@ describe('Notion traversal discovery', () => {
       mode: string;
       traverse?: { afterItemId: string; pending: unknown[] };
     };
-    // 12-request budget over 25 seeded parents: still traversing, with the
-    // remaining parents carried in pending and the seed cursor advanced.
     expect(cursor.mode).toBe('traverse');
     expect(cursor.traverse!.pending.length).toBeGreaterThan(0);
     expect(cursor.traverse!.afterItemId).toBe(parents[24]!.itemId);
-    // An unfinished walk asks the engine to continue it in the fast loop.
     expect(result.historicalPending).toBe(true);
   });
 
@@ -694,8 +678,6 @@ describe('Notion traversal discovery', () => {
       limit: 10,
     });
 
-    // The stale cursor restarts the enumeration from the top instead of
-    // wedging the pass, and the cycle still completes.
     expect(searchCursors).toEqual(['stale-cursor', null]);
     expect(JSON.parse(result.stateUpdates![0]!.cursor as string)).toMatchObject(
       { mode: 'idle' },
@@ -712,8 +694,6 @@ describe('Notion traversal discovery', () => {
     mockedListCollectorItemsBySlugPrefix.mockResolvedValue([]);
     mockNotionApiRequestJson.mockImplementation(async ({ path }) => {
       if (path === `blocks/${encodeURIComponent(parent)}/children`) {
-        // A child page hiding under an indented paragraph — a block type no
-        // container allowlist would name.
         return {
           results: [
             {
@@ -796,9 +776,6 @@ describe('Notion traversal discovery', () => {
       limit: 100,
     });
 
-    // 24-request budget: 1 list + 11 ingests (2 requests each) = 23; the
-    // twelfth candidate must not start. No page overshoot, and the node
-    // re-queues with the same cursor so the retry resumes exactly here.
     expect(mockNotionApiRequestJson.mock.calls.length).toBeLessThanOrEqual(24);
     expect(result.pages.length).toBeLessThanOrEqual(12);
     const cursor = JSON.parse(result.stateUpdates![0]!.cursor as string) as {
@@ -873,7 +850,6 @@ describe('Notion traversal discovery', () => {
               last_edited_time: '2026-08-27T00:10:00.000Z',
             },
             {
-              // Older than the watermark: proves the skim caught up.
               ...pageObject('cccc9999-0000-0000-0000-000000000002', 'Old page'),
               last_edited_time: '2026-08-26T00:00:00.000Z',
             },
@@ -894,13 +870,10 @@ describe('Notion traversal discovery', () => {
       watermark,
     });
 
-    // The edited page re-ingests during the walk, and the watermark advances
-    // because the skim provably reached pre-watermark territory.
     expect(result.pages.map((page) => page.title)).toEqual([
       'Edited during traversal',
     ]);
     expect(result.stateUpdates![0]!.watermark).toBeInstanceOf(Date);
-    // Traversal completed (empty inventory) despite the skim running first.
     expect(JSON.parse(result.stateUpdates![0]!.cursor as string)).toMatchObject(
       { mode: 'idle' },
     );
@@ -933,20 +906,16 @@ describe('Notion traversal discovery', () => {
     const result = await collectNotionTraversal({
       config,
       saved: savedTraverse,
-      // limit 2 forces the skim to stop before the third edit is emitted.
       limit: 2,
       watermark,
     });
 
     expect(result.pages).toHaveLength(2);
-    // The unemitted third edit means the watermark must not advance — the
-    // post-traversal incremental pass still owes it.
     expect(result.stateUpdates![0]!.watermark).toBeUndefined();
   });
 
   it('never drops the resume node at the pending cap', async () => {
     const parent = 'eeee0000-0000-0000-0000-000000000001';
-    // Fill pending to the cap with pre-existing containers.
     const fullPending = Array.from({ length: 300 }, (_, index) => ({
       kind: 'blocks' as const,
       id: `feed0000-0000-0000-0000-${String(index).padStart(12, '0')}`,
@@ -993,8 +962,6 @@ describe('Notion traversal discovery', () => {
     const cursor = JSON.parse(result.stateUpdates![0]!.cursor as string) as {
       traverse: { pending: { id: string }[] };
     };
-    // The budget stops mid-response with the queue at capacity; the resume
-    // node must survive at the front, not be silently dropped.
     expect(cursor.traverse.pending[0]!.id).toBe(parent);
     expect(cursor.traverse.pending.length).toBeLessThanOrEqual(300);
   });
@@ -1012,7 +979,6 @@ describe('Notion traversal discovery', () => {
     expect(JSON.parse(result.stateUpdates![0]!.cursor as string)).toMatchObject(
       { mode: 'idle', lastSweepAt: '2026-08-27T00:00:00.000Z' },
     );
-    // A settled scan releases the fast continuation loop.
     expect(result.historicalPending).toBe(false);
   });
 });

@@ -98,7 +98,6 @@ describe('ChatGptConnectDialog', () => {
     expect(
       screen.getByText(/workspace policy blocks the Codex app/i),
     ).toBeInTheDocument();
-    // The dead code is no longer presented as something to type in.
     expect(
       screen.queryByText(/Waiting for authorization/i),
     ).not.toBeInTheDocument();

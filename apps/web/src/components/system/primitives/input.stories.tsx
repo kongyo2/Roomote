@@ -63,7 +63,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default input
 export const Default: Story = {
   args: {
     type: 'text',
@@ -71,7 +70,6 @@ export const Default: Story = {
   },
 };
 
-// Different input types
 export const InputTypes: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -119,7 +117,6 @@ export const InputTypes: Story = {
   ),
 };
 
-// Different states
 export const States: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -151,7 +148,6 @@ export const States: Story = {
   ),
 };
 
-// Error states
 export const ErrorStates: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -182,7 +178,6 @@ export const ErrorStates: Story = {
   ),
 };
 
-// With icons
 export const WithIcons: Story = {
   render: () => {
     const [showPassword, setShowPassword] = useState(false);
@@ -260,7 +255,6 @@ export const WithIcons: Story = {
   },
 };
 
-// File input
 export const FileInput: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -280,7 +274,6 @@ export const FileInput: Story = {
   ),
 };
 
-// With helper text
 export const WithHelperText: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -313,7 +306,6 @@ export const WithHelperText: Story = {
   ),
 };
 
-// Form example
 export const FormExample: Story = {
   render: () => (
     <form className="space-y-4 w-full max-w-md p-6 border rounded-lg">
@@ -366,7 +358,6 @@ export const FormExample: Story = {
   ),
 };
 
-// Sizes (custom through className)
 export const Sizes: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -398,7 +389,6 @@ export const Sizes: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     type: 'text',

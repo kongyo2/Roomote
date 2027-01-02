@@ -274,7 +274,6 @@ describe('setup mode', () => {
           .from(deploymentSettings)
           .where(isDefaultSettings);
 
-        // A separate connection links the session and finishes setup.
         await db
           .update(deploymentSettings)
           .set({ setupNewState: stateLinkedTo(sessionId) })

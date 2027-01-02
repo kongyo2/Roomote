@@ -1,6 +1,5 @@
 import { createSecretRedactor, secretRedactor } from '@roomote/types';
 
-/** Compose the existing log masker and unbounded diagnostic tree policy. */
 export function createDiagnosticRedactor(
   core: ReturnType<typeof createSecretRedactor> = createSecretRedactor(),
 ) {
@@ -64,7 +63,6 @@ export function createDiagnosticRedactor(
               /* Partial/line-numbered text still needs the shared masker. */
             }
           }
-          // Tool content has no preview bounds or opaque-string/hash shortening.
           return redactor.redactSecrets(text, {
             policy: 'diagnostic',
             environmentAssignments: true,

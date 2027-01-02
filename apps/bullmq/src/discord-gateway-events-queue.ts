@@ -16,10 +16,6 @@ function processUrl(): string {
     throw new Error('TRPC_URL is required to process Discord gateway events');
   }
 
-  // TRPC_URL may carry a path prefix — the self-hosted installer default is
-  // `https://<domain>/_roomote-api`, which the edge strips before proxying to
-  // the API. The endpoint has to be appended to that prefix, not resolved
-  // against it, or the request misses the API route entirely.
   return resolveApiUrl(Env.TRPC_URL, '/api/internal/discord/events/process');
 }
 
@@ -39,12 +35,9 @@ export async function processDiscordGatewayEventJob(
       [DISCORD_GATEWAY_SECRET_HEADER]: secret,
     },
     body: JSON.stringify(job.data),
-    // Let the API release its lease and return its retryable timeout first.
     signal: AbortSignal.timeout(DISCORD_GATEWAY_EVENT_WORKER_TIMEOUT_MS),
   });
 
-  // A completed event can outlive its retained BullMQ job. The API's durable
-  // idempotency gate reports that state as a conflict, which is successful work.
   if (response.ok || response.status === 409) return;
 
   throw new Error(

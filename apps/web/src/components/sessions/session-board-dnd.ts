@@ -74,9 +74,6 @@ export const sessionBoardKeyboardCoordinates: KeyboardCoordinateGetter = (
     | undefined;
   if (!data) return;
 
-  // DndKit may report the nearest enabled lane before the first keyboard move.
-  // Keep the initial source column until an arrow key chooses a target, then
-  // continue from that chosen lane instead of the collision-derived `over`.
   const currentColumn = data.keyboardColumn ?? data.column;
   const targetColumn = getSessionBoardKeyboardTarget(currentColumn, event.code);
   if (!targetColumn) return;
@@ -86,7 +83,6 @@ export const sessionBoardKeyboardCoordinates: KeyboardCoordinateGetter = (
 
   data.keyboardColumn = targetColumn;
 
-  // The coordinates place the card's top left corner; center the card itself.
   const cardRect = context.collisionRect;
   return {
     x: targetRect.left + (targetRect.width - (cardRect?.width ?? 0)) / 2,

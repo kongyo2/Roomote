@@ -87,8 +87,6 @@ export const codeqlTriageJob = createScheduledTriageJob({
     const selectedRepositories = await getActiveGitHubRepositoryFullNames();
     const repositoryCoverage =
       await buildRepositoryCoverage(selectedRepositories);
-    // CodeQL follow-ups must run validation before opening PRs, so the scan
-    // only targets repositories backed by a configured environment.
     const environmentBackedRepositories = getEnvironmentBackedCoverage(
       repositoryCoverage,
     ).map((coverage) => coverage.repositoryFullName);

@@ -59,10 +59,6 @@ vi.mock('@roomote/db/server', () => ({
     insert: insertMock,
     select: vi.fn(() => ({
       from: vi.fn(() => ({
-        // `.where(...).limit()` is used by the Slack-installation and dedup
-        // lookups; `.where(...)` awaited directly is used by the environment-
-        // name lookup, so the returned object is both a thenable resolving to
-        // `selectWhereRowsMock()` and carries a `.limit` override.
         where: vi.fn(() => {
           const chain = {
             limit: selectLimitMock,
@@ -104,8 +100,6 @@ function buildSuggestion(id: string, title: string) {
 describe('postScheduledSuggestionsToTeams', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // The primary-conversation path only performs the dedup lookup. A
-    // configured Teams target adds one installation lookup before it.
     selectLimitMock.mockResolvedValue([]);
     getAutomationRuntimeMock.mockResolvedValue({ destination: null });
     findPrimaryConversationMock.mockResolvedValue({
@@ -206,7 +200,6 @@ describe('postScheduledSuggestionsToTeams', () => {
     expect(posted.text).toContain('I triaged the latest Sentry issues.');
     expect(posted.text).toContain('Fix crash');
     expect(posted.text).toContain('https://app.example.com/automations');
-    // Each idea carries an italic "Automation in Environment" bottom line.
     expect(posted.text).toContain('_Triage Sentry Issues_');
 
     const rows = insertValuesMock.mock.calls[0]![0] as Array<{
@@ -260,7 +253,6 @@ describe('postScheduledSuggestionsToTeams', () => {
   });
 
   it('skips when tracked messages already exist for the source task', async () => {
-    // The dedup lookup finds a tracked row (surface self-suppression removed).
     selectLimitMock.mockResolvedValueOnce([{ id: 'existing' }]);
 
     await postScheduledSuggestionsToTeams({

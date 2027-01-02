@@ -156,13 +156,6 @@ export async function findMatchingEnvironmentIdForRepositoryIds(input: {
     : null;
 }
 
-/**
- * Resolves a launch workspace for a scheduled (non-onboarding) suggestion from
- * the launch metadata persisted on the suggestion itself. Scheduled
- * suggestions carry their own `targetRepositoryFullName` and, when
- * environment-backed, `targetEnvironmentId`, so the workspace can be resolved
- * without the onboarding selection state used by setup suggestions.
- */
 export async function resolveSuggestionLaunchWorkspaceFromMetadata(input: {
   targetRepositoryFullName: string | null;
   targetEnvironmentId: string | null;

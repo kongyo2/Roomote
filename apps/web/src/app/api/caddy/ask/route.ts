@@ -6,12 +6,6 @@ import { Env } from '@/lib/server';
 const PREVIEW_SUBDOMAIN_LABEL_PATTERN =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
-// Every preview subdomain starts with a 13-char base36 taskId (see
-// buildPreviewProxyUrl in @roomote/types). Requiring that prefix keeps
-// on-demand TLS issuance scoped to hostnames that can belong to a task —
-// with flat preview hostnames the preview domain is the app domain itself,
-// so approving arbitrary labels would let scanner probes of first-level
-// subdomains burn the Let's Encrypt per-domain rate limit.
 const PREVIEW_TASK_ID_PREFIX_PATTERN = /^[0-9a-z]{13}-/;
 
 function normalizeHostname(value: string | null | undefined): string | null {

@@ -371,7 +371,6 @@ describe('handlePrComment', () => {
     const result = await handlePrComment(payload);
 
     expect(result).toEqual({ status: 'ok', message: 'no_mention' });
-    // Nothing is fetched or acknowledged: the thread is left to the humans.
     expect(request).not.toHaveBeenCalled();
     expect(createForPullRequestReviewComment).not.toHaveBeenCalled();
     expect(mocks.startSourceControlFastSessionTurn).not.toHaveBeenCalled();

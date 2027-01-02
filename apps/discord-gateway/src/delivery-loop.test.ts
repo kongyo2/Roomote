@@ -86,9 +86,6 @@ describe('Discord delivery worker', () => {
   });
 
   it('keeps the attempt-cap backstop for retryable non-infrastructure failures', async () => {
-    // No forwarder-produced error currently lands in this branch (unknown 4xx
-    // are permanent, 5xx and listed 4xx are infrastructure), so the cap is
-    // defense-in-depth against future classification changes.
     const abort = new AbortController();
     const envelope = event('poison');
     const queue = {
@@ -256,8 +253,6 @@ describe('Discord delivery worker', () => {
         .mockRejectedValueOnce(new Error('blip 1'))
         .mockRejectedValueOnce(new Error('blip 2'))
         .mockImplementationOnce(async () => {
-          // A healthy stretch well past restartMaxBackoffMs * 2 before this
-          // fresh incident.
           vi.setSystemTime(Date.now() + 900);
           throw new Error('fresh incident');
         })
@@ -275,7 +270,6 @@ describe('Discord delivery worker', () => {
         runLoop,
       });
 
-      // First crash sleeps pollMs (100), then the backoff doubles to 200.
       await vi.advanceTimersByTimeAsync(0);
       expect(runLoop).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(99);
@@ -283,14 +277,11 @@ describe('Discord delivery worker', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(runLoop).toHaveBeenCalledTimes(2);
 
-      // Second crash in quick succession waits the doubled 200.
       await vi.advanceTimersByTimeAsync(199);
       expect(runLoop).toHaveBeenCalledTimes(2);
       await vi.advanceTimersByTimeAsync(1);
       expect(runLoop).toHaveBeenCalledTimes(3);
 
-      // The third run was healthy for 900ms (> 2 * restartMaxBackoffMs), so
-      // its failure restarts the backoff at pollMs instead of ratcheting on.
       await vi.advanceTimersByTimeAsync(99);
       expect(runLoop).toHaveBeenCalledTimes(3);
       await vi.advanceTimersByTimeAsync(1);

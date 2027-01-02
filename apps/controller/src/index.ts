@@ -45,7 +45,6 @@ const gracefulShutdown = async (signal: string) => {
   isTerminating = true;
   console.log('[gracefulShutdown] initiating graceful shutdown...');
 
-  // Wait for controller to finish current iteration.
   if (controller) {
     try {
       await controller.stop();
@@ -68,24 +67,19 @@ const gracefulShutdown = async (signal: string) => {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
-// Handle unhandled promise rejections (e.g., transient network errors).
 process.on('unhandledRejection', (reason, _promise) => {
   console.error('[unhandledRejection] Unhandled promise rejection:', reason);
 });
 
-// Handle uncaught exceptions.
 process.on('uncaughtException', (error) => {
   console.error('[uncaughtException] Uncaught exception:', error);
 
-  // For fatal errors, initiate graceful shutdown.
   if (error.message?.includes('FATAL') || error.name === 'SystemError') {
     void gracefulShutdown('uncaughtException');
   }
 });
 
 async function main() {
-  // Migrations run only ahead of the api service while every service rolls
-  // at once; wait for the schema rather than crash-loop on a pending column.
   const readiness = await waitForMigrations({
     database: db,
     log: (message) => console.info(message),

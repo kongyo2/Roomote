@@ -48,8 +48,6 @@ import { ensureManagedReviewerEnabledByDefaultInTx } from '../automations';
 import { Env, isRoomoteCloudEnabled } from '@/lib/server/env';
 import { subscribeToProductUpdates } from '@/lib/server/product-updates';
 
-// --- Mutations ---
-
 export async function batchCreateEnvironmentsCommand(
   auth: UserAuthSuccess,
   input: {
@@ -68,7 +66,6 @@ export async function batchCreateEnvironmentsCommand(
     throw new Error('At least one environment is required');
   }
 
-  // Collect all unique repository IDs to look up in one query
   const allRepoIds = [
     ...new Set(
       input.environments.flatMap((environment) => environment.repositoryIds),
@@ -85,7 +82,6 @@ export async function batchCreateEnvironmentsCommand(
 
   const repoMap = new Map(repos.map((r) => [r.id, r.fullName]));
 
-  // Idempotency: if environments already exist for this org, skip creation
   const existingEnvs = await db
     .select({ id: environments.id })
     .from(environments)
@@ -325,9 +321,6 @@ async function getSetupCompletionMcpRecommendationContext(
     return null;
   }
 
-  // Environment-scoped custom servers plus deployment-wide custom servers:
-  // both mean "this service is already wired", so the setup agent should not
-  // recommend configuring it again.
   const deploymentCustomServers = await customMcpServerStore({
     visibility: 'deployment',
   }).list({ enabledOnly: true });
@@ -421,11 +414,6 @@ export async function completeSetupCommand(
   options?: {
     requireIncomplete?: boolean;
     validateBeforeCompletion?: (tx: DatabaseOrTransaction) => Promise<boolean>;
-    /**
-     * The administrator finishes with whatever is configured: store that
-     * choice with the completion, leave automatic reviews as they are, and
-     * start no follow-up task.
-     */
     finishEarly?: boolean;
   },
 ) {
@@ -436,8 +424,6 @@ export async function completeSetupCommand(
 
   const completion = await db.transaction(async (tx) => {
     if (options?.finishEarly) {
-      // First, because answering a setup card takes this lock before the
-      // recommendation one; another order could deadlock.
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(hashtext('setup-session'))`,
       );
@@ -478,8 +464,6 @@ export async function completeSetupCommand(
     const recommendationsWereReviewed =
       setupNewState.automationRecommendations?.status === 'ready';
     const cloudEnabled = isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED);
-    // Setup completion is the shared creation boundary. Default only unfinished
-    // Cloud deployments so existing instances and explicit choices stay intact.
     const brainEnabledDefault =
       cloudEnabled &&
       existingSettings?.setupCompletedAt == null &&
@@ -501,8 +485,6 @@ export async function completeSetupCommand(
           set: {
             setupCompletedAt: now,
             updatedAt: now,
-            // Evaluate under the conflict row lock so a concurrent explicit
-            // Memory choice wins over this setup default.
             ...(brainEnabledDefault === undefined
               ? {}
               : {
@@ -510,8 +492,6 @@ export async function completeSetupCommand(
                 }),
           },
         }),
-      // The first admin going through /setup should not also need /onboarding,
-      // so mark their onboarding as completed at the same time.
       tx
         .update(users)
         .set({ onboardingCompletedAt: now })
@@ -522,8 +502,6 @@ export async function completeSetupCommand(
       await setSetupModeChoice(
         {
           mode: 'finished',
-          // Taken under the locks, so an answer stored while this waited for
-          // them counts as given before setup was finished.
           chosenAt: new Date().toISOString(),
           setupSessionId:
             normalizeSetupNewSetupSession(setupNewState.setupSession)
@@ -550,7 +528,6 @@ export async function completeSetupCommand(
   }
 
   if (!options?.finishEarly) {
-    // Setup completion should not wait for the GitHub-backed recommendation scan.
     queueMicrotask(() => {
       void sendSetupCompletionMcpRecommendations(auth);
     });
@@ -559,15 +536,8 @@ export async function completeSetupCommand(
   void captureEvent('setup_completed', { userId });
   void captureActivationSetupCompleted();
 
-  // Refresh the anonymous instance report now that setup is complete, so the
-  // Ping service sees the founding admin within minutes instead of at the
-  // next daily tick.
   void requestInstancePing('setup-completed');
 
-  // Sources typically get connected during setup, and no toggle fires
-  // afterwards — kick the initial Memory backfill now so a fresh deployment's
-  // brain starts filling the moment setup finishes. No-ops harmlessly when
-  // Memory is off; the jobs hold their checkpoints.
   void requestBrainBackfill('setup-completed');
 
   if (
@@ -579,8 +549,6 @@ export async function completeSetupCommand(
 
   return { success: true as const, completionState: 'completed' as const };
 }
-
-// --- Queries ---
 
 export async function getSetupStatusCommand(auth: UserAuthSuccess) {
   const { setupNewState: _setupNewState, ...setupStatus } =

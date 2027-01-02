@@ -65,13 +65,10 @@ interface MessagesProps {
   session: TaskSession;
   scrollRef?: MutableRefObject<MessagesHandle | null>;
   initialScrollBehavior?: 'smooth' | 'instant';
-  /** Optional content rendered at the end of the conversation (e.g. inline startup progress). */
   footer?: React.ReactNode;
   renderSessionPrompt?: boolean;
   hideFirstAcpUserPrompt?: boolean;
-  /** Class name applied to the inner ConversationContent wrapper. */
   conversationClassName?: string;
-  /** Conversation-level UI controls consumed by message primitives/actions. */
   messageUiOptions?: MessageUiOptions;
 }
 
@@ -285,8 +282,6 @@ const MessagesBase = ({
     [messageUiOptions, mindReaderModeEnabled, narrationModeEnabled],
   );
 
-  // When the URL has a hash anchor, skip the automatic scroll-to-bottom
-  // so ScrollToHash can scroll to the linked message instead.
   const hasAnchor =
     typeof window !== 'undefined' && !!window.location.hash.slice(1);
   const sessionPrompt = session.prompt;

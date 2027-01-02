@@ -1,16 +1,3 @@
-/**
- * MCP OAuth protocol utilities.
- *
- * Pure protocol logic: endpoint discovery, PKCE, client registration,
- * token exchange, token refresh. No database access.
- *
- * Catalog integration URLs come from the MCP_INTEGRATIONS constant and are
- * fetched with the plain global fetch. Custom-server flows target
- * operator-supplied URLs — and discovery follows URLs the *remote server*
- * supplies (WWW-Authenticate hints, authorization_servers lists) — so those
- * callers MUST pass an SSRF-guarded fetch via `OAuthRequestOptions.fetchImpl`;
- * it is used for every hop.
- */
 import type {
   OAuthTokens,
   OAuthClientInformation,
@@ -20,17 +7,10 @@ import type {
   OAuthTokenEndpointAuthMethod,
 } from '@roomote/types';
 
-// Refresh token 5 minutes before expiration to avoid race conditions
 const TOKEN_REFRESH_BUFFER_MS = 5 * 60 * 1000;
 const OAUTH_REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_TOKEN_ENDPOINT_AUTH_METHOD = 'client_secret_post';
 
-/**
- * Token-endpoint failure carrying the structured RFC 6749 §5.2 error code
- * when the server returned one. Callers classify failures (for example
- * "is this grant definitively dead?") on `oauthErrorCode`, never on
- * message wording.
- */
 export class OAuthTokenRequestError extends Error {
   readonly oauthErrorCode: string | null;
 
@@ -60,10 +40,6 @@ function parseOAuthErrorCode(bodyText: string): string | null {
 }
 
 export interface OAuthRequestOptions {
-  /**
-   * Fetch used for every protocol request. Custom-server flows pass an
-   * SSRF-guarded implementation; defaults to the global fetch.
-   */
   fetchImpl?: (
     url: string,
     init?: {
@@ -73,13 +49,7 @@ export interface OAuthRequestOptions {
       signal?: AbortSignal;
     },
   ) => Promise<Response>;
-  /** Cancel protocol requests when the owning API request is cancelled. */
   signal?: AbortSignal;
-  /**
-   * RFC 8707 resource indicator sent on token requests. The current MCP
-   * authorization spec requires clients to send the canonical server URL;
-   * per-server opt-out exists because some servers reject unknown params.
-   */
   resource?: string;
   tokenRequestFormat?: 'form' | 'json';
   usePkce?: boolean;
@@ -246,8 +216,6 @@ async function fetchAdvertisedProtectedResourceMetadata(
     );
   }
 
-  // The metadata URL came from the server's own WWW-Authenticate header:
-  // it goes through the same (possibly guarded) fetch as every other hop.
   return fetchProtectedResourceMetadata(metadataUrl, options);
 }
 
@@ -255,10 +223,6 @@ function formatDiscoveryError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * Discover OAuth protected-resource metadata from the MCP resource.
- * Returns undefined when the resource does not expose metadata.
- */
 export async function discoverOAuthProtectedResourceMetadata(
   mcpServerUrl: string,
   options?: OAuthRequestOptions,
@@ -282,12 +246,6 @@ export async function discoverOAuthProtectedResourceMetadata(
   }
 }
 
-/**
- * Discover OAuth endpoints from MCP server
- * Tries direct auth-server metadata first, then falls back to
- * protected-resource discovery when the MCP resource advertises a
- * separate authorization server.
- */
 export async function discoverOAuthEndpoints(
   mcpServerUrl: string,
   options?: OAuthRequestOptions,
@@ -316,8 +274,6 @@ export async function discoverOAuthEndpoints(
     for (const issuerUrl of protectedResourceMetadata.authorization_servers ??
       []) {
       try {
-        // authorization_servers entries are server-supplied URLs: same
-        // (possibly guarded) fetch as every other hop.
         return await fetchOAuthServerMetadata(
           buildAuthorizationServerMetadataUrlFromIssuer(issuerUrl),
           options,
@@ -333,15 +289,6 @@ export async function discoverOAuthEndpoints(
   throw new Error(`Failed to discover OAuth endpoints: ${errors.join('; ')}`);
 }
 
-/**
- * Register OAuth client dynamically (RFC 7591)
- */
-/**
- * The authorization server answered the registration request with an error
- * status. A 4xx other than 408 or 429 is the server's decision about this
- * client (refused redirect URI, closed registration); anything else is
- * transient and worth retrying later.
- */
 export class ClientRegistrationRejectedError extends Error {
   readonly status: number;
   readonly body: string;
@@ -392,10 +339,6 @@ export async function registerOAuthClient(
   return clientInfo;
 }
 
-/**
- * Prefer confidential clients when the server supports them, otherwise
- * fall back to public-client registration for providers that only support `none`.
- */
 export function getPreferredTokenEndpointAuthMethod(
   serverMetadata: OAuthServerMetadata,
 ): OAuthTokenEndpointAuthMethod {
@@ -420,18 +363,12 @@ export function getPreferredTokenEndpointAuthMethod(
   return DEFAULT_TOKEN_ENDPOINT_AUTH_METHOD;
 }
 
-/**
- * Generate a cryptographically random code verifier for PKCE
- */
 export function generateCodeVerifier(): string {
   const array = new Uint8Array(32);
   crypto.getRandomValues(array);
   return base64UrlEncode(array);
 }
 
-/**
- * Generate code challenge from verifier (SHA-256)
- */
 export async function generateCodeChallenge(
   codeVerifier: string,
 ): Promise<string> {
@@ -441,34 +378,23 @@ export async function generateCodeChallenge(
   return base64UrlEncode(new Uint8Array(digest));
 }
 
-/**
- * Generate random state for CSRF protection
- */
 export function generateState(): string {
   return crypto.randomUUID();
 }
 
-/**
- * Base64 URL encoding (without padding)
- */
 function base64UrlEncode(buffer: Uint8Array): string {
   const base64 = btoa(String.fromCharCode(...buffer));
   return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 }
 
-/**
- * Check if an OAuth token needs to be refreshed
- */
 export function tokenNeedsRefresh(expiresAt: Date | null): boolean {
   if (!expiresAt) {
-    // No expiration date - assume it doesn't need refresh
     return false;
   }
 
   const now = Date.now();
   const expiresAtMs = expiresAt.getTime();
 
-  // Token needs refresh if it's expired or will expire soon
   return now >= expiresAtMs - TOKEN_REFRESH_BUFFER_MS;
 }
 
@@ -521,9 +447,6 @@ function applyTokenEndpointClientAuthentication(
   }
 }
 
-/**
- * Exchange authorization code for tokens
- */
 export async function exchangeCodeForTokens(
   tokenEndpoint: string,
   code: string,
@@ -573,9 +496,6 @@ export async function exchangeCodeForTokens(
   return tokens;
 }
 
-/**
- * Refresh OAuth access token using refresh token
- */
 export async function refreshOAuthToken(
   tokenEndpoint: string,
   clientInfo: OAuthClientInformation,

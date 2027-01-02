@@ -1307,9 +1307,6 @@ describe('continueFastAgentSurfaceReply admission hooks', () => {
       signal: new AbortController().signal,
       abort: vi.fn().mockResolvedValue(undefined),
     });
-    // Admission took the idle conversation's lock and found the row still
-    // pending from an earlier attempt (a redelivered event), so this run is
-    // a resumption.
     mocks.admitHumanFollowUp.mockResolvedValue({
       kind: 'turn',
       turnLock: release,
@@ -1341,9 +1338,6 @@ describe('continueFastAgentSurfaceReply admission hooks', () => {
       }),
     ).resolves.toBe(true);
 
-    // The reaction is admitted before anything runs, with the reaction
-    // recorded on the row so the queue can resume it as a reaction turn; the
-    // admitted lock and row are reused rather than acquired again.
     expect(mocks.admitHumanFollowUp).toHaveBeenCalledWith({
       parent: expect.objectContaining({ sessionId: conversation.id }),
       event: expect.objectContaining({
@@ -1398,9 +1392,6 @@ describe('continueFastAgentSurfaceReply admission hooks', () => {
       }),
     ).resolves.toBe(true);
 
-    // The row exists before the webhook returns, so a restart in the gap
-    // cannot lose the reaction. Reactions are never force-queued: their
-    // reply targets the reacted-to message, which only inline delivery does.
     expect(mocks.admitHumanFollowUp).toHaveBeenCalledWith({
       parent: expect.objectContaining({ sessionId: conversation.id }),
       event: expect.objectContaining({
@@ -1423,8 +1414,6 @@ describe('continueFastAgentSurfaceReply admission hooks', () => {
       signal: new AbortController().signal,
       abort: vi.fn().mockResolvedValue(undefined),
     });
-    // The queue resumed and delivered this message after an interruption;
-    // a redelivery must not run it a second time.
     mocks.admitHumanFollowUp.mockResolvedValue({
       kind: 'turn',
       turnLock: release,

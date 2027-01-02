@@ -305,7 +305,6 @@ function getSlackTableCellText(cell: unknown): string {
     .join(' ');
 }
 
-/** Renders a Block Kit table as one pipe-separated line per row. */
 function formatSlackTableBlockText(
   block: Record<string, unknown>,
 ): string | undefined {
@@ -358,8 +357,6 @@ function extractBlockText(
           getSlackTextObjectText(block.text) ?? '',
         );
         break;
-      // Collapsible groups (workflow and app reports use them for per-item
-      // detail) carry their own title and subtitle and nest ordinary blocks.
       case 'container': {
         const heading = [
           getSlackTextObjectText(block.title),
@@ -528,7 +525,6 @@ function collectRichTextElementLinks(
         text: normalizeSlackLinkText(getStringField(element, 'text')),
       });
     }
-    // Nested rich-text containers (sections inside a table cell).
     collectRichTextElementLinks(element.elements, links, seenKeys);
   }
 }
@@ -1065,8 +1061,6 @@ function formatSlackAttachmentTitleContext(
   const titleLink = getStringField(attachment, 'title_link');
   const text = getStringField(attachment, 'text');
   const fallback = getStringField(attachment, 'fallback');
-  // App unfurls and workflow attachments often carry their content as
-  // blocks rather than text; a bare body with no title is still content.
   const blockParts: string[] = [];
   extractBlockText(attachment.blocks, blockParts, new Set<string>());
   const blockText = blockParts.length > 0 ? blockParts.join('\n') : undefined;
@@ -1145,8 +1139,6 @@ export function formatSlackBlockLinkContext(
   const seenKeys = new Set<string>();
 
   extractBlockLinks(blocks, links, seenKeys);
-  // App unfurls keep their links inside attachment blocks; the text pass
-  // flattens `<url|label>` to the label, so collect the URLs here too.
   for (const attachment of attachments ?? []) {
     if (
       isRecord(attachment) &&

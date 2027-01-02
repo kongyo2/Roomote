@@ -50,20 +50,8 @@ const DEFAULT_E2B_COMMAND_HOME = '/home/roomote';
 const DEFAULT_E2B_COMMAND_PATH =
   '/home/roomote/.local/bin:/opt/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
-/**
- * E2B forces its own `user` account (uid 1002) as the template default user,
- * and that account cannot traverse the roomote-owned 0700 home where
- * the mise binary lives, so commands and file operations run as root with
- * the worker-image user environment injected — the same root-user tradeoff
- * the Modal adapter documents.
- */
 const E2B_EXEC_USER = 'root';
 
-/**
- * Detached commands redirect output to per-command log files so log lookups
- * survive process exit; the persisted command ID encodes the envd process ID
- * and the log file ID so later reads can find both halves again.
- */
 const E2B_COMMAND_ID_SEPARATOR = '::';
 
 const E2B_COMMAND_LOG_DIR = '/tmp/roomote-commands';
@@ -74,8 +62,6 @@ export class E2bClient implements ComputeProviderClient {
   public readonly capabilities: ComputeProviderCapabilities =
     E2B_CAPABILITIES_VALUE;
 
-  // Per-instance so cached sandbox handles die with the client that created
-  // them and never outlive its credentials (see ModalClient.sandboxCache).
   private readonly sandboxCache = new LRUCache<string, E2bSandbox>({
     max: 100,
     ttl: E2B_SANDBOX_CACHE_TTL_MS,
@@ -301,8 +287,6 @@ export class E2bClient implements ComputeProviderClient {
       const result = await sandbox.commands.run(command, {
         user: E2B_EXEC_USER,
         ...(input.cwd ? { cwd: input.cwd } : {}),
-        // The provider-side command connection timeout defaults to 60s;
-        // callers bound execution through their own AbortSignals instead.
         timeoutMs: 0,
         ...(input.signal ? { signal: input.signal } : {}),
         ...(input.onOutput
@@ -371,12 +355,8 @@ export class E2bClient implements ComputeProviderClient {
 
     const commandId = `${handle.pid}${E2B_COMMAND_ID_SEPARATOR}${logId}`;
 
-    // Stop receiving background command events; the process keeps running
-    // and its output lands in the log files either way.
     await handle.disconnect().catch(() => {});
 
-    // Give the detached command a short grace period so immediate startup
-    // failures surface as structured results instead of silent exits.
     await sleepWithSignal(E2B_DETACHED_EXIT_GRACE_PERIOD_MS, input.signal);
 
     const exitCode = await this.readCommandExitCode(sandbox, logId);
@@ -458,8 +438,6 @@ export class E2bClient implements ComputeProviderClient {
         yield { stream: 'stderr', data: stderrDelta };
       }
 
-      // The exit marker was written before this round's log reads, so those
-      // reads already saw the final output.
       if (exited) {
         return;
       }
@@ -559,10 +537,6 @@ export class E2bClient implements ComputeProviderClient {
 
     console.log(`[E2bClient] Creating snapshot for ${input.instanceId}`);
 
-    // E2B pauses the sandbox while the snapshot template is being built and
-    // leaves it paused afterward (unlike Vercel, which stops it). We kill the
-    // sandbox explicitly after snapshotting to match the shared
-    // snapshot-destroys-sandbox contract.
     let snapshot;
 
     try {
@@ -602,8 +576,6 @@ export class E2bClient implements ComputeProviderClient {
       `[E2bClient] Snapshot created: ${snapshot.snapshotId}; killing sandbox ${input.instanceId}`,
     );
 
-    // Persist before killing: the id is unrecoverable once the caller's write
-    // is skipped, and the sandbox is already gone by then.
     await input.onSnapshotCreated?.(snapshot.snapshotId);
 
     await this.killSandboxAfterSnapshot(input.instanceId);
@@ -632,8 +604,6 @@ export class E2bClient implements ComputeProviderClient {
     let sandbox: E2bSandbox;
 
     try {
-      // E2B snapshots are template builds, so booting from one is a regular
-      // sandbox create with the snapshot ID as the template.
       sandbox = await raceWithAbort({
         promise: E2bSandbox.create(input.sourceSnapshotId, {
           ...this.connectionOpts(),
@@ -695,8 +665,6 @@ export class E2bClient implements ComputeProviderClient {
     try {
       await E2bSandbox.kill(instanceId, this.connectionOpts());
     } catch (error) {
-      // The snapshot itself succeeded; a leaked paused sandbox is recoverable
-      // via sleep-check, so log instead of failing the snapshot.
       console.error(
         `[E2bClient] Failed to kill sandbox after snapshot ${JSON.stringify({
           instanceId,
@@ -760,7 +728,6 @@ export class E2bClient implements ComputeProviderClient {
     offset: number,
     signal?: AbortSignal,
   ): Promise<string> {
-    // tail -c is 1-indexed; reading past EOF or a missing file yields ''.
     const command = `tail -c +${offset + 1} ${shellQuote(path)} 2>/dev/null || true`;
 
     try {
@@ -853,11 +820,6 @@ function resolvePortDomains(
   return domains;
 }
 
-/**
- * E2B runs commands through `bash -l -c`, so login profiles can clobber
- * env-provided PATH values; inlining `env KEY=value ...` into the command
- * makes the worker-image user environment win regardless.
- */
 function buildEnvPrefixedCommand(
   input: RunCommandInput,
   execEnv: Record<string, string>,
@@ -869,13 +831,6 @@ function buildEnvPrefixedCommand(
   return shellJoin(['env', ...envPrefix, input.cmd, ...(input.args ?? [])]);
 }
 
-/**
- * Inject the worker-image user environment so mise, pnpm, and other
- * user-scoped tooling resolve regardless of the exec user E2B picks. The
- * MISE_* values are baked into the worker image as Docker ENV, but envd
- * exec does not propagate image env vars, so they must be re-injected here
- * for the shims to resolve installed tools.
- */
 function buildCommandEnv(
   env: Record<string, string> | undefined,
 ): Record<string, string> {

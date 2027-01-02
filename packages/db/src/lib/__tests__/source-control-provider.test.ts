@@ -1,4 +1,3 @@
-// pnpm --filter @roomote/db exec vitest run src/lib/__tests__/source-control-provider.test.ts
 import type { DatabaseOrTransaction } from '../../db';
 import {
   resolveRepositorySourceControl,

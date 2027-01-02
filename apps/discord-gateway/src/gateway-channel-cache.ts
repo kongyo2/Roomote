@@ -45,7 +45,6 @@ function asCachedChannel(
   };
 }
 
-/** Maintains only the channel metadata needed to route Discord messages. */
 export class DiscordGatewayChannelCache {
   private readonly channels = new Map<string, DiscordCachedMessageChannel>();
 

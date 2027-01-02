@@ -46,11 +46,6 @@ export type MarkRoomotePullRequestReadyResult =
   | 'pull_request_not_open'
   | 'head_changed';
 
-/**
- * Promotes a Roomote-created draft after its persisted terminal review result
- * is clean. Every provider verifies the remote head before and after mutation;
- * unsupported capability or response shapes fail closed.
- */
 export async function markRoomotePullRequestReadyAfterCleanReview(input: {
   sourceControlProvider: SourceControlProvider;
   repository: string;
@@ -160,8 +155,6 @@ async function markProviderPullRequestReady(
   if (provider === 'gitea' && !isDraftTitle(current.title))
     return 'unsupported';
 
-  // GitHub may report a failed mutation after another actor already marked
-  // the same head ready. Only promotion accepts that confirmed concurrent result.
   input.signal.throwIfAborted();
   let updated: ProviderPullRequestState;
   try {
@@ -183,15 +176,12 @@ async function markProviderPullRequestReady(
     return 'already_ready';
   }
   const confirmationError = `${provider === 'bitbucket' ? 'Bitbucket' : getSourceControlProviderLabel(provider)} did not confirm ready transition for ${input.repository.fullName}${provider === 'gitlab' ? '!' : '#'}${input.prNumber}`;
-  // GitHub's mutation must confirm readiness before its head can be trusted.
   if (provider === 'github')
     assertProviderDraftState(updated, false, confirmationError);
   if (updated.headSha !== input.reviewHeadSha) {
     const restoreDraft =
       provider === 'gitea' ? !isDraftTitle(updated.title) : !updated.draft;
     if (restoreDraft) {
-      // Compensation deliberately remains possible after lock ownership loss.
-      // Title-based providers restore the exact original title.
       await updates.update(
         updated,
         provider === 'gitlab' || provider === 'gitea'

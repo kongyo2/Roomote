@@ -15,13 +15,9 @@ function getDiscordGatewayEventsQueue(): Queue<DiscordGatewayEvent> {
       {
         connection: getRedis(),
         defaultJobOptions: {
-          // Eight exponential backoffs total 510 seconds, exceeding the API's
-          // five-minute processing lease before this job is dead-lettered.
           attempts: 9,
           backoff: { type: 'exponential', delay: 2_000 },
           removeOnComplete: { age: 3600, count: 1_000 },
-          // Keep exhausted jobs for inspection rather than silently dropping
-          // them and allowing a redelivery to hide the original failure.
           removeOnFail: { age: 7 * 24 * 3600, count: 1_000 },
         },
       },
@@ -48,8 +44,6 @@ async function discordGatewayEventRedeliveryJobId(
     return jobId;
   }
 
-  // Keep each exhausted generation for diagnosis, but do not let it prevent a
-  // later gateway delivery from being queued.
   for (
     let generation = 1;
     generation <= MAX_DISCORD_GATEWAY_EVENT_REDELIVERY_GENERATIONS;
@@ -67,7 +61,6 @@ async function discordGatewayEventRedeliveryJobId(
   );
 }
 
-/** Persist a validated Gateway event before acknowledging the Gateway. */
 export async function enqueueDiscordGatewayEvent(
   event: DiscordGatewayEvent,
 ): Promise<{ jobId: string }> {

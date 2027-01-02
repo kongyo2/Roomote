@@ -181,7 +181,6 @@ describe('judgment model settings commands', () => {
       .select({ value: environmentVariables.value })
       .from(environmentVariables)
       .where(eq(environmentVariables.name, 'R_TYPESAFE_API_KEY'));
-    // Stored encrypted, and resolvable by the judgment runtime.
     expect(row?.value).not.toContain('ts-secret');
     await expect(
       resolveModelProviderEnvValue(['R_TYPESAFE_API_KEY'], { runtimeEnv: {} }),
@@ -272,7 +271,6 @@ describe('judgment model settings commands', () => {
       setJudgmentModelSelectionCommand(adminAuth, { selection: 'openrouter' }),
     ).rejects.toThrow('Connect OpenRouter before choosing Jev via OpenRouter.');
 
-    // Off is always allowed, even before a deployment settings row exists.
     await expect(
       setJudgmentModelSelectionCommand(adminAuth, { selection: 'off' }),
     ).resolves.toMatchObject({

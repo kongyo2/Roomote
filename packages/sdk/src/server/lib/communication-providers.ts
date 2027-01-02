@@ -23,10 +23,6 @@ export type RuntimeCommunicationProviderAdapter = CommunicationProviderAdapter &
     | AgentMailCommunicationProvider
   );
 
-/**
- * Builds a `SlackCommunicationProvider` from the deployment's active Slack
- * installation, or `null` when Slack is not connected.
- */
 async function createSlackCommunicationProviderFromInstallation(
   slackTeamId?: string | null,
 ): Promise<SlackCommunicationProvider | null> {
@@ -50,11 +46,6 @@ async function createSlackCommunicationProviderFromInstallation(
   );
 }
 
-/**
- * Resolves the outbound communication adapter for a provider from the
- * deployment's runtime credentials, or `null` when that provider is not
- * connected.
- */
 export async function getCommunicationProviderAdapter(
   provider: CommunicationProvider,
   options: { slackTeamId?: string | null } = {},

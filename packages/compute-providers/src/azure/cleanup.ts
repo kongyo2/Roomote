@@ -28,8 +28,6 @@ export async function cleanupAzureInstance(options: {
   const { computeClient, instanceId, phase, error, logPrefix, onMutation } =
     options;
   const reason = resolveCleanupReason(error);
-  // Standby resume reuses the original task filesystem. Cleanup must never
-  // delete that retained instance, including when re-suspension fails.
   const retained = options.launchMode === 'task_standby';
   const operation = retained ? 'enter_standby' : 'destroy_instance';
   const method = retained ? 'enterStandby' : 'destroyInstance';
@@ -71,8 +69,6 @@ export async function cleanupAzureInstance(options: {
           'Azure client cannot restore standby; retained sandbox has not been deleted',
         );
       }
-      // Cleanup must still run after a cancelled bootstrap, so do not reuse its
-      // aborted signal. A failed stop is reported without a destructive fallback.
       await computeClient.enterStandby({ instanceId });
     } else {
       await computeClient.destroyInstance({ instanceId });

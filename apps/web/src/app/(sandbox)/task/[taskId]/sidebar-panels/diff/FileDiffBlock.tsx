@@ -45,8 +45,6 @@ function FileDiffBlockContent({ file }: { file: FileDiff }) {
       renderContent={false}
       className="text-[0.8em]"
     >
-      {/* The code is shown whatever the collapsed state says, so the header never
-          closes the card at the bottom. */}
       <CodeBlockHeader className="rounded-b-none">
         <CodeBlockTitle>
           <CodeBlockDiff

@@ -160,10 +160,6 @@ describe('steered-task history reconstruction', () => {
   it('keeps every turn and user prompt after a reload-style history merge', () => {
     const store = createAcpStore();
 
-    // Mirrors the persisted envelope stream of a real steered task
-    // (observed production task 190holbb4xm2k): initial hidden prompt, a first turn
-    // with interleaved empty assistant messages and a final answer, a
-    // visible follow-up, a second turn, a steer, and the steered answer.
     store.getState()._mergeAcpHistory(envelopeFixture());
 
     const texts = store
@@ -200,7 +196,6 @@ describe('steered-task history reconstruction', () => {
   it('keeps the transcript intact when a refetch merges over a loaded history', () => {
     const store = createAcpStore();
 
-    // Initial page load hydrates via the envelope loader...
     store.getState()._loadAcpHistory(envelopeFixture());
 
     const loadedTexts = store
@@ -208,8 +203,6 @@ describe('steered-task history reconstruction', () => {
       .messages.filter((msg) => (msg.text ?? '').length > 0)
       .map((msg) => ({ role: msg.role, text: msg.text }));
 
-    // ...then the connect-triggered envelope refetch merges the same
-    // envelopes again (this is what happens on every live page).
     store.getState()._mergeAcpHistory(envelopeFixture());
     store.getState()._mergeAcpHistory(envelopeFixture());
 
@@ -225,14 +218,10 @@ describe('steered-task history reconstruction', () => {
     const store = createAcpStore();
     const fixture = envelopeFixture();
 
-    // Page loads history before the steer prompt was persisted...
     store.getState()._loadAcpHistory(fixture.slice(0, 8));
 
-    // ...the steered answer arrives over the live socket...
     store.getState()._handleAcpEvent(fixture[9] as never);
 
-    // ...and the steer user prompt itself only shows up in the next
-    // envelope refetch (the socket connection missed it).
     store.getState()._mergeAcpHistory(fixture);
 
     const texts = store
@@ -256,14 +245,9 @@ describe('steered-task history reconstruction', () => {
     const store = createAcpStore();
     const fixture = envelopeFixture();
 
-    // Simulate the corruption observed on live sessions (production task
-    // 190holbb4xm2k, 2026-07-09): the in-memory transcript collapsed to just
-    // the initial prompt and the latest answer while the server still held
-    // every envelope.
     store.getState()._loadAcpHistory([fixture[0]!, fixture[9]!]);
     expect(store.getState().messages.length).toBeLessThan(4);
 
-    // The next envelope refetch must converge the UI back to server truth.
     store.getState()._mergeAcpHistory(fixture);
 
     const texts = store
@@ -303,7 +287,6 @@ describe('steered-task history reconstruction', () => {
 
     store.getState()._loadAcpHistory(fixture);
 
-    // An optimistic send still waiting for its envelope...
     store.getState()._appendOptimisticAcpEvent({
       id: 'local:optimistic-1',
       ts: 2000,
@@ -319,7 +302,6 @@ describe('steered-task history reconstruction', () => {
       },
     } as never);
 
-    // ...and a live assistant message whose envelope has not persisted yet.
     store.getState()._handleAcpEvent({
       id: 'opencode-server:99',
       ts: 2100,
@@ -338,14 +320,12 @@ describe('steered-task history reconstruction', () => {
       },
     } as never);
 
-    // A refetch that does NOT yet include either message must keep both.
     store.getState()._mergeAcpHistory(fixture);
 
     const texts = store.getState().messages.map((msg) => msg.text ?? '');
     expect(texts).toContain('One more question about the retry timer.');
     expect(texts).toContain('Looking into the retry timer now.');
 
-    // They stay in timestamp order at the tail.
     const lastTwo = store.getState().messages.slice(-2);
     expect(lastTwo[0]?.text).toBe('One more question about the retry timer.');
     expect(lastTwo[1]?.text).toBe('Looking into the retry timer now.');
@@ -367,9 +347,6 @@ describe('steered-task history reconstruction', () => {
     const store = createAcpStore();
     const fixture = envelopeFixture();
 
-    // Live drift can leave a message with the right envelope id but wrong
-    // content (e.g. a replacement applied at a stale index). An id-based
-    // incremental merge skips such envelopes forever; the rebuild heals it.
     const drifted = fixture.map((envelope) =>
       envelope.id === 'env-5'
         ? {

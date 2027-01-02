@@ -15,11 +15,6 @@ import {
 
 type TeamsIntegrationStatus = {
   botConfigured: boolean;
-  /**
-   * Whether the configured credentials actually authenticate with Microsoft.
-   * `botConfigured` only reports that values are present, which cannot
-   * distinguish a typo or an expired secret from a working bot.
-   */
   botCredentialCheck: TeamsBotCredentialCheck;
   botUsesTenantSpecificTokenFlow: boolean;
   botUsesMicrosoftAuthFallback: boolean;
@@ -27,12 +22,6 @@ type TeamsIntegrationStatus = {
   webhookUrl: string;
   openInTeamsUrl: string | null;
   botName: string;
-  /**
-   * True when a verified inbound Teams activity has captured a conversation
-   * Roomote can post back into. Without it, proactive Teams output (setup
-   * onboarding kickoff, automation summaries) cannot reach Teams even when
-   * the bot credentials are configured.
-   */
   primaryConversationReady: boolean;
   primaryConversationType: string | null;
 };

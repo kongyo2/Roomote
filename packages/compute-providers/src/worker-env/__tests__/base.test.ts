@@ -236,8 +236,6 @@ describe('buildBaseWorkerEnv', () => {
     expect(env.R_EXPLORE_MODEL_REASONING_EFFORT).toBe('low');
     expect(env.R_PLANNING_MODEL_REASONING_EFFORT).toBe('high');
     expect(env.R_MODEL_ENV_KEYS).toBe('CUSTOM_PROVIDER_API_KEY');
-    // Gateway-covered keys stay on the control plane; only custom provider
-    // credentials the gateway cannot serve reach the worker.
     expect(env.OPENROUTER_API_KEY).toBeUndefined();
     expect(env.CUSTOM_PROVIDER_API_KEY).toBe('custom-provider-key');
   });
@@ -266,8 +264,6 @@ describe('buildBaseWorkerEnv', () => {
     expect(env.AWS_BEARER_TOKEN_BEDROCK).toBeUndefined();
     expect(env.XAI_API_KEY).toBeUndefined();
     expect(env.SANDBOX_OPENROUTER_API_KEY).toBeUndefined();
-    // Region config is not a secret and Bedrock's Mantle merge still
-    // validates it sandbox-side.
     expect(env.AWS_REGION).toBe('us-west-2');
   });
 

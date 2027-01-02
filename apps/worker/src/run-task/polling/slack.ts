@@ -17,7 +17,6 @@ import {
   runPollingSdkCall,
 } from './poll-error-context';
 
-/** Interval (ms) between polling for new Slack messages during SlackAppMention tasks. */
 const SLACK_MESSAGE_CHECK_INTERVAL_MS = 5_000;
 
 type QueuedSlackMessages = Awaited<
@@ -103,10 +102,6 @@ export function createSlackMessageInterval({
         );
 
         for (const [index, answer] of queuedAnswers.entries()) {
-          // The API atomically couples the winning answer claim to its
-          // trusted actor write. If the worker drains Redis just before that
-          // DB transaction commits, block and requeue instead of dropping an
-          // answer that is already marked submitted and cannot be resent.
           const answerPrep = await prepareActorScopedTurn(answer.userId);
 
           if (answerPrep === false || answerPrep.skippedMismatch) {
@@ -179,7 +174,6 @@ export function createSlackMessageInterval({
           const sent = answerUserInputRequest({
             requestId: answer.requestId,
             answers: answer.answers,
-            // The delivered sender always equals the server-side acting user.
             userId: answerPrep.effectiveUserId ?? undefined,
           });
 
@@ -249,10 +243,6 @@ export function createSlackMessageInterval({
             !isActiveTaskPhase(state.phase) ||
             state.isConnected === false;
 
-          // The API performs a trusted pre-queue actor sync for these
-          // messages; a residual mismatch (e.g. two senders racing the poll)
-          // skips that message's content (with a resend notice) rather than
-          // running it under the server actor or stalling the queue.
           const msgPrep = await prepareActorScopedTurn(msg.userId, {
             allowMcpReconnect,
             onMismatch: 'skip',
@@ -295,7 +285,6 @@ export function createSlackMessageInterval({
             autoSteerWhenQueued: true,
             ...(msg.channel && msg.threadTs ? { queueOnly: true } : {}),
             source: 'slack',
-            // The delivered sender always equals the server-side acting user.
             userId: msgPrep.effectiveUserId ?? undefined,
             clientMessageId: getSlackClientMessageId(msg),
           });

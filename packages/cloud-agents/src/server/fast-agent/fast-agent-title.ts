@@ -36,8 +36,6 @@ import {
 } from '../llm-task-title';
 import { classifyNonTaskInferenceError } from '../non-task-provider-usage';
 
-/** Mirrors the task-title checkpoints: regenerate as the conversation grows,
- * then stop once it has settled. */
 const TITLE_CHECKPOINTS = [1, 4, 20] as const;
 const TITLE_TRANSCRIPT_MESSAGE_LIMIT = 60;
 
@@ -225,10 +223,6 @@ export async function refreshTaskSessionTitle({
   }
 }
 
-/**
- * Regenerate a session title from its canonical transcript, gated by the
- * same monotonic checkpoints tasks use. Best-effort: callers fire and forget.
- */
 export async function refreshFastAgentSessionTitle({
   sessionId,
   userId,
@@ -323,9 +317,6 @@ export async function refreshFastAgentSessionTitle({
     }
 
     const persistedTitle = await db.transaction(async (tx) => {
-      // Re-read the conversation title under a row lock: the pre-generation
-      // snapshot may be stale by now, and the session guard below must match
-      // the title the session was actually seeded/synced from.
       const [current] = await tx
         .select({ title: fastAgentConversations.title })
         .from(fastAgentConversations)
@@ -346,10 +337,6 @@ export async function refreshFastAgentSessionTitle({
         .returning({ id: fastAgentConversations.id });
       if (!updatedConversation) return null;
 
-      // Keep the unified Session's title in step with the generated
-      // conversation title, but never clobber a manual Session rename: only
-      // overwrite the creation placeholder or the previous conversation
-      // title (session titles are seeded trimmed, so match both forms).
       const previousTitleCandidates = new Set(['New session']);
       if (current.title) {
         previousTitleCandidates.add(current.title);

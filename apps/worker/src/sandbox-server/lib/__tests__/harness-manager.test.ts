@@ -458,9 +458,6 @@ describe('HarnessManager phase reporting', () => {
     try {
       const taskId = startAndSettleTask(harness, manager);
 
-      // A drained queue follow-up / steered replay / question answer is
-      // delivered as a user_prompt runtime event without going through
-      // startNewTask or sendFollowUpPrompt.
       harness.emitRuntimeOutput({
         id: `${taskId}:prompt-1`,
         ts: 10,
@@ -490,9 +487,6 @@ describe('HarnessManager phase reporting', () => {
         eventName: TaskEventName.TaskStarted,
         payload: [taskId],
       } as TaskEvent);
-      // The real harness populates its pending-request map when it emits a
-      // RequestUserInput event; mirror that so getPendingUserInputRequests
-      // reflects a genuinely blocked turn.
       harness.pendingUserInputRequests = [
         {
           requestId: `rui:${taskId}:turn-1:call-1`,
@@ -523,8 +517,6 @@ describe('HarnessManager phase reporting', () => {
       } as AcpMessage);
       expect(manager.getStatus().phase).toBe('waiting_for_user_input');
 
-      // A user_prompt arrives while the question is still genuinely
-      // pending: the phase must stay blocked.
       harness.emitRuntimeOutput({
         id: `${taskId}:prompt-1`,
         ts: 10,
@@ -580,9 +572,6 @@ describe('HarnessManager phase reporting', () => {
       } as AcpMessage);
       expect(manager.getStatus().phase).toBe('waiting_for_user_input');
 
-      // The auto-steer abort-and-replay abandons the question (the harness
-      // clears its pending map) and then drains the steered prompt as a
-      // user_prompt. The phase must promote back to running.
       harness.pendingUserInputRequests = [];
       harness.emitRuntimeOutput({
         id: `${taskId}:prompt-steer`,
@@ -1167,7 +1156,6 @@ describe('HarnessManager cancelTask', () => {
         },
       });
 
-      // Abort arrives while queued follow-ups exist → deferred, phase stays running
       harness.emitTaskEvent({
         eventName: TaskEventName.TaskAborted,
         payload: ['task-cancel-mid-defer'],
@@ -1175,7 +1163,6 @@ describe('HarnessManager cancelTask', () => {
 
       expect(manager.getStatus().phase).toBe('running');
 
-      // User cancels while the abort is still deferred
       manager.cancelTask();
       expect(manager.getStatus().phase).toBe('stopped');
 
@@ -1189,7 +1176,6 @@ describe('HarnessManager cancelTask', () => {
         TaskEventName.TaskAborted,
       );
 
-      // Queue drains via delete — should finalize as stopped (not waiting_for_prompt)
       harness.emitRuntimeOutput({
         id: 'task-cancel-mid-defer:2',
         ts: Date.now(),
@@ -1942,7 +1928,6 @@ describe('HarnessManager touchKeepalive', () => {
     const { harness, manager } = createManager();
 
     try {
-      // Start and complete a task to get into waiting_for_prompt
       manager.initializeWithoutPrompt();
       manager.startNewTaskFromPrompt({ prompt: 'hello' });
 
@@ -1967,16 +1952,13 @@ describe('HarnessManager touchKeepalive', () => {
 
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
 
-      // Advance time by 30 seconds
       vi.advanceTimersByTime(30_000);
 
       const remainingBefore = manager.getKeepaliveRemainingMs();
       expect(remainingBefore).toBeLessThanOrEqual(30_000);
 
-      // Touch keepalive
       manager.touchKeepalive();
 
-      // Remaining should be back near the full keepalive duration
       const remainingAfter = manager.getKeepaliveRemainingMs();
       expect(remainingAfter).toBeGreaterThan(remainingBefore!);
       expect(remainingAfter).toBeGreaterThan(59_000);
@@ -2589,7 +2571,6 @@ describe('HarnessManager touchKeepalive', () => {
 
       expect(manager.getStatus().phase).toBe('running');
 
-      // Should not throw and the keepalive expiry stays null while running.
       manager.touchKeepalive();
       expect(manager.getKeepaliveRemainingMs()).toBeNull();
     } finally {
@@ -2626,19 +2607,14 @@ describe('HarnessManager touchKeepalive', () => {
 
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
 
-      // Advance to 50 seconds (keepalive is 60s)
       vi.advanceTimersByTime(50_000);
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
 
-      // Touch keepalive to push the timer forward
       manager.touchKeepalive();
 
-      // Advance 50 more seconds — would have exceeded original 60s,
-      // but the touch should have extended it
       vi.advanceTimersByTime(50_000);
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
 
-      // Advance the remaining 10s to exceed the new 60s window
       vi.advanceTimersByTime(10_000);
       expect(manager.getStatus().phase).toBe('shutting_down');
     } finally {
@@ -2689,12 +2665,9 @@ describe('HarnessManager touchKeepalive', () => {
 
       expect(manager.getStatus().phase).toBe('running');
 
-      // Keepalive should not fire while queued runtime prompts exist.
       vi.advanceTimersByTime(60_000);
       expect(manager.getStatus().phase).toBe('running');
 
-      // Queue drains, but the worker only becomes idle after the queued turn
-      // itself finishes.
       harness.emitRuntimeOutput({
         id: 'task-1:2',
         ts: Date.now(),
@@ -2709,9 +2682,6 @@ describe('HarnessManager touchKeepalive', () => {
         },
       });
 
-      // Since keepalive already elapsed while queued prompts prevented the
-      // prior completion from finalizing, clearing the queue should allow
-      // immediate transition into waiting_for_prompt and shutdown.
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
       vi.runOnlyPendingTimers();
       expect(manager.getStatus().phase).toBe('shutting_down');
@@ -2935,19 +2905,15 @@ describe('HarnessManager touchKeepalive', () => {
       manager.startNewTask({ prompt: 'hello' });
       onStateChange.mockClear();
 
-      // First heartbeat at 45s
       vi.advanceTimersByTime(45_000);
       expect(onStateChange).toHaveBeenCalledTimes(1);
 
-      // Second heartbeat at 90s
       vi.advanceTimersByTime(45_000);
       expect(onStateChange).toHaveBeenCalledTimes(2);
 
-      // Third heartbeat at 135s
       vi.advanceTimersByTime(45_000);
       expect(onStateChange).toHaveBeenCalledTimes(3);
 
-      // Complete task → transitions to waiting_for_prompt, heartbeat should stop
       harness.emitTaskEvent({
         eventName: TaskEventName.TaskStarted,
         payload: ['task-heartbeat-multi'],
@@ -2970,7 +2936,6 @@ describe('HarnessManager touchKeepalive', () => {
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
       onStateChange.mockClear();
 
-      // No more heartbeat emissions after 45s
       vi.advanceTimersByTime(45_000);
       expect(onStateChange).not.toHaveBeenCalled();
     } finally {
@@ -2994,7 +2959,6 @@ describe('HarnessManager touchKeepalive', () => {
       manager.initializeWithoutPrompt();
       manager.startNewTask({ prompt: 'first task' });
 
-      // Complete first task
       harness.emitTaskEvent({
         eventName: TaskEventName.TaskStarted,
         payload: ['task-restart-1'],
@@ -3017,15 +2981,12 @@ describe('HarnessManager touchKeepalive', () => {
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
       onStateChange.mockClear();
 
-      // Verify no heartbeat in waiting_for_prompt
       vi.advanceTimersByTime(45_000);
       expect(onStateChange).not.toHaveBeenCalled();
 
-      // Start second task
       manager.startNewTaskFromPrompt({ prompt: 'second task' });
       onStateChange.mockClear();
 
-      // Heartbeat should resume
       vi.advanceTimersByTime(45_000);
       expect(onStateChange).toHaveBeenCalledTimes(1);
     } finally {
@@ -3073,7 +3034,6 @@ describe('HarnessManager touchKeepalive', () => {
 
     try {
       manager.initializeWithoutPrompt();
-      // Now in waiting_for_prompt phase
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
       onStateChange.mockClear();
 
@@ -3115,7 +3075,6 @@ describe('HarnessManager touchKeepalive', () => {
       const stoppedAt = Date.parse('2026-03-19T12:05:00.000Z');
       expect(manager.getSleepAt()).toBe(stoppedAt + 60_000);
 
-      // The deadline stays anchored to the stop instead of sliding forward.
       vi.setSystemTime(new Date('2026-03-19T12:05:30.000Z'));
       expect(manager.getSleepAt()).toBe(stoppedAt + 60_000);
     } finally {
@@ -3193,7 +3152,7 @@ describe('HarnessManager touchKeepalive', () => {
     vi.setSystemTime(new Date('2026-03-19T12:00:00.000Z'));
 
     const { harness, manager } = createManager({
-      keepaliveMs: 1_000, // very short keepalive to trigger shutdown quickly
+      keepaliveMs: 1_000,
       sandboxTimeoutMs: 20 * 60 * 1_000,
     });
 
@@ -3222,13 +3181,11 @@ describe('HarnessManager touchKeepalive', () => {
 
       expect(manager.getStatus().phase).toBe('waiting_for_prompt');
 
-      // Advance past the keepalive to trigger shutdown
       vi.advanceTimersByTime(2_000);
       expect(manager.getStatus().phase).toBe('shutting_down');
 
       const sleepAt = manager.getSleepAt();
       expect(sleepAt).not.toBeNull();
-      // shutting_down returns Date.now(), so it should be approximately the current time
       expect(Math.abs(sleepAt! - Date.now())).toBeLessThan(1_000);
     } finally {
       manager.dispose();
@@ -3561,8 +3518,6 @@ describe('HarnessManager error status', () => {
       expect(manager.getStatus().phase).toBe('running');
       expect(manager.getStatus().sessionId).toBeUndefined();
 
-      // Cancel before OpenCode invents a session id — CancelTask is a no-op on
-      // the runtime side because there is nothing to abort yet.
       manager.cancelTask();
       expect(manager.getStatus().phase).toBe('stopped');
       expect(manager.getState().cancelTriggeredAt).toBeDefined();
@@ -3581,7 +3536,6 @@ describe('HarnessManager error status', () => {
       expect(finalState.taskAbortedAt).toBe(finalState.cancelTriggeredAt);
       expect(finalState.taskFinishedAt).toBeUndefined();
       expect(manager.getStatus().phase).toBe('shutting_down');
-      // User cancel wins for report status; do not rewrite it as Failed.
       expect(manager.getStatus().lastErrorMessage).toBeUndefined();
     } finally {
       manager.dispose();

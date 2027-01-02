@@ -57,9 +57,6 @@ const DISCORD_THREAD_REPLY_FOOTER_LOCK_PREFIX =
   'discord:thread_reply_footer_lock:';
 const MARKDOWN_THREAD_REPLY_QUOTE_MAX_LENGTH = 280;
 
-// Telegram clears a chat action after ~5s; re-send inside that window so the
-// "typing…" indicator spans the whole reply delivery (chunks, photo fetch,
-// message delivery) instead of lapsing partway through.
 const TELEGRAM_TYPING_HEARTBEAT_MS = 4_000;
 
 function normalizeMarkdownQuoteText(text: string): string {
@@ -100,7 +97,6 @@ function buildMarkdownThreadReplyQuote(params: {
     return null;
   }
 
-  // Provider-rendered Markdown blockquote matching Slack's ">*name:* text".
   return `> **${username}:** ${text}`;
 }
 
@@ -161,11 +157,6 @@ async function peekMarkdownThreadReplyQuote(params: {
   }
 }
 
-/**
- * Show "typing…" while a Telegram reply is being delivered. Fires immediately,
- * then on a heartbeat until the returned stop function runs. Entirely
- * best-effort: a chat-action failure must never disrupt the actual reply.
- */
 function startTelegramTypingHeartbeat(
   provider: TelegramCommunicationProvider,
   input: { channelId: string; threadId?: string },
@@ -192,9 +183,6 @@ function startTelegramTypingHeartbeat(
   return () => clearInterval(timer);
 }
 
-// Discord clears a typing indicator after ~10s; re-trigger inside that window
-// so "typing…" spans the whole reply delivery instead of lapsing partway
-// through.
 const DISCORD_TYPING_HEARTBEAT_MS = 8_000;
 
 function getCustomAutomationIdFromPayload(payload: unknown): string | null {
@@ -279,8 +267,6 @@ async function bindLateCommunicationReportThread(params: {
     return;
   }
 
-  // Every automation-launched report root gets bound, so replies to it route
-  // back to the task on any provider.
   const automationKey = await getTaskAutomationInitiatorKey(
     params.taskRun.taskId,
   );
@@ -354,11 +340,6 @@ async function bindLateCommunicationReportThread(params: {
   });
 }
 
-/**
- * Show "typing…" while a Discord reply is being delivered. Fires immediately,
- * then on a heartbeat until the returned stop function runs. Entirely
- * best-effort: a typing failure must never disrupt the actual reply.
- */
 function startDiscordTypingHeartbeat(
   provider: DiscordCommunicationProvider,
   input: { channelId: string; threadId?: string },
@@ -588,9 +569,6 @@ async function sendTelegramThreadReply(params: {
     ? [pendingQuote.quote, text].filter(Boolean).join('\n\n')
     : text;
 
-  // Preserve the provider-neutral reply target for routing/bookkeeping. The
-  // Telegram adapter intentionally omits native reply metadata; web follow-up
-  // quotes are rendered explicitly through textWithQuote above.
   let replyToMessageId = messageId;
   try {
     const latestInboundMessageId = await getLatestInboundMessageId(
@@ -608,9 +586,6 @@ async function sendTelegramThreadReply(params: {
     );
   }
 
-  // The reply text is already composed by the worker; the only window the API
-  // owns is this delivery. Show "typing…" across it so the message(s) don't
-  // land abruptly after the silence, and stop the instant delivery finishes.
   const stopTyping = startTelegramTypingHeartbeat(provider, {
     channelId,
     ...(threadId ? { threadId } : {}),
@@ -670,14 +645,6 @@ async function sendTelegramThreadReply(params: {
   });
 }
 
-/**
- * Email replies must be delivered at most once per logical reply. The worker
- * mints a clientSendId per tool invocation and every HTTP retry of that call
- * carries it, so the key is stable across the whole logical send without
- * depending on mutable route state; a fresh tool call (including an agent's
- * own deliberate retry) is a new send. The text digest is only the legacy
- * fallback for callers that predate clientSendId.
- */
 function buildAgentMailThreadReplyIdempotencyKey(params: {
   conversationId: string;
   runId: number;
@@ -697,9 +664,6 @@ async function sendAgentMailThreadReply(params: {
   const channelId = getCommunicationChannelFromTaskPayload(
     params.taskRun.payload,
   );
-  // For email tasks the payload thread id is the INTERNAL AgentMail
-  // conversation id; the adapter resolves the actual reply anchor and
-  // recipient from the durable conversation row at send time.
   const conversationId = getCommunicationThreadIdFromTaskPayload(
     params.taskRun.payload,
   );
@@ -735,10 +699,6 @@ async function sendAgentMailThreadReply(params: {
     );
   }
 
-  // Email is not live: no typing heartbeat, no reactions, and no managed
-  // footer edits (a sent email cannot be updated). The reply text is already
-  // composed by the worker; delivery only needs the durable conversation
-  // route plus an Idempotency-Key so retries never double-send.
   const buttons = await buildAgentMailAutomationReportButtons(params.taskRun);
   const reply = await provider.postMessage({
     channelId,
@@ -833,9 +793,6 @@ async function sendDiscordThreadReply(params: {
     ? [textWithQuote, footerText].filter(Boolean).join('\n\n')
     : textWithQuote;
 
-  // The reply text is already composed by the worker; the only window the API
-  // owns is this delivery. Show "typing…" across it so the message(s) don't
-  // land abruptly after the silence, and stop the instant delivery finishes.
   const stopTyping = startDiscordTypingHeartbeat(provider, {
     channelId,
     ...(threadId ? { threadId } : {}),
@@ -846,10 +803,6 @@ async function sendDiscordThreadReply(params: {
     const postDiscordReply = () =>
       provider.postMessage({
         channelId,
-        // Discord thread channels are real destinations (threadId). When the
-        // task only has a root message id (e.g. a channel investigating opener),
-        // attach via replyToMessageId so closeouts stay on that message instead
-        // of posting a free-floating channel message.
         ...(threadId ? { threadId } : {}),
         ...(!threadId && messageId ? { replyToMessageId: messageId } : {}),
         ...(textWithFooter ? { text: textWithFooter } : {}),
@@ -897,8 +850,6 @@ async function sendDiscordThreadReply(params: {
 
     if (pendingQuote) {
       try {
-        // Clear only the exact quote id delivered here. A newer web message
-        // (even with the same user + text) gets a new id and must remain.
         await clearLatestUserMessageForReplyQuoteIfId(
           'discord',
           params.taskRun.id,
@@ -1127,11 +1078,6 @@ async function addTeamsReaction(params: {
   }
 }
 
-/**
- * Email has no reactions. Report the limitation gracefully (mirroring the
- * UnsupportedCommunicationOperationError shape other providers surface)
- * instead of erroring at the provider.
- */
 function addAgentMailReaction(): Response {
   return new Response(
     JSON.stringify({

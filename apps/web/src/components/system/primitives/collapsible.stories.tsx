@@ -44,7 +44,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default collapsible (closed)
 export const Default: Story = {
   render: () => (
     <Collapsible className="w-[350px] space-y-2">
@@ -74,7 +73,6 @@ export const Default: Story = {
   ),
 };
 
-// Open by default
 export const OpenByDefault: Story = {
   render: () => (
     <Collapsible defaultOpen className="w-[350px] space-y-2">
@@ -99,7 +97,6 @@ export const OpenByDefault: Story = {
   ),
 };
 
-// Controlled state
 export const Controlled: Story = {
   render: function ControlledCollapsible() {
     const [isOpen, setIsOpen] = useState(false);
@@ -162,7 +159,6 @@ export const Controlled: Story = {
   },
 };
 
-// With custom trigger
 export const CustomTrigger: Story = {
   render: () => (
     <Collapsible className="w-[400px]">
@@ -185,7 +181,6 @@ export const CustomTrigger: Story = {
   ),
 };
 
-// FAQ Example
 export const FAQExample: Story = {
   render: () => {
     const faqs = [
@@ -227,7 +222,6 @@ export const FAQExample: Story = {
   },
 };
 
-// Settings panel example
 export const SettingsPanel: Story = {
   render: () => (
     <div className="w-[400px] space-y-4">
@@ -311,7 +305,6 @@ export const SettingsPanel: Story = {
   ),
 };
 
-// With animation classes
 export const WithAnimation: Story = {
   render: () => (
     <Collapsible className="w-[350px] space-y-2">
@@ -341,7 +334,6 @@ export const WithAnimation: Story = {
   ),
 };
 
-// Disabled state
 export const Disabled: Story = {
   render: () => (
     <div className="w-[350px] space-y-4">
@@ -373,7 +365,6 @@ export const Disabled: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     defaultOpen: false,

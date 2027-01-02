@@ -40,7 +40,6 @@ const {
   transactionSpy: vi.fn(),
 }));
 
-// Rows the fake transaction returns for each table's SELECT.
 const taskRows = [{ id: 'task-1' }];
 const artifactRows = [
   {
@@ -51,8 +50,6 @@ const artifactRows = [
   },
 ];
 
-// Rows the fake sessionTasks SELECT returns; tests override to simulate a
-// session left with no remaining live tasks.
 const remainingSessionTaskRows: Array<{ taskId: string }> = [];
 
 const fakeTx = {
@@ -149,7 +146,6 @@ describe('deleteTasksCommand', () => {
 
     expect(result).toEqual({ success: true, deletedCount: 1 });
 
-    // S3 objects removed for the queried artifacts.
     expect(mockDeleteArtifactsBatch).toHaveBeenCalledWith([
       {
         taskId: 'task-1',
@@ -159,7 +155,6 @@ describe('deleteTasksCommand', () => {
       },
     ]);
 
-    // taskArtifacts rows deleted from the database in the same transaction.
     const artifactDelete = deleteCalls.find(
       (call): call is { table: unknown; condition: unknown } =>
         typeof call === 'object' &&

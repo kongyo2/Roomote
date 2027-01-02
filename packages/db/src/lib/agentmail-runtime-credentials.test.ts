@@ -104,14 +104,12 @@ describe('resolveAgentMailRuntimeCredentials', () => {
       inboxId: null,
       webhookSecret: null,
     });
-    // The cached miss does not stop a send from allocating.
     await expect(
       resolveAgentMailRuntimeCredentials({ allocate: true }),
     ).resolves.toMatchObject({ apiKey: 'am_inbox_key' });
     expect(JSON.parse(String(fetchMock.mock.calls[1]![1]?.body))).toEqual({
       allocate: true,
     });
-    // And the allocated credentials are cached for later reads.
     await resolveAgentMailRuntimeCredentials();
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

@@ -24,7 +24,6 @@ import {
 
 const MAX_TELEGRAM_AUTOMATION_SUGGESTIONS = 5;
 
-/** Sticky forum-topic name for Suggest Ideas recurring delivery. */
 export const SUGGEST_IDEAS_TELEGRAM_TOPIC_NAME = 'Suggest Ideas';
 
 type TelegramAutomationSuggestion = {
@@ -94,11 +93,6 @@ async function resolveTelegramSuggestionChatId(
   return findTelegramPrimaryChatId();
 }
 
-/**
- * Post into an existing sticky topic when present; otherwise create a recurring
- * topic once, persist its thread id, and post there. Falls back to the parent
- * chat when topics are unavailable.
- */
 async function postToStickyOrNewTopic(params: {
   automationKey: BackgroundAutomationKey;
   chatId: string;
@@ -149,7 +143,6 @@ async function postToStickyOrNewTopic(params: {
       : null;
   }
 
-  // Topics unavailable (no Threaded Mode / Manage Topics): post in the chat.
   const fallback = await postTelegramMessageBestEffort({
     chatId: params.chatId,
     text: params.text,
@@ -159,19 +152,6 @@ async function postToStickyOrNewTopic(params: {
   return fallback ? { messageId: fallback.messageId } : null;
 }
 
-/**
- * Telegram counterpart of the scheduled-automation Slack summaries
- * (suggester, Sentry triage, Dependabot triage, security/code-quality
- * auditors, CI failure triage). Posts one message to the captured primary
- * chat or configured Telegram destination.
- *
- * Suggest Ideas reuses a sticky "Suggest Ideas" forum topic (create once,
- * recreate on failure). Other automations still open a one-shot "Suggested
- * tasks" topic per delivery for backwards compatibility with existing flows.
- *
- * Returns whether the summary was DELIVERED (posted now, or already present
- * from a prior run). Surface precedence is owned by the caller.
- */
 export async function postScheduledSuggestionsToTelegram(params: {
   sourceTaskId: string;
   createdByUserId: string | null;
@@ -182,9 +162,6 @@ export async function postScheduledSuggestionsToTelegram(params: {
 }): Promise<boolean> {
   const { sourceTaskId, createdByUserId, suggestions } = params;
 
-  // Automation-initiated scans have no user, so createdByUserId is null. That
-  // must not suppress the fallback post; the tracked_messages column is
-  // nullable and no user attribution is rendered here.
   if (suggestions.length === 0 || !sourceTaskId.trim()) {
     return false;
   }
@@ -225,7 +202,6 @@ export async function postScheduledSuggestionsToTelegram(params: {
     apiLogger.debug(
       `[AutomationSuggestionLifecycle] Skip Telegram automation summary because tracked messages already exist for sourceTaskId=${sourceTaskId}`,
     );
-    // Already delivered on a prior run; suppress the Teams fallback.
     return true;
   }
 
@@ -293,8 +269,6 @@ export async function postScheduledSuggestionsToTelegram(params: {
     .insert(trackedMessages)
     .values(
       limitedSuggestions.map((suggestion) => {
-        // (kind, dedupeKey) is unique; suffix the suggestion id on messageTs
-        // so every tracked row survives the batch insert for a single message.
         const messageTs = `${posted.messageId}:${suggestion.id}`;
         return {
           surface: 'telegram' as const,

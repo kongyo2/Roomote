@@ -387,7 +387,6 @@ describe('custom automation task history access', () => {
         },
       ])
       .returning();
-    // Settings suites delete user-facing automation rows in the shared test DB.
     await db
       .insert(automations)
       .values({ key: 'snapshot_refresh' })
@@ -407,7 +406,6 @@ describe('custom automation task history access', () => {
         actorExternalId: record.id,
         actorDisplayName: record.name,
       });
-      // Run-as identity must not substitute for creator ownership.
       await runFactory.create({
         taskId: automationTask.id,
         actingUserId: ownerAuth.userId,

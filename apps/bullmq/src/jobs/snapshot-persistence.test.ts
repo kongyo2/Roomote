@@ -1,17 +1,3 @@
-/**
- * Regression coverage for the snapshot-loss incident, run against the real
- * database rather than a mocked `db`.
- *
- * The unit tests in `snapshot.test.ts` mock every query, so they prove the
- * job's control flow but not that the guarded `snapshot_id IS NULL` update
- * actually behaves that way in Postgres -- which is the whole mechanism the
- * fix depends on. These tests replay the incident end to end at the job
- * level: attempt 1 hands over a snapshot id and then dies during teardown,
- * and the redelivered attempt 2 finds the sandbox already stopped.
- *
- * Only the compute provider and the outbound integrations are stubbed. Every
- * task_runs read and write here is real SQL.
- */
 import {
   db,
   eq,
@@ -32,8 +18,6 @@ vi.mock('@roomote/compute-providers', () => ({
     vendor: 'modal',
     getInstanceStatus: mockGetInstanceStatus,
     createSnapshot: mockCreateSnapshot,
-    // Deliberately absent, matching Modal: there is no way to look a snapshot
-    // up by its source instance, so nothing can recover a lost id.
     findSnapshotBySourceInstance: undefined,
   }),
 }));
@@ -76,7 +60,6 @@ async function createIdleRunAwaitingSnapshot() {
     status: RunStatus.Idle,
     vendor: 'modal',
     machineId: SANDBOX_ID,
-    // Stamped by sleep-check when it claims the snapshot handoff.
     snapshotRequestedAt: new Date(),
     sleepRequestedAt: new Date(),
   });
@@ -108,21 +91,12 @@ async function readRun(runId: number) {
   return row;
 }
 
-/**
- * Reproduces the incident faithfully: the provider yields an id, and then the
- * attempt never progresses again because its process stopped renewing the
- * BullMQ lock. Nothing further in that attempt runs -- so this cannot be
- * modelled with a thrown error, which would still run the catch block.
- */
 function startStalledAttempt(runId: number, snapshotId: string) {
   mockCreateSnapshot.mockImplementation(async ({ onSnapshotCreated }) => {
     await onSnapshotCreated?.(snapshotId);
-    // Modal terminates the sandbox here. This attempt hangs instead.
     return new Promise(() => {});
   });
 
-  // Deliberately not awaited: the attempt is stalled, exactly as in the
-  // incident. Swallow any late rejection so it cannot fail an unrelated test.
   void snapshotJob(buildJob(runId, 0)).catch(() => {});
 }
 
@@ -153,9 +127,6 @@ describe('snapshot id persistence (real database)', () => {
     mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
     startStalledAttempt(run.id, 'im-incident-replay');
 
-    // Nothing in attempt 1 will ever run again -- not its teardown, not its
-    // catch block, not its finalizing transaction. The id has to already be
-    // durable at this point or it is gone for good.
     const inFlight = await waitForSnapshotId(run.id);
 
     expect(inFlight.snapshotId).toBe('im-incident-replay');
@@ -173,9 +144,6 @@ describe('snapshot id persistence (real database)', () => {
     const persisted = await waitForSnapshotId(run.id);
     const originalCreatedAt = persisted.snapshotCreatedAt;
 
-    // BullMQ redelivers the stalled job. The sandbox is now stopped, because
-    // the first attempt snapshotted it successfully -- the precise condition
-    // that used to finalize the run without a snapshot and strand the task.
     vi.clearAllMocks();
     mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
 
@@ -187,11 +155,8 @@ describe('snapshot id persistence (real database)', () => {
     expect(finalized.snapshotId).toBe('im-incident-replay');
     expect(finalized.snapshotFailedAt).toBeNull();
     expect(finalized.sleepAt).toBeNull();
-    // Re-snapshotting is impossible once the sandbox is gone, so the job must
-    // not even try -- and must not consult the dead instance.
     expect(mockCreateSnapshot).not.toHaveBeenCalled();
     expect(mockGetInstanceStatus).not.toHaveBeenCalled();
-    // Expiry still runs from the real creation time, not the redelivery.
     expect(finalized.snapshotCreatedAt?.toISOString()).toBe(
       originalCreatedAt?.toISOString(),
     );
@@ -214,16 +179,10 @@ describe('snapshot id persistence (real database)', () => {
       throw new Error('teardown exploded');
     });
 
-    // Final attempt, so the job would raise UnrecoverableError and BullMQ
-    // would never redeliver it.
     await snapshotJob(buildJob(run.id, 2));
 
     const finalized = await readRun(run.id);
 
-    // Nothing else can rescue this run: sleep-check's candidate query skips
-    // rows that carry a snapshot id or a pending snapshot request, and there
-    // is no redelivery to short-circuit. Leaving it Idle would strand the
-    // task forever while holding a perfectly good snapshot.
     expect(finalized.status).toBe(RunStatus.Completed);
     expect(finalized.snapshotId).toBe('im-teardown-failure');
     expect(finalized.snapshotFailedAt).toBeNull();
@@ -237,13 +196,6 @@ describe('snapshot id persistence (real database)', () => {
     );
   });
 
-  /**
-   * Both attempts overlap: the row is still empty when the attempt under test
-   * starts, so its short-circuit does not fire, and a competitor claims the
-   * row while it is mid-snapshot. The finalizing update is unconditional, so
-   * a loser that finalizes its own id would overwrite the recorded one and
-   * point the run at a snapshot no consumer ever saw.
-   */
   function claimRowMidFlight(runId: number, winnerCreatedAt: Date) {
     return async (
       snapshotId: string,
@@ -294,8 +246,6 @@ describe('snapshot id persistence (real database)', () => {
 
     const finalized = await readRun(run.id);
 
-    // The recovery path must recover the recorded snapshot, not this
-    // attempt's own.
     expect(finalized.snapshotId).toBe('im-winner');
     expect(finalized.snapshotCreatedAt?.toISOString()).toBe(
       winnerCreatedAt.toISOString(),
@@ -311,9 +261,6 @@ describe('snapshot id persistence (real database)', () => {
 
     await waitForSnapshotId(run.id);
 
-    // A second attempt somehow produces a different image. The guarded update
-    // must leave the already-recorded id alone rather than pointing the run at
-    // a snapshot the first writer's consumers never saw.
     vi.clearAllMocks();
     mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
     mockCreateSnapshot.mockImplementation(async ({ onSnapshotCreated }) => {

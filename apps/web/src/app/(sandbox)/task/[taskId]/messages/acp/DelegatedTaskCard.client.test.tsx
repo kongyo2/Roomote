@@ -69,7 +69,6 @@ describe('DelegatedTaskCard', () => {
     expect(onOpen).toHaveBeenCalledWith('child-1');
 
     const queryOptions = queryOptionsMock.mock.calls[0]![1];
-    // Server-provided interval wins; otherwise poll until the run exits.
     expect(
       queryOptions.refetchInterval({
         state: { data: { refetchInterval: 1_500 } },
@@ -180,7 +179,6 @@ describe('DelegatedTaskCard', () => {
     );
 
     expect(screen.getByLabelText('Error')).toBeInTheDocument();
-    // The character moves only while the run works.
     expect(document.querySelector('picture')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Stop coding task' }),

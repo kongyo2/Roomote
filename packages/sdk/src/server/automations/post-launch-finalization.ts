@@ -17,10 +17,6 @@ export type FinalizeAutomationLaunchParams = {
   warn: (message: string) => void;
 };
 
-/**
- * Binds an already-enqueued automation task to its pre-existing conversation
- * root. A binding failure is diagnostic only: the task launch already succeeded.
- */
 export async function finalizeAutomationLaunch(
   params: FinalizeAutomationLaunchParams,
 ): Promise<{ attached: boolean }> {

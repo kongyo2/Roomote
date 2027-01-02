@@ -36,8 +36,6 @@ export class DiscordApiForwarder {
       signal: AbortSignal.timeout(this.timeoutMs),
     });
 
-    // A duplicate means an earlier attempt reached the API but its response
-    // was lost. It is safe to remove the durable stream entry.
     if (response.ok || response.status === 409) {
       return;
     }

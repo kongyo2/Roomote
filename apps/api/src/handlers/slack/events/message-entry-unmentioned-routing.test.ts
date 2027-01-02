@@ -779,7 +779,6 @@ describe('shouldRouteUnmentionedSlackThreadReplyToAgent', () => {
         }),
       }),
     );
-    // The bot mention reaches the model as a role label, not a Slack user id.
     const { state } = evaluateTypeSafeJudgmentsMock.mock.calls[0]![0];
     expect(state.thread.messages[0].text).toBe('@Roomote please fix the bug');
     expect(JSON.stringify(state)).not.toContain('UBOT');

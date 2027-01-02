@@ -26,32 +26,6 @@ import {
 import type { Variables } from '../../types';
 import { buildProxyResponseHeaders } from '../mcp/proxy-utils';
 
-/**
- * Credential egress substitution proxy: `/api/credential-egress/<upstream path>`.
- *
- * The only gateway between a coding run and its approved services. A
- * workload uses one base URL for every approved service and presents the
- * service's substitute token as its
- * credential in any header (`Authorization: Bearer rses_...`,
- * `x-api-key: rses_...`, `private-token: rses_...`). The substitute alone
- * names the grant: the API re-joins the live workload,
- * Session, run, grant, generation and expiry on every request, rewrites the
- * path onto that grant's approved origin, replaces the substitute with the
- * real credential in the grant's own header slot, forwards, and releases the
- * response only after a second live check and a credential echo scan.
- *
- * What a sandbox can send is never authority on its own: the substitute is a
- * random capability bound to one workload generation and one grant, and every
- * check is re-joined from live state per request. What this path does
- * not have is a physical origin proof (the connector certificate); a copied
- * substitute is usable until the run ends, the lease lapses, or the grant is
- * revoked. Responses are buffered and bounded so the echo scan sees the whole
- * body; streaming upstreams are out of scope for this path.
- *
- * Nothing about a request or response body, path, query, header value, or
- * upstream error text is logged: only bounded reason codes and grant ids.
- */
-
 const LOG_PREFIX = '[credential-egress-proxy]';
 const MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024;
 const MAX_RESPONSE_BODY_BYTES = 8 * 1024 * 1024;
@@ -59,13 +33,6 @@ const MAX_IN_FLIGHT = 64;
 const MAX_IN_FLIGHT_PER_WORKLOAD = 8;
 const UPSTREAM_TIMEOUT_MS = 60_000;
 
-/**
- * Client headers never forwarded. The common credential slots are always
- * replaced, cookies are dropped, and hop-by-hop or routing headers are
- * stripped so the origin sees a clean direct request. Whatever header the
- * client actually presented the substitute in, and the grant's own header,
- * are removed per request on top of this list.
- */
 const REQUEST_HEADER_DENYLIST = new Set([
   'authorization',
   'x-api-key',
@@ -87,11 +54,9 @@ const REQUEST_HEADER_DENYLIST = new Set([
   'x-forwarded-host',
   'x-forwarded-proto',
   'x-real-ip',
-  // The proxy asks for identity encoding so the echo scan sees plaintext.
   'accept-encoding',
 ]);
 
-/** Upstream headers never relayed: session state and authentication challenges. */
 const RESPONSE_HEADER_DENYLIST = new Set([
   'set-cookie',
   'set-cookie2',
@@ -103,12 +68,6 @@ const SUBSTITUTE_SHAPE = /^rses_[A-Za-z0-9_-]{32,}$/;
 
 type Allowed = Extract<CredentialEgressAuthorization, { allowed: true }>;
 
-/**
- * A substitute is the whole header value, or the value after a single
- * authentication scheme (`Bearer`, `Basic`, `Token`, any case). The scheme the
- * client used does not matter: the grant decides the slot and scheme the
- * origin receives. Values are exact; no trimming, no repeated spaces.
- */
 export function presentedSubstitute(
   headerValue: string | undefined,
 ): string | null {
@@ -123,7 +82,6 @@ export function presentedSubstitute(
     : null;
 }
 
-/** Log-safe description: bounded reason codes and error class names only. */
 function failureReason(error: unknown): string {
   if (!(error instanceof Error)) return 'unknown';
   const name = error.name || 'Error';
@@ -161,7 +119,6 @@ function buildUpstreamHeaders(
 interface CredentialEgressProxyOptions {
   fetch?: typeof undiciFetch;
   createAgent?: () => Agent;
-  /** Where the app is mounted; the upstream path is everything after it. */
   mountPath?: string;
 }
 
@@ -227,9 +184,6 @@ export function createCredentialEgressProxy(
       return c.json({ error: 'method_not_allowed' }, 405);
     const egressMethod = method as CredentialEgressMethod;
 
-    // The global guard runs before any database work so unauthenticated
-    // traffic is bounded too; the per-workload guard needs the workload,
-    // which only authorization can name.
     if (inFlight >= MAX_IN_FLIGHT) {
       console.warn(`${LOG_PREFIX} concurrency limit (method=${method})`);
       return c.json({ error: 'too_many_requests' }, 429);
@@ -260,9 +214,6 @@ export function createCredentialEgressProxy(
     egressMethod: CredentialEgressMethod,
     admitWorkload: (workloadId: string) => boolean,
   ): Promise<Response> => {
-    // Exactly one substitute may be presented, in any header: the grant's
-    // own header name decides where the origin receives the real key, so the
-    // client's choice of slot only has to be unambiguous.
     const presentedIn = new Set<string>();
     const presented = new Set<string>();
     for (const [name, value] of c.req.raw.headers.entries()) {
@@ -280,8 +231,6 @@ export function createCredentialEgressProxy(
       );
     const [substitute] = presented as Set<string>;
 
-    // The token names the grant; its nonsecret policy names the origin. The
-    // live decision below re-checks everything; this read only routes.
     const [grant] = await db
       .select({
         secretRef: serviceCredentials.id,
@@ -313,8 +262,6 @@ export function createCredentialEgressProxy(
       );
     }
 
-    // Path and query are re-rooted on the approved origin. URL normalization
-    // resolves dot segments, so an escape shows up as a different origin.
     const url = new URL(c.req.url);
     const upstreamPath = url.pathname.startsWith(mountPath)
       ? url.pathname.slice(mountPath.length) || '/'
@@ -354,7 +301,6 @@ export function createCredentialEgressProxy(
     }
 
     const agent = createAgent();
-    // No exchange outlives the grant or the workload lease.
     const budget = Math.min(
       UPSTREAM_TIMEOUT_MS,
       Date.parse(request.expiresAt) - Date.now(),
@@ -387,8 +333,6 @@ export function createCredentialEgressProxy(
         return rejected(c, grant.secretRef, method, failureReason(error));
       }
 
-      // A redirect would carry the injected credential to a destination the
-      // owner never approved.
       if (upstream.status >= 300 && upstream.status < 400) {
         await upstream.body?.cancel().catch(() => undefined);
         return rejected(c, grant.secretRef, method, 'redirect_refused');
@@ -422,9 +366,6 @@ export function createCredentialEgressProxy(
       }
       const responseBody = Buffer.concat(chunks);
 
-      // The origin can reflect the credential it received. Scan the body and
-      // every relayed header for the literal value and its common encodings
-      // before a single byte reaches the workload.
       const headers = buildProxyResponseHeaders(
         new Headers(Array.from(upstream.headers.entries())),
       );
@@ -443,8 +384,6 @@ export function createCredentialEgressProxy(
       )
         return rejected(c, grant.secretRef, method, 'credential_echo');
 
-      // Release only against live state: a revocation, detach, or lease
-      // expiry during the upstream exchange withholds the response.
       const release = await authorizeProxy({
         substitute,
         method: egressMethod,
@@ -472,15 +411,6 @@ export function createCredentialEgressProxy(
 
 export const credentialEgressProxy = createCredentialEgressProxy();
 
-/**
- * Serve the proxy at the root of a dedicated hostname. A request whose host
- * is `proxyHost` is re-addressed onto the proxy path and dispatched through
- * the whole application again, so it passes the same middleware chain (token
- * handling, route policy, rate limits) and the same route as a path-form
- * request; only the address a client uses differs. Register it first, ahead
- * of observability, so the re-dispatch is the one pass that gets recorded.
- * Lets SDK clients with a host-only override use the proxy without a prefix.
- */
 export function credentialEgressProxyHostAlias(
   dispatch: (request: Request) => Response | Promise<Response>,
   proxyHost: string,

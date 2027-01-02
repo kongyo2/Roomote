@@ -6,11 +6,6 @@ const MAX_SESSION_USER_MESSAGES = 8;
 const MAX_SESSION_USER_MESSAGE_LENGTH = 1_500;
 const MAX_SESSION_USER_CONTEXT_LENGTH = 6_000;
 
-/**
- * `priorHumanMessages` must come from canonical UserPrompt event rows filtered
- * by their server-stamped metadata. The N-1 compatibility mirror has no such
- * provenance and is not a valid source for approval context.
- */
 export function resolveFastAgentToolApprovalSessionUserMessages(input: {
   turnSource: FastAgentTurnSource;
   substantiveHumanInput: boolean;
@@ -32,8 +27,6 @@ export function resolveFastAgentToolApprovalSessionUserMessages(input: {
     if (selected.length >= MAX_SESSION_USER_MESSAGES || remaining <= 0) {
       break;
     }
-    // User text can still contain pasted credentials. Use the same bounded
-    // secret masking as tool-result context before sending it to the judge.
     const text = boundIntegrationToolReadContent(rawText)
       .trim()
       .slice(0, MAX_SESSION_USER_MESSAGE_LENGTH);
@@ -46,7 +39,6 @@ export function resolveFastAgentToolApprovalSessionUserMessages(input: {
   return selected.reverse();
 }
 
-/** Select human-only request context for integration-tool judgments. */
 export function resolveFastAgentToolApprovalUserRequest(input: {
   turnSource: FastAgentTurnSource;
   substantiveHumanInput: boolean;
@@ -55,8 +47,6 @@ export function resolveFastAgentToolApprovalUserRequest(input: {
   steeredHumanRequests: string[];
 }): string | undefined {
   if (input.turnSource === 'platform_event') {
-    // Platform event text is not a human request. Use the newest prior prompt
-    // selected from the canonical event log, plus any live human steers.
     const latestHumanRequest = input.priorHumanMessages.at(-1);
     return joinRequests([
       latestHumanRequest

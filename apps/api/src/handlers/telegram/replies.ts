@@ -140,9 +140,6 @@ export async function createTelegramForumTopicBestEffort(input: {
 
     return { threadId: topic.messageThreadId };
   } catch (error) {
-    // Topic creation is an enhancement over the existing chat flow. A bot
-    // without private-chat Threaded Mode, or without manage-topics rights in
-    // a forum supergroup, must still be able to launch the task normally.
     apiLogger.debug(
       `[telegram] Could not create a task topic; falling back to the current chat: ${
         error instanceof Error ? error.message : String(error)
@@ -202,7 +199,6 @@ export async function editTelegramForumTopicBestEffort(input: {
   }
 }
 
-/** Answer a callback query so the clicked button stops showing a spinner. */
 export async function answerTelegramCallbackQueryBestEffort(input: {
   callbackQueryId: string;
   text?: string;
@@ -224,7 +220,6 @@ export async function answerTelegramCallbackQueryBestEffort(input: {
   }
 }
 
-/** Remove the inline keyboard from a previously sent message. */
 export async function clearTelegramMessageButtonsBestEffort(input: {
   chatId: string;
   messageId: string;
@@ -251,7 +246,6 @@ export async function clearTelegramMessageButtonsBestEffort(input: {
 
 const TELEGRAM_ACK_REACTION = 'eyes';
 
-/** Add a best-effort acknowledgement for task-run messages. */
 export async function ackTelegramMessageBestEffort(input: {
   chatId: string;
   messageId: string | undefined;

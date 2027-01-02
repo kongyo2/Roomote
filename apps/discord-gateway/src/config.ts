@@ -23,7 +23,6 @@ function withoutTrailingSlashes(value: string): string {
 export type DiscordGatewayConfig = {
   port: number;
   apiEventsUrl: string;
-  /** Snapshot used for secret/credential env resolution when embedded. */
   processEnv: NodeJS.ProcessEnv;
   apiTimeoutMs: number;
   leaderLeaseTtlSeconds: number;

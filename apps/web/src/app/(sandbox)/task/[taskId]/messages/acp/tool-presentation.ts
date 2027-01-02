@@ -4,8 +4,6 @@ import {
   type AcpToolResultPayload,
 } from '@roomote/types';
 
-// Direct import: the @/lib barrel drags icon-bearing modules into any test
-// that mocks @/components/system.
 import { sanitizeSandboxPathString } from '@/lib/sandbox-paths';
 
 export type ToolPresentationCategory =
@@ -389,8 +387,6 @@ function resolveReceiptLanguage(
       verb: byPhase('Checking', 'Checked', 'Failed to Check'),
       object: 'your integrations',
     };
-  // Historical Fast transcripts can still contain calls from before the
-  // shared HTTP broker became the only execution path.
   if (toolName === 'request_with_integration_key') {
     const method =
       typeof args?.method === 'string' ? args.method.toUpperCase() : '';
@@ -549,8 +545,6 @@ function resolveReceiptLanguage(
       nativeToolName === 'apply_patch' &&
       typeof args?.patchText === 'string'
     ) {
-      // Only operation headers in the input identify files, never result prose
-      // or prefixed hunk contents. A move names the destination of one edit.
       for (const match of args.patchText.matchAll(
         /^\*\*\* (Add|Update|Delete) File: ([^\r\n]+)(?:\r?\n\*\*\* Move to: ([^\r\n]+))?/gm,
       )) {

@@ -21,13 +21,6 @@ interface AnimatedIconProps {
   className?: string;
 }
 
-/**
- * A looping icon for work in progress. It is decorative: the text or accessible
- * name beside it must carry the meaning.
- *
- * CSS cannot stop SMIL, so both versions are rendered and the motion preference
- * decides which one is shown.
- */
 export function AnimatedIcon({ name, className }: AnimatedIconProps) {
   const { svgProps, markup } = kitAnimatedIcons[name];
   const StaticIcon = STATIC_ICONS[name];

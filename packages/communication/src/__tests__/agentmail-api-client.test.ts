@@ -190,7 +190,6 @@ describe('AgentMailApiClient webhook scoping', () => {
       'PATCH https://agentmail.test/v0/inboxes/roomote%40roomote.me/webhooks/wh-1',
       'DELETE https://agentmail.test/v0/inboxes/roomote%40roomote.me/webhooks/wh-1',
     ]);
-    // The path pins the inbox: no inbox list on create.
     expect(calls[2]?.body).toEqual({
       url: 'https://app.example.com/api/webhooks/agentmail',
       event_types: ['message.received'],
@@ -229,7 +228,6 @@ describe('AgentMailApiClient webhook scoping', () => {
     expect(calls[0]?.body).toEqual({
       event_types: ['message.received', 'message.bounced'],
     });
-    // An empty list must leave event types unchanged, never clear them.
     expect(calls[1]?.body).toEqual({});
   });
 });

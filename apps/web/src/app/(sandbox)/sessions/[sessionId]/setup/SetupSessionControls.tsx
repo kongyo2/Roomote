@@ -18,7 +18,6 @@ import {
   DialogTitle,
 } from '@/components/system';
 
-/** Asks first, then leaves the setup session for the manual checklist. */
 function ManualSetupButton({
   refreshSetupStatus,
 }: {
@@ -30,19 +29,15 @@ function ManualSetupButton({
   const chooseManual = useMutation(
     trpc.setup.chooseManual.mutationOptions({
       onSuccess: async () => {
-        // The layouts route by the cached status. One from before the choice
-        // would send the administrator back to this session.
         await refreshSetupStatus();
         router.push('/setup');
       },
       onError: async (error) => {
         toast.error(error.message);
-        // Setup may have been completed elsewhere in the meantime.
         await refreshSetupStatus();
       },
     }),
   );
-  // Stay busy after success, until the checklist replaces this page.
   const switching = chooseManual.isPending || chooseManual.isSuccess;
 
   return (
@@ -95,17 +90,11 @@ function ManualSetupButton({
 
 const subscribeToNothing = () => () => {};
 
-/**
- * Lets administrators move on from the setup session without a reply from
- * Roomote. Shown only in that session, and only until setup is complete.
- */
 export function SetupSessionControls({ sessionId }: { sessionId: string }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const { user } = useUser();
   const isAdmin = user?.isAdmin === true;
-  // The shell can cache the status before this part of the page hydrates, and
-  // the server never has it. The first render must match the server's.
   const hydrated = useSyncExternalStore(
     subscribeToNothing,
     () => true,
@@ -123,8 +112,6 @@ export function SetupSessionControls({ sessionId }: { sessionId: string }) {
     trpc.setup.sessionStatus.queryOptions(undefined, {
       enabled: setupIncomplete,
       staleTime: 10_000,
-      // The conversation can complete setup without an action here. Checking
-      // never starts a turn, and also completes setup after queued starter work.
       refetchInterval: ({ state }) =>
         state.data?.sessionId === sessionId && !state.data.completed
           ? 10_000
@@ -151,7 +138,6 @@ export function SetupSessionControls({ sessionId }: { sessionId: string }) {
       },
       onError: async (error) => {
         toast.error(error.message);
-        // Setup may have been completed or left elsewhere in the meantime.
         await refreshSetupStatus();
       },
     }),
@@ -168,7 +154,6 @@ export function SetupSessionControls({ sessionId }: { sessionId: string }) {
   }
 
   return (
-    // The right padding leaves room for the mobile sidebar toggle.
     <div className="shrink-0 border-b border-border">
       <div className="mx-auto flex max-w-4xl flex-wrap items-center gap-2 py-2 pr-12 pl-4 text-sm md:pr-4">
         <span className="sr-only text-muted-foreground sm:not-sr-only sm:flex-1">

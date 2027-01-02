@@ -44,8 +44,6 @@ export function Home({
   const suggestionsQuery = useQuery(
     trpc.home.composerSuggestions.queryOptions(undefined, {
       enabled: brainConfigured === true,
-      // Recheck for newly completed memories on a later Home visit without
-      // repeatedly invoking the helper model for an unchanged memory revision.
       staleTime: 5 * 60_000,
       refetchOnWindowFocus: false,
     }),
@@ -91,8 +89,6 @@ export function Home({
     };
   }, [isPromptFocused, promptPlaceholders.length]);
 
-  // Dynamically compute the max textarea height so it can grow to fill the
-  // available space without pushing the bottom-sheet tabs off screen.
   useEffect(() => {
     const column = contentColumnRef.current;
     const card = promptCardRef.current;
@@ -104,8 +100,6 @@ export function Home({
     const compute = () => {
       const columnHeight = column.clientHeight;
 
-      // Sum the heights of every sibling element in the column except the
-      // prompt card itself.
       let siblingsHeight = 0;
 
       for (const child of column.children) {
@@ -116,15 +110,11 @@ export function Home({
         siblingsHeight += (child as HTMLElement).offsetHeight;
       }
 
-      // Account for column gap (gap-4 = 16px, md:gap-3 = 12px).
       const style = getComputedStyle(column);
       const gap = parseFloat(style.rowGap || style.gap || '0');
       const gapCount = column.children.length - 1;
       const totalGap = gap * Math.max(0, gapCount);
 
-      // The prompt card has its own chrome around the textarea: the footer
-      // bar, padding, and border. Measure it by subtracting the textarea's
-      // current height from the card's height.
       const textarea = card.querySelector('textarea');
       const promptChrome = textarea
         ? card.offsetHeight - textarea.offsetHeight
@@ -132,7 +122,6 @@ export function Home({
 
       const available = columnHeight - siblingsHeight - totalGap - promptChrome;
 
-      // Never go below a sensible minimum (min-h-30 = 120px).
       setTextareaMaxHeight(Math.max(120, Math.floor(available)));
     };
 
@@ -180,15 +169,10 @@ export function Home({
           <div
             ref={contentColumnRef}
             className={cn(
-              // On phones this column scrolls and clips; the inset keeps room
-              // for the composer's focus edge and shadow.
               '-mx-3 px-3 md:mx-0 md:px-0 flex flex-col gap-4 md:gap-3 justify-start grow flex-1 min-h-0 overflow-y-auto md:overflow-visible md:h-full md:justify-center transition-all duration-500',
               shouldDimMainForm && 'scale-90 blur-[3px] opacity-70',
             )}
           >
-            {/* The character looks out from behind the composer. The picture,
-                the heading's inset and the height kept free for it share one
-                media query, so they come and go together. */}
             <div className="relative [@media(min-width:48rem)_and_(min-height:44rem)]:flex [@media(min-width:48rem)_and_(min-height:44rem)]:min-h-20 [@media(min-width:48rem)_and_(min-height:44rem)]:items-end">
               <h1 className="text-2xl tracking-tight font-bold text-balance animate-[enter-down_1s_1] pt-10 md:pt-0 [@media(min-width:48rem)_and_(min-height:44rem)]:pr-48">
                 {initialHeading}

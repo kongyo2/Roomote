@@ -8,9 +8,6 @@ import { getNextMillis as esmRepeat } from 'bullmq/dist/esm/classes/repeat';
 const require = createRequire(import.meta.url);
 const cjs = require('bullmq') as typeof import('bullmq');
 
-// Exercise the installed patch, including both module formats used by bundlers.
-// These fixed expectations protect the cron-parser 4 -> 5 adapter from silently
-// shifting schedules while keeping BullMQ 5's queue/worker and Redis contracts.
 describe.each([
   ['package scheduler', defaultRepeatStrategy],
   ['package repeat', getNextMillis],

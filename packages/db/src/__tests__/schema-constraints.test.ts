@@ -1,14 +1,3 @@
-/**
- * Real-database coverage for the schema-hardening constraints: the durable
- * task/run classification CHECKs, the provider-scoped webhook delivery key,
- * and the host-aware repository uniqueness. Runs against the real test
- * database so Postgres parses every identifier and enforces the constraints
- * (mocked-db tests cannot prove any of this).
- *
- * The classification loops iterate the exported vocabulary constants from
- * @roomote/types, so adding a value to a constant without extending the
- * matching CHECK constraint (schema.ts + migration) fails here.
- */
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -66,7 +55,6 @@ afterAll(async () => {
   }
 
   if (createdTaskIds.length > 0) {
-    // task_runs cascade from tasks.
     await db.delete(tasks).where(inArray(tasks.id, createdTaskIds));
   }
 
@@ -89,11 +77,6 @@ async function createSession(
   return session;
 }
 
-/**
- * Asserts the promise rejects with a Postgres violation of the named
- * constraint. Drizzle wraps driver errors in DrizzleQueryError, so the
- * constraint name lives on the cause chain rather than the top-level message.
- */
 async function expectConstraintViolation(
   promise: Promise<unknown>,
   constraintName: string,
@@ -459,7 +442,6 @@ describe('repositories host-aware uniqueness', () => {
     const fullName = `group/app-${randomUUID()}`;
     const externalRepoId = `${Date.now()}`;
 
-    // Identical fullName AND externalRepoId on two self-managed hosts: legal.
     await createGitLabRepository({
       linkedByUserId: user.id,
       fullName,
@@ -473,7 +455,6 @@ describe('repositories host-aware uniqueness', () => {
       host: 'gitlab.beta.example.com',
     });
 
-    // Same host + fullName: still rejected.
     await expectConstraintViolation(
       createGitLabRepository({
         linkedByUserId: user.id,
@@ -484,7 +465,6 @@ describe('repositories host-aware uniqueness', () => {
       'repositories_provider_host_full_name_unique',
     );
 
-    // Same host + externalRepoId: still rejected.
     await expectConstraintViolation(
       createGitLabRepository({
         linkedByUserId: user.id,
@@ -509,9 +489,6 @@ describe('repositories host-aware uniqueness', () => {
       host: null,
     });
 
-    // NULL hosts are coalesced to '' inside the unique index, so a second
-    // NULL-host row with the same fullName must fail exactly like it did
-    // before host joined the key.
     await expectConstraintViolation(
       createGitLabRepository({
         linkedByUserId: user.id,

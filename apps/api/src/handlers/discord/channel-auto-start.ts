@@ -50,13 +50,7 @@ import {
   type DiscordChannelContext,
 } from './task-launch.js';
 
-// Text (0) and announcement (5) channels only: their top-level messages can
-// anchor a task thread. Forum posts are threads by construction, and other
-// channel kinds would persist thread-less conversation keys that swallow every
-// later channel message as a follow-up.
 const CHANNEL_AUTO_START_CHANNEL_TYPES = new Set([0, 5]);
-// DEFAULT (0) and REPLY (19); everything else is a system message (pins,
-// joins, boosts, thread-created, ...) that must not launch tasks.
 const CHANNEL_AUTO_START_MESSAGE_TYPES = new Set([0, 19]);
 
 const DISCORD_AUTO_START_LOCK_PREFIX = 'discord:auto-start-lock:';
@@ -68,10 +62,6 @@ async function sendLaunchFailureBestEffort(input: {
   messageId: string;
   isBotAuthored: boolean;
 }): Promise<void> {
-  // Bot-authored messages are typically automated feeds; a "please try
-  // again" reply is addressed to nobody, and a sustained classifier or
-  // startup outage would otherwise reply to every feed message. Failures on
-  // bot messages stay log-only, like before launch-failure replies existed.
   if (input.isBotAuthored) {
     return;
   }
@@ -89,12 +79,6 @@ async function sendLaunchFailureBestEffort(input: {
     });
 }
 
-/**
- * Discord has no ephemeral channel messages, so the "connect your account"
- * nudge Slack shows inline arrives as a DM instead — at most once per user
- * per day (shared with the mention-flow link prompt), and never blocking:
- * users who disallow DMs from server members simply miss the nudge.
- */
 async function sendLinkNudgeBestEffort(input: {
   provider: DiscordCommunicationProvider;
   discordUserId: string;
@@ -102,9 +86,6 @@ async function sendLinkNudgeBestEffort(input: {
 }): Promise<void> {
   const slot = await claimAccountLinkDmSlot(input.discordUserId);
   if (slot !== 'claimed') {
-    // `sent_recently` / `in_flight`: another path owns or already finished the
-    // daily link DM. `unavailable`: this nudge is best-effort, so skip rather
-    // than risk DM spam while Redis cannot answer.
     return;
   }
 
@@ -118,8 +99,6 @@ async function sendLinkNudgeBestEffort(input: {
     });
     await markAccountLinkDmSent(input.discordUserId);
   } catch (error) {
-    // Let the next qualifying message retry instead of burning the daily slot
-    // on a failed delivery.
     await releaseAccountLinkDmSlot(input.discordUserId);
     if (isDiscordDmBlockedError(error)) {
       apiLogger.info(
@@ -133,16 +112,6 @@ async function sendLinkNudgeBestEffort(input: {
   }
 }
 
-/**
- * Channel auto-start for Discord: every qualifying top-level message in a
- * configured auto-respond channel launches a task with the channel's
- * instructions, optionally gated by its launch criteria — the Discord
- * counterpart of the Slack path in slack/events/message-entry.ts.
- *
- * Returns true when the event belongs to a configured auto-respond channel
- * and was consumed here (launched, gated, nudged, or deduped); the caller
- * then skips its mention/task-entry handling entirely.
- */
 export async function maybeHandleDiscordChannelAutoStart(input: {
   event: DiscordGatewayEvent;
   message: DiscordMessage;
@@ -169,7 +138,6 @@ export async function maybeHandleDiscordChannelAutoStart(input: {
     return false;
   }
 
-  // Roomote's own posts (acknowledgements, answers) never re-trigger.
   if (message.author.id === botUserId) {
     return false;
   }
@@ -330,8 +298,6 @@ export async function maybeHandleDiscordChannelAutoStart(input: {
     messageId: message.id,
     anchorMessageId: message.id,
   });
-  // The queued message already folds forwarded content, attachment summaries
-  // and extracted attachment text into one prompt.
   const fastEntry = {
     event,
     question: queuedMessage.text,
@@ -350,9 +316,6 @@ export async function maybeHandleDiscordChannelAutoStart(input: {
     directedAtRoomote: true,
   };
 
-  // The Gateway delivery loop expects a fast 2xx; the launch-criteria LLM
-  // and the Fast turn continue in the background, exactly like the Slack
-  // webhook path.
   void (async () => {
     try {
       const launchCriteria = matchedTarget.launchCriteria?.trim();
@@ -371,9 +334,6 @@ export async function maybeHandleDiscordChannelAutoStart(input: {
         });
 
         if (!gateResult.shouldLaunch) {
-          // `rate_limited` stays silent on purpose: a capped channel is
-          // already at its launch budget, and per-message replies there would
-          // only add noise on top of an intentional throttle.
           if (gateResult.skipReason === 'classifier_error') {
             await sendLaunchFailureBestEffort({
               provider,
@@ -388,8 +348,6 @@ export async function maybeHandleDiscordChannelAutoStart(input: {
       }
 
       if (!isBotAuthored) {
-        // A linked person's post enters Fast under their own identity; the
-        // channel instructions ride along as context for the model.
         await processDiscordFastAgentMessage({
           ...fastEntry,
           senderUserId: launchOwnerUserId!,
@@ -398,10 +356,6 @@ export async function maybeHandleDiscordChannelAutoStart(input: {
         return;
       }
 
-      // Bot/webhook-authored feed messages get the same first hop as a human
-      // post in this channel: a Fast turn under the automation launch
-      // identity (the guild installer). Without an installer there is nobody
-      // to act as, so the message is left alone and the gap is logged.
       const installation = channel.guildId
         ? await findDiscordInstallationByGuildId(channel.guildId)
         : null;

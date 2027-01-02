@@ -19,8 +19,6 @@ type SandboxServerRpcFetch = (
 
 interface WithSandboxServerRpcClientOptions<TResult> {
   runId: number;
-  // Null mints a deployment-service-principal run token (Auth.createRunToken
-  // accepts null) so automation-driven RPCs with no human user still run.
   userId: string | null;
   sandboxServerUrl: string;
   call: (client: SandboxServerRpcClient) => Promise<TResult>;

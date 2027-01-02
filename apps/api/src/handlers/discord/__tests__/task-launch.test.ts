@@ -519,7 +519,6 @@ describe('launchDiscordTask', () => {
         repoForPayload: 'acme/repo',
         workspaceDisplayName: 'Acme',
       },
-      // Soft-ack failed (or was never attempted).
       intakeAckPinned: false,
     });
 
@@ -685,7 +684,6 @@ describe('launchDiscordTask', () => {
         text: 'Build a fresh dashboard',
         user: 'Matt',
         userId: 'user-1',
-        // Interaction snowflake — not a valid Discord reaction target.
         ts: 'interaction-new',
       },
       metadata: {
@@ -707,7 +705,6 @@ describe('launchDiscordTask', () => {
       forceNewThread: true,
     });
 
-    // No origin message id yet at enqueue; reaction coordinates arrive after ack.
     expect(mocks.enqueueTask).toHaveBeenCalledWith(
       expect.objectContaining({
         task: {
@@ -720,8 +717,6 @@ describe('launchDiscordTask', () => {
       expect.anything(),
     );
     expect(mocks.dbUpdate).toHaveBeenCalled();
-    // Intake eyes stay MESSAGE_CREATE-only; interaction launches only need a
-    // durable reaction target for terminal/cancel, not a post-enqueue 👀.
     expect(provider.addReaction).not.toHaveBeenCalled();
   });
 
@@ -1004,7 +999,6 @@ describe('launchDiscordTask', () => {
       actingUserId: 'installer-1',
       actor: { externalId: 'alert-bot', displayName: 'alerts' },
     });
-    // Automation launches must not force the 'human' class.
     expect(getTaskInitiatorLinkedUserId(launch.initiator)).toBe('installer-1');
     expect(options).not.toHaveProperty('launchClass');
   });

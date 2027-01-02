@@ -12,10 +12,6 @@ export const timePeriodFilterSchema = z.union([
 
 export type TimePeriodFilter = z.infer<typeof timePeriodFilterSchema>;
 
-/**
- * Parse a time period search param string into a validated TimePeriodFilter.
- * Returns `defaultValue` when the param is missing or invalid.
- */
 export function parseTimePeriodParam(
   param: string | null,
   defaultValue: TimePeriodFilter,

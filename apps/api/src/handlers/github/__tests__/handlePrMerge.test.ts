@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/api test src/handlers/github/__tests__/handlePrMerge.test.ts
-
 vi.mock('../notifyPullRequestTerminalStatus', () => ({
   scheduleNotifyPullRequestTerminalStatus: vi.fn(),
 }));

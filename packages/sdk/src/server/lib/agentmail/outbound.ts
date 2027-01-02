@@ -29,14 +29,6 @@ import {
 
 const LOG_PREFIX = '[agentmail-outbound]';
 
-/**
- * Outbound-initiated (transactional) email. The consent invariant lives
- * here, enforced in code rather than call-site discipline: Roomote initiates
- * email only to the recipient's own account address, and never to a
- * suppressed address. Replies within an existing conversation do not pass
- * through this module and are never suppressed.
- */
-
 export type AgentMailSuppressionReason = 'bounce' | 'complaint' | 'unsubscribe';
 
 export async function isAgentMailAddressSuppressed(
@@ -52,11 +44,6 @@ export async function isAgentMailAddressSuppressed(
   return Boolean(suppression);
 }
 
-/**
- * Sticky, first-reason-wins: a complaint arriving after a bounce (or a repeat
- * delivery of the same webhook) is a no-op, which also makes the webhook
- * processing path idempotent.
- */
 export async function suppressAgentMailAddress(input: {
   emailAddress: string;
   reason: AgentMailSuppressionReason;
@@ -89,7 +76,6 @@ export type AgentMailOutboundIdentity = {
   kind: 'account';
 };
 
-/** Thrown when a stored conversation's consented recipient is no longer eligible. */
 export class AgentMailRecipientUnavailableError extends Error {
   readonly conversationId: string;
   readonly reason: Exclude<
@@ -115,8 +101,6 @@ function buildAccountEmailIdentityId(userId: string, emailAddress: string) {
     .update(normalizeEmailAddress(emailAddress))
     .digest('hex')
     .slice(0, 24);
-  // Keep the existing opaque prefix so saved automation destinations remain
-  // bound to the same exact account address.
   return `verified:${userId}:${digest}`;
 }
 
@@ -128,12 +112,6 @@ async function findActiveMember(userId: string): Promise<boolean> {
   return Boolean(member);
 }
 
-/**
- * The user's account email as a selectable outbound identity, or why there is
- * none. Shared by the identity list (which hides the reason) and the exact-
- * identity resolver (which reports it). Inbound sender authorization applies
- * its separate verification requirement in the conversation store.
- */
 async function resolveAccountIdentity(
   userId: string,
 ): Promise<
@@ -171,11 +149,6 @@ export async function listAgentMailOutboundIdentities(
   return resolved.status === 'ok' ? [resolved.identity] : [];
 }
 
-/**
- * The identities a user could pick as an automation destination right now:
- * empty when the email channel is disabled or unconfigured, so callers need
- * neither a separate availability probe nor a second pass over the same rows.
- */
 export async function listAvailableAgentMailOutboundIdentities(
   userId: string,
 ): Promise<AgentMailOutboundIdentity[]> {
@@ -201,10 +174,6 @@ export async function resolveAgentMailOutboundIdentity(
     : { ok: false, reason: 'no_permitted_address' };
 }
 
-/**
- * The consented recipient for an outbound send: the exact pinned identity when
- * one was selected, otherwise the user's best permitted address.
- */
 export async function resolveAgentMailOutboundRecipient(
   userId: string,
   identityId?: string | null,
@@ -214,10 +183,6 @@ export async function resolveAgentMailOutboundRecipient(
     : resolveAgentMailOutboundAddress(userId);
 }
 
-/**
- * The address Roomote may initiate email to for this user: their account
- * email, whether or not it is verified for inbound sender authorization.
- */
 export async function resolveAgentMailOutboundAddress(
   userId: string,
 ): Promise<AgentMailOutboundAddressResolution> {
@@ -227,7 +192,6 @@ export async function resolveAgentMailOutboundAddress(
     : { ok: false, reason: resolved.status };
 }
 
-/** Whether an outbound-initiated email to this user could be sent right now. */
 export async function canStartAgentMailConversationWithUser(
   userId: string,
   identityId?: string,
@@ -245,13 +209,6 @@ export async function canStartAgentMailConversationWithUser(
   return resolution.ok;
 }
 
-/**
- * The single entry point for Roomote-initiated email. Sends a fresh message
- * (new provider thread) to the user's permitted address with one-click
- * List-Unsubscribe headers, then records the conversation so a reply threads
- * straight back into the normal inbound pipeline — every transactional email
- * is answerable.
- */
 export type StartAgentMailConversationResult =
   | { sent: false }
   | {
@@ -269,7 +226,6 @@ export type StartAgentMailConversationResult =
       } | null;
     };
 
-/** Reserve a replyable conversation without sending its first email yet. */
 export async function prepareAgentMailConversation(input: {
   userId: string;
   identityId: string;
@@ -327,15 +283,7 @@ export async function startAgentMailConversationWithResult(input: {
   subject: string;
   text: string;
   logContext: string;
-  /**
-   * Stable logical-send id: retries carrying the same id replay the accepted
-   * send at the provider instead of emailing the user twice. Callers with a
-   * durable trigger (a webhook delivery, a queued job) should derive it from
-   * that trigger; without one, a per-invocation id still makes the client's
-   * internal retries (5xx / lost response) exactly-once.
-   */
   clientSendId?: string;
-  /** A specific server-issued verified identity; never a raw address. */
   identityId?: string;
 }): Promise<StartAgentMailConversationResult> {
   if (!(await isAgentMailOutboundEnabled())) {
@@ -364,9 +312,6 @@ export async function startAgentMailConversationWithResult(input: {
   const inboxId = normalizeEmailAddress(credentials.inboxId);
   const body = buildAgentMailEmailBody(input.text);
   const unsubscribeUrl = buildAgentMailUnsubscribeUrl(resolution.emailAddress);
-  // A reply to this email implicitly verifies an unverified account address;
-  // the footer carries the single-use proof token that makes the reply a
-  // proof of receipt.
   const replyVerification = await buildAgentMailReplyVerificationFooter({
     userId: input.userId,
     emailAddress: resolution.emailAddress,
@@ -383,9 +328,6 @@ export async function startAgentMailConversationWithResult(input: {
         text: `${body.text}\n\nTo stop receiving these emails: ${unsubscribeUrl}${replyVerification?.textFooter ?? ''}`,
         html: `${body.html}<p style="color:#8a93a3;font-size:12px;margin-top:24px"><a href="${unsubscribeUrl}" style="color:#8a93a3">Stop receiving these emails</a></p>${replyVerification?.htmlFooter ?? ''}`,
         headers: {
-          // RFC 8058 one-click unsubscribe; Gmail and Yahoo require it for
-          // sender reputation, and honoring it protects every tenant sharing
-          // the sending infrastructure.
           'List-Unsubscribe': `<${unsubscribeUrl}>`,
           'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
         },
@@ -458,9 +400,6 @@ async function recordOutboundConversation(input: {
     return null;
   }
 
-  // The recipient must exist as an app user for the participant FK; the
-  // resolver only produces addresses for real users, so this is a guard
-  // against races, not a normal path.
   const appUser = await db.query.users.findFirst({
     where: eq(users.id, input.userId),
     columns: { id: true },
@@ -496,8 +435,6 @@ async function recordOutboundConversation(input: {
       return created;
     });
   } catch (error) {
-    // Only a replayed send (same provider thread already recorded) is
-    // recoverable here; anything else is a real failure to surface.
     if (!isUniqueViolation(error)) {
       throw error;
     }
@@ -545,16 +482,6 @@ export type AgentMailSystemEmailResult =
         | 'send_failed';
     };
 
-/**
- * Account-lifecycle email (verification, password reset): the one kind of
- * outbound email that must be able to reach an address Roomote has NOT yet
- * verified, because it is how the address gets verified. Deliberately
- * narrower than startAgentMailConversation — no unsubscribe link or header
- * (the recipient initiated the action and the mail is not a subscription),
- * no conversation record (a reply has nothing to route to), and only
- * bounce/complaint suppressions apply: an address that unsubscribed from
- * notifications must still be able to verify itself or reset a password.
- */
 export async function sendAgentMailSystemEmail(input: {
   to: string;
   subject: string;

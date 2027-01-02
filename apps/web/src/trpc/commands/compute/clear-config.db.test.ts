@@ -46,7 +46,6 @@ describe('compute configuration removal persistence', () => {
                 target: deploymentSettings.id,
                 set: { runtimeComputeConfig: config },
               });
-            // Keep the command's transaction inside the isolated fixture transaction.
             fixture.tx = tx;
 
             await clearComputeConfigCommand(

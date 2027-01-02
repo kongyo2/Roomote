@@ -65,11 +65,6 @@ const MICROSOFT_APP_ID_FIELD_ENV_VAR_NAMES = new Set([
   'R_TEAMS_BOT_APP_ID',
 ]);
 
-/**
- * Inline warning shown directly under an app-id input whose value cannot be an
- * Entra client id. The package-download note further down explains the same
- * problem, but the feedback belongs at the field where the value was typed.
- */
 function getMicrosoftAppIdFormatWarning(
   providerId: string,
   envVarName: string,
@@ -91,11 +86,6 @@ function getMicrosoftAppIdFormatWarning(
   return "This doesn't look like an Entra app ID — expected a GUID like 00000000-0000-0000-0000-000000000000.";
 }
 
-/**
- * The Teams app package embeds the bot app id, so a value that is not a GUID
- * cannot produce a usable package. Explain that instead of leaving the
- * download button dead with no reason.
- */
 export function getTeamsAppPackageUnavailableReason(
   enteredAppId: string,
 ): string | null {
@@ -203,10 +193,6 @@ export function getSetupSubmitValues({
       nextValues[field.envVarName] = copiedValue;
     }
   }
-
-  // Do not materialize inferred Teams bot env vars from Microsoft single-app
-  // credentials. Runtime resolution already borrows Microsoft values, and
-  // writing snapshots here locks derived config so client-id updates drift.
 
   return nextValues;
 }
@@ -358,21 +344,11 @@ type ProviderSetupExperienceProps = {
   editingSavedValues: Record<string, boolean>;
   clearedSavedValues: Record<string, boolean>;
   teamsAppPackageHref: string | null;
-  /**
-   * Why the pre-filled package cannot be built yet (e.g. the entered App
-   * (Client) ID is not a GUID). Without it the download button just goes dead
-   * with nothing to act on.
-   */
   teamsAppPackageUnavailableReason?: string | null;
   createdSlackAppSettingsUrl?: string | null;
   createdSlackAppIconSet?: boolean | null;
   createSlackAppPending?: boolean;
   showMicrosoftAdvancedConfig?: boolean;
-  /**
-   * When true, Slack shows the config-token create flow even if credentials are
-   * already saved (settings recreate path). Parent surfaces own the toggle so
-   * Save/Remove can hide while create is active.
-   */
   slackCreateWithConfigToken?: boolean;
   surface?: 'setup' | 'settings';
   envVarsInfoNote?: React.ReactNode;

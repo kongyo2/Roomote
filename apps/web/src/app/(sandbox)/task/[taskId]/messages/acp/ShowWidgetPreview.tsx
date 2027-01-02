@@ -12,11 +12,6 @@ interface ShowWidgetPreviewProps {
   widget: ShowWidgetPayload;
 }
 
-/**
- * Presentational HTML widget card.
- * Mounts model HTML in a fully locked-down sandboxed iframe (no scripts,
- * forms, top-navigation, or same-origin access).
- */
 export function ShowWidgetPreview({ widget }: ShowWidgetPreviewProps) {
   const { hostRef, hostTheme, hostThemeKey } = useShowWidgetHostTheme();
   const srcDoc = useMemo(

@@ -22,7 +22,6 @@ const {
 }));
 
 vi.mock('@/lib/server/voice', async (importOriginal) => ({
-  // The real error class so the command's instanceof check works.
   VoicePreviewPermissionError: (
     await importOriginal<typeof import('@/lib/server/voice')>()
   ).VoicePreviewPermissionError,

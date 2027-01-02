@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/api test github/__tests__/isFromKnownInstallation.test.ts
-
 const { mockFindFirst, mockFindPendingFirst } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
   mockFindPendingFirst: vi.fn(),

@@ -79,7 +79,6 @@ describe('session board drag-and-drop rules', () => {
         ['needs_input', { left: 10, top: 20, width: 100, height: 50 }],
         ['blocked', { left: 130, top: 20, width: 100, height: 50 }],
       ]),
-      // Collision detection can report this before the first keyboard key.
       over: { id: 'needs_input' },
     } as unknown as Parameters<
       typeof sessionBoardKeyboardCoordinates

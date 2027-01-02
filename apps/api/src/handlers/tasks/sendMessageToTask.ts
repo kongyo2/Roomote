@@ -77,15 +77,6 @@ export type SendMessageSenderMode =
   | 'linked_review_handoff'
   | 'github_pr_follow_up';
 
-/**
- * Sender modes that must never overwrite the target task's actingUserId.
- * Automated / agent-to-agent relays belong here — the current actor may
- * hold elevated permissions (admin MCPs, write access) that should not
- * transfer to the automated sender.
- *
- * Only actor-preserving modes belong here. Some automated modes may still use
- * normal actor sync while opting out of Slack quote tracking separately.
- */
 const ACTOR_PRESERVING_MODES = new Set<SendMessageSenderMode>([
   'linked_review_handoff',
 ]);
@@ -220,9 +211,6 @@ function isSandboxStartupError(
   return !run?.runtimeTaskStartedAt && isUnsentRequestError(error);
 }
 
-// Connection-level failures where the request never reached the sandbox.
-// Resets, timeouts, and cut responses are ambiguous: the sandbox may already
-// have accepted the prompt, so re-admitting it would deliver it twice.
 const UNSENT_REQUEST_ERROR_CODES = new Set([
   'ECONNREFUSED',
   'ENOTFOUND',
@@ -295,18 +283,6 @@ async function getTrackedUserDisplayName(userId: string): Promise<string> {
   return userId;
 }
 
-/**
- * Resolve a display name for the worker-side Slack reply quote so routed
- * follow-up messages are attributed to the linked user instead of the
- * generic "Someone" fallback. Returns undefined when the name cannot be
- * resolved so the caller can omit the field entirely.
- *
- * Callers that already know the correct attribution (for example, the GitHub
- * PR follow-up handler, which can distinguish the commenter from the reusable
- * task owner) should pass an explicit `workerQuoteUserName` instead of
- * relying on this helper, since `userId` here may be the task owner rather
- * than the commenter when the commenter has no linked account.
- */
 async function resolveWorkerQuoteUserName(
   senderMode: SendMessageSenderMode | undefined,
   userId: string,
@@ -497,21 +473,6 @@ async function maybeCreateSlackReplyQuoteContext(params: {
   await createDiscordReplyQuoteContext(params);
 }
 
-/**
- * Trusted actor switch, applied BEFORE the prompt reaches the sandbox.
- *
- * Ordering is load-bearing: the run's `actingUserId` selects whose
- * credentials actor-scoped routes resolve, and the worker refuses to run a
- * turn whose sender does not match the server-side acting user. Writing
- * after delivery (the previous design) opened a window where the new
- * sender's prompt ran while credential routes still resolved the previous
- * actor. Writing before delivery closes that window. If delivery fails, the
- * caller compare-and-set rolls the actor back so the previous in-flight turn
- * cannot continue resolving credentials as a sender whose prompt never ran.
- *
- * Errors propagate: proceeding with delivery after a failed required switch
- * would only bounce off the worker's mismatch guard with a less clear error.
- */
 async function syncActingUserIdBeforeDelivery({
   runId,
   currentActingUserId,
@@ -659,8 +620,6 @@ async function resumeTaskFromSnapshot({
     sourceRun.sourceRunId,
   );
 
-  // Resumes never create tasks and never re-attribute; the follow-up sender
-  // becomes the new run's acting user.
   let resumeLaunch: Awaited<ReturnType<typeof enqueueTask>>;
   try {
     resumeLaunch = await enqueueTask(
@@ -768,8 +727,6 @@ async function getLinkedReviewHandoffTarget({
 
   const prLink = await db.query.taskPullRequests.findFirst({
     where: and(
-      // PR synchronize refreshes the review task linkage to the pushed head;
-      // the implementation owner's association can still contain its initial SHA.
       eq(taskPullRequests.taskId, sourceRun.taskId),
       eq(taskPullRequests.repository, repo),
       eq(taskPullRequests.prNumber, prNumber),
@@ -879,10 +836,6 @@ async function resolveLinkedReviewHandoff({
     (typeof sourcePayload.headSha === 'string'
       ? sourcePayload.headSha
       : undefined);
-  // `latestObservedHeadSha` is stamped by the synchronize handler the moment a
-  // push supersedes a running review, while the linkage `prSha` only advances
-  // once the debounced follow-up has been relayed. Prefer the former so a
-  // review that finishes inside that window is still recognized as stale.
   const currentHeadSha =
     (typeof sourcePayload.latestObservedHeadSha === 'string'
       ? sourcePayload.latestObservedHeadSha
@@ -937,12 +890,6 @@ async function resolveLinkedReviewHandoff({
   };
 }
 
-/**
- * Queues a follow-up for the worker to deliver once the sandbox runtime can
- * accept it. Like provider chat messages, the trusted actor switch happens
- * here; the worker skips the prompt (with a resend notice) if a later sender
- * has taken over the run by delivery time.
- */
 async function queueTaskFollowUpForDelivery({
   taskId,
   runId,
@@ -972,11 +919,6 @@ async function queueTaskFollowUpForDelivery({
     `task-follow-up:${randomUUID()}`;
   const followUpSource = resolveFollowUpPromptSource({ senderMode, source });
 
-  // Re-read right before admission so a run that settled since the caller's
-  // read (or during a failed startup RPC) is not handed a message no worker
-  // will drain. This narrows the window without holding a row lock across the
-  // Redis write; a run settling after admission is the same accepted gap as
-  // the chat-provider queues.
   const latestRun = await findLatestTaskRun(taskId, {
     id: true,
     status: true,
@@ -1003,8 +945,6 @@ async function queueTaskFollowUpForDelivery({
 
   let inserted: boolean;
   try {
-    // The switch is part of admission: the worker skips a queued prompt
-    // whose sender is not the acting user.
     await syncActingUserForQueuedFollowUp({
       runId,
       senderUserId: queuedUserId,
@@ -1018,9 +958,6 @@ async function queueTaskFollowUpForDelivery({
       ...(queuedUserId ? { userId: queuedUserId } : {}),
     });
   } catch (error) {
-    // A lost reply does not mean the queue write failed. Confirm by message
-    // id before rejecting; if even that is unknown, keep the actor as-is
-    // rather than roll back under a prompt that may already be queued.
     let admitted: boolean | null;
     try {
       admitted = await wasTaskFollowUpQueued(runId, messageId);
@@ -1032,7 +969,6 @@ async function queueTaskFollowUpForDelivery({
       return { success: true, result: { queued: true, messageId } };
     }
 
-    // Do not leave a rejected sender as the actor the booting worker uses.
     if (
       admitted === false &&
       queuedUserId &&
@@ -1091,13 +1027,6 @@ export async function sendMessageToTask({
   source?: string;
   clientMessageId?: string;
   senderMode?: SendMessageSenderMode;
-  /**
-   * Explicit display name for the worker-side Slack reply quote. When provided,
-   * overrides the internal `resolveWorkerQuoteUserName` lookup. Used by the
-   * GitHub PR follow-up handler to attribute the quote to the commenter (by
-   * linked name or GitHub login) rather than the reusable task owner when the
-   * commenter has no linked account.
-   */
   workerQuoteUserName?: string;
 }): Promise<SendMessageToTaskResult> {
   try {
@@ -1217,8 +1146,6 @@ export async function sendMessageToTask({
     const requiresActorHandoff =
       !shouldPreserveActor && run.actingUserId !== senderUserId;
 
-    // The controller can publish the sandbox URL while the worker is still
-    // preparing. Queue until the run is ready, and behind undelivered entries.
     const queueBeforeLiveDelivery =
       isBootingRunStatus(run.status) ||
       !run.sandboxServerUrl ||
@@ -1272,9 +1199,6 @@ export async function sendMessageToTask({
         workerQuoteUserName ??
         (await resolveWorkerQuoteUserName(senderMode, senderUserId));
 
-      // The actor switch must land before the prompt reaches the sandbox so
-      // credential resolution and turn attribution agree. See
-      // syncActingUserIdBeforeDelivery for the ordering rationale.
       didSwitchActingUser = await syncActingUserIdBeforeDelivery({
         runId: run.id,
         currentActingUserId: run.actingUserId,
@@ -1298,9 +1222,6 @@ export async function sendMessageToTask({
             ...(resolvedQuoteUserName
               ? { userName: resolvedQuoteUserName }
               : {}),
-            // Do not leave the previous actor's turn running after the live
-            // credential identity changes. Native steering injects at the
-            // next step; fallback steering aborts and replays promptly.
             ...(requiresActorHandoff ? { autoSteerWhenQueued: true } : {}),
             ...(images?.length ? { images } : {}),
           });
@@ -1310,7 +1231,6 @@ export async function sendMessageToTask({
       return { success: true, result };
     } catch (error) {
       if (isSandboxStartupError(error, run as LatestTaskRun)) {
-        // The queued prompt keeps the actor switch it was admitted under.
         const queued = await queueTaskFollowUpForDelivery({
           taskId,
           runId: run.id,
@@ -1391,10 +1311,6 @@ export async function steerMessageToTask({
   images?: string[];
   senderMode?: SendMessageSenderMode;
   clientMessageId?: string;
-  /**
-   * Explicit display name for the worker-side Slack reply quote. See
-   * {@link sendMessageToTask} for semantics.
-   */
   workerQuoteUserName?: string;
 }): Promise<SendMessageToTaskResult> {
   try {
@@ -1495,9 +1411,6 @@ export async function steerMessageToTask({
         workerQuoteUserName ??
         (await resolveWorkerQuoteUserName(senderMode, userId));
 
-      // The actor switch must land before the steer reaches the sandbox so
-      // credential resolution and turn attribution agree. See
-      // syncActingUserIdBeforeDelivery for the ordering rationale.
       didSwitchActingUser = await syncActingUserIdBeforeDelivery({
         runId: run.id,
         currentActingUserId: run.actingUserId,
@@ -1535,7 +1448,6 @@ export async function steerMessageToTask({
       return { success: true, result };
     } catch (error) {
       if (isSandboxStartupError(error, run as LatestTaskRun)) {
-        // The queued prompt keeps the actor switch it was admitted under.
         const queued = await queueTaskFollowUpForDelivery({
           taskId,
           runId: run.id,
@@ -1576,8 +1488,6 @@ export async function steerMessageToTask({
         result: true,
         runtimeTaskStartedAt: true,
       });
-      // A lost RPC response does not prove rejection. Resuming with the same
-      // prompt could repeat an instruction already accepted by the worker.
       if (
         !promptSubmitted &&
         latestRun?.id === run.id &&

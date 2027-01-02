@@ -37,10 +37,6 @@ export type MemoryOutboxOperations<TEvent extends MemoryOutboxEvent, TPage> = {
   onFailure: (event: TEvent, terminal: boolean, message: string) => void;
 };
 
-/**
- * Drain one revision-fenced memory outbox batch. Lookup and page construction
- * stay domain-owned; settlement, retry budgets, and backpressure are shared.
- */
 export async function drainMemoryOutboxBatch<
   TEvent extends MemoryOutboxEvent,
   TPage,

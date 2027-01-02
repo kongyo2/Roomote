@@ -23,7 +23,6 @@ describe('compileTaskIntegrationToolApprovals', () => {
       permission: {
         linear_save_issue: 'ask',
         linear_delete_issue: 'deny',
-        // OpenCode sanitizes each half of the native tool name.
         'my-server_run_query': 'ask',
       },
       tools: {
@@ -49,7 +48,6 @@ describe('compileTaskIntegrationToolApprovals', () => {
         policy('linear', 'delete_issue', 'reject'),
       ],
       sessionOverrides: [
-        // Still asks natively; the ask is then answered without a card.
         { integrationId: 'linear', toolName: 'save_issue', mode: 'allow' },
         { integrationId: 'linear', toolName: 'list_issues', mode: 'ask' },
         { integrationId: 'linear', toolName: 'delete_issue', mode: 'allow' },

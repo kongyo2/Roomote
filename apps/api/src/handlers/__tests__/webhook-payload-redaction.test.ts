@@ -35,7 +35,7 @@ describe('isSensitiveWebhookPayloadKey', () => {
     'full_name',
     'html_url',
     'action',
-    'tokenizer', // 'token' must match as a whole segment, not a prefix.
+    'tokenizer',
     'secretary',
   ])('keeps %s', (key) => {
     expect(isSensitiveWebhookPayloadKey(key)).toBe(false);

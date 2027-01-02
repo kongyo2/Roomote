@@ -125,8 +125,6 @@ export async function replyToChatThread(
   return postToChatEndpoint<SlackThreadReplyResponse>(
     config,
     'thread_reply',
-    // One send id per tool invocation: HTTP retries of this call carry the
-    // same value, so idempotent providers (email) dedupe the logical send.
     { ...input, clientSendId: randomUUID() },
     'Failed to reply to chat thread',
   );

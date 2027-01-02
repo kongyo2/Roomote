@@ -10,10 +10,8 @@ const alertVariants = cva(
       variant: {
         default: 'bg-card text-card-foreground border-border',
         light: 'bg-transparent text-card-foreground border-foreground/10',
-        // `**:`, because Alert wraps the title in its own element.
         notice:
           'bg-info-soft border-info/25 text-foreground [&>svg]:text-info **:data-[slot=alert-title]:text-info',
-        // The look of the callout utilities, which would win over `border-0`.
         warning:
           'bg-warning-soft border-warning/28 text-foreground [&>svg]:text-warning **:data-[slot=alert-title]:text-warning',
         destructive:

@@ -63,8 +63,6 @@ describe('gracefullyShutdownApi', () => {
       logWarn,
     });
 
-    // Admissions close and the drain starts immediately; nothing is aborted
-    // while in-flight turns still have time to finish on their own.
     expect(beginDrain).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'FastAgentProcessShutdownError',

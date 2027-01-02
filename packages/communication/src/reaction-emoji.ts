@@ -2,7 +2,6 @@ import reactionEmojiData from './reaction-emoji-data.json';
 
 const SKIN_TONE_SUFFIX = /^(.*)::skin-tone-([2-6])$/u;
 const PROVIDER_REACTION_SHORTCODE_ALIASES: Readonly<Record<string, string>> = {
-  // Microsoft Teams reports these provider-native names instead of Slack names.
   like: '+1',
   heart: 'heart',
   laugh: 'laughing',

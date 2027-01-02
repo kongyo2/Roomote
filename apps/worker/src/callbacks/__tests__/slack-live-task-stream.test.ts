@@ -27,8 +27,6 @@ import {
   updateSlackLiveTaskStream,
 } from '../slack-live-task-stream';
 
-// The module remembers runs without a card for the process lifetime, so
-// every test uses a fresh run id.
 let nextRunId = 100;
 
 function createTaskRun(
@@ -51,7 +49,6 @@ const todos = (current: string) => [
   { id: '3', content: 'Verify the change', status: 'pending' as const },
 ];
 
-/** The state sent by the N-th (1-based) render request. */
 function renderedCard(nth: number) {
   const input = mocks.renderCard.mock.calls[nth - 1]?.[0];
   return input
@@ -59,7 +56,6 @@ function renderedCard(nth: number) {
     : undefined;
 }
 
-/** The exact worker-to-control-plane payload of the N-th render request. */
 function renderedPayload(nth: number) {
   return mocks.renderCard.mock.calls[nth - 1]?.[0];
 }
@@ -623,7 +619,6 @@ describe('Slack live task card', () => {
       { type: 'text', ts: 1000, text: 'One.' },
       context,
     );
-    // Let the first render reach chat.update before the burst arrives.
     await new Promise((resolve) => setTimeout(resolve, 0));
     const burst = Promise.all([
       updateSlackLiveTaskStream(
@@ -640,7 +635,6 @@ describe('Slack live task card', () => {
     releaseFirst();
     await Promise.all([first, burst]);
 
-    // "Two." never went out on its own: the burst collapsed into "Three.".
     expect(mocks.renderCard).toHaveBeenCalledTimes(2);
     expect(renderedCard(1)).toMatchObject({ output: 'One.' });
     expect(renderedCard(2)).toMatchObject({ output: 'Three.' });
@@ -661,7 +655,6 @@ describe('Slack live task card', () => {
       output: 'Stopped because of an error.',
     });
 
-    // The next run of the task flips the card back to in progress.
     const resumed = createTaskRun({
       payloadKind: TaskPayloadKind.SnapshotResume,
       payload: { sourceRunId: taskRun.id, liveTaskStream: true },
@@ -694,7 +687,6 @@ describe('Slack live task card', () => {
       context,
     );
 
-    // First render rejected, second delivered, third deduplicated.
     expect(mocks.renderCard).toHaveBeenCalledTimes(2);
     expect(renderedCard(2)).toMatchObject({
       output: 'Inspecting the registry.',
@@ -744,7 +736,6 @@ describe('Slack live task card', () => {
     );
     await finishSlackLiveTaskStream(taskRun, RunStatus.Completed, context);
 
-    // The last narration line is never promoted to the final result.
     expect(renderedCard(2)).toMatchObject({
       status: 'complete',
       output: 'Ready.',
@@ -761,7 +752,6 @@ describe('Slack live task card', () => {
     );
     await finishSlackLiveTaskStream(taskRun, RunStatus.Completed, context);
 
-    // The card already settled with the real output, so the fallback is a no-op.
     expect(mocks.renderCard).toHaveBeenCalledOnce();
     expect(renderedCard(1)).toMatchObject({
       output: 'Ready for review.',

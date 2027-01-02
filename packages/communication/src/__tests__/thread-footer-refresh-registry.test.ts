@@ -114,7 +114,6 @@ describe('bounded footer refresh registry', () => {
         runningTasks: { count: 0, url: 'u' },
       }),
     ).toEqual({ active: false, settled: true });
-    // No Session at all: nothing can start, so an idle footer settles at once.
     expect(classifyThreadFooterActivity({})).toEqual({
       active: false,
       settled: true,

@@ -38,7 +38,6 @@ function createRedisStub(overrides: Partial<Record<string, unknown>> = {}) {
   return {
     redis: {
       get: vi.fn().mockResolvedValue(null),
-      // `set` backs the per-channel gate lock; 'OK' means acquired.
       set: vi.fn().mockResolvedValue('OK'),
       eval: vi.fn().mockResolvedValue(1),
       lrange: vi.fn().mockResolvedValue([]),
@@ -50,8 +49,6 @@ function createRedisStub(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 const baseParams = {
-  // The slack:-prefixed key assertions below double as the guarantee that the
-  // shared module kept Slack's pre-existing Redis keys byte-identical.
   provider: 'slack' as const,
   channelId: 'CALERTS',
   channelName: 'external-alerts',
@@ -294,7 +291,6 @@ describe('evaluateChannelLaunchGate', () => {
       30,
       'NX',
     );
-    // The conditional-release Lua script runs against the lock key.
     expect(redis.eval).toHaveBeenCalledWith(
       expect.stringContaining("redis.call('del',KEYS[1])"),
       1,

@@ -113,9 +113,6 @@ export function VisualProofToolPreview({ media }: VisualProofToolPreviewProps) {
       className="group block max-h-[200px] max-w-full cursor-pointer overflow-hidden rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-default"
       aria-label="Open visual proof"
     >
-      {/* Not lazy: the button has no height until the image loads, and
-          Chrome never treats a zero-area element as intersecting, so a lazy
-          image here would never start loading. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src={media.src}

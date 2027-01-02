@@ -135,8 +135,6 @@ describe('task start parallel count helpers', () => {
       });
     });
 
-    // Task deletion is a soft delete now; per-run history rows stay behind
-    // their real FKs and only disappear on hard cleanup cascades.
     await db
       .update(tasks)
       .set({ deletedAt: new Date() })

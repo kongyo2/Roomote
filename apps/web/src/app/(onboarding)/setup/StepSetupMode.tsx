@@ -22,9 +22,6 @@ export function getProviderLabel(
   modelSetup: SetupModelStatus,
   savedProvider: SetupModelProviderId | null,
 ): string {
-  // A model set for the whole deployment overrides the saved one. The saved
-  // provider is more precise than the one derived from the saved model: a
-  // subscription shares its model ids with the provider's API.
   const providerId =
     modelSetup.runtimeProviderId ??
     savedProvider ??
@@ -87,7 +84,6 @@ function ModeButton({
   );
 }
 
-/** Asks how to continue setup once inference is usable. */
 export function StepSetupMode({
   modelSetup,
   savedProvider,
@@ -103,8 +99,6 @@ export function StepSetupMode({
     trpc.setup.chooseManual.mutationOptions({
       onSuccess: () => {
         const queryKey = trpc.setup.sessionStatus.queryKey();
-        // The checklist replaces this page once the status says so, even when
-        // the refresh fails.
         queryClient.setQueryData(
           queryKey,
           (previous) => previous && { ...previous, mode: 'manual' as const },
@@ -112,14 +106,12 @@ export function StepSetupMode({
         return queryClient.invalidateQueries({ queryKey });
       },
       onError: () => {
-        // Setup may have been completed elsewhere.
         void queryClient.invalidateQueries({
           queryKey: trpc.setup.sessionStatus.queryKey(),
         });
       },
     }),
   );
-  // Stay busy after success, until the session replaces this page.
   const startingGuided = startGuided.isPending || startGuided.isSuccess;
   const busy = startingGuided || chooseManual.isPending;
 

@@ -38,7 +38,6 @@ vi.mock('./OnboardingCompletionMessage', () => ({
 vi.mock('./startup', () => ({ ProductTips: () => null, Startup: () => null }));
 vi.mock('./TaskRobotIconScope', () => ({ TaskRobotIconScope: passthrough }));
 
-// The real TaskInputStack, with panels that have nothing to show.
 vi.mock('./PendingUserInputRequestPanel', () => ({
   PendingUserInputRequestPanel: () => null,
   PendingUserInputRequestStateProvider: passthrough,

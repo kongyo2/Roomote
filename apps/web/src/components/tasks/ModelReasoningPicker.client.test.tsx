@@ -146,8 +146,6 @@ function Harness({
   const [open, setOpen] = useState(false);
   const [model, setModel] = useState(initialModel);
   const [effort, setEffort] = useState<ReasoningEffort | null>(initialEffort);
-  // Callers receiving the combined selection apply both values themselves
-  // (as SessionPromptInput does), so mirror that contract here.
   const handleSelection = (selection: {
     model: string;
     reasoningEffort: ReasoningEffort | null;
@@ -201,10 +199,6 @@ describe('ModelReasoningPicker', () => {
 
   afterEach(async () => {
     HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
-    // Radix focus-scope schedules focus-out dispatch timers during popover
-    // and drawer interactions. Flush them inside this test's environment;
-    // firing after jsdom teardown throws a cross-realm dispatchEvent error
-    // that Vitest reports as an unhandled error and fails the whole run.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 600));
     });
@@ -684,14 +678,11 @@ describe('ModelReasoningPicker', () => {
     render(<Harness initialEffort={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
 
-    // No-override (null) plus a restricted model: the picker emits the
-    // effective allowed effort instead of leaving the launch unspecified.
     fireEvent.click(screen.getByRole('option', { name: 'Beta' }));
     expect(screen.getByTestId('selection')).toHaveTextContent(
       'provider/beta:medium',
     );
 
-    // A model without reasoning support keeps the no-override state.
     fireEvent.click(screen.getByRole('option', { name: 'Plain' }));
     expect(screen.getByTestId('selection')).toHaveTextContent(
       'provider/plain:default',
@@ -705,12 +696,10 @@ describe('ModelReasoningPicker', () => {
     fireEvent.keyDown(document.body, { key: 'b' });
     expect(screen.getByRole('option', { name: 'Beta' })).toHaveFocus();
 
-    // Backspace empties the buffer; the next keystroke starts a fresh prefix.
     fireEvent.keyDown(document.body, { key: 'Backspace' });
     fireEvent.keyDown(document.body, { key: 'a' });
     expect(screen.getByRole('option', { name: 'Alpha' })).toHaveFocus();
 
-    // Enter closes the picker without changing the selection.
     fireEvent.keyDown(document.body, { key: 'Enter' });
     await waitFor(() => {
       const trigger = document.querySelector('[data-slot="popover-trigger"]');
@@ -729,7 +718,6 @@ describe('ModelReasoningPicker', () => {
     expect(screen.getByRole('option', { name: 'Beta' })).toHaveFocus();
     fireEvent.keyDown(document.body, { key: 'Enter' });
 
-    // The focused option was not selected; the current selection stands.
     expect(screen.getByTestId('selection')).toHaveTextContent(
       'provider/alpha:low',
     );
@@ -766,9 +754,6 @@ describe('ModelReasoningPicker', () => {
     render(<Harness onModelSelectionChange={combined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
 
-    // Beta only supports medium, so the switch also normalizes the effort;
-    // the combined callback carries both atomically and the separate
-    // effort callback is not called.
     fireEvent.click(screen.getByRole('option', { name: 'Beta' }));
     expect(combined).toHaveBeenCalledWith({
       model: 'provider/beta',

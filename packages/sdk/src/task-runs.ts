@@ -25,13 +25,7 @@ export type DequeuedResumeTaskRun = NonNullable<
 
 export interface SyncActingUserIdOptions {
   runId: AppRouterInput['taskRuns']['findFirstById'];
-  /** The sender the caller wants the upcoming turn to run as. */
   newUserId: string;
-  /**
-   * The actor the worker last prepared locally (git author, mounted
-   * integrations). Omit when unknown; a match then reports `updated` so the
-   * worker refreshes its local state from the server value.
-   */
   lastKnownUserId?: string | null;
 }
 
@@ -43,10 +37,6 @@ export type SyncActingUserIdResult =
 
 export interface SyncActingUserIdOutcome {
   result: SyncActingUserIdResult;
-  /**
-   * The server-authoritative acting user for the run. Undefined only for
-   * `not-found`.
-   */
   actingUserId?: string | null;
 }
 
@@ -97,11 +87,6 @@ export type TaskRunRuntimeState = NonNullable<
   AppRouterOutput['taskRuns']['findRuntimeStateById']
 >;
 
-/**
- * Narrow status snapshot for polling loops. Prefer this over `findFirstById`
- * anywhere that polls on an interval: it skips the large columns (payload,
- * prompt, result) that make full-row reads expensive under load.
- */
 export const findRuntimeStateById = (
   runId: AppRouterInput['taskRuns']['findRuntimeStateById'],
 ) => client.taskRuns.findRuntimeStateById.query(runId);
@@ -134,30 +119,6 @@ export const updateEnvironmentSetup = (
   options: AppRouterInput['taskRuns']['updateEnvironmentSetup'],
 ) => client.taskRuns.updateEnvironmentSetup.mutate(options);
 
-/**
- * Reconcile the worker's local actor state against the server-authoritative
- * `task_runs.actingUserId` before delivering a turn.
- *
- * `actingUserId` feeds actor-scoped credential resolution, so it is writable
- * ONLY by trusted server-side actors (web steer, pre-delivery follow-up sync,
- * pre-queue webhook sync). TaskRun-scoped run tokens can no longer reassign it: a
- * compromised sandbox previously pointed `actingUserId` at an arbitrary user
- * via `taskRuns.update` and then read that user's decrypted credentials
- * through actor-scoped routes (a confused deputy). This function therefore
- * never writes — it reads the server value and tells the caller how the
- * upcoming turn relates to it:
- *
- * - `not-found`: the run row is gone; delivery must stop.
- * - `mismatch`: the server actor differs from the requested sender — no
- *   trusted writer switched the run to them. The caller must NOT run the
- *   sender's turn under the current credentials; it either blocks the turn
- *   or delivers it as the server actor (`actingUserId`), keeping credential
- *   resolution and attribution on the same identity.
- * - `updated`: the server actor matches the sender but differs from the
- *   worker's last-prepared actor — the caller must refresh actor-scoped
- *   integrations and the runtime git author from the server value.
- * - `unchanged`: server actor, sender, and local state all agree.
- */
 export async function syncActingUserId(
   options: SyncActingUserIdOptions,
 ): Promise<SyncActingUserIdOutcome> {
@@ -339,7 +300,6 @@ export const reportToParentSession = (
   options: AppRouterInput['taskRuns']['reportToParentSession'],
 ) => client.taskRuns.reportToParentSession.mutate(options);
 
-/** @deprecated Kept for workers already running against the prior API contract. */
 export const relayFastAgentChildChatReply = (
   options: AppRouterInput['taskRuns']['relayFastAgentChildChatReply'],
 ) => client.taskRuns.relayFastAgentChildChatReply.mutate(options);

@@ -20,7 +20,6 @@ let cachedCredentials: {
   expiresAtMs: number;
 } | null = null;
 
-/** BotFather tokens never contain whitespace; strip paste newlines/spaces. */
 export function normalizeTelegramBotToken(
   value: string | null | undefined,
 ): string | null {
@@ -112,13 +111,6 @@ async function resolveTelegramBotUsername(
   }
 }
 
-/**
- * Resolve the Telegram bot credentials the way operators configure them:
- * real environment variables always win, and values saved from the comms
- * settings UI (encrypted deployment env vars) fill any gaps. Resolved values
- * are cached briefly so webhook-path callers do not hit the database on
- * every update.
- */
 export async function resolveTelegramRuntimeCredentials(): Promise<TelegramRuntimeCredentials> {
   const fromEnv = readProcessEnvCredentials();
 
@@ -154,7 +146,6 @@ export async function resolveTelegramRuntimeCredentials(): Promise<TelegramRunti
   return value;
 }
 
-/** Drop the cached credentials, e.g. right after the settings UI saves. */
 export function invalidateTelegramRuntimeCredentialsCache(): void {
   cachedCredentials = null;
 }

@@ -129,15 +129,6 @@ export async function findCompletedCommunicationTaskRunWithSnapshot(
   return withResolvedUserId(row);
 }
 
-/**
- * Finds the task that produced an automation report root. Inbound replies use
- * the provider's reply target, not the newest task in the channel, so reports
- * remain routable after later tasks have run in the same conversation.
- *
- * Every automation-initiated task qualifies. The initiator columns carry that
- * signal for all of them, unlike the run payload, which only some automations
- * stamp with an automation key.
- */
 export async function findTaskBackedAutomationReportRun(input: {
   provider: CommunicationProvider;
   channelId: string;
@@ -157,8 +148,6 @@ export async function findTaskBackedAutomationReportRun(input: {
         isNull(tasks.deletedAt),
       ),
     )
-    // A report root is immutable. Prefer its first binding if historical data
-    // contains a duplicate rather than letting a newer task steal the reply.
     .orderBy(asc(taskRuns.createdAt))
     .limit(1);
 
@@ -166,8 +155,6 @@ export async function findTaskBackedAutomationReportRun(input: {
     return withResolvedUserId(row);
   }
 
-  // Root-message delivery can finish after the task run is cleaned up. The
-  // tracked automation thread preserves the task binding for that case.
   const [trackedThread] = await db
     .select({ sourceTaskId: sql`${trackedMessages.metadata}->>'sourceTaskId'` })
     .from(trackedMessages)
@@ -206,12 +193,6 @@ export async function findTaskBackedAutomationReportRun(input: {
   return sourceRun ? withResolvedUserId(sourceRun) : null;
 }
 
-/**
- * Finds a fresh launch already committed for the provider event. Gateway
- * retries can arrive after task creation succeeded but the final chat
- * acknowledgement failed; this prevents that retry from creating a second
- * task or thread.
- */
 export async function findCommunicationTaskRunBySourceEvent(input: {
   provider: CommunicationProvider;
   sourceEventId: string;

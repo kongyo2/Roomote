@@ -59,11 +59,6 @@ function ActivityChart({
   );
 }
 
-/**
- * A segment thinner than this is unreadable and unhoverable, so the bar stops
- * shrinking there. The legend carries the exact numbers, and a bar that reads
- * "present but tiny" is more honest than a sliver that reads as absent.
- */
 const MIN_SEGMENT_PERCENT = 1.5;
 
 function CompositionBar({

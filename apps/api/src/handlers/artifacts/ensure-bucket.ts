@@ -5,16 +5,8 @@ import {
 } from '@aws-sdk/client-s3';
 import { Env, isEnvFlagEnabled } from '@roomote/env';
 
-// Spread so a MinIO container that boots alongside the api (compose, PaaS
-// templates) has time to accept connections before the last attempt.
 const DEFAULT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000];
 
-/**
- * Whether the deployment opted into creating the artifacts bucket at boot
- * (`S3_AUTO_CREATE_BUCKET=true`). Opt-in because bucket creation against
- * external stores is not always desired (AWS bucket names are global) or
- * permitted by the configured credentials.
- */
 export function isAutoCreateBucketEnabled(
   value: string | undefined = Env.S3_AUTO_CREATE_BUCKET,
 ): boolean {
@@ -49,9 +41,6 @@ function isBucketAlreadyExistsError(error: unknown): boolean {
   );
 }
 
-// A service response with a 4xx status (AccessDenied, invalid bucket name,
-// wrong-region redirect) will not change on retry; only connection-class
-// failures and 5xx responses can be a store that is still booting.
 function isRetryableEnsureBucketError(error: unknown): boolean {
   const statusCode = getErrorStatusCode(error);
   return statusCode === undefined || statusCode >= 500;
@@ -67,12 +56,6 @@ export interface EnsureArtifactsBucketOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/**
- * Creates the artifacts bucket when it does not exist yet. Never throws: a
- * deployment that cannot create the bucket (external store, restricted
- * credentials) keeps booting and artifact operations surface their own
- * errors until the bucket is created manually.
- */
 export async function ensureArtifactsBucketAtBoot(
   options: EnsureArtifactsBucketOptions = {},
 ): Promise<void> {

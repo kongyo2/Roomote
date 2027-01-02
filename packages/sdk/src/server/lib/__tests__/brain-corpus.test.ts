@@ -247,8 +247,6 @@ describe('readBrainCorpus', () => {
       const first = await readBrainCorpus();
       expect(first?.pages).toHaveLength(42);
 
-      // Ingestion lands one more page; a read past the top-up window sees it
-      // immediately without waiting for the ten-minute census.
       vi.advanceTimersByTime(4_000);
       windows = [windowOf(42, 1)];
       const second = await readBrainCorpus();
@@ -291,7 +289,6 @@ describe('readBrainCorpus', () => {
   it('sees a new page that shares the cached newest timestamp', async () => {
     vi.useFakeTimers();
     try {
-      // Two pages stamped with one timestamp, as a bulk import writes them.
       let windows = [windowOf(0, 2, true)];
       const fetchMock = vi.fn(async () => toolResponse(windows.shift() ?? []));
       global.fetch = fetchMock as unknown as typeof fetch;
@@ -299,8 +296,6 @@ describe('readBrainCorpus', () => {
       const first = await readBrainCorpus();
       expect(first?.pages).toHaveLength(2);
 
-      // A third page lands with that same updated_at. A strict > query from
-      // the boundary would never return it.
       vi.advanceTimersByTime(4_000);
       windows = [windowOf(0, 3, true)];
       const second = await readBrainCorpus();
@@ -341,13 +336,9 @@ describe('readBrainCorpus', () => {
       expect(redisSet).not.toHaveBeenCalled();
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      // Within the short window the empty snapshot is served from memory.
       await readBrainCorpus();
       expect(fetchMock).toHaveBeenCalledTimes(1);
 
-      // First ingestion lands moments later; the very next read past the
-      // short window awaits a fresh walk and returns the new pages, rather
-      // than serving "nothing here" once more via stale-while-revalidate.
       vi.advanceTimersByTime(31_000);
       const windows = [windowOf(0, 42)];
       fetchMock.mockImplementation(async () =>
@@ -387,9 +378,6 @@ describe('readBrainCorpus', () => {
         ],
       }),
     );
-    // The stored census may predate pages written while this process was
-    // down; hydration makes the same bounded updated_after call as a warm
-    // read instead of trusting it blind (or re-walking).
     const fetchMock = vi.fn(async () => toolResponse(windowOf(90, 1)));
     global.fetch = fetchMock as unknown as typeof fetch;
 
@@ -403,8 +391,6 @@ describe('readBrainCorpus', () => {
     expect(listedArguments(fetchMock)[0]).toMatchObject({
       limit: 100,
       sort: 'updated_asc',
-      // One millisecond before the stored newest row: the boundary's tie
-      // cluster is deliberately re-read.
       updated_after: '2025-12-31T23:59:59.999Z',
     });
   });
@@ -433,9 +419,6 @@ describe('readBrainCorpus', () => {
       await Promise.resolve();
       await Promise.resolve();
       expect((await readBrainCorpus())?.pages).toHaveLength(1);
-      // Load + its hydration top-up, then on expiry one top-up attempt plus
-      // one refresh; the second read inside the failure window resolves
-      // nothing further.
       expect(resolveBrainConnection).toHaveBeenCalledTimes(4);
     } finally {
       vi.useRealTimers();

@@ -94,7 +94,6 @@ function resolveTaskPhase({
   return 'idle';
 }
 
-/** True while a run is working, not while it waits, has failed or has ended. */
 export function isTaskWorking({
   phase,
   status,
@@ -140,8 +139,6 @@ export function TaskStatusIndicator({
     <StatusIcon
       aria-hidden="true"
       className={cn('size-3.5 shrink-0', working && 'animate-spin')}
-      // Without its word, the open arc needs more weight than the full circles
-      // of the other states. A class would lose to the unlayered .lucide rule.
       style={compact && working ? { strokeWidth: 2.5 } : undefined}
     />
   );
@@ -189,7 +186,6 @@ export function TaskStatusIndicator({
         <span
           className={cn(
             'text-xs sr-only @min-[430px]:not-sr-only',
-            // The one long label gives way to the model name beside it.
             resolvedPhaseStatus === 'waiting_for_sandbox_provider' &&
               '@min-[430px]:max-w-20 @min-[430px]:truncate @min-[560px]:max-w-none',
             labelClassName,

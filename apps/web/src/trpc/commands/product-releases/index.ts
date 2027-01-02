@@ -24,8 +24,6 @@ const PRODUCT_CHANGELOG_PATH = resolve(
   'CHANGELOG.md',
 );
 
-// docker-compose.production.yml defaults RELEASE_VERSION to
-// self-host-production when building from a checkout.
 const SELF_HOST_BUILD_PREFIX = 'self-host-';
 
 const PRODUCT_VERSION_PATTERN = /^v?\d+\.\d+\.\d+(?:-[\w.]+)?$/i;
@@ -49,9 +47,6 @@ type ReleaseNotes = {
 };
 
 async function getRunningVersion(): Promise<string | null> {
-  // Channel builds bake RELEASE_VERSION as develop-<sha>/main-<sha>, which the
-  // product-version comparator cannot order. Prefer the product (changelog)
-  // version baked alongside it so release notices work on those deployments.
   const productVersion = normalizeProductVersion(Env.RELEASE_PRODUCT_VERSION);
   if (productVersion) {
     return productVersion;
@@ -59,8 +54,6 @@ async function getRunningVersion(): Promise<string | null> {
 
   const releaseVersion = normalizeProductVersion(Env.RELEASE_VERSION);
   if (releaseVersion?.startsWith(SELF_HOST_BUILD_PREFIX)) {
-    // Images built from a checkout carry only a placeholder release version.
-    // The changelog they ship with names the release they were built from.
     return (await readLatestChangelogVersion()) ?? releaseVersion;
   }
 
@@ -74,16 +67,12 @@ function getDisplayVersion(): string | null {
       return toReleaseTag(releaseVersion);
     }
 
-    // Channel builds include their commit after the final dash.
     const commitFromRelease = releaseVersion.match(/[a-f0-9]{7,40}$/i)?.[0];
     if (commitFromRelease) {
       return commitFromRelease;
     }
   }
 
-  // Channel image builds receive their commit from GitHub Actions. A source
-  // checkout (the normal development path) has neither build metadata value,
-  // so resolve HEAD directly instead.
   const commit = process.env.GITHUB_SHA?.trim() || getLocalGitCommit();
   if (commit) {
     return commit;
@@ -94,8 +83,6 @@ function getDisplayVersion(): string | null {
     return toReleaseTag(productVersion);
   }
 
-  // Keep a useful identifier for deployments that do not expose commit
-  // metadata (for example a locally built self-hosted image).
   return releaseVersion ?? null;
 }
 
@@ -108,8 +95,6 @@ function getLocalGitCommit(): string | null {
     }).trim();
     return commit || null;
   } catch {
-    // Release images do not include .git. They always have RELEASE_VERSION,
-    // but keep this fallback safe for custom and detached deployments.
     return null;
   }
 }

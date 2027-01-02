@@ -8,13 +8,6 @@ import type { OctokitClient } from './types';
 
 import { LOG_PREFIX } from './constants';
 
-/**
- * Post a "working on it" comment on a PR when conflicts are detected
- * and a resolution task has been enqueued.
- *
- * Returns the comment ID so callers can reference it later, or `null`
- * if posting failed (non-fatal — the resolution task still runs).
- */
 export async function postWorkingOnItComment(
   octokit: OctokitClient,
   owner: string,
@@ -52,17 +45,10 @@ export async function postWorkingOnItComment(
 }
 
 interface ConflictResolutionFailure {
-  /** Short reason for the failure. */
   reason: string;
-  /** Whether the failure is due to a high-severity review finding. */
   isReviewBlock: boolean;
 }
 
-/**
- * Post a top-level comment on a PR summarizing a successful conflict resolution.
- *
- * Only posts when there's actual content to report (action taken).
- */
 export async function postResolutionComment(
   octokit: OctokitClient,
   owner: string,
@@ -91,10 +77,6 @@ export async function postResolutionComment(
   }
 }
 
-/**
- * Post a top-level comment explaining that conflict resolution failed
- * and human intervention is needed.
- */
 export async function postFailureComment(
   octokit: OctokitClient,
   owner: string,

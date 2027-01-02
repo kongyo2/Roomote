@@ -81,8 +81,6 @@ describe('Fast native OpenCode tool bridge', () => {
     expect(buildOpenCodeCliEnv(runtime.env).OPENCODE_CONFIG_DIR).toBe(
       sharedToolsDirectory,
     );
-    // The conversation directory itself carries only the session config, so
-    // OpenCode's per-directory boot never runs a dependency install for it.
     expect((await readdir(runtime.directory)).sort()).toEqual([
       'opencode.json',
     ]);
@@ -272,8 +270,6 @@ describe('Fast native OpenCode tool bridge', () => {
     );
     expect(skillListSource).toContain('environmentId wins when both are given');
     expect(skillListSource).toContain('omit or pass null');
-    // OpenCode wraps `args` in z.object itself; a bare union there produces
-    // a schema OpenAI rejects, which takes every Fast turn down on its models.
     expect(requestUserInputSource).toContain('args: {');
     expect(requestUserInputSource).not.toContain('z.union');
     expect(requestUserInputSource).toContain('questions: z.array');
@@ -509,8 +505,6 @@ describe('Fast native OpenCode tool bridge', () => {
     expect(config.agent.judge.permission).toEqual(
       config.agent.build.permission,
     );
-    // Any other subagent the model starts (OpenCode's built-in ones too)
-    // inherits the top-level rules instead of the default allow.
     expect(config.permission).toEqual(config.agent.build.permission);
     expect(runtime.env.OPENCODE_EXPERIMENTAL_CODE_MODE).toBe('1');
   });
@@ -660,8 +654,6 @@ describe('Fast native OpenCode tool bridge', () => {
           counts: { packaged: FAST_AGENT_PACKAGED_SKILL_NAMES.length },
         },
       });
-      // gpt-5.x models send every optional argument; an exact-name lookup
-      // with a filler continuation offset must still resolve the skill.
       await expect(
         callBridge(FAST_AGENT_NATIVE_TOOL_NAMES.listSkills, {
           environmentId: null,
@@ -1045,7 +1037,6 @@ describe('Fast native OpenCode tool bridge', () => {
         },
       });
 
-      // The environment scope wins when a model also fills repositoryId.
       const ambiguousCatalog = await callBridge({
         sessionID: parentSession,
         tool: FAST_AGENT_NATIVE_TOOL_NAMES.listSkills,
@@ -1064,7 +1055,6 @@ describe('Fast native OpenCode tool bridge', () => {
         },
       });
 
-      // A continuation offset without an exact name is ignored.
       const invalidContinuation = await callBridge({
         sessionID: parentSession,
         tool: FAST_AGENT_NATIVE_TOOL_NAMES.listSkills,
@@ -1384,9 +1374,6 @@ describe('Fast native OpenCode tool bridge', () => {
       executor,
     );
     try {
-      // The connect handlers refresh integrations in place; the bridge
-      // capability shares this array, so the new server must answer on the
-      // same capability URL immediately.
       integrations.splice(
         0,
         integrations.length,
@@ -1421,8 +1408,6 @@ describe('Fast native OpenCode tool bridge', () => {
         args: {},
       });
 
-      // A standalone SSE GET would stay open forever; the stateless bridge
-      // must refuse it immediately so clients do not hold a stream per server.
       const sseResponse = await fetch(url, {
         method: 'GET',
         headers: { ...headers, Accept: 'text/event-stream' },

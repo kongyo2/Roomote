@@ -218,11 +218,6 @@ export const sentryTriageJob = createScheduledTriageJob({
       visibleInTranscript: false,
     });
 
-    // Sentry issues can map to repositories on any provider, but a run's
-    // source-control token is minted for exactly one provider, so a scope
-    // that spans providers launches one scan per (provider, host) partition
-    // with an explicit stamp. Without repositories in scope the run only
-    // reports Sentry MCP blockers, so a single unpartitioned scan launches.
     const partitions = await partitionActiveRepositoriesByProvider(
       environmentBackedRepositories,
     );

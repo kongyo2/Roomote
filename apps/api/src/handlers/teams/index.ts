@@ -136,12 +136,6 @@ const TEAMS_ACCOUNT_LABEL = 'Microsoft Teams account';
 const TEAMS_ACCOUNT_LINK_FALLBACK_INSTRUCTION =
   'Please open a personal chat with me and send your request there so I can link your account privately.';
 
-/**
- * Resolve the workspace a claimed suggestion is pinned to. Returns the
- * override to launch with, or `unavailableEnvironmentId` when the suggestion
- * pins an environment that no longer resolves (the launch must fail loudly
- * rather than fall back to routing; legacy pinned cards included).
- */
 async function resolveTeamsSuggestionWorkspace(
   suggestion: ClaimedTeamsSuggestion,
   target: SuggestedTaskLaunchTarget,
@@ -163,8 +157,6 @@ async function resolveTeamsSuggestionWorkspace(
     suggestion,
   );
   if (!pinnedEnvironmentId) {
-    // A card pinned to a bare repository keeps that repository; only cards
-    // with no target at all run against every repository.
     const pinnedRepositoryFullName =
       target.kind === 'legacy_pinned' &&
       suggestion.targetRepositoryFullName &&
@@ -195,16 +187,6 @@ async function resolveTeamsSuggestionWorkspace(
   };
 }
 
-/**
- * Start a Fast turn for a claimed suggestion. Resolves on admission (not on
- * turn completion) so the suggestion claim can be finalized immediately, and
- * returns an abort handle so a lost finalize can cancel the orphaned turn.
- */
-/**
- * The Fast conversation identity for a Teams activity: personal chats share
- * one session per user (a DM has no threads, even though a reaction activity
- * replies to a card), channel posts get one per root message.
- */
 function resolveTeamsFastConversation(params: {
   activity: TeamsActivity;
   metadata: TeamsActivityCommunicationMetadata;
@@ -1175,16 +1157,6 @@ async function resolveTeamsWorkspace(
   };
 }
 
-/**
- * Result of resuming a Teams task from a snapshot.
- *
- * - `leader`: this caller won the contention lock, enqueued the
- *   SnapshotResume run, and embedded its follow-up message in the job payload.
- *   The caller is responsible for posting the snapshot-resume acknowledgement.
- * - `follower`: another caller already won the lock and enqueued the resume
- *   job. This caller polled for that job and queued its follow-up message to
- *   it. No acknowledgement is posted, since the leader already posted one.
- */
 type TeamsSnapshotResumeResult =
   | { mode: 'leader'; runId: number; taskId: string }
   | { mode: 'follower'; runId: number };
@@ -1204,13 +1176,6 @@ async function resumeTeamsTaskFromSnapshot(input: {
   const sourceSnapshotId = input.completedRun.snapshotId;
   const { queuedMessage, metadata } = input;
 
-  // Two near-simultaneous Teams follow-ups in the same conversation can both
-  // pass findCompletedTeamsTaskRunWithSnapshot and enqueue duplicate resume task runs
-  // for the same snapshot. Acquire a short-lived distributed lock keyed on the
-  // conversation (and thread, when present) so only one caller enqueues the
-  // SnapshotResume run; contended callers poll for the leader's resume task run and
-  // queue their message to it. Mirrors the Slack withContention and Linear
-  // SET NX resume-lock patterns.
   const lockKey = `teams:resume-lock:${metadata.communicationChannelId}:${metadata.communicationThreadId ?? ''}`;
 
   const result = await withContention<TeamsSnapshotResumeResult>(lockKey, {
@@ -1227,9 +1192,6 @@ async function resumeTeamsTaskFromSnapshot(input: {
           ? completedPayload.environmentId
           : undefined;
 
-      // Teams has its own snapshot-resume path and does not go through the
-      // shared Discord/Telegram helper, so re-surface out-of-band PR
-      // review/status notifications here the same way.
       let resumeQueuedMessage: QueuedTeamsCommunicationMessage = {
         ...queuedMessage,
         provider: 'teams',
@@ -1269,13 +1231,8 @@ async function resumeTeamsTaskFromSnapshot(input: {
       });
       restoreSnapshotResumeVisiblePromptFields(resumePayload, completedPayload);
 
-      // Prefer the queued message sender, then the source run's acting user.
-      // No forged fallback: when neither is a real user the resume runs as
-      // the deployment service principal.
       const resumeUserId = queuedMessage.userId ?? completedRun.userId ?? null;
 
-      // Resumes never create tasks and never re-attribute; the resuming
-      // human becomes the new run's acting user.
       try {
         const resumeLaunch = await enqueueTask(
           {
@@ -1307,9 +1264,6 @@ async function resumeTeamsTaskFromSnapshot(input: {
       }
     },
     onContended: async () => {
-      // Another handler is already creating the resume task run. Poll for the new
-      // active task run so we can queue the follow-up message to the correct
-      // (resume) job instead of enqueuing a duplicate.
       const resumeRun = await findActiveTeamsTaskRun({
         conversationId: metadata.communicationChannelId,
         threadId: metadata.communicationThreadId,
@@ -1321,8 +1275,6 @@ async function resumeTeamsTaskFromSnapshot(input: {
 
       let followUpMessage: QueuedTeamsCommunicationMessage = queuedMessage;
       let outOfBandClaim: { messageIds: string[] } | null = null;
-      // Prefer the completed source task id so notifications recorded against
-      // that task still re-surface if the leader resume is still settling.
       const claimTaskId = completedRun.taskId ?? resumeRun.taskId;
       if (claimTaskId) {
         const attached = await attachOutOfBandContextToCommunicationMessage({
@@ -1359,12 +1311,6 @@ async function resumeTeamsTaskFromSnapshot(input: {
   return result.value;
 }
 
-/**
- * Builds a delegated Microsoft Graph token provider for the mapped Roomote
- * user by exchanging their linked Entra account's refresh token. Returns null
- * when Microsoft auth is not configured, so history reads degrade instead of
- * failing task entry.
- */
 function createDelegatedTeamsGraphTokenProvider(
   userId: string,
 ): (() => Promise<string>) | null {
@@ -1376,10 +1322,6 @@ function createDelegatedTeamsGraphTokenProvider(
     return null;
   }
 
-  // Memoize the delegated token per provider instance so the concurrent Graph
-  // calls of a single history read share one refresh-token exchange. Entra
-  // rotates refresh tokens on each grant, so concurrent exchanges with the
-  // same stored token could race and persist a stale rotated token.
   let cachedToken: { accessToken: string; expiresAtMs: number } | null = null;
   let inFlightExchange: Promise<string> | null = null;
 
@@ -1409,7 +1351,6 @@ function createDelegatedTeamsGraphTokenProvider(
       exchanged.refreshToken &&
       exchanged.refreshToken !== account.refreshToken
     ) {
-      // Entra rotates refresh tokens; persist the newest one best-effort.
       await db
         .update(authAccounts)
         .set({ refreshToken: exchanged.refreshToken, updatedAt: new Date() })
@@ -1446,12 +1387,6 @@ function createDelegatedTeamsGraphTokenProvider(
   };
 }
 
-/**
- * Best-effort Graph-backed thread history for a Teams channel thread. Returns
- * the raw Graph messages (oldest first) with author identity and mention
- * data, or null when history is unavailable so callers can degrade instead of
- * failing.
- */
 async function fetchTeamsThreadGraphMessagesBestEffort(input: {
   metadata: TeamsActivityCommunicationMetadata;
   userId: string;
@@ -1494,20 +1429,13 @@ async function fetchTeamsThreadGraphMessagesBestEffort(input: {
   }
 }
 
-/**
- * Enqueue a Teams task into a workspace that is already decided and post the
- * task-started acknowledgement. Used by pinned suggestion launches that run
- * inside a session.
- */
 async function launchTeamsTask(input: {
   mappedUserId: string;
   queuedMessage: QueuedTeamsCommunicationMessage;
   metadata: TeamsActivityCommunicationMetadata;
   workspace: TeamsWorkspaceSelection;
   visibleInTranscript?: boolean;
-  /** The session that owns this task; its transcript gets the kickoff. */
   fastAgentParent?: FastAgentParent;
-  /** Runs inside the launch gate before the child becomes runnable. */
   beforeEnqueue?: (taskRun: { id: number; taskId: string }) => Promise<void>;
 }) {
   const launchUserId = input.mappedUserId;
@@ -1569,16 +1497,11 @@ async function launchTeamsTask(input: {
   };
 }
 
-/**
- * A pinned suggestion card already names its workspace, so the owning Fast
- * Session delegates the task straight away, without a model turn.
- */
 async function launchPinnedTeamsSuggestionTask(input: {
   activity: TeamsActivity;
   metadata: TeamsActivityCommunicationMetadata;
   mappedUserId: string;
   suggestionId: string;
-  /** The task that produced the suggestion; its Session hosts the launch. */
   sourceTaskId?: string | null;
   originSessionId?: unknown;
   queuedMessage: QueuedTeamsCommunicationMessage;
@@ -1691,7 +1614,6 @@ async function resumePendingTeamsAuthToken(
   });
 
   if (activeRun) {
-    // Trusted pre-queue actor switch; see acting-user-sync.ts.
     await syncActingUserForInboundMessage({
       logContext: 'teams.pendingAuthActivity',
       runId: activeRun.id,
@@ -2399,9 +2321,6 @@ teams.post('/', async (c) => {
 
   if (!activeRun) {
     if (!isTeamsTaskEntryActivity(activity)) {
-      // Replying to the bot in a thread it owns needs no @-mention unless
-      // somebody else sent a message or was mentioned since the bot's last
-      // message. Mirrors the Slack unmentioned thread-reply routing.
       const shouldRouteUnmentionedThreadReply =
         await shouldRouteUnmentionedTeamsThreadReplyToAgent({
           activity,
@@ -2436,13 +2355,6 @@ teams.post('/', async (c) => {
       });
     }
 
-    // Structured "start idea N" hook for the posted suggestion lists. Matches
-    // are driven through the shared work-item claim state machine (claim ->
-    // launch -> fenced finalize/release) like the Slack reaction and Telegram
-    // button surfaces; anything that does not parse, or a conversation with no
-    // tracked suggestion cards, falls through to normal task entry unchanged.
-    // This runs before the snapshot resume so a suggestion start is never
-    // swallowed as a follow-up to the conversation's previous task.
     const suggestionIdeaNumber = parseTeamsSuggestionStartText(
       queuedMessage.text,
     );
@@ -2560,8 +2472,6 @@ teams.post('/', async (c) => {
               },
         );
       }
-
-      // outcome === 'no_cards': fall through to normal task entry.
     }
 
     queuedMessage = await attachTeamsActivityMediaToQueuedMessage(
@@ -2710,8 +2620,6 @@ teams.post('/', async (c) => {
     { ...(mappedUserId ? { userId: mappedUserId } : {}) },
   );
 
-  // Trusted pre-queue actor switch; see acting-user-sync.ts. The worker only
-  // runs the queued turn as this sender if the server actor already matches.
   await syncActingUserForInboundMessage({
     logContext: 'teams.activeRunMessage',
     runId: activeRun.id,

@@ -150,8 +150,7 @@ vi.mock('@roomote/db/server', () => {
 });
 
 import { conflictScanJob } from '../conflict-scan';
-// The mocked condition builders let tests verify how the active-run dedup
-// guard scopes its query.
+
 import { eq as mockedEq, or as mockedOr } from '@roomote/db/server';
 
 describe('conflictScanJob', () => {
@@ -174,8 +173,6 @@ describe('conflictScanJob', () => {
       managerSlackChannelId: null,
     });
     mockFindInstallation.mockResolvedValue({ id: 'install-row-1' });
-    // Select order: eligible installations, provider-neutral (GitLab/ADO/Gitea)
-    // repos, then the installation's GitHub repos.
     mockSelectWhere
       .mockResolvedValueOnce([{ orgId: 'org-1', installationId: 123 }])
       .mockResolvedValueOnce([])
@@ -274,8 +271,6 @@ describe('conflictScanJob', () => {
   });
 
   it('skips the pass when the automation is disabled', async () => {
-    // This pass exits before the repo lookup, so rebuild the select queue
-    // without the queued repos row to keep later tests' queues aligned.
     mockSelectWhere.mockReset();
     mockSelectWhere.mockResolvedValue([
       { orgId: 'org-1', installationId: 123 },
@@ -551,15 +546,11 @@ describe('conflictScanJob', () => {
   });
 
   function queueProviderNeutralRepo(repo: Record<string, unknown>) {
-    // Select order: eligible installations (none, so the GitHub section is
-    // skipped), then the provider-neutral repos.
     mockSelectWhere.mockReset();
     mockSelectWhere
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([repo])
       .mockResolvedValue([]);
-    // Drop once-values earlier tests queued but never consumed so the
-    // active-resolution-run dedup guard sees no active run.
     mockSelectLimit.mockReset();
     mockSelectLimit.mockResolvedValue([]);
   }
@@ -615,9 +606,7 @@ describe('conflictScanJob', () => {
         repository: expect.objectContaining({ fullName: 'acme/backend' }),
       }),
     );
-    // The list already carried a definitive mergeable signal.
     expect(mockGetPullRequestDetails).not.toHaveBeenCalled();
-    // The recent-commit idle guard is GitHub-only and skipped gracefully.
     expect(mockGetCommitCommittedAt).not.toHaveBeenCalled();
     expect(mockHasRecentGitHubBranchCommit).not.toHaveBeenCalled();
     expect(mockFindActiveGitHubBranchWork).toHaveBeenCalledWith({
@@ -627,8 +616,6 @@ describe('conflictScanJob', () => {
       sourceControlProvider: 'gitlab',
       host: null,
     });
-    // Without a recorded repo host, the active-run dedup guard does not
-    // constrain on the association host column.
     expect(mockedEq).not.toHaveBeenCalledWith(
       'taskPullRequests.host',
       expect.anything(),
@@ -664,9 +651,6 @@ describe('conflictScanJob', () => {
         }),
       }),
     );
-    // A legacy repository row without a recorded host omits the payload
-    // host field entirely so resolution falls back to (provider, fullName),
-    // and the task association carries no host either.
     const [enqueueArg] = mockEnqueueTask.mock.calls[0]! as unknown as [
       {
         task: { payload: Record<string, unknown> };
@@ -749,16 +733,12 @@ describe('conflictScanJob', () => {
 
     await conflictScanJob(SCHEDULED_RUN_OPTS);
 
-    // The active-run dedup guard constrains on the association host column
-    // (exact host OR legacy NULL host), so an active run recorded for a
-    // same-name PR on a different host cannot suppress this launch.
     expect(mockedEq).toHaveBeenCalledWith(
       'taskPullRequests.host',
       'gitlab.example.com',
     );
     expect(mockedOr).toHaveBeenCalled();
 
-    // The branch-activity guard receives the host for the same reason.
     expect(mockFindActiveGitHubBranchWork).toHaveBeenCalledWith({
       repoFullName: 'acme/backend',
       prNumber: 42,
@@ -775,13 +755,9 @@ describe('conflictScanJob', () => {
             repo: 'acme/backend',
             prNumber: 42,
             sourceControlProvider: 'gitlab',
-            // The payload pins repository resolution to this repo's host so
-            // a same-name repository on another host cannot be picked up.
             sourceControlHost: 'gitlab.example.com',
           }),
         }),
-        // The task association is host-scoped so later dedup lookups for a
-        // same-name PR on another host do not match this run.
         prLinkage: expect.objectContaining({
           provider: 'gitlab',
           repository: 'acme/backend',
@@ -851,9 +827,6 @@ describe('conflictScanJob', () => {
   it('records a single failed outcome when the GitHub scan fails and the provider-neutral scan succeeds', async () => {
     mockIsRepoSkipped.mockReturnValue(false);
 
-    // Select order: eligible installations, then provider-neutral repos. The
-    // installation's GitHub repos are never fetched because the octokit
-    // lookup fails first.
     mockSelectWhere.mockReset();
     mockSelectWhere
       .mockResolvedValueOnce([{ orgId: 'org-1', installationId: 123 }])
@@ -888,12 +861,9 @@ describe('conflictScanJob', () => {
 
     const result = await conflictScanJob(SCHEDULED_RUN_OPTS);
 
-    // The provider-neutral scan still ran and launched work.
     expect(result.launchedTaskId).toBe('task-11');
     expect(result.errors).toEqual(['GitHub API exploded']);
 
-    // One combined outcome: failed, preserving the GitHub error instead of
-    // letting the successful provider-neutral pass clear it.
     expect(mockRecordAutomationRunOutcome).toHaveBeenCalledTimes(1);
     expect(mockRecordAutomationRunOutcome).toHaveBeenCalledWith(
       expect.anything(),
@@ -908,8 +878,6 @@ describe('conflictScanJob', () => {
   it('records a single succeeded outcome when only the provider-neutral scan finds candidates', async () => {
     mockIsRepoSkipped.mockReturnValue(false);
 
-    // Select order: eligible installations, provider-neutral repos, then the
-    // installation's GitHub repos (which yield no PRs).
     mockSelectWhere.mockReset();
     mockSelectWhere
       .mockResolvedValueOnce([{ orgId: 'org-1', installationId: 123 }])

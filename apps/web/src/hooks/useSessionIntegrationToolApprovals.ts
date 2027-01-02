@@ -3,10 +3,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { IntegrationToolApprovals } from '@roomote/types';
 
-/**
- * The requester's view of integration tool approvals waiting on an answer.
- * Read from the same requester-only route the decision buttons submit to.
- */
 function sessionIntegrationToolApprovalsQueryKey(sessionId: string) {
   return ['session-integration-tool-approvals', sessionId] as const;
 }

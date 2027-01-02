@@ -15,11 +15,6 @@ import {
 import { redactEcho } from '@roomote/sdk/server/service-credentials';
 import { isCredentialEgressCredentialHeaderName } from '@roomote/types';
 
-/**
- * Fail-closed broker errors keep their client-facing message but carry a
- * bounded, nonsecret `reason` for server logs. A reason never includes a
- * destination, path, header, body, credential or upstream error text.
- */
 class IntegrationRequestError extends Error {
   readonly reason: string;
 
@@ -35,13 +30,6 @@ const abortReasons: Record<string, string> = {
   TimeoutError: 'request_timeout',
 };
 
-/**
- * Log-safe failure description: the bounded reason of a known fail-closed
- * error, otherwise only error class names plus an uppercase transport code
- * (ENOTFOUND, UND_ERR_CONNECT_TIMEOUT, ...) when undici exposes one. Never a
- * message: undici and database errors can echo destinations, credentials or
- * bound values.
- */
 export function integrationFailureReason(error: unknown): string {
   if (error instanceof IntegrationRequestError) return error.reason;
   if (error instanceof ServiceCredentialUnavailableError) return error.reason;
@@ -81,7 +69,6 @@ const methods = z.enum(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']);
 const maxBody = 1024 * 1024;
 const maxResponse = 2 * 1024 * 1024;
 
-// Reject ambiguous routing rather than relying on differing proxy/upstream decoders.
 function validPath(value: string, query: boolean): boolean {
   if (
     !value.startsWith('/') ||
@@ -232,15 +219,6 @@ export type HttpIntegrationsConfig = ReturnType<
 let active = 0;
 const scopes = new Map<string, number>();
 
-/**
- * Operator-manifest requests and `session:` grant requests share this broker.
- *
- * For `session:` IDs the request is made by the API itself, available on
- * every compute provider and to Fast, and limited to the grant's approved
- * `allowedMethods` on any path under the origin. The same policy applies to
- * the credential egress proxy (`apps/api/src/handlers/credential-egress-proxy`),
- * where attached runs use ordinary clients with a delivered substitute token.
- */
 export async function integrationRequest(
   config: HttpIntegrationsConfig,
   scope: string,
@@ -249,7 +227,6 @@ export async function integrationRequest(
   signal?: AbortSignal,
   resolveContext?: () => Promise<ServiceCredentialContext>,
 ) {
-  // The reserved prefix cannot collide with operator manifest IDs.
   const parsed = integrationRequestSchema.safeParse(input);
   const rawId =
     input && typeof input === 'object' && 'integrationId' in input
@@ -353,13 +330,10 @@ export async function integrationRequest(
       id: completionId,
       outcome: 'succeeded',
     });
-    // Audit persistence can yield too. Do not release data after an in-flight revocation.
     await revalidate();
     return result;
   } catch (error) {
     const outcome = audit.destination ? 'failed' : 'denied';
-    // Bounded metadata only: the audit row and this line carry no path,
-    // query, header, body, credential or upstream error text.
     console.warn(
       `[HTTP integrations] integration key request ${outcome} (scope=${scope}, secretRef=${secretRef.data}, method=${parsed.success ? parsed.data.method : 'invalid'}, reason=${integrationFailureReason(error)})`,
     );
@@ -383,7 +357,6 @@ async function performIntegrationRequest(
   signal?: AbortSignal,
   sessionGrant?: {
     value: string;
-    /** Null: the grant is kept until revoked. */
     expiresAt: string | null;
     revalidate: () => Promise<void>;
   },
@@ -439,7 +412,6 @@ async function performIntegrationRequest(
   let complete = false;
   try {
     assertEgressUrlAllowed(url);
-    // Resolve on each request so rotation never requires reloading the manifest.
     const secret =
       sessionGrant?.value ?? process.env[integration.credential.valueEnv];
     const credential = `${integration.credential.prefix ?? ''}${secret ?? ''}`;
@@ -464,14 +436,11 @@ async function performIntegrationRequest(
     if (timeoutMs <= 0) throw new IntegrationRequestError('grant_expired');
     const timeout = AbortSignal.timeout(timeoutMs);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    // Bound every upstream await even when a stream does not honor abort itself.
     const wait = <T>(operation: Promise<T>): Promise<T> => {
       if (!sessionGrant) return operation;
       return new Promise<T>((resolve, reject) => {
         const abort = () => {
           requestSignal.removeEventListener('abort', abort);
-          // The composite signal carries the source's reason: the deadline
-          // aborts with a TimeoutError, the caller with an AbortError.
           const cause: unknown = requestSignal.reason;
           reject(
             new IntegrationRequestError(
@@ -582,8 +551,6 @@ async function performIntegrationRequest(
     complete = true;
     return { status: response.status, headers, body };
   } catch (error) {
-    // Undici errors can include destinations or request credentials. Never
-    // relay them; keep only the bounded reason for the caller's log line.
     throw new IntegrationRequestError(
       integrationFailureReason(error),
       'Integration request failed: upstream unavailable or response rejected',

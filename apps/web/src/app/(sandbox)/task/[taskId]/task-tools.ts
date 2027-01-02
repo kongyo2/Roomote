@@ -87,10 +87,6 @@ export const TASK_TOOL_CATALOG = [
   TASK_TOOL_ACTIONS['capture-visual-proof'],
 ] as const satisfies readonly TaskToolMeta[];
 
-/**
- * Returns the Task Tool metadata for an exact packaged-skill invocation,
- * regardless of whether the harness delimiter is `/` or `$`.
- */
 export function getTaskToolByInvocation(
   text: string,
 ): TaskToolMeta | undefined {

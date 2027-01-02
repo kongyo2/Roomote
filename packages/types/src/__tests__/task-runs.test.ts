@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/types test src/__tests__/task-runs.test.ts
-
 import {
   type TaskPayload,
   getTaskInitiatorLinkedUserId,
@@ -1294,7 +1292,6 @@ describe('isTaskExecutingTurn', () => {
     }
 
     expect(isTaskExecutingTurn(RunStatus.Running, 'running')).toBe(true);
-    // Follow-up turns on a live sandbox run with Idle status.
     expect(isTaskExecutingTurn(RunStatus.Idle, 'running')).toBe(true);
     expect(isTaskExecutingTurn(RunStatus.Running, null)).toBe(true);
     expect(isTaskExecutingTurn(RunStatus.Running, undefined)).toBe(true);

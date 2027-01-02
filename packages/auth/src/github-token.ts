@@ -24,8 +24,6 @@ export const createGitHubTokenOptionsSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('installationId'),
     installationId: z.string().or(z.number()),
-    // GitHub repository ids to scope the token to. When omitted, the token
-    // covers every repository in the installation.
     repositoryIds: z.array(z.number()).optional(),
   }),
 ]);
@@ -42,13 +40,9 @@ export type GitHubTokenMetadata = {
 };
 
 export type CreateGitHubTokenRuntimeOptions = {
-  /** Reuse a valid token for this exact app, installation, and repo scope. */
   cache?: boolean;
-  /** Ignore and replace any cached token for this scope. */
   forceRefresh?: boolean;
-  /** Upper bound on token reuse, independent of the provider expiry. */
   maxCacheAgeMs?: number;
-  /** Called only when this process sends a token-mint POST to GitHub. */
   onTokenMintRequest?: () => void;
 };
 
@@ -111,8 +105,6 @@ function getCachedGitHubToken(
     return null;
   }
 
-  // Refresh insertion order so the bounded cache evicts the least recently
-  // used scope first.
   githubTokenCache.delete(cacheKey);
   githubTokenCache.set(cacheKey, cached);
   return cached.metadata;
@@ -308,8 +300,6 @@ export async function createGitHubTokenWithMetadata(
   const appCredentials =
     await resolveRuntimeGitHubAppCredentials(octokitOptions);
 
-  // Scope the token to specific repositories when the caller supplied them, so
-  // a task token cannot read or write other repositories in the installation.
   const repositoryIds = normalizeRepositoryIds(
     options.type === 'installationId' ? options.repositoryIds : undefined,
   );

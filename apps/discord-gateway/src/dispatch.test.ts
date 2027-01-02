@@ -229,8 +229,6 @@ describe('handleGatewayDispatch', () => {
   it('normalizes a managed-role mention into a canonical bot mention', async () => {
     const enqueue = vi.fn().mockResolvedValue(true);
     const rest = { post: vi.fn() };
-    // Discord's autocomplete resolved the bot by its managed role: user
-    // mentions are empty and only mention_roles carries the reference.
     const payload = {
       id: 'message-role-1',
       channel_id: 'channel-1',
@@ -266,9 +264,6 @@ describe('handleGatewayDispatch', () => {
       { id: 'bot-1', username: 'RoomoteBot', bot: true },
     ]);
 
-    // The normalized envelope must satisfy the API's real event schema —
-    // this is the contract that quarantined events when the injected
-    // mention was a bare id.
     const parsed = parseDiscordGatewayEvent({
       eventId: envelope.eventId,
       eventType: envelope.eventType,
@@ -437,7 +432,6 @@ describe('handleGatewayDispatch', () => {
       isAutoStartChannel: (channelId: string) => channelId === 'channel-alerts',
     };
 
-    // Bot author in the monitored channel forwards.
     await expect(
       handleGatewayDispatch(
         {
@@ -455,7 +449,6 @@ describe('handleGatewayDispatch', () => {
       ),
     ).resolves.toBe('enqueued');
 
-    // Webhook author (no author.bot flag) in the monitored channel forwards.
     await expect(
       handleGatewayDispatch(
         {
@@ -474,7 +467,6 @@ describe('handleGatewayDispatch', () => {
       ),
     ).resolves.toBe('enqueued');
 
-    // The same bot author outside any monitored channel still drops.
     await expect(
       handleGatewayDispatch(
         {
@@ -492,7 +484,6 @@ describe('handleGatewayDispatch', () => {
       ),
     ).resolves.toBe('ignored');
 
-    // Roomote's own messages never forward, even from monitored channels.
     await expect(
       handleGatewayDispatch(
         {

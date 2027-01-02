@@ -34,8 +34,6 @@ function getDefaultProviderDisabledLabel(provider: ComputeProviderStatus) {
     return '';
   }
 
-  // Deployment-managed providers have no operator-editable fields; when
-  // unsatisfied there is nothing to configure from here.
   if (!provider.fields.some(isComputeOperatorEditableField)) {
     return ' (unavailable)';
   }
@@ -55,8 +53,6 @@ export function ComputeProviders() {
 
   const status = useQuery(
     trpc.compute.status.queryOptions(undefined, {
-      // Poll while a worker base-image provisioning run is in flight so the
-      // page advances to the provisioned state without a manual refresh.
       refetchInterval: (query) =>
         Object.values(query.state.data?.provisioning ?? {}).some(
           (provisioning) => provisioning?.status === 'building',
@@ -122,9 +118,6 @@ export function ComputeProviders() {
     }),
   );
 
-  // Deployment-managed providers (no operator-editable fields, e.g. Roomote
-  // Cloud) have nothing to configure here, so they are only listed when the
-  // deployment already satisfies them.
   const allProviders: ComputeProviderStatus[] = status.data?.providers ?? [];
   const providers: ComputeProviderStatus[] = allProviders.filter(
     (provider) =>
@@ -135,27 +128,17 @@ export function ComputeProviders() {
     status.data?.persistedDefaultProvider ??
     status.data?.runtimeDefaultProvider ??
     'docker';
-  // Resolved against the unfiltered list: the effective default may be a
-  // deployment-managed provider whose credentials were removed, and hiding
-  // it here would silently drop the missing-configuration alert while task
-  // dispatch keeps targeting it.
   const defaultProviderStatus = allProviders.find(
     (provider) => provider.provider === effectiveDefaultProvider,
   );
   const localDockerEnabled =
     !status.data?.excludedProviders?.includes('docker');
-  // Keep the effective default selectable-but-disabled in the dropdown even
-  // when its section is hidden, so the select reflects the real state
-  // instead of rendering an empty value.
   const defaultSelectProviders = (
     !defaultProviderStatus ||
     providers.some((provider) => provider.provider === effectiveDefaultProvider)
       ? providers
       : [...providers, defaultProviderStatus]
   ).filter((provider) => localDockerEnabled || provider.provider !== 'docker');
-  // Local Docker stays the stored default after it is switched off, but it is
-  // no longer an option. The select draws neither a label nor its placeholder
-  // for a value without an option, so pass an empty value in that case.
   const defaultSelectValue = defaultSelectProviders.some(
     (provider) => provider.provider === effectiveDefaultProvider,
   )

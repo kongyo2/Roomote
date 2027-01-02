@@ -50,7 +50,6 @@ describe('GitHub MCP proxy', () => {
   let secondInstallation: typeof installation;
   let secondRepository: typeof repository;
   const appCredentials = { appId: '123', privateKey: 'test-only-key' };
-  // Fast reuses one installation token across the calls of a turn.
   const tokenCacheOptions = { cache: true, maxCacheAgeMs: 10 * 60_000 };
   const owner = `bounded-${crypto.randomUUID()}`;
   const args = { owner, repo: 'example', pullNumber: 42, state: 'closed' };
@@ -196,7 +195,6 @@ describe('GitHub MCP proxy', () => {
     });
   }
 
-  /** The installation a call falls back to when it names no connected repository. */
   function defaultConnection() {
     return installation.id < secondInstallation.id
       ? { installation, repository }
@@ -343,8 +341,6 @@ describe('GitHub MCP proxy', () => {
   );
 
   it('never carries an MCP session to or from GitHub', async () => {
-    // GitHub answers each request on its own so calls can select the
-    // installation that owns their target.
     mocks.upstream.mockResolvedValueOnce(
       new Response(
         JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [] } }),
@@ -399,9 +395,6 @@ describe('GitHub MCP proxy', () => {
     }
   });
 
-  // The proxy no longer vets a member's arguments. A target it cannot read as
-  // a connected repository only means the token will not cover it; GitHub is
-  // the one that refuses.
   it.each([
     { ...args, owner: '../outside' },
     { ...args, repo: '..' },
@@ -643,8 +636,6 @@ describe('GitHub MCP proxy', () => {
         enablePullRequestAutoMergeToolDefinition,
       ]);
     }
-    // A coding task on the same path sees only its read allowlist; bounded
-    // writes and everything off the allowlist are withheld.
     const run = await runFactory.create({ actingUserId: actor.id });
     try {
       mocks.upstream.mockResolvedValueOnce(
@@ -735,7 +726,6 @@ describe('GitHub MCP proxy', () => {
       (await call('update_pull_request', { ...args, repo: 'unconnected' }))
         .status,
     ).toBe(200);
-    // The token covers only connected repositories, never the named one.
     expectMintedFor(defaultConnection());
   });
 
@@ -845,8 +835,6 @@ describe('GitHub MCP proxy', () => {
     ).toEqual(arguments_);
   });
 
-  // Searches are GitHub's to interpret. The proxy only reads a repository
-  // qualifier to pick the installation, and never refuses a query shape.
   it.each([
     'fix',
     `org:${owner}`,
@@ -868,7 +856,6 @@ describe('GitHub MCP proxy', () => {
   });
 
   it('uses a negated, quoted, or grouped qualifier as no hint at all', async () => {
-    // `-repo:` excludes that repository; it must not select its installation.
     const expected =
       installation.id < secondInstallation.id
         ? { installation, repository }
@@ -893,9 +880,6 @@ describe('GitHub MCP proxy', () => {
   });
 
   it('stays repository-scoped past the id limit and keeps the target in scope', async () => {
-    // More connected repositories than GitHub accepts ids for. The token
-    // must not fall back to installation-wide, which would also read private
-    // repositories the App can see but the deployment never connected.
     const extras = await repositoryFactory.createList(500, {
       installationId: installation.id,
       linkedByUserId: installer.id,
@@ -1134,8 +1118,6 @@ describe('GitHub MCP proxy', () => {
         (await call('update_pull_request', { ...args, repo: 'second' }, target))
           .status,
       ).toBe(403);
-      // Discovery still works for a run with no human actor and filters
-      // unsupported upstream tools.
       mocks.upstream.mockResolvedValueOnce(
         Response.json({
           jsonrpc: '2.0',
@@ -1171,9 +1153,6 @@ describe('GitHub MCP proxy', () => {
     }
   });
 
-  // A repository that is not validly connected never makes it into a token.
-  // The call is forwarded under the other installation, whose token cannot
-  // touch it, and GitHub refuses.
   it.each([
     { sourceControlProvider: 'gitlab' as const },
     { isActive: false },
@@ -1293,8 +1272,6 @@ describe('GitHub MCP proxy', () => {
   );
 
   it('forwards a member write untouched and logs none of its arguments', async () => {
-    // The Session transcript is the record of what a member's agent did; the
-    // proxy itself must not leak a call's arguments into service logs.
     const log = vi.spyOn(console, 'info').mockImplementation(() => {});
     const arguments_ = {
       owner,
@@ -1426,7 +1403,6 @@ describe('GitHub MCP proxy', () => {
   ])('bounds actual native bytes for %s (%s)', async (contentType, kind) => {
     const cancel = vi.fn().mockRejectedValue(new Error('cancel failed'));
     let reads = 0;
-    // Multibyte text catches accidental character-count rather than byte limits.
     const chunk = new TextEncoder().encode('\u00e9'.repeat(256 * 1024));
     mocks.upstream.mockResolvedValueOnce(
       new Response(
@@ -1781,7 +1757,6 @@ describe('GitHub MCP proxy', () => {
       expect(
         (await call(name, { ...arguments_, ...publicTarget })).status,
       ).toBe(200);
-      // Scoped to connected repositories only, so GitHub refuses the write.
       expectMintedFor(defaultConnection());
     },
   );

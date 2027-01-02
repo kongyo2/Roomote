@@ -14,7 +14,7 @@ const ALLOWED_AVATAR_CONTENT_TYPES = new Set([
   'image/gif',
 ]);
 
-const MAX_AVATAR_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 
 const CONTENT_TYPE_TO_EXTENSION: Record<string, string> = {
   'image/png': 'png',
@@ -39,8 +39,6 @@ function getAvatarKeyPrefix(userId: string): string {
   return `avatars/${userId}/`;
 }
 
-// Filename shape: avatar-{epochMs}.{ext}. The version component busts
-// browser/CDN caches on re-upload without needing a separate version column.
 function getAvatarKey(userId: string, filename: string): string {
   return `${getAvatarKeyPrefix(userId)}${filename}`;
 }
@@ -55,14 +53,10 @@ export function buildAvatarFilename(contentType: string): string {
   return `avatar-${Date.now()}.${ext}`;
 }
 
-// Validates the dynamic route segment so a caller cannot traverse outside the
-// user's avatar prefix or request a non-image object.
 export function isValidAvatarFilename(filename: string): boolean {
   return /^avatar-\d+\.(png|jpg|webp|gif)$/.test(filename);
 }
 
-// Rejects userIds containing path separators or traversal sequences. Auth user
-// ids are opaque UUID-like strings, so any `/`, `\`, or `..` is invalid.
 export function isValidAvatarUserId(userId: string): boolean {
   if (!userId || userId.length > 128) {
     return false;
@@ -75,8 +69,6 @@ export function isValidAvatarUserId(userId: string): boolean {
   return true;
 }
 
-// Relative URL resolved against the app origin by the browser. Stored in
-// users.imageUrl / auth_users.image so every Avatar surface reflects it.
 export function buildAvatarUrl(userId: string, filename: string): string {
   return `/api/avatars/${encodeURIComponent(userId)}/${filename}`;
 }
@@ -118,8 +110,6 @@ async function deleteAvatarObject(
   await getS3Client().send(command);
 }
 
-// Best-effort cleanup of a previous avatar object after a re-upload or
-// removal. Failures here must not block the user-facing write.
 export async function deleteAvatarObjectIfExists(
   userId: string,
   filename: string,

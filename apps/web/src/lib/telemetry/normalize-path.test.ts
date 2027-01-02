@@ -31,8 +31,6 @@ describe('normalizePath', () => {
   });
 
   it('redacts the task id on every task sub-route, including all-letter ids', () => {
-    // Task ids are base-36, so they can contain no digits at all; the
-    // task subtree must never rely on digit-based redaction.
     expect(normalizePath('/task/qwertyuiopasd/logs')).toEqual({
       path: '/task/[taskId]/logs',
     });

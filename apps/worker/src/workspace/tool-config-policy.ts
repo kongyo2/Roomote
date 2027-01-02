@@ -93,7 +93,6 @@ function workspaceRepositories(workspace: WorkspaceConfig): string[] {
 
 const MAX_CHECKOUT_DISCOVERY_DEPTH = 6;
 
-/** Include on-demand checkouts retained in a snapshot when its run history is gone. */
 async function discoverExistingCheckouts(
   workspaceRoot: string,
 ): Promise<string[]> {
@@ -114,9 +113,6 @@ async function discoverExistingCheckouts(
     }
     if (depth >= MAX_CHECKOUT_DISCOVERY_DEPTH) return;
     for (const entry of entries) {
-      // Owners never start with a dot, so skipping dot-directories at the root
-      // excludes Roomote runtime directories such as .roomote-runtime-home.
-      // Below it, repositories such as org/.github can.
       if (
         !entry.isDirectory() ||
         (depth === 0 && entry.name.startsWith('.')) ||
@@ -135,7 +131,6 @@ async function discoverExistingCheckouts(
   return names;
 }
 
-/** Resolve only checkouts whose selected content may be contributor-controlled. */
 export async function resolveGuardedRepositoryNames({
   runId,
   taskRunType,
@@ -209,8 +204,6 @@ export async function resolveGuardedRepositoryNames({
         ? (workspace.sourceSha ?? source.payload?.sha)
         : undefined;
       if (sha) names.add(repo.repository);
-      // A branch configured by an administrator in the environment is trusted.
-      // Only a task-selected override can introduce contributor-controlled code.
       const branch = isSource
         ? workspace.sourceBranch ||
           (typeof source.payload?.branch === 'string'
@@ -242,11 +235,6 @@ function splitIgnoredPaths(value: string | undefined): string[] {
   return value?.split(delimiter).filter(Boolean) ?? [];
 }
 
-/**
- * Checkout paths to hide from mise for a guarded repository. A resumed
- * snapshot may still use the legacy single-segment layout, which
- * `prepareRepository` reuses when the owner/repo path is absent.
- */
 export function toolConfigGuardPaths(
   workspaceRoot: string,
   repository: string,
@@ -270,7 +258,6 @@ export function toolConfigGuardPaths(
     : [repositoryPath];
 }
 
-/** Keep mise shims from loading or installing tools selected by a checkout. */
 export function ignoreRepositoryToolConfig(
   envVars: Record<string, string | undefined>,
   repositoryPath: string,
@@ -281,7 +268,6 @@ export function ignoreRepositoryToolConfig(
   envVars.MISE_AUTO_INSTALL = 'false';
 }
 
-/** Guard every checkout in workspaceRoot by name. */
 export function ignoreGuardedRepositories(
   envVars: Record<string, string | undefined>,
   workspaceRoot: string,
@@ -295,11 +281,6 @@ export function ignoreGuardedRepositories(
   envVars.MISE_AUTO_INSTALL = 'false';
 }
 
-/**
- * Re-apply tool config guards after env vars from another layer (deployment,
- * environment definition, or user settings) were merged on top. Ignored paths
- * only accumulate, and implicit installs stay disabled.
- */
 export function preserveToolConfigGuard(
   envVars: Record<string, string | undefined>,
   previousIgnoredPaths: string | undefined,

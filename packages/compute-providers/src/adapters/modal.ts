@@ -65,7 +65,6 @@ export const MODAL_GH_CLI_VERSION = '2.101.0';
 
 const MODAL_SANDBOX_CACHE_TTL_MS = 30 * 60_000;
 
-// Stay comfortably below Modal's 16 MiB ContainerFilesystemExec payload cap.
 const MODAL_FILE_WRITE_CHUNK_BYTES = 8 * 1024 * 1024;
 
 const MODAL_DETACHED_EXIT_GRACE_PERIOD_MS = 1_000;
@@ -74,10 +73,6 @@ const MODAL_SNAPSHOT_TIMEOUT_MS = 20 * 60_000;
 export class ModalClient implements ComputeProviderClient {
   public readonly vendor: ComputeProvider;
 
-  // Per-instance so cached Sandbox handles die with the client that created
-  // them: a static cache pinned every past client's SDK graph (a steady heap
-  // leak under per-tick construction) and kept serving handles built with
-  // rotated-out credentials after a client rebuild.
   private readonly sandboxCache = new LRUCache<string, Sandbox>({
     max: 100,
     ttl: MODAL_SANDBOX_CACHE_TTL_MS,
@@ -177,9 +172,6 @@ export class ModalClient implements ComputeProviderClient {
         : 'registry';
   }
 
-  /**
-   * Resolve (or create) the Modal App. Cached for the lifetime of this client.
-   */
   private getApp(): Promise<App> {
     if (!this.resolvedAppPromise) {
       this.resolvedAppPromise = (async () => {
@@ -652,8 +644,6 @@ export class ModalClient implements ComputeProviderClient {
         };
       }
 
-      // Stream stdout/stderr in the background so we can see what the
-      // detached process is doing. This is fire-and-forget.
       streamInBackground(
         `modal:${input.instanceId}`,
         process.stdout,
@@ -722,7 +712,6 @@ export class ModalClient implements ComputeProviderClient {
 
     const sandbox = await this.getSandbox(input.instanceId, input.signal);
 
-    // Ensure all parent directories exist before writing files.
     const dirs = new Set<string>();
 
     for (const file of input.files) {
@@ -933,10 +922,6 @@ export class ModalClient implements ComputeProviderClient {
 
     const sandbox = await this.getSandbox(input.instanceId, input.signal);
 
-    // Modal's snapshotFilesystem() does NOT kill the sandbox (unlike Vercel).
-    // We pass a generous timeout since filesystem snapshots can be slow,
-    // then explicitly terminate the sandbox afterward to match Vercel's
-    // snapshot-kills-sandbox behavior.
     const snapshotTimeoutMs = MODAL_SNAPSHOT_TIMEOUT_MS;
 
     console.log(
@@ -956,9 +941,6 @@ export class ModalClient implements ComputeProviderClient {
               { imageId: lateImage.imageId },
             )}`,
           );
-          // The abort already rejected this call, so the id has no other way
-          // back to the caller. Persist before terminating so an aborted
-          // attempt still leaves a resumable snapshot behind.
           await input.onSnapshotCreated?.(lateImage.imageId);
           await this.terminateSandboxAfterSnapshot(sandbox, input.instanceId);
         },
@@ -975,12 +957,8 @@ export class ModalClient implements ComputeProviderClient {
       `[ModalClient] Snapshot created: ${image.imageId}; terminating sandbox ${input.instanceId}`,
     );
 
-    // Persist before terminating, not after returning. Modal images are
-    // addressable only by id, so an id lost between here and the caller's
-    // write is a snapshot nobody can ever resume.
     await input.onSnapshotCreated?.(image.imageId);
 
-    // Terminate the sandbox after snapshotting to free resources.
     await this.terminateSandboxAfterSnapshot(sandbox, input.instanceId);
 
     return { snapshotId: image.imageId };
@@ -1013,11 +991,6 @@ export class ModalClient implements ComputeProviderClient {
       );
 
       image = await raceWithAbort({
-        // Must go through the constructed client: the static Image.fromId
-        // resolves auth from the default profile/env vars, which are absent
-        // when Modal credentials come from the encrypted deployment env vars
-        // (fresh spawns worked, snapshot resumes failed with "Profile is
-        // missing token_id or token_secret").
         promise: this.sdk.images.fromId(input.sourceSnapshotId),
         signal: input.signal,
         abortMessage: `Loading Modal snapshot ${input.sourceSnapshotId} was aborted`,
@@ -1125,10 +1098,6 @@ export class ModalClient implements ComputeProviderClient {
     }
   }
 
-  /**
-   * Resolve tunnel URLs for the given ports.
-   * Modal exposes ports via tunnels rather than direct domain mapping.
-   */
   private async resolveTunnelDomains(
     sandbox: Sandbox,
     ports?: number[],
@@ -1255,11 +1224,6 @@ export class ModalClient implements ComputeProviderClient {
   } {
     const command = [input.cmd, ...(input.args ?? [])];
 
-    // Instead of switching user via `sudo -u roomote` (which triggers
-    // the Linux no_new_privs flag and blocks nested sudo inside the worker),
-    // run as the default container user (root) but inject the roomote
-    // environment so that mise, pnpm, and other user-scoped tooling resolve
-    // correctly.
     const execEnv = {
       HOME: DEFAULT_MODAL_COMMAND_HOME,
       USER: DEFAULT_MODAL_COMMAND_USER,
@@ -1275,10 +1239,6 @@ export class ModalClient implements ComputeProviderClient {
   }
 }
 
-/**
- * Stream stdout/stderr from a detached Modal process to the console in the
- * background. This is fire-and-forget — errors are caught and logged.
- */
 function streamInBackground(
   label: string,
   stdout: ReadableStream<string>,
@@ -1315,7 +1275,6 @@ function streamInBackground(
         reader.releaseLock();
       }
     } catch (error) {
-      // Stream may be closed if sandbox is terminated — that's normal.
       const msg = error instanceof Error ? error.message : String(error);
 
       if (!msg.includes('cancelled') && !msg.includes('terminated')) {
@@ -1324,7 +1283,6 @@ function streamInBackground(
     }
   };
 
-  // Start piping both streams, and log when the process exits.
   Promise.all([
     pipeStream(stdout, 'stdout'),
     pipeStream(stderr, 'stderr'),

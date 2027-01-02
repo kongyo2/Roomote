@@ -59,7 +59,6 @@ it.each([true, false])(
   async (available) => {
     env.R_JUDGEMENT_MANAGED = '1';
     if (available) env.R_JUDGEMENT_GATEWAY_URL = 'http://127.0.0.1:1234/judge';
-    // No run ID or credentials, just as in the user-facing task terminal.
     const managed = join(cwd, 'managed.sh');
     await writeFile(managed, '#!/bin/sh\necho managed >> "$TRACE"\n', {
       mode: 0o755,

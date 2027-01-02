@@ -56,26 +56,13 @@ function getRequestUserInputPromptSignatures(
   return next;
 }
 
-/**
- * Represents a todo item from the todo_update callback event.
- */
 interface TodoItem {
   id: string;
   content: string;
   status: 'pending' | 'in_progress' | 'completed';
 }
 
-/**
- * Convert todo items to Linear's AgentSessionPlanStep format.
- *
- * Maps todo items to plan steps with appropriate statuses:
- * - Completed todos → 'completed'
- * - In-progress todos → 'inProgress'
- * - If no in-progress item, first uncompleted todo → 'inProgress'
- * - Remaining uncompleted todos → 'pending'
- */
 function convertTodosToAgentPlan(todos: TodoItem[]): AgentSessionPlanStep[] {
-  // Check if any item is explicitly marked as in progress
   const hasExplicitInProgress = todos.some(
     (todo) => todo.status === 'in_progress',
   );
@@ -92,7 +79,6 @@ function convertTodosToAgentPlan(todos: TodoItem[]): AgentSessionPlanStep[] {
       } else if (todo.status === 'in_progress') {
         status = 'inProgress';
       } else if (!acc.foundInProgress) {
-        // First uncompleted item is in progress
         status = 'inProgress';
         acc.foundInProgress = true;
       } else {
@@ -113,7 +99,6 @@ function convertTodosToAgentPlan(todos: TodoItem[]): AgentSessionPlanStep[] {
 }
 
 function getLinearSessionId(taskRun: TaskRun): string {
-  // For LinearAgentSession jobs, sessionId is in the payload
   if (taskRun.payloadKind === TaskPayloadKind.LinearAgentSession) {
     const { sessionId } = taskRun.payload as TaskPayload<
       typeof TaskPayloadKind.LinearAgentSession
@@ -126,15 +111,11 @@ function getLinearSessionId(taskRun: TaskRun): string {
     return sessionId;
   }
 
-  // A task delegated from a Linear session carries the agent session as
-  // its parent conversation.
   const parentSessionId = getLinearFastParentSessionId(taskRun.payload);
   if (parentSessionId) {
     return parentSessionId;
   }
 
-  // For SnapshotResume runs with Linear metadata, the session id rides along
-  // with the queued Linear follow-up messages in the payload.
   const resumeSessionId = getLinearSessionIdFromResumePayload(taskRun.payload);
 
   if (resumeSessionId) {
@@ -144,12 +125,6 @@ function getLinearSessionId(taskRun: TaskRun): string {
   throw new Error('Task run has no Linear session ID');
 }
 
-/**
- * Live activity for a task a Linear session delegated: thoughts,
- * actions, plan updates, and questions stream into the agent session the
- * way a direct Linear task's do. The final response stays with the Session,
- * which reports the settled outcome itself.
- */
 export function getLinearSessionActivityStreamCallbacks(
   taskRun: TaskRun,
 ): RunTaskCallbacks {
@@ -184,9 +159,6 @@ export const linearAgentCallbacks: RunTaskCallbacks = {
       return;
     }
 
-    // Skip older events, but allow distinct same-timestamp events.
-    // One Roomote message can map to multiple CallbackEvents with the same `ts`
-    // (for example `tool_action` + `todo_update`).
     const lastProcessedTs = (context.lastProcessedTs as number) || 0;
 
     if (event.ts < lastProcessedTs) {
@@ -248,8 +220,6 @@ export const linearAgentCallbacks: RunTaskCallbacks = {
 
     if (event.type === 'completion') {
       try {
-        // A delegated child's outcome is reported by its session; a
-        // second response here would duplicate it.
         if (
           getTaskReportConsumerFromPayload(taskRun.payload) !== 'orchestrator'
         ) {
@@ -308,8 +278,6 @@ export const linearAgentCallbacks: RunTaskCallbacks = {
         return;
       }
 
-      // OpenCode streams the question tool before options land. Skip the empty
-      // shell so Linear only shows the real structured elicitation.
       if (isOpenCodeQuestionPlaceholderRequest(event.request)) {
         return;
       }

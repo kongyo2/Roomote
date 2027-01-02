@@ -42,8 +42,6 @@ export function privateFastSessionAccess(auth: TaskAuth): SQL {
   );
 }
 
-// Every provenance row must resolve to an owned automation. Keep null IDs:
-// missing, malformed, deleted, and creatorless provenance must fail closed.
 function allAutomationsOwned(auth: SessionAuth, provenance: SQL) {
   return sql`not exists (
     select 1 from (${provenance}) p
@@ -56,8 +54,6 @@ function allAutomationsOwned(auth: SessionAuth, provenance: SQL) {
 export function customAutomationTaskAccess(auth: TaskAuth): SQL {
   const privateAccess = privateTaskAccess(auth);
   if (auth.isAdmin) return privateAccess;
-  // Attribution and participation are not ownership. Text comparison also
-  // makes missing, malformed, and deleted automation provenance fail closed.
   return sql`${privateAccess} and (${tasks.initiatorAutomation} is distinct from 'custom_automation'
     or exists (
       select 1 from ${customAutomations} a
@@ -92,8 +88,6 @@ export function customAutomationFastSessionAccess(
     : sql`true`;
   if (auth.isAdmin) return privateAccess;
 
-  // Fast automation runs are user-owned. Resolve the automation from durable
-  // launch provenance, not the conversation's run-as user or participation.
   const provenance = sql`
     with conversation_ids as (
       select ${conversationId} as id

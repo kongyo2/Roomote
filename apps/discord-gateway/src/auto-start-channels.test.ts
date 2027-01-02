@@ -32,7 +32,6 @@ describe('DiscordAutoStartChannelTracker', () => {
     shouldFail = true;
     await tracker.refresh();
 
-    // Fail-open to stale data rather than silently disabling the feature.
     expect(tracker.isAutoStartChannel('channel-1')).toBe(true);
     expect(onError).toHaveBeenCalledWith(expect.any(Error));
   });

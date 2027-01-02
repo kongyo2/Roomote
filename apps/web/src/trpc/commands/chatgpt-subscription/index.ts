@@ -55,8 +55,6 @@ export async function pollChatGptDeviceAuthCommand(
   assertAdmin(auth);
   const result = await pollChatGptDeviceAuth(input);
 
-  // Never surface the stored OAuth record (which contains refresh/access
-  // tokens) to the client. Return a token-free status shape only.
   if (result.status === 'success') {
     await autoAddConnectedSubscriptionTaskModels('chatgpt');
     return { status: 'success' };

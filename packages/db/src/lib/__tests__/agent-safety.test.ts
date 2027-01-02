@@ -65,7 +65,6 @@ it('persists exactly one parent notice and stop latch together, independent of i
     .returning();
   conversationIds.push(conversation!.id);
   const { task, run } = await seed();
-  // The parent binding is trusted run payload, never supplied by a tool argument.
   const { taskRuns } = await import('../../server');
   await db
     .update(taskRuns)

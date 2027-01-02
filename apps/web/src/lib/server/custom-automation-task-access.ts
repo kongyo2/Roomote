@@ -12,7 +12,6 @@ export { customAutomationTaskAccess } from '@roomote/db/server';
 
 type TaskAuth = { userId: string | null; isAdmin?: boolean };
 
-// Direct-link reads are deployment-wide for authenticated members, not actions.
 export async function canReadTask(auth: TaskAuth, taskId: string) {
   if (!auth.userId) return false;
   const [task] = await db

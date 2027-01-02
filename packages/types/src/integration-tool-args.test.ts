@@ -32,7 +32,6 @@ describe('integration tool argument secret handling', () => {
   });
 
   it('detects each published credential prefix on its own, and masks it in text', () => {
-    // Built from parts so no credential-shaped literal sits in the source.
     const shapes = {
       stripeLive: `sk_${'live'}_${'A1b2'.repeat(6)}`,
       stripeTest: `sk_${'test'}_${'C3d4'.repeat(6)}`,
@@ -149,7 +148,6 @@ describe('boundIntegrationToolReadContent', () => {
     );
     expect(bounded).toBe('redirect [value omitted] done');
     expect(bounded).not.toContain(encoded);
-    // An ordinary encoded URL is left as is.
     expect(boundIntegrationToolReadContent('see a%20b')).toBe('see a%20b');
   });
 

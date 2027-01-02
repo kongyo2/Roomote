@@ -46,9 +46,6 @@ export async function GET(
 
   const contentType = s3Response.ContentType ?? 'application/octet-stream';
 
-  // Defense in depth: the upload path only accepts images, but refuse to
-  // serve anything that is not an image content type in case an object was
-  // written out of band.
   if (!contentType.startsWith('image/')) {
     return NextResponse.json(
       { error: 'Unsupported avatar type' },

@@ -53,9 +53,6 @@ import {
 
 const QUEUE_NAME = 'scheduled-jobs';
 
-// Scheduler names retired by the Stage 3 automations consolidation: legacy
-// CamelCase automation jobs (now named by automation key), the deleted Coach
-// automation, and pre-rename infra aliases. Removed once at startup.
 const RETIRED_JOB_SCHEDULER_NAMES = [
   'SnapshotCheck',
   'QueueConsumer',
@@ -71,7 +68,6 @@ const RETIRED_JOB_SCHEDULER_NAMES = [
   'CiFailureTriage',
   'ProviderUsageLimitCheck',
   'SessionDoneWebhookDelivery',
-  // Self-hosted license usage reporting, removed with the seat limit.
   'LicenseUsageSync',
   'LicenseUsageHeartbeat',
 ] as const;
@@ -110,8 +106,6 @@ async function createJobs(queue: Queue): Promise<void> {
     await queue.removeJobScheduler(retiredName);
   }
 
-  // Upserts keep a scheduler's stored offset, so one left larger than its
-  // interval by an earlier cadence keeps firing late; re-create it fresh.
   const staleSchedulers = await removeSchedulersWithStaleOffsets(queue);
   if (staleSchedulers.length > 0) {
     console.warn(
@@ -121,54 +115,50 @@ async function createJobs(queue: Queue): Promise<void> {
 
   await queue.upsertJobScheduler(
     ScheduledJobName.Heartbeat,
-    { every: 60 * 1000 }, // Every minute: the liveness signal for /health/bullmq.
+    { every: 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.SleepCheck,
-    { every: 60 * 1000 }, // Every 60 seconds.
+    { every: 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.StandbyRetention,
-    { every: 5 * 60 * 1000 }, // Every 5 minutes.
+    { every: 5 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.RefreshSnapshots,
-    { every: 24 * 60 * 60 * 1000 }, // Every 24 hours.
+    { every: 24 * 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.RebuildRetiredSnapshots,
-    { every: 5 * 60 * 1000 }, // Every 5 minutes.
+    { every: 5 * 60 * 1000 },
   );
 
-  // Automation jobs tick at their minimum supported cadence and due-gate
-  // themselves against automations.enabled/schedule/lastRunAt.
   await queue.upsertJobScheduler(
     'vulnerability_watch' satisfies ScheduledAutomationJobName,
     { every: 60 * 60 * 1000 },
   );
   await queue.upsertJobScheduler(
     'conflict_resolver' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     'announcer' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     'suggester' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     'manager_stats' satisfies ScheduledAutomationJobName,
-    // The runner applies the configured deployment timezone and local-Friday
-    // gate. Tick continuously so UTC date boundaries cannot exclude eastern zones.
     { every: 60 * 60 * 1000 },
   );
 
@@ -179,74 +169,66 @@ async function createJobs(queue: Queue): Promise<void> {
 
   await queue.upsertJobScheduler(
     'sentry_triage' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     'dependabot_triage' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     'codeql_triage' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     'security_auditor' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     'code_quality_auditor' satisfies ScheduledAutomationJobName,
-    { every: 60 * 60 * 1000 }, // Every 60 minutes.
+    { every: 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.CustomAutomations,
-    { every: 60 * 1000 }, // Every minute for five-field cron precision.
+    { every: 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.PullRequestAnalyticsSync,
-    { every: 15 * 60 * 1000 }, // Every 15 minutes.
+    { every: 15 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.InstancePing,
-    { every: 24 * 60 * 60 * 1000 }, // Every 24 hours.
+    { every: 24 * 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.PrReviewNotificationDispatch,
-    // Terminal Roomote summaries wake the durable drain immediately. This
-    // minute-level repair cadence is only for delayed and recovered work.
     { every: 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.WebhookCleanup,
-    { every: 24 * 60 * 60 * 1000 }, // Every 24 hours.
+    { every: 24 * 60 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.BrainOutboxDrain,
-    // Every minute; task memories should land promptly after completion, and
-    // the job no-ops in one enablement read when the Brain is disabled.
     { every: 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.BrainCollectors,
-    // Integration sources (Slack, Granola, PR facts) poll external APIs, so
-    // they run on a slower cadence than the internal task-memory outbox.
     { every: 15 * 60 * 1000 },
   );
 
   await queue.upsertJobScheduler(
     ScheduledJobName.BrainMaintenance,
-    // 07:00 UTC daily. Roomote owns the schedule; gbrain's durable worker
-    // owns the built-in cycle and prevents overlapping work internally.
     { pattern: '0 7 * * *' },
   );
 
@@ -264,7 +246,6 @@ async function createJobs(queue: Queue): Promise<void> {
   console.log('[createJobs] getJobSchedulers ->', schedulers);
 }
 
-/** Jobs that run every minute and would only add noise to the log. */
 const QUIET_JOB_NAMES: ReadonlySet<string> = new Set([
   ScheduledJobName.PrReviewNotificationDispatch,
   ScheduledJobName.Heartbeat,
@@ -285,7 +266,6 @@ const runJobs = async (
     return;
   }
 
-  // Jobs enqueued by an earlier release for a retired scheduler drain as no-ops.
   if ((RETIRED_JOB_SCHEDULER_NAMES as readonly string[]).includes(job.name)) {
     return;
   }
@@ -365,17 +345,11 @@ export async function startScheduler(options: SchedulerOptions = {}) {
     defaultJobOptions: {
       attempts: 3,
       backoff: { type: 'exponential', delay: 2000 },
-      // Keep completed jobs for 1 hour.
-      // Keep max 100 completed jobs.
       removeOnComplete: { age: 3600, count: 100 },
-      // Keep failed jobs for 24 hours.
       removeOnFail: { age: 24 * 3600 },
     },
   });
 
-  // Scheduled jobs are part of this process's readiness contract. Starting
-  // workers without them can leave durable Postgres work undiscoverable after
-  // Redis recovers, so fail startup and let the process supervisor retry.
   try {
     await createJobs(queue);
   } catch (error) {

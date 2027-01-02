@@ -143,7 +143,6 @@ describe('brain inference gateway', () => {
     expect(url).toBe('https://openrouter.ai/api/v1/embeddings');
 
     const headers = init.headers as Headers;
-    // The Brain's own credential must never reach the provider.
     expect(headers.get('authorization')).toBe(`Bearer ${OPENROUTER.apiKey}`);
     expect(headers.get('authorization')).not.toContain(GATEWAY_TOKEN);
 
@@ -170,9 +169,6 @@ describe('brain inference gateway', () => {
   });
 
   it('forwards an operator-chosen model when one is configured', async () => {
-    // The Brain keeps asking for what it was built with; the deployment
-    // decides what that resolves to, which is what makes the model an env
-    // setting rather than a property of the container.
     mockMapBrainModelName.mockReturnValue('openai/gpt-5.6-mini');
 
     const fetchMock = vi.fn(
@@ -213,7 +209,6 @@ describe('local inference upstreams', () => {
     expect(url).toBe('http://infinity:7997/v1/embeddings');
     const headers = new Headers((init as RequestInit).headers);
     expect(headers.get('authorization')).toBe('Bearer local-upstream-key');
-    // Model name passes through unrewritten: the upstream owns its names.
     expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({
       model: 'bge-small-en-v1.5',
     });
@@ -261,7 +256,6 @@ describe('local inference upstreams', () => {
 
     await post('/v1/embeddings', { token: GATEWAY_TOKEN, body: {} });
 
-    // The gateway token must never be forwarded, and no invented key either.
     const headers = new Headers(
       (fetchMock.mock.calls[0]![1] as RequestInit).headers,
     );
@@ -542,8 +536,6 @@ describe('helper-model synthesis', () => {
       timeoutMs: 120_000,
     });
 
-    // No provider must be involved: this path exists for deployments with no
-    // Brain provider key at all.
     expect(mockResolveBrainInferenceProvider).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -63,9 +63,6 @@ describe('PendingUserInputRequestPanel', () => {
   });
 
   it('renders a live pending question even while the reported task phase is running', () => {
-    // A queued/steered follow-up can flip the reported phase back to
-    // running while the harness turn is still blocked on the question;
-    // the panel must stay answerable as long as the request is pending.
     useSandboxPendingUserInputRequestsMock.mockReturnValue([pendingRequest]);
 
     renderPanel();

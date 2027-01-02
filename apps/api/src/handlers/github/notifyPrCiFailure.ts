@@ -92,7 +92,6 @@ async function resolvePullRequestNumbers(
     .map((pullRequest) => pullRequest.number);
 }
 
-/** Persists failed GitHub checks for every associated task-linked PR. */
 export async function queuePrCiFailureNotification(
   payload: WebhookCheckRunCompleted,
 ): Promise<void> {

@@ -38,20 +38,7 @@ import {
 
 const CLAIM_LIMIT = 100;
 const DELIVERY_LEASE_MS = 10 * 60 * 1000;
-/**
- * Claims a delivery may burn without finishing before it is retired. A
- * deferral reclaims the delivery on purpose and is not counted; what is
- * counted is a lease that expired or was superseded with nothing to show for
- * it. A delivery that keeps doing that is stuck, not slow, and every fresh
- * lease is another chance for it to fire days late.
- */
 const DELIVERY_MAX_WASTED_CLAIMS = 12;
-/**
- * A delivery this far past both its creation and its due time is stale
- * however it got here. Deferrals move the due time forward, so a
- * deliberately patient delivery is not retired; a due time set in the past
- * to mean "immediately" is covered by the creation time.
- */
 const DELIVERY_MAX_OVERDUE_MS = 72 * 60 * 60 * 1000;
 const LIVE_DELIVERY_STATES: CanonicalPrReviewDeliveryState[] = [
   'pending',
@@ -289,11 +276,6 @@ function fastDestination(
     conversation.surface === 'linear' ||
     isFastAgentSourceControlConversation(conversation)
   ) {
-    // Surfaces without a chat route (identity-only, email, or a Linear agent
-    // session) have no reply channel; delivery resolves the Fast
-    // conversation itself. PR-review notifications never post to email
-    // directly either (only the consent-checked outbound entry point may
-    // initiate email).
     return {
       destinationKey,
       routeProvider: null,
@@ -478,7 +460,6 @@ async function mergeProvisionalCiUnits(
     .where(inArray(prReviewNotificationUnits.id, ciUnitIds));
 }
 
-/** Assigns a newly persisted event to its canonical unsealed feedback unit. */
 export async function assignPrReviewNotificationUnit(
   executor: DatabaseOrTransaction,
   input: UnitInput,
@@ -921,15 +902,6 @@ export async function claimDueCanonicalPrReviewDeliveries(
   });
 }
 
-/**
- * Suppresses live deliveries that have outlived their usefulness before the
- * claim looks for candidates: either they burned through their claims
- * without completing, or they have been due for days. One such
- * delivery, a CI failure from a week earlier, kept being re-leased on every
- * restart until it resumed a finished task against an already merged pull
- * request. Only unleased rows are touched so an in-flight worker keeps its
- * claim.
- */
 async function retireStaleCanonicalPrReviewDeliveries(
   tx: DatabaseOrTransaction,
   now: Date,
@@ -1049,27 +1021,6 @@ export async function transitionCanonicalPrReviewDelivery(input: {
   return rows.length === 1;
 }
 
-/**
- * Claims a delivery for automatic dispatch, then runs the enqueue.
- *
- * The claim is its own short transaction: the delivery row is locked only
- * long enough to check the old-head fence and mark it
- * `auto_dispatch_pending`. `dispatch` runs after that commits. It must not
- * run inside the transaction: the dispatch launches or resumes a task run,
- * which opens its own transaction and locks the target task row, while the
- * claim's `target_task_id` foreign key already holds a key-share lock on
- * that same row. Held together on one pool, the two connections wait on
- * each other forever, and once every pooled connection is parked that way
- * the whole bullmq process falls silent (the managed-tenant outages of
- * 2026-09-15).
- *
- * Old-head retirement is fenced by state rather than by the row lock: a
- * retirement that lands before the claim sees `action_claimed_at` set and the
- * claim is refused; one that lands after the claim marks the row and the
- * already-claimed dispatch proceeds, exactly as it did when the lock made
- * retirement wait for it. If `dispatch` throws, the claim is handed back so
- * the next lease holder can retry.
- */
 export async function withCanonicalPrReviewAutoDispatchFence<T>(
   input: {
     deliveryId: string;
@@ -1139,8 +1090,6 @@ export async function withCanonicalPrReviewAutoDispatchFence<T>(
   try {
     return { acquired: true, result: await dispatch() };
   } catch (error) {
-    // Put the row back the way the claim found it so a later lease holder
-    // can retry. A retirement that fenced the row meanwhile keeps its mark.
     await db
       .update(prReviewNotificationDeliveries)
       .set({
@@ -1293,7 +1242,6 @@ export async function upsertPrReviewAutoPreference(input: {
         },
       });
 
-    // N-1 compatibility: older workers still resolve the task-link column.
     await tx
       .update(taskPullRequests)
       .set({
@@ -1402,9 +1350,6 @@ export async function findPrReviewAutoPreference(input: {
     preference?.sourceTaskId &&
     (await isRecoverableTaskOwner(db, preference.sourceTaskId))
   ) {
-    // Task resumability can briefly disappear while a replacement run settles
-    // or its snapshot is persisted. Keep the PR-level choice active so the
-    // delivery path defers automatic dispatch instead of posting a new prompt.
     return {
       taskId: preference.sourceTaskId,
       userId: preference.enabledByUserId,
@@ -1413,7 +1358,6 @@ export async function findPrReviewAutoPreference(input: {
   }
   if (preference) return null;
 
-  // N-1 compatibility: read legacy task-link preferences for one release.
   const legacy = await db.query.taskPullRequests.findFirst({
     where: and(
       eq(taskPullRequests.sourceControlProvider, input.sourceControlProvider),
@@ -1485,17 +1429,6 @@ export async function getCanonicalPrReviewAction(deliveryId: string): Promise<{
   return row ?? null;
 }
 
-/**
- * Marks the posted canonical action as awaiting the user and retires every
- * older awaiting offer in the same destination conversation, mirroring the
- * legacy Redis path's claim-older-offers-on-attach semantics. Only the newest
- * offer in a conversation stays actionable; earlier ones would otherwise
- * accumulate as a stack of pending cards. Attach and retirement run in one
- * transaction serialized per destination (claims are only serialized per
- * repository/PR, so concurrent attaches into the same conversation would
- * otherwise dismiss each other), and retired offers' cached transcript
- * payloads are dismissed so already-rendered session cards deactivate.
- */
 export async function attachCanonicalPrReviewActionMessage(
   deliveryId: string,
   messageId: string,
@@ -1583,9 +1516,6 @@ async function dismissPrReviewActionTranscriptPayloads(
 ): Promise<void> {
   const deliveryIds = retired.map(({ id }) => id);
 
-  // Retiring delivery rows alone would leave already-rendered transcript
-  // cards actionable. Update both transcript stores atomically with the
-  // canonical retirement.
   await tx
     .update(fastAgentMessages)
     .set({
@@ -1604,8 +1534,6 @@ async function dismissPrReviewActionTranscriptPayloads(
   ];
   if (taskIds.length === 0) return;
 
-  // Scope by task so the update uses task_messages_task_id_ts_idx instead of
-  // scanning every transcript row for the payload match.
   await tx
     .update(taskMessages)
     .set({
@@ -1820,20 +1748,11 @@ export async function retireCanonicalPrReviewActionsForPullRequest(input: {
         ),
         eq(prReviewNotificationUnits.repository, input.repository),
         eq(prReviewNotificationUnits.prNumber, input.prNumber),
-        // Units without a recorded head (PR-conversation comments, summaries
-        // whose marker sha could not be parsed) cannot be proven stale, so
-        // they are left alone rather than retired on every push.
         isNotNull(prReviewNotificationUnits.headSha),
-        // Roomote summary markers may record an abbreviated sha, so compare
-        // by prefix the same way the review-check paths do.
         sql`NOT starts_with(${input.currentHeadSha}, ${prReviewNotificationUnits.headSha})`,
       ),
     );
   const rows = await db.transaction(async (tx) => {
-    // A worker can already have read the old live head while it is still
-    // preparing the notification. Fence its later action transition without
-    // discarding the reviewer text; a reclaimed delivery carries this marker
-    // and is delivered without an action offer.
     await tx
       .update(prReviewNotificationDeliveries)
       .set({
@@ -1867,10 +1786,6 @@ export async function retireCanonicalPrReviewActionsForPullRequest(input: {
       })
       .where(
         and(
-          // Only offers whose controls are posted (or being posted) are
-          // superseded. Claimed/prepared deliveries are fenced above so a
-          // retry can still publish their reviewer text without stale
-          // controls.
           inArray(prReviewNotificationDeliveries.status, [
             'prompt_posting',
             'awaiting_user_action',

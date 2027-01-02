@@ -1,10 +1,3 @@
-/**
- * Row shapes below are lifted from a real deployment where the previous
- * derivation misread nearly every source: rolling-cursor collectors showed
- * "Backfilling" forever, version-bump orphans and a census row inflated
- * "37 streams" out of 17 channels, and the one "read" stream was the census.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { summarizeSources } from './index';
@@ -72,14 +65,12 @@ describe('summarizeSources', () => {
   it('counts only the current collector version, not orphans or the census', () => {
     const channels = ['T1/C1', 'T1/C2', 'T1/C3'];
     const sources = summarize([
-      // Current version: parent mid-replay plus one row per channel.
       row('slack-public-channels:entity-timeline-v3', {
         backfillCursor: JSON.stringify({ completed: ['T1/C1'] }),
       }),
       ...channels.map((key) =>
         row(`slack-public-channels:entity-timeline-v3:${key}`, { watermark }),
       ),
-      // Version-bump orphans and the census: excluded entirely.
       row('slack-public-channels:entity-timeline-v2', {
         backfillCursor: JSON.stringify({ completed: channels }),
       }),
@@ -94,15 +85,12 @@ describe('summarizeSources', () => {
 
     expect(slack.status).toBe('backfilling');
     expect(slack.streams).toBe(3);
-    // Progress comes from the walk's own completed set, not from completion
-    // timestamps (channel rows never carry one) and not from the census.
     expect(slack.backfillProgress).toEqual({ read: 1, total: 3 });
     expect(slack.lastSyncedAt).toEqual(watermark);
   });
 
   it('treats rolling-cursor collectors as ingesting, not backfilling', () => {
     const sources = summarize([
-      // Pull-request facts: a keyset resume cursor beside a live watermark.
       row('pull-request-facts:occurrence-date-v3', {
         watermark,
         backfillCursor: JSON.stringify({
@@ -110,13 +98,10 @@ describe('summarizeSources', () => {
           id: 'a9d090bd',
         }),
       }),
-      // Member sweep: a mode-state cursor beside a live watermark.
       row('person-identities:members:occurrence-date-v2', {
         watermark,
         backfillCursor: JSON.stringify({ mode: 'idle' }),
       }),
-      // Notion: backfill genuinely finished; the incremental scan holds a
-      // rolling cursor of its own.
       row('notion-pages', {
         backfillCompletedAt: new Date('2026-08-18T15:01:00Z'),
       }),

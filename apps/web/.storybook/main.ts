@@ -15,37 +15,20 @@ const mockHistoricalSandboxProvider = join(
   'HistoricalSandboxProvider.tsx',
 );
 
-/**
- * This function is used to resolve the absolute path of a package.
- * It is needed in projects that use Yarn PnP or are set up within a monorepo.
- */
 function getAbsolutePath(value: string): string {
   return dirname(require.resolve(join(value, 'package.json')));
 }
 
-/**
- * Vite plugin that replaces 'use server' files with no-op stubs.
- *
- * Server actions import heavy Node-only dependencies (database drivers,
- * ClickHouse, Redis, etc.) that cannot be bundled for the browser. This
- * plugin uses the `load` hook (runs before `transform`) to intercept files
- * containing 'use server' and replace their exports with async no-op
- * functions, mirroring how Next.js transforms server actions into client
- * references.
- */
 function mockServerActions() {
   return {
     name: 'storybook-mock-server-actions',
     enforce: 'pre' as const,
     resolveId(_id: string, _importer?: string) {
-      // Intercept analytics imports at resolution time - most reliable approach
-      // Handle multiple path patterns: @/, ./, and /src/
       return null;
     },
     load(id: string) {
       const cleanId = id.split('?')[0];
 
-      // Skip node_modules and non-JS/TS files
       if (cleanId.includes('node_modules')) return;
       if (!cleanId.match(/\.[tj]sx?$/)) return;
 
@@ -64,21 +47,16 @@ function mockServerActions() {
       )
         return;
 
-      // Extract named exports from all patterns:
-      //   export const name, export function name, export async function name
-      //   export { name1, name2, ... }
       const namedExports: string[] = [];
       const declPattern = /export\s+(?:async\s+)?(?:function|const)\s+(\w+)/g;
       let match;
       while ((match = declPattern.exec(code)) !== null) {
         namedExports.push(match[1]);
       }
-      // Handle grouped exports: export { a, b, c };
       const groupPattern = /export\s*\{([^}]+)\}/g;
       while ((match = groupPattern.exec(code)) !== null) {
         const names = match[1].split(',').map((s) => s.trim());
         for (const name of names) {
-          // Handle "localName as exportedName" syntax
           const parts = name.split(/\s+as\s+/);
           const exported = (parts[1] || parts[0]).trim();
           if (exported && /^\w+$/.test(exported)) {
@@ -87,7 +65,6 @@ function mockServerActions() {
         }
       }
 
-      // Preserve type/interface exports for TypeScript compatibility
       const typeExports: string[] = [];
       const typePattern = /export\s+(?:type|interface)\s+(\w+)[\s<{=]/g;
       while ((match = typePattern.exec(code)) !== null) {
@@ -101,7 +78,6 @@ function mockServerActions() {
         )
         .join('\n');
 
-      // Re-export type declarations as-is so type-only imports still work
       const types = typeExports
         .map((name) => `export type ${name} = Record<string, never>;`)
         .join('\n');
@@ -124,16 +100,9 @@ const config: StorybookConfig = {
   },
   staticDirs: ['../public'],
   viteFinal: async (config) => {
-    // Allow any hostname so Storybook works behind the preview-proxy where the
-    // Host header is a dynamic subdomain (e.g. *-storybook.preview.roomote.run).
-    // Without this, Vite's host-check middleware returns 403 for every JS module
-    // request, breaking the iframe while the HTML shell still loads.
     config.server = config.server || {};
     config.server.allowedHosts = true;
 
-    // npm-run-path (via execa) needs unicorn-magic's Node exports. Resolve
-    // only that package with Node conditions; applying "node" globally also
-    // selects Node-only vfile and uuid implementations for browser stories.
     config.resolve = config.resolve || {};
     config.plugins = [
       ...(config.plugins || []),
@@ -164,9 +133,6 @@ const config: StorybookConfig = {
       },
     ];
 
-    // Replace 'use server' files with no-op stubs so server-only dependencies
-    // (ClickHouse, Postgres, Redis, etc.) are never pulled into the bundle.
-    // Prepend to ensure it runs before any framework plugins.
     config.plugins = [mockServerActions(), ...(config.plugins || [])];
 
     return config;

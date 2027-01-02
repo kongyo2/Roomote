@@ -37,7 +37,6 @@ function hasConnectedRepository(
   );
 }
 
-/** `done` is null while it is not known. */
 function ChecklistRow({
   title,
   done,
@@ -74,7 +73,6 @@ function ChecklistRow({
   );
 }
 
-/** Lets an administrator connect everything without a setup conversation. */
 export function ManualSetupChecklist({
   startGuided,
 }: {
@@ -84,7 +82,6 @@ export function ManualSetupChecklist({
   const { data: status } = useQuery(
     trpc.setupNew.status.queryOptions(undefined, {
       staleTime: 5_000,
-      // Access can be approved on the provider's side while this page is open.
       refetchInterval: (query) =>
         hasConnectedRepository(query.state.data?.sourceControlSetup.providers)
           ? false
@@ -111,7 +108,6 @@ export function ManualSetupChecklist({
       ?.filter((integration) => integration.status === 'connected')
       .map((integration) => integration.id),
   );
-  // Stay busy after success, until the session replaces this page.
   const starting = startGuided.isPending || startGuided.isSuccess;
 
   return (
@@ -149,11 +145,8 @@ export function ManualSetupChecklist({
               : null
           }
         >
-          {/* In two columns each line belongs to the row below it, so that none
-              is left over under the last entry of a column. */}
           <div className="text-sm sm:[&_ul]:grid sm:[&_ul]:grid-cols-2 sm:[&_ul]:gap-x-8 [&_li]:border-foreground/15 sm:[&_li]:border-t sm:[&_li]:border-b-0 sm:[&_li:nth-child(-n+2)]:border-t-0">
             <SetupIntegrationList
-              // Without any, the list explains that they are turned off.
               integrationIds={
                 integrationsUnavailable ? [] : SETUP_INTEGRATION_IDS
               }

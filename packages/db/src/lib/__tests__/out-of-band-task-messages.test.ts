@@ -91,7 +91,6 @@ describe('out-of-band task message claims', () => {
       'second notification',
     ]);
 
-    // A second claim finds nothing: the rows are now marked re-surfaced.
     await expect(
       claimPendingOutOfBandTaskMessages(TEST_TASK_ID),
     ).resolves.toEqual([]);
@@ -104,8 +103,6 @@ describe('out-of-band task message claims', () => {
       metadata: { source: 'pr_review_notification' },
     });
 
-    // Filtered from the result like null-text rows, but still stamped by the
-    // claim so it does not churn on every later turn.
     await expect(
       claimPendingOutOfBandTaskMessages(TEST_TASK_ID),
     ).resolves.toEqual([]);

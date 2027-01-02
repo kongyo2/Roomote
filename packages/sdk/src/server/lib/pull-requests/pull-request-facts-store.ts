@@ -6,16 +6,8 @@ import {
 } from '@roomote/db/server';
 import type { SourceControlProvider } from '@roomote/types';
 
-/**
- * Shared persistence layer for the `pull_request_facts` +
- * `pull_request_sync_states` tables. The GitHub analytics sync and the
- * provider-neutral merged-PR sync both write through these helpers so row
- * shape and cursor semantics stay identical across providers.
- */
-
 export type PullRequestFactSnapshot = {
   authorLogin: string | null;
-  /** Null or absent means "not known to this writer", never "empty". */
   body?: string | null;
   labels?: string[] | null;
   closedAt: string | null;
@@ -90,8 +82,6 @@ export async function upsertPullRequestFacts(params: {
         title: sql`excluded.title`,
         htmlUrl: sql`excluded.html_url`,
         authorLogin: sql`excluded.author_login`,
-        // A writer that does not know the body or labels (a webhook carrying
-        // only its event's fields) must not erase what the list sync stored.
         body: sql`COALESCE(excluded.body, ${pullRequestFacts.body})`,
         labels: sql`COALESCE(excluded.labels, ${pullRequestFacts.labels})`,
         state: sql`excluded.state`,

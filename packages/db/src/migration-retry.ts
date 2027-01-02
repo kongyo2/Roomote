@@ -1,14 +1,3 @@
-/**
- * Retry policy for the Docker migration runner. Connection drops mid-migration
- * are safe to retry because drizzle applies the whole batch in one transaction.
- *
- * postgres.js has an open upstream bug (porsager/postgres#1208, #1154) where a
- * write queued on a connection the server just closed throws
- * `TypeError: Cannot read properties of null (reading 'write')` as an
- * uncaughtException instead of rejecting the query, so the runner has to treat
- * that shape as a connection error too and catch it at the process level.
- */
-
 const CONNECTION_ERROR_CODES = new Set([
   'CONNECTION_CLOSED',
   'CONNECTION_ENDED',
@@ -19,8 +8,6 @@ const CONNECTION_ERROR_CODES = new Set([
   'ETIMEDOUT',
   'EPIPE',
   'EAI_AGAIN',
-  // Postgres "connection_exception" class (08xxx), e.g. 57P01 admin shutdown
-  // is covered below.
   '08000',
   '08003',
   '08006',
@@ -71,11 +58,6 @@ interface RetryOptions {
   onRetry?: (error: unknown, attempt: number, maxAttempts: number) => void;
 }
 
-/**
- * Runs `attempt` until it resolves, retrying only on retryable connection
- * errors up to `maxAttempts` times. Any other error, or the final connection
- * error, is rethrown unchanged.
- */
 export async function retryOnConnectionError<T>(
   attempt: () => Promise<T>,
   { maxAttempts, delayMs, sleep = defaultSleep, onRetry }: RetryOptions,

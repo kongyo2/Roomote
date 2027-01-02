@@ -57,10 +57,8 @@ export type CommunicationChannelMessagesPayload = {
   requestedOldest?: string;
   requestedLatest?: string;
   requestedHistoryLatest?: string;
-  /** Independent pending reads; process both and deduplicate messages by ID. */
   historyContinuation?: ChannelMessagesContinuation;
   sizeContinuation?: ChannelMessagesContinuation;
-  /** Set for a partial read; see `note` and the independent continuations. */
   truncated?: true;
   nextLatest?: string;
   note?: string;

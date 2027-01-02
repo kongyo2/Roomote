@@ -7,13 +7,6 @@ type MergeabilityResult =
   | { status: 'conflicting' }
   | { status: 'unknown' };
 
-/**
- * Check if a PR currently has merge conflicts.
- *
- * GitHub computes mergeability asynchronously after pushes, so the
- * `mergeable` field may be `null` on the first request. This function
- * performs a single check — the caller is responsible for retry scheduling.
- */
 export async function checkMergeability(
   octokit: OctokitClient,
   owner: string,
@@ -35,7 +28,6 @@ export async function checkMergeability(
       return { status: 'clean' };
     }
 
-    // mergeable === false → conflicts exist
     return { status: 'conflicting' };
   } catch (error) {
     console.error(
@@ -46,12 +38,6 @@ export async function checkMergeability(
   }
 }
 
-/**
- * Poll mergeability with exponential back-off.
- *
- * Returns the final result once mergeability is resolved or the retry
- * budget is exhausted.
- */
 export async function pollMergeability(
   octokit: OctokitClient,
   owner: string,
@@ -67,7 +53,6 @@ export async function pollMergeability(
     }
 
     if (attempt < maxAttempts) {
-      // Simple delay: 15s, 30s, 45s, 60s capped
       const pollDelay = Math.min(attempt * 15_000, 60_000);
 
       console.log(

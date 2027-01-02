@@ -523,9 +523,6 @@ async function collectInaccessiblePageRetirements(
       if (!discovery.scannedGuildIds.has(parsed.guildId)) return false;
       if (active.has(`${parsed.guildId}/${parsed.channelId}`)) return false;
       if (parsed.isThread && parsed.parentChannelId) {
-        // Discord omits archived public threads from this bounded discovery
-        // pass, but they remain readable. Preserve them while their parent is
-        // public; losing parent visibility is authoritative removal.
         const ineligible = !discovery.readableChannelKeys.has(
           `${parsed.guildId}/${parsed.parentChannelId}`,
         );
@@ -932,8 +929,6 @@ export const discordPublicChannelsCollector: BrainCollector = {
       createDiscordCommunicationProviderFromRuntimeCredentials(),
       listBrainCollectorItems(db, DISCORD_INVENTORY_ID, 1),
     ]);
-    // Keep authoritative deactivation cleanup runnable after the final guild
-    // is disabled, but preserve historical pages when credentials are removed.
     return available || (provider !== null && tracked.length > 0);
   },
   collect({ now, limit }) {

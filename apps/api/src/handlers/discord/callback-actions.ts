@@ -60,7 +60,6 @@ import {
   startDiscordFastAgentResponse,
 } from './fast-agent.js';
 
-/** Match Slack cancel reaction (`DEFAULT_SLACK_CANCEL_EMOJI`). */
 const DISCORD_CANCEL_REACTION_EMOJI = 'x';
 
 function parseCancelCallbackData(value: string | undefined): number | null {
@@ -215,7 +214,6 @@ async function handleCancelCallback(input: {
     run,
     authUserId: mappedUserId,
     allowDirectCancelWithoutSandbox: true,
-    // Provider Cancel is terminal: stop the turn and shut the sandbox down.
     terminate: true,
     cancelledBy: {
       ...(cancelledByName ? { name: cancelledByName } : {}),
@@ -313,9 +311,6 @@ async function launchClaimedDiscordSuggestion(input: {
         'Discord suggestion card is not inside a task-capable thread or DM.',
       );
     }
-    // Guild cards live in a bot-created "Suggested tasks" thread: launch in
-    // the parent channel so the task gets its own thread. DM cards launch in
-    // the DM conversation itself, matching direct-message task entry.
     const launchChannel = input.channel.parentChannelId
       ? await resolveDiscordChannelContext(
           input.provider,
@@ -405,8 +400,6 @@ async function launchClaimedDiscordSuggestion(input: {
           launchTarget,
           suggestion,
         );
-        // A card pinned to a bare repository keeps that repository; only
-        // cards with no target at all run against every repository.
         const pinnedRepositoryFullName =
           launchTarget.kind === 'legacy_pinned' &&
           suggestion.targetRepositoryFullName &&
@@ -428,14 +421,10 @@ async function launchClaimedDiscordSuggestion(input: {
                 repoForPayload: ALL_REPOSITORIES,
                 workspaceDisplayName: 'all repos',
               };
-        // A pinned environment that no longer resolves must fail loudly
-        // rather than launch somewhere else (legacy pinned cards included).
         if (!workspace) {
           throw new Error('The suggestion target environment is unavailable.');
         }
 
-        // The card already names the workspace, so the owning Session
-        // delegates the task straight away, without a Fast turn.
         const metadata = discordMetadataForChannel({
           channel: launchChannel,
           messageId: input.triggerId,

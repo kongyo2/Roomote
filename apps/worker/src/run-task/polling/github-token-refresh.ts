@@ -106,9 +106,6 @@ export function createGitHubTokenRefreshInterval(
 
     refreshInFlight = true;
     try {
-      // Skipped once the pre-snapshot credential scrub engages its barrier:
-      // a refresh completing after the scrub would write token files back
-      // onto the filesystem right before the provider snapshots it.
       const result = await runUnlessCredentialWriteBarrier(() =>
         refreshGitHubToken(options),
       );
@@ -121,9 +118,6 @@ export function createGitHubTokenRefreshInterval(
     }
   };
 
-  // Legacy dequeue responses without expiry metadata still refresh
-  // immediately. Current responses reuse the bootstrap credential until the
-  // normal pre-expiry refresh window.
   void tick();
 
   return setInterval(() => {

@@ -2,10 +2,6 @@ import { createTeamsCommunicationProviderFromRuntimeCredentials } from '@roomote
 
 import { apiLogger } from '../../logging.js';
 
-// The primary-conversation lookup moved to @roomote/sdk so the web setup
-// flow can target the same proactive Teams destination; this module keeps
-// the historical apps/api import path. The narrow subpath import keeps the
-// full sdk server barrel out of this handler's module graph.
 export { findTeamsPrimaryConversation } from '@roomote/sdk/server/teams-primary-conversation';
 
 export async function postTeamsAutomationMessageBestEffort(input: {

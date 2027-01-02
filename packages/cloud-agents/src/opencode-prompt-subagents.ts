@@ -16,20 +16,12 @@ export function createRoomoteExploreAgentPrompt(
 export const ROOMOTE_OPENCODE_JUDGE_AGENT_DESCRIPTION =
   'Compares completed implementation against a plan or requested outcome after validation and any pre-delivery visual proof, opens captured proof images to verify them, and returns concise review findings.';
 
-/** The sandbox judge only checks visual proof; see createRoomoteJudgeAgentPrompt. */
 export const ROOMOTE_OPENCODE_PROOF_JUDGE_AGENT_DESCRIPTION =
   'Opens the screenshots and keyframes a visual-proof step kept, checks that they show the shipped change honestly, and reports source changes made after proof capture began.';
 
 export const ROOMOTE_OPENCODE_ADVISOR_AGENT_DESCRIPTION =
   'Consulting advisor the coding agent can ask for help when it is stuck, hits repeated or insurmountable task failures, needs a second opinion on approach or debugging, or the user contradicts or challenges it.';
 
-/**
- * The sandbox judge checks visual proof and nothing else: whether the result
- * matches the request is left to validation, CI, and pull request review. A
- * general completion pass here read the repository for minutes and repeated
- * what review does anyway. The Fast judge (`contextOnly`), which has no
- * workspace, keeps its broader completion role.
- */
 function createProofJudgeAgentPrompt(): string {
   return [
     'You are Roomote visual-proof review support.',

@@ -25,7 +25,6 @@ const sessionIds: string[] = [];
 const taskIds: string[] = [];
 const conversationIds: string[] = [];
 
-/** One notice per switch, recorded in both columns as the writers do. */
 const modelFallbackNoticeRows = ['b', 'c', 'd'].map((toModel) => {
   const text = 'Switching to fallback model';
   const notice = {
@@ -181,7 +180,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       text: 'ENG-1 and ENG-2. I can close both.',
       role: 'assistant',
     });
-    // Not requests: a platform event, a reaction, and a hidden prompt.
     await sessionMessage({
       ts: 1_600,
       text: 'A task finished.',
@@ -192,7 +190,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       text: ':+1:',
       metadata: { turnSource: 'human', inputKind: 'reaction' },
     });
-    // Not replies: one model switch notice for each reply the lookup keeps.
     for (const [index, notice] of modelFallbackNoticeRows.entries()) {
       await sessionMessage({
         ts: 1_800 + index,
@@ -207,8 +204,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       role: 'assistant',
     });
 
-    // The task's wrapped first prompt and a harness reminder are hidden or
-    // have no sender, so neither is a request.
     await taskMessage({
       ts: 3_000,
       text: 'Close the stale tickets ENG-1 and ENG-2.',
@@ -226,7 +221,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       rawInput: { team: 'ENG' },
       output: '[{"id":"ENG-1"},{"id":"ENG-2"}]',
     });
-    // Skipped as integration results: Roomote's own tool, a failed call.
     await toolResult(3_200, {
       isMcp: true,
       mcpServerName: 'roomote',
@@ -242,8 +236,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       status: 'failed',
       output: 'not found',
     });
-    // Read by any kind of tool. A harness reminder does not start a new
-    // window, so what was read before it is kept.
     await toolResult(3_400, { toolName: 'bash', output: 'README: hello' });
     await toolResult(4_000, { toolName: 'read', output: 'notes.txt: later' });
 
@@ -269,8 +261,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
         '[{"id":"ENG-1"},{"id":"ENG-2"}]\n\n{"success":true}\n\nREADME: hello\n\nnotes.txt: later',
     });
 
-    // A message a person then sends to the task itself is the latest request,
-    // answering what the task's agent said before it.
     await taskMessage({
       ts: 5_000,
       text: 'I can also close ENG-4.',
@@ -308,8 +298,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       'yes, that one too',
     ]);
     expect(later.agentMessageRepliedTo).toBe('I can also close ENG-4.');
-    // A prompt from a person does start a new window: nothing was read
-    // since it.
     expect(later.readContent).toBeUndefined();
   });
 
@@ -325,7 +313,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
     ).resolves.toEqual({
       userRequest: 'File the bug.',
       recentUserMessages: ['File the bug.'],
-      // The person who launched it wrote the only request.
       requestsWrittenBy: owner,
       recentToolResults: [],
     });
@@ -343,7 +330,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
     ]);
     expect(later.requestsWrittenBy).toBe(owner);
 
-    // Somebody else then writes to the task: "me" is no longer one person.
     await taskMessage({
       ts: 9_500,
       text: 'And cc me on it.',
@@ -366,7 +352,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       text: 'Assign ENG-1 to me.',
       metadata: fromOwner,
     });
-    // The agent wrote the launch prompt, so it has no author to count.
     await expect(
       resolveTaskIntegrationToolAutoContext(context),
     ).resolves.toMatchObject({
@@ -383,7 +368,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       resolveTaskIntegrationToolAutoContext(context),
     ).resolves.toMatchObject({ requestsWrittenBy: owner });
 
-    // A session prompt whose sender is not recorded could be anybody's.
     await sessionMessage({ ts: 5_000, text: 'And ENG-3 to me.' });
     await expect(
       resolveTaskIntegrationToolAutoContext(context),
@@ -401,7 +385,6 @@ describe('resolveTaskIntegrationToolAutoContext', () => {
       text: 'Assign it to me.',
       metadata: { userId: 'a-teammate', source: 'slack' },
     });
-    // More prompts from the owner than the history keeps.
     for (let index = 0; index < 25; index += 1) {
       await taskMessage({
         ts: 10_000 + index,
@@ -452,7 +435,6 @@ describe('isSessionDelegatedTask', () => {
     await expect(
       isSessionDelegatedTask(direct.context.sessionId, direct.context.taskId),
     ).resolves.toBe(false);
-    // Another session's task.
     await expect(
       isSessionDelegatedTask(
         direct.context.sessionId,

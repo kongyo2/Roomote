@@ -393,7 +393,6 @@ describe('API custom automation history isolation', () => {
       .where(eq(users.id, admin.id));
     for (const url of urls)
       expect((await adminApp.request(url)).status).toBe(403);
-    // A run binding does not override another person's automation ownership.
     const automationRun = await runFactory.create({ taskId: task.id });
     const memberApp = appFor({
       tokenType: 'run',
@@ -585,7 +584,6 @@ describe('API custom automation history isolation', () => {
           );
         }
       }
-      // Removing configuration never turns historical private provenance public.
       await db
         .delete(customAutomations)
         .where(eq(customAutomations.id, automation.id));

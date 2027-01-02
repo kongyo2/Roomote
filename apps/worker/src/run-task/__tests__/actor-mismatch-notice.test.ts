@@ -36,8 +36,6 @@ describe('createActorMismatchSkipNotifier', () => {
     await notify({ senderUserId: 'user-2', serverActorUserId: 'user-1' });
     await notify({ senderUserId: 'user-3', serverActorUserId: 'user-1' });
 
-    // Deduped per sender: a burst of skipped messages from the same sender
-    // produces a single notice.
     expect(mockReplyToChatThread).toHaveBeenCalledTimes(2);
     expect(mockReplyToChatThread).toHaveBeenCalledWith(
       expect.objectContaining({ token: 'run-token' }),

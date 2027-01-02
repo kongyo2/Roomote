@@ -303,20 +303,6 @@ async function savePersistedTaskModelSettings(
   return taskModelSettings;
 }
 
-// Persisted runtime compute config helpers are shared with the compute
-// settings commands and imported from '../compute'.
-
-/**
- * Imports the hosting-injected Roomote inference key from the process
- * environment into encrypted Settings storage. The env variable is only the
- * delivery mechanism: every runtime read (the inference gateway, credit
- * balance, provider status) resolves the stored key, so deleting the Roomote
- * inference provider disables the trial even though hosting keeps injecting
- * the variable — once the `trialInferenceKeyImportedAt` marker is stamped, a
- * missing stored key is an operator's explicit disable and is never
- * re-created. A *rotated* injected value on a deployment whose stored key
- * still exists is re-imported, so hosting can replace a revoked trial key.
- */
 export async function importTrialInferenceKeyIfNeeded(
   userId: string | null,
 ): Promise<void> {
@@ -329,9 +315,6 @@ export async function importTrialInferenceKeyIfNeeded(
     return;
   }
 
-  // Lock-free pre-check: this runs on every setup-status read, so the common
-  // "already imported" case must not open a write transaction or take the
-  // deploymentSettings row lock.
   if (await trialInferenceImportUpToDate(db, injectedValue!)) {
     return;
   }
@@ -347,7 +330,6 @@ export async function importTrialInferenceKeyIfNeeded(
       .where(eq(deploymentSettings.id, 'default'))
       .for('update');
 
-    // Re-check under the lock: a concurrent status read may have imported.
     if (await trialInferenceImportUpToDate(tx, injectedValue!)) {
       return;
     }
@@ -376,12 +358,6 @@ export async function importTrialInferenceKeyIfNeeded(
   });
 }
 
-/**
- * Whether the injected trial key needs no import work: it was already
- * imported and either the operator has since deleted the stored key
- * (disabling the trial — never re-create it) or the stored value already
- * matches the injected one.
- */
 async function trialInferenceImportUpToDate(
   executor: DatabaseOrTransaction,
   injectedValue: string,
@@ -401,18 +377,6 @@ async function trialInferenceImportUpToDate(
   return !storedValue || storedValue === injectedValue;
 }
 
-/**
- * Free-trial inference. A hosting provisioner can inject a capped,
- * Roomote-minted OpenRouter key as `R_TRIAL_OPENROUTER_API_KEY`. The setup
- * wizard's inference step then offers managed Roomote inference alongside
- * connecting a provider. It uses Roomote model ids so an operator's future
- * OpenRouter connection remains entirely separate.
- *
- * This is an explicit operator choice, never an automatic seed: the command
- * no-ops once any inference choice exists (a selected provider or saved
- * model config) and refuses when a real provider is already connected, so it
- * can never overwrite configuration.
- */
 export async function chooseSetupTrialInferenceCommand(auth: UserAuthSuccess) {
   assertAdmin(auth);
 
@@ -420,9 +384,6 @@ export async function chooseSetupTrialInferenceCommand(auth: UserAuthSuccess) {
   await importTrialInferenceKeyIfNeeded(userId);
 
   return db.transaction(async (tx) => {
-    // Serialize against concurrent configuration writes: every check below
-    // must observe the row state the upserts will replace, or an operator's
-    // save landing between read and write would be overwritten.
     await tx
       .insert(deploymentSettings)
       .values({ id: 'default' })
@@ -449,15 +410,6 @@ export async function chooseSetupTrialInferenceCommand(auth: UserAuthSuccess) {
       isXaiSubscriptionConnected(),
     ]);
 
-    // Any prior inference choice wins: a repeat click (or a stale wizard tab)
-    // must not reset models an operator has since adjusted. A bare
-    // task-model-settings row is deliberately NOT counted as a choice:
-    // deleting the last provider leaves one behind (normalization re-inflates
-    // it to the default catalog), and treating that leftover as a choice
-    // would make this command silently no-op — the wizard would advance with
-    // no usable models seeded at all. Settings an operator actually uses are
-    // always accompanied by a selected provider, a connected provider (which
-    // the check below refuses on), or a saved role model.
     const hasModelChoices =
       currentState.modelProvider !== null ||
       Object.values(persistedModelConfig).some((value) => value !== null);
@@ -506,11 +458,6 @@ export async function chooseSetupTrialInferenceCommand(auth: UserAuthSuccess) {
       ROOMOTE_TRIAL_MODEL_PRESET_ID,
     );
     const defaultModelId = runtimeModelConfig.roomoteModel;
-    // Best-effort metadata for the seeded catalog: without pricing and
-    // context windows every trial message records zero cost and models run
-    // on default limits. The roomote-aware catalog lookup resolves each
-    // model through its OpenRouter upstream; a failed fetch seeds without
-    // metadata, exactly as before, and the Settings refresh backfills.
     const metadataCatalog = await fetchModelsDevCatalog(
       AbortSignal.timeout(10_000),
     ).catch(() => null);
@@ -825,29 +772,6 @@ async function getMutableQueuedSetupTasks(
     .orderBy(asc(workItems.sortOrder));
 }
 
-/**
- * Mirrors a launched onboarding copy back onto its source suggestion so the
- * suggestions UI shows the suggestion as launched once its queued onboarding
- * copy launches. This is a status *mirror*, not a launch of its own, so it must
- * never stomp a live claim held by another surface.
- *
- * It goes through the shared fenced CAS: `claimWorkItem` the suggestion, and
- * only `finalizeWorkItemLaunched` when the claim succeeded. When another surface
- * (e.g. web-implement) already holds a fresh claim, or the suggestion is already
- * `launched`, the claim returns null and the mirror is skipped — never
- * overwriting that surface's status/token.
- *
- * `dismissed` is opted into the claimable set (matching the web-implement
- * surface in task-suggestions/implement.ts) with `clearDismissedAt`, so a
- * suggestion that was dismissed after being queued still flips to `launched`
- * when its onboarding copy launches. That is the least-surprising state: the
- * work genuinely launched, so the suggestions UI should reflect it rather than
- * showing the row as merely dismissed.
- *
- * The claim and finalize run in one transaction so a finalize failure rolls the
- * claim back rather than stranding the suggestion in `launching` with a live
- * claim until the 10-minute stale-claim recovery.
- */
 async function markSuggestionWorkItemLaunched(
   input: {
     suggestionId: string;
@@ -863,8 +787,6 @@ async function markSuggestionWorkItemLaunched(
     });
 
     if (!claimedSuggestion) {
-      // Another surface holds a fresh claim, the suggestion already launched, or
-      // it is terminally failed. Skip the mirror rather than overwrite it.
       console.warn(
         `[setup-new] Skipped mirroring launched state onto suggestion ${input.suggestionId}: it is already launched or another surface holds a fresh claim.`,
       );
@@ -879,8 +801,6 @@ async function markSuggestionWorkItemLaunched(
     });
 
     if (!finalized) {
-      // Our claim token was superseded between claim and finalize; leave the new
-      // claimant's state untouched.
       console.warn(
         `[setup-new] Suggestion ${input.suggestionId} mirror lost the fencing guard after claiming; another surface reclaimed it. Leaving its state untouched.`,
       );
@@ -907,7 +827,6 @@ function buildCustomQueuedTaskTitle(prompt: string) {
     return 'Custom task';
   }
 
-  // Persist a fuller title in storage; the pill strip truncates further for display.
   return firstMeaningfulLine.length <= 120
     ? firstMeaningfulLine
     : `${firstMeaningfulLine.slice(0, 117)}...`;
@@ -941,12 +860,6 @@ async function replaceQueuedSetupTasks({
       tx,
     );
 
-    // Refuse to replace the queue while a launch is genuinely in flight or an
-    // item already launched. A *stale* `launchClaimedAt` (older than the shared
-    // stale-claim window) is left by a crash between claim and finalize; with
-    // per-item stale-claim recovery now in place that row is recoverable, so it
-    // must not block re-queuing forever. Only a launched row or a fresh claim
-    // blocks replacement.
     const staleClaimThreshold = new Date(
       Date.now() - WORK_ITEM_LAUNCH_STALE_CLAIM_MS,
     );
@@ -1023,27 +936,9 @@ type ClaimedQueuedSetupTask = {
   suggestionId: string | null;
   selectedByUserId: string | null;
   prompt: string | null;
-  /** The `launchClaimedAt` fencing token for this claim. */
   claimedAt: Date;
 };
 
-/**
- * Claims the queued onboarding items for a setup task through the shared fenced
- * CAS, preserving the previous batch semantics: fetch the candidate onboarding
- * rows for the setup task in queue order, attempt to claim each, and return
- * whichever claims succeeded (each carrying its own fencing token).
- *
- * Migrated off the single batch UPDATE gated on `launchedAt IS NULL AND
- * launchClaimedAt IS NULL`, which had no stale-claim recovery: a crash between
- * claim and finalize left an item `launching` forever. `claimWorkItem` instead
- * claims `open` OR a stale `launching` row (older than the shared stale-claim
- * window) and guards `launched_task_id IS NULL`, so a crashed launch recovers,
- * a fresh in-flight claim on one item is skipped (only that item), and an
- * already-launched item is never re-claimed. Onboarding rows are inserted with
- * the `work_items.status` default of `open`, so the claim predicate matches the
- * rows produced by `replaceQueuedSetupTasks`. Each claim is its own atomic CAS,
- * so no wrapping transaction is needed.
- */
 async function claimQueuedSetupTasksForLaunch(
   setupOnboardingTaskId: string,
 ): Promise<ClaimedQueuedSetupTask[]> {
@@ -1082,8 +977,6 @@ async function claimQueuedSetupTasksForLaunch(
   return claimedTasks;
 }
 
-// Exported for the DB-backed launch-lifecycle tests, which exercise the fenced
-// claim/finalize/release flow directly. Not part of the tRPC command surface.
 export async function launchQueuedSetupTasksIfReady({
   setupOnboardingTaskId,
   matchingEnvironmentId,
@@ -1117,9 +1010,6 @@ export async function launchQueuedSetupTasksIfReady({
     return;
   }
 
-  // Non-Slack kickoffs (Discord, Telegram, Teams) carry provider-neutral
-  // communication metadata so the launched starter tasks reply into the same
-  // chat that hosted the setup kickoff.
   const nonSlackChatHandoffProvider =
     chatHandoffProvider === 'discord' ||
     chatHandoffProvider === 'telegram' ||
@@ -1209,11 +1099,6 @@ export async function launchQueuedSetupTasksIfReady({
             : {}),
         });
       } catch (error) {
-        // The enqueue never succeeded, so no run exists: release our claim back
-        // to `open` so a later trigger can retry promptly. The fenced release
-        // never reverts a `launched` item and never reverts a claim already
-        // reclaimed by another launcher. Only a pre-enqueue failure may release;
-        // see the post-enqueue invariant below.
         await releaseWorkItemClaim(db, {
           id: queuedTask.id,
           claimedAt: queuedTask.claimedAt,
@@ -1228,21 +1113,6 @@ export async function launchQueuedSetupTasksIfReady({
         return;
       }
 
-      // Fenced finalize: `launching` -> `launched` only when our claim token
-      // still matches, stamping `targetEnvironmentId` in the same guarded write.
-      // Runs directly against `db` (not a transaction): it is a single fenced
-      // UPDATE, and the suggestion mirror below deliberately no longer shares
-      // its atomicity so a mirror failure can never roll back a healthy launch.
-      //
-      // Invariant: once the task is enqueued, a failure of unknown cause must
-      // never release the claim. Releasing would let the next readiness pass
-      // re-claim and launch a duplicate immediately, while leaving the claim in
-      // place lets stale-claim recovery retry safely only after the shared
-      // window. So a throw here is treated exactly like a lost finalize
-      // (`finalized = false`), which drives the orphan-cancel branch. In the
-      // rare ambiguous case where the finalize committed but its ack was lost,
-      // the cancel may kill a healthy linked run; that trade is intentional — a
-      // visibly canceled task beats a silent duplicate.
       let finalized: boolean;
 
       try {
@@ -1262,12 +1132,6 @@ export async function launchQueuedSetupTasksIfReady({
       }
 
       if (!finalized) {
-        // The task is already enqueued but the finalize did not commit (the
-        // fencing guard rejected it, or it threw), so the run is orphaned from
-        // this work item. Best-effort cancel it while it is still pre-sandbox,
-        // and log loudly either way with the cancel outcome (matches the
-        // implement.ts orphan handling). Return before the mirror: a lost or
-        // failed finalize must never mirror a launch that did not link.
         let cancelNote = 'orphaned run left running';
 
         try {
@@ -1296,10 +1160,6 @@ export async function launchQueuedSetupTasksIfReady({
         return;
       }
 
-      // Mirror the launched state onto the source suggestion only after a
-      // committed finalize, outside any transaction and best-effort: the launch
-      // link is already finalized and must stay finalized, so a mirror throw is
-      // logged and swallowed rather than allowed to undo the launch.
       if (queuedTask.suggestionId) {
         try {
           await markSuggestionWorkItemLaunched({
@@ -1500,8 +1360,6 @@ export async function getSetupNewStatusCommand(auth: UserAuthSuccess) {
     persistedComputeConfig: persistedRuntimeComputeConfig,
     selectedProvider: setupNewState.computeProvider,
   });
-  // Present stale in-flight provisioning runs as failed so the wizard
-  // offers a retry instead of polling forever after a web-process restart.
   setupNewState = {
     ...setupNewState,
     e2bTemplateBuild: presentSetupNewComputeProvisioning(
@@ -1617,11 +1475,6 @@ export async function saveSetupNewModelConfigCommand(
           ? xaiSubscriptionConnected
           : false;
 
-  // OAuth providers are connected through their
-  // device-code flow rather than an API key. The setup wizard's Continue
-  // records the provider choice and default model only after the operator
-  // has connected an account, so the env-vars step becomes satisfied without
-  // a credential env var.
   if (isOauthProvider && !selectedOauthConnected) {
     throw new Error(
       `Connect your ${provider.label} account to continue, or pick a different provider.`,
@@ -1630,8 +1483,6 @@ export async function saveSetupNewModelConfigCommand(
 
   let selectedDynamicModel = input.modelId?.trim();
 
-  // Discovery in the wizard uses the catalog id `openai-compatible/...`.
-  // After naming the connection, remap model ids onto the named provider.
   if (
     selectedDynamicModel?.startsWith(`${OPENAI_COMPATIBLE_PROVIDER_ID}/`) &&
     provider.id !== OPENAI_COMPATIBLE_PROVIDER_ID &&
@@ -1653,10 +1504,6 @@ export async function saveSetupNewModelConfigCommand(
       }
     : buildRecommendedDeploymentModelConfig(provider);
 
-  // Setup continues in a conversation that needs working inference, so the
-  // provider is exercised first. Rejected credentials stop here; an account
-  // out of credits or a model the plan lacks does not block setup, and the
-  // wizard shows the returned warning instead.
   const validationWarning = isOauthProvider
     ? await validateConnectedSubscriptionProvider({
         providerLabel: provider.label,
@@ -1702,8 +1549,6 @@ export async function saveSetupNewModelConfigCommand(
         });
       }
 
-      // Optional fields submitted as blank clear their previously saved value
-      // (deployment-level rows only, mirroring how they are stored).
       const clearedPersistedEnvVarNames = clearedEnvVarNames.filter((name) =>
         persistedEnvVarNameSet.has(name),
       );
@@ -1725,9 +1570,6 @@ export async function saveSetupNewModelConfigCommand(
       modelProvider: provider.id,
       lastInteractedByUserId: userId,
     });
-    // Mirror the models settings page: connecting a provider the deployment
-    // has no models for yet auto-adds its recommended models so the first
-    // launch offers a usable model list.
     const connectedProviderIds = new Set<string>([
       provider.id,
       ...collectConnectedTaskModelProviderIds({
@@ -1762,7 +1604,6 @@ export async function saveSetupNewModelConfigCommand(
             ],
             allowedModelIds: [...current.allowedModelIds, model.id],
             defaultModelId: model.id,
-            // Keep the catalog sync's baseline/deletion memory intact.
             catalogSyncedModelIds: current.catalogSyncedModelIds,
           });
         })()
@@ -1828,11 +1669,6 @@ export async function saveSetupNewComputeProviderChoiceCommand(
           defaultProvider: input.provider,
         });
 
-    // Providers with credentials are only recorded as the wizard choice here.
-    // The runtime default commits when their config step is confirmed, so
-    // merely browsing a hosted provider must not switch the deployment onto it.
-    // Credentialless providers such as Local Docker have no config step to
-    // confirm, so choosing them commits the runtime default immediately.
     const setupNewState = normalizeSetupNewState({
       ...currentState,
       computeProvider: input.provider,
@@ -1867,8 +1703,6 @@ export async function saveSetupNewComputeConfigCommand(
 
   const { provisioningToStart, ...result } = await db.transaction(
     async (tx) => {
-      // Resolved inside the transaction, kicked off only after it commits so
-      // the detached build reads the credentials the save just persisted.
       let provisioningToStart: {
         provider: SetupProvisionableComputeProvider;
         imageRef: string;
@@ -1885,9 +1719,6 @@ export async function saveSetupNewComputeConfigCommand(
         getPersistedEnvironmentVariableNames(tx),
       ]);
 
-      // In-request DOCKER_WORKER_IMAGE is only used for this save/provisioning
-      // pass. It is not persisted as sticky deployment state; process env and
-      // RELEASE_VERSION derivation own runtime configuration.
       const submittedWorkerImage =
         input.values?.[SHARED_WORKER_IMAGE_ENV_VAR]?.trim() || null;
       const effectiveWorkerImage =
@@ -1917,9 +1748,6 @@ export async function saveSetupNewComputeConfigCommand(
 
       await purgeSavedDeploymentWorkerImage(tx);
 
-      // Derive MODAL_BASE_IMAGE_REF when not env-provided or already saved.
-      // Form submissions are ignored (deployment-managed like E2B/Daytona
-      // artifacts).
       const derivedInfraDefaults = new Map<string, string>();
 
       if (input.provider === 'modal') {
@@ -1941,13 +1769,6 @@ export async function saveSetupNewComputeConfigCommand(
         }
       }
 
-      // Provisionable providers' base images (the E2B worker template,
-      // Daytona worker snapshot, or Blaxel sandbox image) cannot be derived like the Modal base image
-      // — they are artifacts inside the operator's provider account. Manual
-      // form overrides are not accepted; process env or auto-provisioning
-      // owns them. When a registry-qualified worker image exists, the save
-      // records credentials, marks the run as pending, and the run executes
-      // detached after commit.
       const setupProvisioningFieldNames = new Set<string>();
 
       if (isSetupProvisionableComputeProvider(input.provider)) {
@@ -1968,7 +1789,6 @@ export async function saveSetupNewComputeConfigCommand(
             currentState,
             provisionableProvider,
           ),
-          // Process env, in-request override, or RELEASE_VERSION derivation.
           dockerWorkerImage: effectiveWorkerImage,
           runtimeEnv: process.env,
           markPending: (nextState) => {
@@ -1995,9 +1815,6 @@ export async function saveSetupNewComputeConfigCommand(
         }
       }
 
-      // Credentials and operator-editable infrastructure are persisted as
-      // encrypted deployment env vars. Managed artifacts are process-env /
-      // derived / provisioning only.
       const valuesToSave: Array<{ name: string; value: string }> = [];
       const envVarsToClear: string[] = [];
 
@@ -2046,8 +1863,6 @@ export async function saveSetupNewComputeConfigCommand(
           return false;
         }
 
-        // Modal base image is not form-collected; only runtime / saved / derived
-        // values count toward satisfaction (same as the save loop above).
         const submitted =
           field.envVarName === 'MODAL_BASE_IMAGE_REF'
             ? ''
@@ -2197,8 +2012,6 @@ async function saveSetupAuthConfig(input: {
   }
   const provider = getSetupAuthProvider(input.provider);
 
-  // Runs before the transaction: it talks to Microsoft, and onboarding must
-  // not report a configured Teams bot for credentials that never authenticated.
   if (input.provider === 'microsoft') {
     await assertTeamsBotCredentialsAuthenticate(input.values);
   }
@@ -2298,9 +2111,6 @@ async function saveSetupAuthConfig(input: {
     };
   });
 
-  // After the commit, or the 30s runtime credential cache keeps serving the
-  // pre-save tuple and the next status refresh reports the old credentials
-  // instead of the ones that were just verified and stored.
   if (input.provider === 'microsoft') {
     invalidateTeamsBotRuntimeCredentialsCache();
     invalidateTeamsBotCredentialCheckCache();
@@ -2358,8 +2168,6 @@ async function saveSourceControlConfig(input: {
   values?: Partial<Record<string, string>>;
   actorUserId: string;
 }) {
-  // Provider-API validation happens before the transaction so the external
-  // HTTP round-trip never holds a pooled DB connection open.
   await assertValidSourceControlConfigInput({
     ...input,
     allowIncompleteDelegated: true,
@@ -2389,12 +2197,6 @@ async function saveSourceControlConfig(input: {
   });
 }
 
-/**
- * Resolves the setup token for bootstrap commands: the explicit input when
- * the client still has it (e.g. from the ?token= query param), otherwise the
- * invite cookie, which is the only place the token survives OAuth sign-in
- * round-trips.
- */
 async function resolveSetupTokenInput(
   setupToken: string | undefined,
 ): Promise<string | undefined> {

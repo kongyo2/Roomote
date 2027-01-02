@@ -1,10 +1,3 @@
-/**
- * Cloud Agents package - Server-side exports.
- *
- * This module exports server-side functionality including
- * the evaluator and cache that require database and Redis access.
- */
-
 export * from '../index';
 export { ROOMOTE_COMPACT_PROMPT } from '../compact-prompt';
 
@@ -26,9 +19,7 @@ export * from './file-attachments';
 export * from './environment-recipes';
 export * from './fast-agent';
 export * from './session-wakeups';
-// Canonical API base URL fallback chain (explicit -> TRPC_URL -> R_APP_URL).
-// Fast surfaces must derive apiBaseUrl through this so the broker's
-// deployment-proxy origin check matches the resolver-built proxy URLs.
+
 export { resolveApiBaseUrl } from './shared-utils';
 export * from './github-message-instructions';
 export * from './github-pr-follow-up-context';

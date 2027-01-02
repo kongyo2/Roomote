@@ -58,45 +58,12 @@ type DequeueResumeTaskRunResult =
       orgAgentInstructions?: string;
       setupOnboardingTask: boolean;
       gitAuthor: GitAuthor;
-      /**
-       * The Roomote harness session ID that should be resumed, when one has
-       * started. Retained standby environments can be suspended before their
-       * first prompt creates a harness session.
-       */
       harnessSessionId?: string;
-      /**
-       * The repo from the source task run's payload.
-       * Used to determine the correct workspace path.
-       */
       sourceRepo?: string;
-      /**
-       * The environment ID from the source task run's payload.
-       * If present, the workspace should be prepared in environment mode.
-       */
       sourceEnvironmentId?: string;
-      /**
-       * Optional repository subset copied from the source task run payload.
-       * Used to restore a scoped multi-repository workspace on resume.
-       */
       sourceSelectedRepositories?: string[];
     };
 
-/**
- * Prepares a snapshot-resume run for execution.
- *
- * This function claims the run, validates it, and reads the persisted
- * harnessSessionId from the run's task (resume runs are rows on the same
- * task). The worker uses that harness session ID to resume an existing task.
- * Retained standby environments may legitimately have no session yet when
- * they were suspended before their first prompt.
- *
- * Unlike regular dequeue, this doesn't generate a prompt since we're resuming
- * an existing task with its own conversation history.
- *
- * @param _auth - Authentication context
- * @param input - Must include runId for the snapshot-resume run
- * @returns The run data with harnessSessionId, or undefined if preparation failed
- */
 export const dequeueResumeTaskRun = async (
   _auth: AuthTokenContext | RunTokenContext,
   input: {
@@ -233,8 +200,6 @@ export const dequeueResumeTaskRun = async (
         return { error: true, taskRun, bootstrapFailureEvent };
       }
 
-      // Resume runs share their task with the run they resume, so the
-      // harness session lives on the run's own task row.
       const harnessSessionId = taskRun.task.harnessSessionId ?? null;
       const canResumeWithoutHarnessSession =
         isStandbyResumeCapableComputeProvider(taskRun.vendor);
@@ -280,8 +245,6 @@ export const dequeueResumeTaskRun = async (
         return { error: true, taskRun, bootstrapFailureEvent };
       }
 
-      // Get repo and environmentId from the current run's payload.
-      // These were copied from the source run when the resume was created.
       const sourceRepo = resumePayload.repo;
       const sourceEnvironmentId = resumePayload.environmentId;
       const sourceSelectedRepositories = resumePayload.selectedRepositories;
@@ -291,7 +254,6 @@ export const dequeueResumeTaskRun = async (
           : `${tag} Resuming retained ${taskRun.vendor} environment for run ${taskRun.id} before its first harness session (taskId=${taskRun.taskId}, sourceRunId=${sourceRunId}, repo=${sourceRepo}, environmentId=${sourceEnvironmentId})`,
       );
 
-      // Fetch environment variables
       const sourceControlProviders = await resolveTaskRunSourceControlProviders(
         taskRun,
         tx,
@@ -305,7 +267,6 @@ export const dequeueResumeTaskRun = async (
         },
       });
 
-      // Update startedAt timestamp
       await tx
         .update(taskRuns)
         .set({
@@ -387,8 +348,6 @@ export const dequeueResumeTaskRun = async (
       return undefined;
     }
 
-    // Create source-control token OUTSIDE the transaction so retries with
-    // exponential backoff don't hold the row lock open.
     const sourceControlProvider = resolveSourceControlProviderFromPayload(
       result.taskRun.payload,
     );
@@ -510,9 +469,8 @@ export const dequeueResumeTaskRun = async (
         ? (result.taskRun.artifacts as Record<string, unknown>)
         : {};
 
-    // Fire-and-forget update of non-critical fields
     updateTaskRun(result.taskRun.id, {
-      prompt: '', // No prompt for resume tasks
+      prompt: '',
       artifacts: {
         ...existingArtifacts,
         ...(sourceControlToken.artifactsPatch ?? {}),

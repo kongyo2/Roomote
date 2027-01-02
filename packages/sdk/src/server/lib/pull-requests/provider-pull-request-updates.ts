@@ -53,8 +53,6 @@ type ProviderPullRequestUpdates = {
   ): Promise<ProviderPullRequestState>;
 };
 
-// Transport and draft protocols live here; callers own intent, locking,
-// reviewed-head policy, compensation and persistence.
 export async function createProviderPullRequestUpdates(
   provider: SourceControlProvider,
   repository: RepositoryRow,
@@ -156,7 +154,6 @@ export async function createProviderPullRequestUpdates(
     };
   }
 
-  // Share transport without erasing each provider's wire shape.
   function httpUpdates<T>(
     url: string,
     tokenHeader: { name: string; value: string },

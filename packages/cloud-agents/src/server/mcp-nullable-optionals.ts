@@ -10,23 +10,6 @@ import type {
 import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js';
 import { z, type ZodTypeAny } from 'zod';
 
-/**
- * Lets every optional field of a tool input schema accept `null`, at any
- * depth, mapping it back to `undefined` (or the field's default) so handlers
- * keep their existing types and semantics.
- *
- * Models trained on strict structured outputs (OpenAI's gpt-5.x family)
- * emit every property of a tool schema on every call. When a property they
- * do not need cannot be null, they invent a type-valid value instead:
- * `""`, `0`, `"unused"`, `false`. That filler then fails validation or,
- * worse, changes what the tool does (a filler threadId once routed a
- * comment edit to the wrong GitHub endpoint). Measured directly against
- * gpt-5.6 with the manage_source_control schema: 20-22 filler values per
- * call as shipped, 1 with nullable optionals, with the rest sent as null.
- *
- * Refinements on the inner schema still apply to non-null values, so a
- * literal `0` for a positive number is rejected exactly as before.
- */
 export function withNullableOptionals<Schema>(schema: Schema): Schema {
   if (schema === undefined || schema === null || typeof schema !== 'object') {
     return schema;
@@ -157,11 +140,6 @@ function allowNullDeep(schema: ZodTypeAny): ZodTypeAny {
   return deserializeTransportPrimitive(schema);
 }
 
-/**
- * An McpServer whose registered tools accept null for optional input fields
- * on the wire (see withNullableOptionals). Handlers still receive undefined.
- * Every Roomote-authored MCP server should be created through this class.
- */
 export class NullableOptionalsMcpServer extends McpServer {
   override registerTool<
     OutputArgs extends ZodRawShapeCompat | AnySchema,

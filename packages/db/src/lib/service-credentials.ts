@@ -25,7 +25,6 @@ import {
 } from '../schema';
 import { decrypt, encrypt } from './encryption';
 
-/** Trusted server context only. Never deserialize this from tool arguments. */
 export interface ServiceCredentialContext {
   sessionId: string;
   userId: string | null | undefined;
@@ -33,7 +32,6 @@ export interface ServiceCredentialContext {
   fastConversationId?: string;
 }
 
-/** Bounded, nonsecret reasons a Integration-key operation fails closed. */
 type ServiceCredentialUnavailableReason =
   | 'actor_missing'
   | 'run_not_bound'
@@ -43,10 +41,6 @@ type ServiceCredentialUnavailableReason =
   | 'grant_not_found'
   | 'write_failed';
 
-/**
- * Every fail-closed path throws this with one generic message, so callers keep
- * relaying nothing to clients while server logs can record `reason`.
- */
 export class ServiceCredentialUnavailableError extends Error {
   readonly reason: ServiceCredentialUnavailableReason;
 
@@ -57,7 +51,6 @@ export class ServiceCredentialUnavailableError extends Error {
   }
 }
 
-/** Resolve only signed server context. A caller-supplied Session ID is not authority. */
 export async function resolveServiceCredentialContext(
   auth:
     | {
@@ -80,7 +73,6 @@ export async function resolveServiceCredentialContext(
           .where(
             and(
               eq(taskRuns.id, auth.runId),
-              // Task access alone must not let a collaborator use the owner's key.
               eq(taskRuns.actingUserId, auth.userId),
               eq(sessions.ownerKind, 'user'),
               eq(sessions.ownerUserId, taskRuns.actingUserId),
@@ -184,7 +176,6 @@ function ownerWhere(
     context.fastConversationId
       ? eq(sessions.fastConversationId, context.fastConversationId)
       : undefined,
-    // Keep attachment and actor checks in the grant query's own snapshot too.
     context.runId
       ? sql`exists (
       select 1 from ${taskRuns}
@@ -214,14 +205,12 @@ function pendingMetadata(
   };
 }
 
-/** Grant expiry from an optional lifetime; null keeps the integration until revoked. */
 function lifetimeExpiry(lifetimeHours: number | null | undefined) {
   return lifetimeHours
     ? sql`clock_timestamp() + ${lifetimeHours} * interval '1 hour'`
     : null;
 }
 
-/** A live grant: not revoked and either permanent or not yet expired. */
 export function liveServiceCredentialWhere() {
   return and(
     isNull(serviceCredentials.revokedAt),
@@ -241,8 +230,6 @@ async function retireGrantSubstitutes(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   secretId: string,
 ) {
-  // Live authorization already denies a revoked grant; retiring substitutes
-  // and recording the event only accelerates in-flight cancellation.
   await tx
     .update(credentialEgressSubstitutes)
     .set({
@@ -322,7 +309,6 @@ export async function finalizeServiceCredential(
       .where(ownerWhere(context))
       .for('share');
     if (!owner) throw new ServiceCredentialUnavailableError('owner_not_found');
-    // A conditional UPDATE serializes concurrent finalizers; insertion failure rolls consumption back.
     const [pending] = await tx
       .update(serviceCredentialApprovals)
       .set({ consumedAt: sql`clock_timestamp()` })
@@ -348,10 +334,8 @@ export async function finalizeServiceCredential(
         origin: pending.origin,
         headerName: pending.headerName,
         headerPrefix: pending.headerPrefix,
-        // The policy is copied from the immutable prepared approval, never from the finalizer.
         allowedMethods: pending.allowedMethods,
         visibility: input.visibility ?? pending.visibility,
-        // Always treat human input as plaintext, even if it happens to be valid ciphertext.
         value: encrypt(input.secret),
         expiresAt: lifetimeExpiry(pending.lifetimeHours),
       })
@@ -361,7 +345,6 @@ export async function finalizeServiceCredential(
   });
 }
 
-/** Every integration of the Session's owner: approved in any Session or added from Settings. */
 export async function listOwnedServiceCredentials(
   context: ServiceCredentialContext,
 ) {
@@ -396,8 +379,6 @@ export async function listUserIntegrations(
               eq(serviceCredentials.visibility, 'deployment'),
             ),
         isNull(users.deletedAt),
-        // Revoked and expired integrations are gone for every reader: the
-        // agent's listing, the Settings page, and attached runs.
         liveServiceCredentialWhere(),
       ),
     )
@@ -407,7 +388,6 @@ export async function listUserIntegrations(
   );
 }
 
-/** Settings path: policy and key arrive together from the owner; no approval is involved. */
 export async function insertUserIntegration(
   userId: string,
   input: IntegrationCreate & { origin: string },
@@ -503,7 +483,6 @@ export async function revokeOwnedServiceCredential(
   });
 }
 
-/** Ciphertext is decrypted only after the live actor/owner/Session and grant checks. */
 export async function resolveOwnedServiceCredential(
   context: ServiceCredentialContext,
   secretRef: string,
@@ -568,7 +547,6 @@ export async function updateUserIntegrationVisibility(
 export async function recordServiceCredentialAudit(
   input: Omit<typeof serviceCredentialAudit.$inferInsert, 'createdAt'>,
 ) {
-  // A final authorization check can correct completion to failed, never its metadata.
   await db
     .insert(serviceCredentialAudit)
     .values(input)

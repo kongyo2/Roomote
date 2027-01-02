@@ -4,12 +4,6 @@ import type { OctokitClient } from './types';
 
 import { AUTO_RESOLVE_CONFLICTS_LABEL, LOG_PREFIX } from './constants';
 
-/**
- * Ensure the auto-resolve conflicts label exists on a repository.
- *
- * Creates the label if it doesn't exist. Failures are logged but never
- * thrown — label creation is best-effort so it doesn't block PR creation.
- */
 export async function ensureConflictLabel(
   octokit: OctokitClient,
   owner: string,
@@ -25,7 +19,6 @@ export async function ensureConflictLabel(
 
     return true;
   } catch (error: unknown) {
-    // Label doesn't exist — create it
     const statusCode =
       error && typeof error === 'object' && 'status' in error
         ? (error as { status: number }).status
@@ -45,7 +38,7 @@ export async function ensureConflictLabel(
       owner,
       repo,
       name: conflictResolverLabel,
-      color: '6f42c1', // Purple
+      color: '6f42c1',
       description: `${PRODUCT_NAME} will automatically resolve merge conflicts on this PR`,
     });
 
@@ -63,11 +56,6 @@ export async function ensureConflictLabel(
   }
 }
 
-/**
- * Add the auto-resolve conflicts label to a PR.
- *
- * Best-effort — failures are logged but never thrown.
- */
 export async function addConflictLabelToPr(
   octokit: OctokitClient,
   owner: string,

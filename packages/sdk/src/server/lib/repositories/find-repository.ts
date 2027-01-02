@@ -10,9 +10,6 @@ export const findRepository = (
   fullName: string,
   input?: { sourceControlProvider?: SourceControlProvider },
 ) => {
-  // Repositories are deployment-scoped: any authenticated principal may
-  // read them, including deployment-service-principal run tokens minted for
-  // automation runs (which carry no user claim).
   return db.query.repositories.findFirst({
     where: and(
       eq(repositories.isActive, true),

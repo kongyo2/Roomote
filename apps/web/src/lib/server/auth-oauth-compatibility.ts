@@ -11,8 +11,6 @@ import { microsoft } from 'better-auth/social-providers';
 
 export const MICROSOFT_ENTRA_PROVIDER_ID = 'microsoft-entra-id';
 
-// Providers registered with the legacy generic-OAuth callback URL whose
-// profiles may carry placeholder or unverified emails.
 const PROVIDER_IDS = new Set([
   'slack',
   MICROSOFT_ENTRA_PROVIDER_ID,
@@ -27,10 +25,6 @@ type ProviderUserInfo = NonNullable<
   Awaited<ReturnType<OAuthProvider['getUserInfo']>>
 >;
 
-// The built-in Microsoft helper decodes the ID token without verifying it.
-// Verify it first (signature, issuer, audience, expiry, tenant, nonce), then
-// bind the old helper's OIDC userinfo profile (name, preferred_username and
-// optional email_verified) to the verified subject.
 async function verifyMicrosoftProfile(
   provider: OAuthProvider,
   tokens: ProviderTokens,
@@ -75,13 +69,6 @@ async function verifyMicrosoftProfile(
   };
 }
 
-// Explicit linking is the only flow allowed to accept these providers'
-// unverified or placeholder emails. Core's link flow only checks
-// userInfo.emailVerified and never persists it, so marking the profile
-// verified for a server-stamped explicit link lets that link proceed while
-// sign-in keeps core's default policy: an unverified email can neither
-// create a user implicitly linked by email nor attach itself to an existing
-// user, and returning users still sign in by their linked identity.
 async function applyExplicitLinkTrust(
   providerId: string,
   info: ProviderUserInfo,
@@ -114,8 +101,6 @@ export function oauthCompatibilityPlugin(options?: {
         const provider = microsoft({
           ...options,
           disableDefaultScope: true,
-          // offline_access stores an Entra refresh token so delegated
-          // Microsoft Graph tokens (Teams history reads) can be minted later.
           scope: ['openid', 'profile', 'email', 'offline_access'],
           disableProfilePhoto: true,
         });
@@ -123,8 +108,6 @@ export function oauthCompatibilityPlugin(options?: {
           ...provider,
           id: MICROSOFT_ENTRA_PROVIDER_ID,
           requiresIdTokenNonce: true,
-          // Existing accounts use the app-scoped OIDC subject, not Graph oid.
-          // Keep all upstream signature, issuer, audience and tenant checks.
           accountSubject: ({ profile }) =>
             'sub' in profile && typeof profile.sub === 'string'
               ? profile.sub
@@ -135,21 +118,14 @@ export function oauthCompatibilityPlugin(options?: {
         context: {
           socialProviders: providers.map((provider) => ({
             ...provider,
-            // Keep provider-registered URLs stable, including on dynamically
-            // resolved preview hosts. Core composes the redirect URI for both
-            // authorization and token exchange as baseURL + callbackPath.
             callbackPath: `/oauth2/callback/${provider.id}`,
             createAuthorizationURL: async (data) => {
               const url = await provider.createAuthorizationURL({
                 ...data,
-                // The Slack helper uses the authenticated userinfo endpoint,
-                // and needs a fresh authorization nonce for every request.
                 ...(provider.id === 'slack'
                   ? { idTokenNonce: data.idTokenNonce ?? crypto.randomUUID() }
                   : {}),
               });
-              // The built-in Microsoft helper does not yet forward the core
-              // nonce argument; bind its verified ID token to this flow too.
               if (
                 provider.id === MICROSOFT_ENTRA_PROVIDER_ID &&
                 data.idTokenNonce
@@ -191,10 +167,6 @@ export function oauthCompatibilityPlugin(options?: {
   };
 }
 
-// Rewrites the registered legacy callback URL onto core's /callback/:id route
-// before dispatch, so state and nonce validation still run in core. Core
-// answers a form POST callback with a 302 to its own /api/auth/callback/:id,
-// so that path is browser-visible and must stay reachable as well.
 export function normalizeLegacyOAuthCallback(request: Request): Request {
   const url = new URL(request.url);
   const match = /^\/api\/auth\/oauth2\/callback\/([^/]+)$/.exec(url.pathname);

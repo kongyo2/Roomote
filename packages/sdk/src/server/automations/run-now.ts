@@ -49,10 +49,6 @@ export function getAutomationRunner(
   return AUTOMATION_RUNNERS[key];
 }
 
-/**
- * Synchronous explicit run: invokes the same runner the scheduler uses inline
- * and maps the pass result to a user-facing outcome.
- */
 export async function runAutomationNow(
   key: TriggerableBackgroundAutomationKey,
   opts: {

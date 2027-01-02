@@ -21,16 +21,9 @@ interface ParsedTaskArtifactUrl {
   href: string;
 }
 
-/**
- * Check if a URL is an artifact marker URL produced by remark-artifact-links
- */
 const isArtifactMarkerUrl = (href: string): boolean =>
   href.startsWith(ARTIFACT_MARKER_PREFIX);
 
-/**
- * Extract the original relative path and optional version from an artifact marker URL.
- * e.g. `https://__artifact__/plans/foo.md:3` → { path: 'plans/foo.md', version: 3 }
- */
 function parseArtifactMarkerUrl(href: string): {
   path: string;
   version?: number;
@@ -45,10 +38,6 @@ function parseArtifactMarkerUrl(href: string): {
   return { path: raw };
 }
 
-/**
- * Parse links that already point to a task artifact URL.
- * Supports both absolute URLs and root-relative task URLs.
- */
 function parseTaskArtifactUrl(href: string): ParsedTaskArtifactUrl | null {
   let parsedUrl: URL;
 
@@ -112,11 +101,6 @@ interface ParsedSessionArtifactUrl {
   href: string;
 }
 
-/**
- * Parse Session artifact deep links (`/sessions/<id>?artifact=<path>&v=<n>`),
- * the shape `create_artifact` returns. Shares the deep link's param parsing so
- * a malformed version falls back to the latest version in both places.
- */
 function parseSessionArtifactUrl(
   href: string,
 ): ParsedSessionArtifactUrl | null {
@@ -156,9 +140,6 @@ function parseSessionArtifactUrl(
   };
 }
 
-/**
- * Check if a URL is absolute (external link)
- */
 const isAbsoluteUrl = (href: string): boolean =>
   href.startsWith('http://') ||
   href.startsWith('https://') ||
@@ -166,36 +147,18 @@ const isAbsoluteUrl = (href: string): boolean =>
   href.startsWith('mailto:') ||
   href.startsWith('tel:');
 
-/**
- * Check if a URL is an internal task link (plans or artifacts)
- * Update this as we develop other ways of looking at task-produced content
- */
 const isInternalTaskUrl = (href: string): boolean =>
   href.startsWith('plans/') || href.startsWith('artifacts/');
 
-/**
- * Check if a URL should be rendered as a clickable link
- */
 const isValidLink = (href: string | undefined): boolean => {
   if (!href) return false;
   return isAbsoluteUrl(href) || isInternalTaskUrl(href);
 };
 
-/**
- * Transform internal task URLs to be relative to current path
- * e.g., plans/foo -> /task/[taskId]/artifacts/plans/foo
- *       artifacts/foo -> /task/[taskId]/artifacts/foo
- *       artifacts/foo:1 -> /task/[taskId]/artifacts/foo?v=1
- *
- * Handles cases where user is on task page or already viewing an artifact
- * Parses version numbers in the format path:version and converts to ?v=version
- */
 const transformInternalUrl = (href: string, pathname: string): string => {
-  // Extract task ID from pathname (e.g., /task/123 or /task/123/artifacts/...)
   const taskIdMatch = pathname.match(/^\/task\/([^/]+)/);
 
   if (!taskIdMatch) {
-    // Fallback to old behavior if not a task page
     const basePath = pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
     if (href.startsWith('artifacts/')) {
       return `${basePath}/${href}`;
@@ -205,7 +168,6 @@ const transformInternalUrl = (href: string, pathname: string): string => {
 
   const taskId = taskIdMatch[1];
 
-  // Parse version from href if present (format: path:version)
   const versionMatch = href.match(/^(.+):(\d+)$/);
   let path = href;
   let version = '';
@@ -215,26 +177,15 @@ const transformInternalUrl = (href: string, pathname: string): string => {
     version = `?v=${versionMatch[2]}`;
   }
 
-  // If path already starts with artifacts/, use as-is
   if (path.startsWith('artifacts/')) {
     return `/task/${taskId}/${path}${version}`;
   }
 
-  // Otherwise, prepend artifacts/
   return `/task/${taskId}/artifacts/${path}${version}`;
 };
 
 type CustomLinkProps = ComponentPropsWithoutRef<'a'>;
 
-/**
- * Custom link component for Streamdown that handles URL transformation
- * - Artifact marker URLs open ArtifactDialog via ArtifactLinkContext (if available)
- * - Absolute task artifact URLs open in-app (same-task links use ArtifactLinkContext)
- * - Artifact URLs on a Session page open the Session side-panel viewer
- * - External URLs open in new tab
- * - Internal task URLs (plans/, artifacts/) use client-side navigation
- * - Invalid URLs render as plain text
- */
 export const CustomLink = ({
   href,
   children,
@@ -250,14 +201,12 @@ export const CustomLink = ({
   const parsedSessionArtifactUrl = href ? parseSessionArtifactUrl(href) : null;
   const currentTaskId = pathname.match(/^\/task\/([^/]+)/)?.[1];
   const currentSessionId = pathname.match(SESSION_PATH_PATTERN)?.[1];
-  // On a Session page, artifact links open the side-panel viewer in place.
   const openInSessionViewer =
     openSessionArtifactViewer && currentSessionId
       ? (selection: SessionArtifactViewerSelection) =>
           openSessionArtifactViewer(selection)
       : null;
 
-  // Handle artifact marker URLs produced by remark-artifact-links
   if (href && isArtifactMarkerUrl(href)) {
     const { path, version } = parseArtifactMarkerUrl(href);
 
@@ -278,7 +227,6 @@ export const CustomLink = ({
       );
     }
 
-    // Fall back to navigation when no ArtifactLinkContext is available
     const fallbackHref = transformInternalUrl(
       version ? `${path}:${version}` : path,
       pathname,
@@ -370,11 +318,9 @@ export const CustomLink = ({
     return <>{children}</>;
   }
 
-  // Transform internal task URLs to be relative to current path
   const isInternal = href && isInternalTaskUrl(href);
   const finalHref = isInternal ? transformInternalUrl(href, pathname) : href;
 
-  // For internal task links, use client-side navigation
   if (isInternal && finalHref) {
     return (
       <a
@@ -392,7 +338,6 @@ export const CustomLink = ({
     );
   }
 
-  // External links open in new tab
   return (
     <a
       href={finalHref}

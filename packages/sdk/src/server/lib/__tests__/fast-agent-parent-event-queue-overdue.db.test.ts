@@ -9,11 +9,6 @@ import {
 
 import { countOverdueQueuedFastAgentParentEvents } from '../fast-agent-parent-event-queue';
 
-/**
- * Runs the real query. The health route only ever saw this through a mock,
- * and a Date bound inside a raw SQL fragment made Postgres reject it, so
- * every tenant's /health/bullmq reported unhealthy for a full release.
- */
 describe('countOverdueQueuedFastAgentParentEvents', () => {
   const workspaceId = `ws-${randomUUID()}`;
   let conversationId: string;
@@ -125,14 +120,11 @@ describe('countOverdueQueuedFastAgentParentEvents', () => {
       const before = await countOverdueQueuedFastAgentParentEvents(
         minutesAgo(5),
       );
-      // The head failed and is waiting out its backoff.
       await insertEvent({
         createdAt: minutesAgo(60),
         attempts: 4,
         retryAt: minutesFromNow(10),
       });
-      // Queued behind it and never attempted: the worker is holding these on
-      // purpose to keep the conversation in order, not failing to drain.
       await insertEvent({ createdAt: minutesAgo(50) });
       await insertEvent({ createdAt: minutesAgo(40) });
 
@@ -160,8 +152,6 @@ describe('countOverdueQueuedFastAgentParentEvents', () => {
       const before = await countOverdueQueuedFastAgentParentEvents(
         minutesAgo(5),
       );
-      // The retry came due twenty minutes ago and nothing picked it up: the
-      // worker really is not draining.
       await insertEvent({
         createdAt: minutesAgo(60),
         attempts: 4,

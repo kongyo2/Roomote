@@ -33,17 +33,10 @@ type ModelSelectProps = {
   disabled?: boolean;
   className?: string;
   ariaLabel?: string;
-  /**
-   * When set, renders this label as a leading option that maps to the empty
-   * string value, for pickers where "no override" is a valid choice.
-   */
   emptyOptionLabel?: string;
-  /** Trigger size; use 'default' to line up with default-size form controls. */
   size?: 'sm' | 'default';
 };
 
-// Radix Select items cannot use an empty-string value, so the empty option
-// round-trips through this sentinel.
 const EMPTY_OPTION_VALUE = '__model-select-empty__';
 
 function modelOptionLabel(model: {

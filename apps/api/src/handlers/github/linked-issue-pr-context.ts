@@ -1,7 +1,6 @@
 import { getInstallationOctokit } from '@roomote/github';
 
 const TIMELINE_PAGE_SIZE = 100;
-/** Bound webhook latency; same three-page cap for GraphQL and REST. */
 const TIMELINE_MAX_PAGES = 3;
 const GRAPHQL_PAGE_SIZE = 100;
 
@@ -118,10 +117,6 @@ const TIMELINE_NODE_FIELDS = `
   }
 `;
 
-// Page from the recent end (`last`/`before`) so a connect inside the retained
-// window is paired with a later disconnect when one exists. Pages are applied
-// in chronological order after collection. Cross-references stay independent of
-// disconnects; development connections only stay while not followed by a match.
 const LINKED_REFERENCES_GRAPHQL = `
   query RoomoteLinkedReferences(
     $owner: String!
@@ -290,7 +285,6 @@ function collectFromIssue(
     return;
   }
 
-  // Prefer the first full snapshot; fill sparse fields from later events.
   byKey.set(key, {
     ...existing,
     title: existing.title ?? reference.title,
@@ -313,11 +307,6 @@ function sortLinkedReferences(
   });
 }
 
-/**
- * Timeline GraphQL nodes arrive oldest-first. Apply development connect and
- * disconnect events in order so a later disconnect drops an earlier connect.
- * Cross-references are kept independently and are not affected by disconnects.
- */
 function applyGraphQlTimelineNodes({
   nodes,
   fallbackRepository,
@@ -385,10 +374,6 @@ function applyGraphQlTimelineNodes({
   }
 }
 
-/**
- * Prefer GraphQL so development connections (ConnectedEvent.subject) are
- * available. REST timeline only carries enough data for cross-references.
- */
 async function fetchLinkedReferencesViaGraphQl({
   octokit,
   owner,
@@ -411,7 +396,6 @@ async function fetchLinkedReferencesViaGraphQl({
     const developmentConnections = new Map<string, GitHubLinkedReference>();
     let cursor: string | null = null;
     let sawTarget = false;
-    // Newest-page-first collection; reverse before chronological apply.
     const recentPagesOldestFirst: Array<
       Array<GraphQlTimelineNode | null | undefined>
     > = [];
@@ -447,7 +431,6 @@ async function fetchLinkedReferencesViaGraphQl({
         }
       }
 
-      // GraphQL `last` pages still return nodes oldest→newest within the page.
       recentPagesOldestFirst.unshift(target.timelineItems?.nodes ?? []);
 
       const pageInfo = target.timelineItems?.pageInfo;
@@ -485,10 +468,6 @@ async function fetchLinkedReferencesViaGraphQl({
   }
 }
 
-/**
- * REST timeline fallback for cross-references only. Do not use REST
- * `connected` events: they omit the linked subject/issue payload.
- */
 async function fetchCrossReferencesViaRestTimeline({
   octokit,
   owner,
@@ -543,11 +522,6 @@ async function fetchCrossReferencesViaRestTimeline({
   return sortLinkedReferences([...byKey.values()]);
 }
 
-/**
- * Collect issues and pull requests linked to a GitHub issue or PR via
- * cross-references and development connections. Failures return an empty list
- * so mention handling is not blocked.
- */
 export async function fetchGitHubLinkedReferences({
   installationId,
   repositoryFullName,
@@ -593,11 +567,6 @@ export async function fetchGitHubLinkedReferences({
   }
 }
 
-/**
- * Prompt-facing summary of linked issues/PRs. Titles and bodies from linked
- * surfaces are escaped by callers that wrap untrusted blocks; this formatter
- * only emits structured metadata lines (title is included as data).
- */
 export function formatGitHubLinkedReferencesSection(
   references: GitHubLinkedReference[],
 ): string | undefined {

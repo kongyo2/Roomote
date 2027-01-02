@@ -75,8 +75,6 @@ async function findEligibleDeployments(
     return rows;
   }
 
-  // No Slack: still eligible when another connected surface can carry
-  // Suggest Ideas (Discord channel destination or Telegram sticky topic).
   const connectedProviders = await listConnectedCommunicationProviders();
   return connectedProviders.length > 0
     ? [{ slackBotToken: null, slackTeamId: null }]

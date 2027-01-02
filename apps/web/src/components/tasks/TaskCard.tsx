@@ -62,7 +62,6 @@ export const TaskCard = ({
   const activityDate = new Date(activityAt * 1000);
   const inferenceCostMicroUsd = task.inferenceUsage?.costMicroUsd ?? 0;
   const inferenceCostLabel = formatInferenceCost(inferenceCostMicroUsd);
-  // Half a cent is the smallest cost that rounds above zero at two decimals.
   const hasInferenceCost =
     Number.isFinite(inferenceCostMicroUsd) && inferenceCostMicroUsd >= 5_000;
 
@@ -82,7 +81,6 @@ export const TaskCard = ({
         }
       }}
     >
-      {/* Avatars */}
       <div className="relative mt-1 shrink-0 h-8 w-12 flex justify-center">
         <div
           className={cn(
@@ -160,7 +158,6 @@ export const TaskCard = ({
         )}
       </div>
 
-      {/* Content */}
       <div className="flex flex-col min-w-0 flex-1">
         <div className="flex items-start md:items-center gap-2 justify-between text-xs text-muted-foreground">
           <div className="flex items-center gap-1 text-nowrap flex-wrap">
@@ -190,7 +187,6 @@ export const TaskCard = ({
           </Tooltip>
         </div>
 
-        {/* Title */}
         <Link
           href={`/task/${task.id}`}
           className="block group"
@@ -201,7 +197,6 @@ export const TaskCard = ({
           </p>
         </Link>
 
-        {/* Metadata */}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground text-xs min-w-0 overflow-hidden">
           <WorkspaceBadge
             environmentId={task.taskRun.payload.environmentId}

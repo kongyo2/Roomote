@@ -1,6 +1,5 @@
 import { asc, db, environmentRepositoryMappings, eq } from '@roomote/db/server';
 
-/** Resolve a stable mapped environment from an already-disambiguated repo row. */
 export async function resolveMappedEnvironmentId(
   repositoryId: string,
 ): Promise<string | null> {

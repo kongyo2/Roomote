@@ -129,11 +129,6 @@ type PersistedTaskSuggestion = {
   readinessMessage: string | null;
 };
 
-/**
- * Suggestion work_items always insert a non-empty brief (the payload requires
- * `min(1)`), but the merged `work_items.brief` column is nullable. Normalize on
- * read so downstream communication-provider formatting keeps a plain string.
- */
 function toPersistedTaskSuggestion(row: {
   id: string;
   title: string;
@@ -742,9 +737,6 @@ async function postTaskSuggestionsThreadToSlack(params: {
       const sharedOptions = getSharedScheduledSuggestionSlackTextOptions(
         params.suggestionType,
       );
-      // The fallback `text` keeps the footer inline; the rich `blocks` split it
-      // into a small muted Slack `context` block so the bottom line renders as
-      // secondary metadata instead of normal-size body text.
       text = buildSuggestionSlackText(
         {
           title: suggestion.title,
@@ -976,13 +968,6 @@ async function postSetupTaskSuggestionsToSlack(params: {
   return true;
 }
 
-/**
- * Posts the scheduled-automation suggestion summary to Slack. Returns whether
- * Slack actually DELIVERED the summary (root message posted/persisted, or a
- * prior run already delivered it). The caller keys its other-provider fallback
- * on delivery, not on mere Slack-installation existence, so a Slack-installed
- * deployment that cannot resolve a channel still falls through to another provider.
- */
 export async function postSuggestedTasksSummaryToSlack(params: {
   sourceTaskId: string;
   createdByUserId: string | null;
@@ -994,9 +979,6 @@ export async function postSuggestedTasksSummaryToSlack(params: {
     return false;
   }
 
-  // Automation-initiated scans run as the deployment service principal and have
-  // no user anywhere, so `createdByUserId` is null. A null poster must not
-  // suppress the summary post; user-attribution decoration is skipped instead.
   const createdByUserId = params.createdByUserId;
 
   const slackConfig = resolveScheduledSuggestionSlackConfig(
@@ -1124,7 +1106,6 @@ export async function postSuggestedTasksSummaryToSlack(params: {
         thread_ts: postResult.rootMessageTs,
       });
 
-      // Channel bindings live on the tasks row now.
       await tx
         .update(tasks)
         .set({
@@ -1133,8 +1114,6 @@ export async function postSuggestedTasksSummaryToSlack(params: {
         })
         .where(eq(tasks.id, params.sourceTaskId));
 
-      // Keep run payloads in sync for consumers that read Slack routing
-      // metadata from the payload (prompt assembly, callbacks).
       await tx
         .update(taskRuns)
         .set({
@@ -1160,7 +1139,6 @@ export async function postSuggestedTasksSummaryToSlack(params: {
       });
     }
 
-    // Delivered only when the root message was actually posted/persisted.
     return {
       delivered: Boolean(
         postResult && postResult.trackedMessages === missingSuggestions.length,
@@ -1200,7 +1178,6 @@ export async function postSuggestedTasksSummaryToSlack(params: {
         }
       }
     } catch (error) {
-      // Delivery already committed; binding failure must not trigger a repost.
       apiLogger.warn(
         `[submitTaskSuggestions] Slack report published but Session binding failed for task ${params.sourceTaskId}: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -1210,11 +1187,6 @@ export async function postSuggestedTasksSummaryToSlack(params: {
   return publication.delivered;
 }
 
-/**
- * POST /api/mcp/tasks/:taskId/task_suggestions
- *
- * Persist suggested tasks submitted by a Suggested Tasks task.
- */
 export async function submitTaskSuggestions(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -1430,9 +1402,6 @@ export async function submitTaskSuggestions(
         repository.id,
       ]),
     );
-    // Chat-reply suggestions are presentation-only proposals. Ignore launch
-    // metadata from older workers so the task router chooses the workspace
-    // when a user starts one instead of trusting the proposing agent.
     const submittedSuggestions = usesRouterLaunchContract
       ? parsedBody.data.suggestions.map((suggestion) => ({
           title: suggestion.title,
@@ -1586,8 +1555,6 @@ export async function submitTaskSuggestions(
 
             return {
               kind: 'suggestion',
-              // Automation-initiated scans stamp their originating automation;
-              // onboarding/manual scans have no automation initiator (null FK).
               automationKey: task?.initiatorAutomation ?? null,
               sourceTaskId: taskId,
               title: suggestion.title,
@@ -1747,8 +1714,6 @@ export async function submitTaskSuggestions(
             suggestions: persistedSuggestions,
           });
 
-          // Teams checks the shared tracked-message registry, so it only
-          // delivers when Telegram did not claim this setup suggestion set.
           await postSetupTaskSuggestionsToTeams({
             sourceTaskId: taskId,
             createdByUserId,
@@ -1759,19 +1724,10 @@ export async function submitTaskSuggestions(
     }
 
     if (payload.notifySlack) {
-      // Surface precedence (Slack > Discord > Telegram > Teams) is enforced HERE via the
-      // delivered-boolean chain — each fallback fires only when the higher-
-      // precedence surface did not actually deliver. The fallbacks no longer
-      // self-suppress on Slack-installation existence, so a Slack-installed
-      // deployment that cannot resolve a channel still reaches another provider.
-      // An automation whose own destination target is a Discord channel skips
-      // Slack entirely — its summary belongs in that channel.
       const suggestionRuntime = await getAutomationRuntime(
         resolveScheduledSuggestionSlackConfig(payload.suggestionSource)
           .automationKey,
       );
-      // An automation with its own non-Slack destination skips higher-precedence
-      // surfaces — the summary belongs on that surface.
       const preferredProvider = suggestionRuntime.destination?.provider;
       const preferredNonSlack =
         preferredProvider === 'discord' ||

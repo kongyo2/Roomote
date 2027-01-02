@@ -29,17 +29,9 @@ import {
 import { Env } from '@roomote/env';
 const LOG_PREFIX = '[sessions]';
 const BACKFILL_KEY = 'unified-sessions-v1';
-/**
- * Steady-state reconcile watermark, stored as a second state row: its
- * cursorCreatedAt marks the scan-start time of the last orphan pass that
- * completed with ZERO failures. Advancing only on clean passes means a
- * transient outage keeps failed rows inside the scan window until they
- * actually converge, instead of stranding them past the cutoff forever.
- */
 const RECONCILE_KEY = 'unified-sessions-reconcile-v1';
 const RECONCILE_CURSOR_ID = 'watermark';
 const BATCH_SIZE = 100;
-/** Slack subtracted from the last-run watermark when bounding orphan scans. */
 const ORPHAN_SCAN_SLACK_MS = 60 * 60 * 1000;
 
 type Cursor = { createdAt: Date; id: string } | null;
@@ -209,10 +201,6 @@ async function reconcileRecentSessions(
     onDoneApplied?: (event: { sessionId: string; judgmentId: string }) => void;
   },
 ): Promise<void> {
-  // Bound the steady-state orphan scans to rows created since the last
-  // fully-successful pass (with slack) so they stop scanning entire tables
-  // every run. A null watermark (first run, or no clean pass yet) scans
-  // unbounded.
   const cutoff = watermark
     ? new Date(watermark.getTime() - ORPHAN_SCAN_SLACK_MS)
     : null;
@@ -228,9 +216,6 @@ async function reconcileRecentSessions(
   );
   const prunedStatusJudgments = await pruneSessionStatusJudgmentHistory(db);
 
-  // Fast conversations without a session row (e.g. created before this
-  // release finished its backfill) are adopted here so the unified list
-  // converges without another full backfill.
   const orphanConversations = await db
     .select({ id: fastAgentConversations.id })
     .from(fastAgentConversations)
@@ -312,9 +297,6 @@ async function reconcileRecentSessions(
     }
   }
 
-  // Sessions stuck 'active'/'needs_input' on an expired (or missing) lease
-  // may be older than the top-100-by-activity window; heal them explicitly
-  // so wedged sessions converge regardless of recency.
   const expiredLeases = await db
     .select({ id: sessions.id, activityAt: sessions.activityAt })
     .from(sessions)
@@ -340,11 +322,6 @@ async function reconcileRecentSessions(
     }
   }
 
-  // Advance the watermark only when this pass definitely drained the
-  // backlog: zero adoption failures AND neither scan returned a full batch
-  // (a full batch means older rows may remain beyond the LIMIT). Otherwise
-  // the next run rescans the same window until it converges. Failures in
-  // the touch/heal loops don't affect orphan scanning.
   const sawFullBatch =
     orphanConversations.length === BATCH_SIZE ||
     orphanTasks.length === BATCH_SIZE;
@@ -415,8 +392,6 @@ export async function sessionsReconcileJob(
     const complete = await backfillFastConversations(cursor);
     if (!complete) return;
   }
-  // 'fast_tasks' is the pre-rename name of the tasks phase; deployments that
-  // ran an earlier build of this branch may still be parked there.
   if (
     phase === 'fast_conversations' ||
     phase === 'fast_tasks' ||

@@ -50,20 +50,13 @@ type DiscordSuggestionLaunchClaim = {
   investigationContext: string | null;
   targetRepositoryFullName: string | null;
   targetEnvironmentId?: string | null;
-  /** The card's explicit launch target, kept even when its environment FK was cleared. */
   launchTarget?: string;
   usesRouterLaunch: boolean;
-  /** The scan or onboarding task that produced the suggestion. */
   sourceTaskId: string | null;
   originSessionId?: unknown;
   launchClaimedAt: Date;
 };
 
-/**
- * Posts setup suggestions to their own Discord thread/forum post. The
- * destination may be pinned to the setup handoff; otherwise the deployment's
- * selected Discord default is used.
- */
 export async function postSetupTaskSuggestionsToDiscord(params: {
   sourceTaskId: string;
   createdByUserId: string | null;
@@ -89,9 +82,6 @@ export async function postSetupTaskSuggestionsToDiscord(params: {
     return false;
   }
 
-  // Slack model: onboarding suggestions belong in the shared channel where
-  // the team can see and start them. The setup user's DM is only a fallback
-  // for deployments that have not picked a default channel yet.
   let destination = params.destination ?? null;
   if (!destination) {
     destination = await findDiscordDefaultDestination();
@@ -184,11 +174,6 @@ export async function postSetupTaskSuggestionsToDiscord(params: {
   return true;
 }
 
-/**
- * Claims a Discord suggestion button only when the backing card was posted in
- * the interaction's current thread. This prevents copied component ids from
- * launching work from another channel or guild.
- */
 export async function claimDiscordSuggestionLaunch(input: {
   suggestionId: string;
   channelId: string;
@@ -212,10 +197,6 @@ export async function claimDiscordSuggestionLaunch(input: {
     return null;
   }
 
-  // Cards marked launchRouting: 'router' are presentation-only chat-reply
-  // suggestions; drop their pinned launch metadata so the task router selects
-  // the workspace. Unmarked cards (scan and setup) keep their verified
-  // targets.
   const routed = trackedCard.metadata?.launchRouting === 'router';
 
   return {

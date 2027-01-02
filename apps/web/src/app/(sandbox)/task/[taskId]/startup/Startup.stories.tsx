@@ -7,10 +7,6 @@ import type { SandboxLogEntry } from '@roomote/types';
 
 import { StartupSequence, type StartupStep } from './StartupMessage';
 
-// ---------------------------------------------------------------------------
-// Meta
-// ---------------------------------------------------------------------------
-
 const meta: Meta = {
   title: 'Surfaces/Task Workspace/Lifecycle/Startup',
   parameters: {
@@ -28,10 +24,6 @@ const meta: Meta = {
 
 export default meta;
 type Story = StoryObj<typeof meta>;
-
-// ---------------------------------------------------------------------------
-// Mock data helpers
-// ---------------------------------------------------------------------------
 
 const mockStep = (status: RunStatus, completed: boolean): StartupStep => ({
   status,
@@ -103,11 +95,6 @@ const mockSandboxLogs: SandboxLogEntry[] = [
   },
 ];
 
-// ---------------------------------------------------------------------------
-// Individual StartupMessage stories
-// ---------------------------------------------------------------------------
-
-/** A single pending (queueing) step, actively animating. */
 export const StepPending: Story = {
   name: 'Step – Pending (active)',
   render: () => (
@@ -115,7 +102,6 @@ export const StepPending: Story = {
   ),
 };
 
-/** A single dequeued (booting) step. */
 export const StepDequeued: Story = {
   name: 'Step – Dequeued',
   render: () => (
@@ -123,7 +109,6 @@ export const StepDequeued: Story = {
   ),
 };
 
-/** A completed step (no shimmer animation). */
 export const StepCompletedProcessing: Story = {
   name: 'Step – Processing (completed)',
   render: () => (
@@ -131,7 +116,6 @@ export const StepCompletedProcessing: Story = {
   ),
 };
 
-/** All individual statuses displayed together, each completed except the last. */
 export const AllStepStatuses: Story = {
   name: 'All step statuses',
   render: () => {
@@ -154,7 +138,6 @@ export const AllStepStatuses: Story = {
   },
 };
 
-/** All steps shown as not-yet-completed so each status icon is visible (no checkmarks). */
 export const AllStepIcons: Story = {
   name: 'All step icons (none completed)',
   render: () => {
@@ -175,7 +158,6 @@ export const AllStepIcons: Story = {
   },
 };
 
-/** All statuses with the fully generic startup copy. */
 export const AllStepStatusesGeneric: Story = {
   name: 'All step statuses (generic copy)',
   render: () => {
@@ -198,7 +180,6 @@ export const AllStepStatusesGeneric: Story = {
   },
 };
 
-/** Canceled task state. */
 export const Canceled: Story = {
   render: () => (
     <StartupSequence
@@ -211,11 +192,6 @@ export const Canceled: Story = {
   ),
 };
 
-// ---------------------------------------------------------------------------
-// Composite / full flow stories
-// ---------------------------------------------------------------------------
-
-/** Full boot sequence in progress — most steps completed, Connecting is active. */
 export const FullBootInProgress: Story = {
   name: 'Full boot – In progress',
   render: () => (
@@ -232,7 +208,6 @@ export const FullBootInProgress: Story = {
   ),
 };
 
-/** Full boot sequence completed and running. */
 export const FullBootRunning: Story = {
   name: 'Full boot – Running',
   render: () => (
@@ -249,7 +224,6 @@ export const FullBootRunning: Story = {
   ),
 };
 
-/** Full boot with sandbox logs panel visible. */
 export const WithSandboxLogs: Story = {
   name: 'With sandbox logs',
   render: () => (
@@ -266,7 +240,6 @@ export const WithSandboxLogs: Story = {
   ),
 };
 
-/** Sandbox logs showing a connection error. */
 export const WithSandboxLogsError: Story = {
   name: 'With sandbox logs – Error',
   render: () => (
@@ -283,7 +256,6 @@ export const WithSandboxLogsError: Story = {
   ),
 };
 
-/** Failed boot with logs and error message. */
 export const FailedWithLogs: Story = {
   name: 'Failed boot with logs',
   render: () => (
@@ -303,7 +275,6 @@ export const FailedWithLogs: Story = {
   ),
 };
 
-/** Missing worker image surfaces friendly guidance instead of a raw docker run. */
 export const FailedMissingWorkerImage: Story = {
   name: 'Failed boot – missing worker image',
   render: () => (
@@ -326,7 +297,6 @@ docker run -d --name roomote-worker-12 roomote-worker:local sleep infinity`}
   ),
 };
 
-/** Failed boot without a specific error message — shows fallback copy. */
 export const FailedWithoutError: Story = {
   name: 'Failed boot without error message',
   render: () => (
@@ -342,7 +312,6 @@ export const FailedWithoutError: Story = {
   ),
 };
 
-/** Minimal: single pending step, just started. */
 export const JustStarted: Story = {
   name: 'Just started',
   render: () => (

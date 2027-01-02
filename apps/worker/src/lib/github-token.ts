@@ -67,15 +67,6 @@ const ADO_TOKEN_ENV_SCRIPT = `#!/usr/bin/env bash
 unset ADO_TOKEN
 `;
 
-/**
- * Custom git credential helper that reads provider credentials from files on
- * every invocation. GitHub uses a single file-backed token so `gh auth
- * setup-git` and HTTPS git operations see the freshest token, except for
- * repositories on another GitHub App installation, which carry their own
- * scoped credential in the repository credentials file. GitLab keeps
- * using scoped repository credentials written to a file because those tokens
- * are already short-lived and repository-scoped.
- */
 const GIT_CREDENTIAL_HELPER_SCRIPT = `#!/usr/bin/env bash
 GH_TOKEN_FILE="$HOME/.roomote/gh-token"
 SOURCE_CONTROL_CREDENTIALS_FILE="$HOME/.roomote/source-control-repository-credentials.tsv"
@@ -157,13 +148,6 @@ case "$1" in
 esac
 `;
 
-/**
- * File-backed gh CLI wrapper. Long-lived task processes inherit GH_TOKEN only
- * once at startup, so later `gh` invocations keep using a stale env var even
- * after the worker refresh loop updates ~/.roomote/gh-token. Prepending this
- * wrapper directory to PATH makes every `gh` process reload the latest token
- * from disk right before executing the real gh binary.
- */
 const GH_CLI_WRAPPER_SCRIPT = `#!/usr/bin/env bash
 GH_TOKEN_FILE="$HOME/.roomote/gh-token"
 
@@ -203,11 +187,6 @@ export const GITEA_TOKEN_ENV_FILE_PATH = join(
 );
 export const ADO_TOKEN_ENV_FILE_PATH = join(GH_TOKEN_DIR, 'ado-token-env.sh');
 
-/**
- * Path to the common env file that is sourced by both .bashrc (interactive
- * shells) and BASH_ENV (non-interactive shells). It contains all user-facing
- * env var exports and sources provider token env scripts.
- */
 export const COMMON_ENV_FILE_PATH = join(GH_TOKEN_DIR, 'env.sh');
 
 type SourceControlProxyTarget = {
@@ -253,13 +232,6 @@ function ensureAdoTokenEnvFile(): string {
   return ADO_TOKEN_ENV_FILE_PATH;
 }
 
-/**
- * Delete the on-disk source-control credential material (the GitHub token
- * file and scoped repository credentials). Called before filesystem
- * snapshots so tokens never persist inside snapshot images; the injection
- * path recreates these files at the next run start. The credential helper,
- * gh wrapper, and token env scripts all tolerate missing files.
- */
 export function removeSourceControlCredentialFiles(): void {
   const credentialFilePaths = [
     GH_TOKEN_FILE_PATH,
@@ -297,10 +269,6 @@ export function ensureSourceControlTokenEnvFiles(): void {
   ensureSourceControlGitConfigFile();
 }
 
-/**
- * Write the custom git credential helper script and return its path.
- * The script is executable (0o755) so git can invoke it directly.
- */
 export function ensureGitCredentialHelper(): string {
   ensureGhTokenDirectory();
 
@@ -327,11 +295,6 @@ type GitHubTokenFileStatus = {
   nonEmpty: boolean;
 };
 
-/**
- * Redacted status of the file-backed GitHub token the git credential helper
- * reads. Exposes only presence signals, never token material, so callers can
- * log it and fail fast before attempting anonymous git operations.
- */
 export function getGitHubTokenFileStatus(): GitHubTokenFileStatus {
   try {
     const content = readFileSync(GH_TOKEN_FILE_PATH, 'utf-8');
@@ -346,12 +309,6 @@ function writeGhToken(token: string): void {
   writeFileSync(GH_TOKEN_FILE_PATH, `${token}\n`, { mode: 0o600 });
 }
 
-/**
- * Write an environment-provided GitHub token to the file-backed store. The
- * git credential helper, gh wrapper, and token env scripts only read
- * ~/.roomote/gh-token, so a token that exists solely as an env var would
- * never reach git operations unless it is materialized here.
- */
 export function writeGitHubTokenFile(token: string): void {
   writeGhToken(token);
 }
@@ -713,10 +670,6 @@ async function ensureSourceControlProxyPort(): Promise<number> {
 
         res.statusCode = response.status;
         response.headers.forEach((value, key) => {
-          // fetch transparently decodes compressed upstream bodies, so
-          // forwarding these headers makes git try to decode the plain body
-          // again ("incorrect header check" on gzip-served hosts like
-          // gitlab.com).
           const lowerKey = key.toLowerCase();
           if (
             lowerKey === 'content-encoding' ||

@@ -122,11 +122,6 @@ export function PreviewSidePanel({
   onClose,
 }: {
   taskRun?: TaskRun;
-  /**
-   * Pre-collated preview entries (e.g. the Session workspace's cross-task
-   * list). When provided they replace the entries derived from `taskRun`,
-   * and each entry's own runId scopes its preview-iframe auth.
-   */
   entries?: PreviewEntry[];
   onClose: () => void;
 }) {
@@ -180,10 +175,6 @@ export function PreviewSidePanel({
   const [isSetupNoticeDismissed, setIsSetupNoticeDismissed] = useState(false);
   const wasSetupRunningRef = useRef(false);
 
-  // Environment setup progress, mirrored from the workspace's
-  // .roomote/setup-status.json onto the run. While setup commands and
-  // services are still starting, a failing preview is expected rather than a
-  // problem worth warning about.
   const environmentSetupState = taskRun?.environmentSetupState ?? null;
   const environmentSetupRunning = environmentSetupState === 'running';
   const environmentSetupTroubled =
@@ -441,16 +432,10 @@ export function PreviewSidePanel({
     }
   }, [effectiveRunId, effectivePreviewUrl]);
 
-  // When environment setup finishes without the preview ever loading, give
-  // the freshly started services a fair chance: reset the retry window and
-  // reload the iframe.
   useEffect(() => {
     const wasRunning = wasSetupRunningRef.current;
     wasSetupRunningRef.current = environmentSetupRunning;
 
-    // hasLoadedOnce (not hasInitiallyLoadedRef) is the guard here: the ref is
-    // also set when the retry window expires, and a timed-out preview is
-    // exactly the case that deserves a fresh chance after setup finishes.
     if (!wasRunning || environmentSetupRunning || hasLoadedOnce) {
       return;
     }
@@ -634,9 +619,6 @@ export function PreviewSidePanel({
         }
       }, delay);
     } else {
-      // The retry window is exhausted without the injected widget reporting a
-      // successful load. The app may still be visible (some apps block the
-      // widget), so surface a dismissible warning rather than an error state.
       hasInitiallyLoadedRef.current = true;
       setLoadTimedOut(true);
     }

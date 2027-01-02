@@ -50,7 +50,6 @@ describe('FastAgentPromptSkillSnapshotCache', () => {
     });
 
     expect(load).toHaveBeenCalledTimes(1);
-    // The prompt never reads the checkout, so it is removed once loaded.
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
 
@@ -101,7 +100,6 @@ describe('FastAgentPromptSkillSnapshotCache', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await firstOutcome;
 
-    // A second turn during the same load waits on it rather than fetching.
     const second = cache.get('repo', load);
     const secondOutcome = expect(second).rejects.toThrow('still loading');
     await vi.advanceTimersByTimeAsync(1_000);
@@ -189,7 +187,6 @@ describe('FastAgentPromptSkillSnapshotCache', () => {
     for (const key of ['a', 'b', 'c']) {
       await expect(cache.get(key, load)).rejects.toThrow('fetch failed');
     }
-    // `a` was evicted to make room, so it is fetched again; `c` still waits.
     await expect(cache.get('a', load)).rejects.toThrow('fetch failed');
     await expect(cache.get('c', load)).rejects.toThrow('unavailable');
     expect(load).toHaveBeenCalledTimes(4);
@@ -217,7 +214,6 @@ describe('FastAgentPromptSkillSnapshotCache', () => {
       directory: '/a',
       revision: 'r1',
     });
-    // The checkout is removed using the loaded snapshot, before it is trimmed.
     expect(cleanup).toHaveBeenCalledWith(
       expect.objectContaining({ secret: 'token' }),
     );

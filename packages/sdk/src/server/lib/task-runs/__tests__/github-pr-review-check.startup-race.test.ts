@@ -102,8 +102,6 @@ describe('startup and replacement with real DB/Redis serialization', () => {
         githubCheckRunId: 10,
       });
 
-      // Model GitHub state and retain immutable GET snapshots. Both commits'
-      // checks belong to the same run, so the run-ID guard alone cannot help.
       const checks = new Map([
         [
           10,
@@ -153,7 +151,6 @@ describe('startup and replacement with real DB/Redis serialization', () => {
           gitHubToken: 'test-token',
         });
       const replace = async () => {
-        // Production publishers are called under this non-reentrant lock.
         const release = await acquireGithubPrReviewLifecycleLock(
           repository,
           42,
@@ -183,8 +180,6 @@ describe('startup and replacement with real DB/Redis serialization', () => {
       try {
         await bounded(paused.promise);
         secondOperation = first === 'startup' ? replace() : startup();
-        // The second operation must contend rather than finish before the
-        // first releases its provider read/create barrier.
         const outcome = await bounded(
           Promise.race([
             contention.promise.then(() => 'contended'),

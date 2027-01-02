@@ -377,7 +377,6 @@ describe('qualifyProviderModel', () => {
                 response: {
                   status: 'completed',
                   output: [
-                    // Reasoning models emit this first; it must not be replayed.
                     { type: 'reasoning', id: 'rs_ping', summary: [] },
                     {
                       ...call,

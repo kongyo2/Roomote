@@ -215,7 +215,6 @@ export async function isFastAgentProviderMessage(input: {
   return Boolean(binding);
 }
 
-/** Telegram uses the topic service-message id as the topic's thread id. */
 export async function isFastAgentManagedTelegramTopic(input: {
   sessionId: string;
   workspaceId: string;

@@ -338,11 +338,8 @@ describe('GitHub issue collector progress', () => {
     });
     githubMocks.listForRepo
       .mockResolvedValueOnce({ data: firstPage })
-      // The mutation occurs after this replay: issue 101 shifts into page 1,
-      // while the now-short page 2 incorrectly looks exhausted.
       .mockResolvedValueOnce({ data: firstPage })
       .mockResolvedValueOnce({ data: [] })
-      // The durable keyset makes the next tick restart at page 1 and find it.
       .mockResolvedValueOnce({ data: shiftedPage })
       .mockResolvedValueOnce({ data: shiftedPage })
       .mockResolvedValueOnce({ data: [] });
@@ -672,8 +669,6 @@ describe('deep backfill completion and re-arming', () => {
       }),
     });
 
-    // Honest completion, with the completed-repository set preserved in the
-    // final cursor so a later re-arm resumes instead of re-reading.
     expect(step.done).toBe(true);
     expect(JSON.parse(step.nextCursor!)).toMatchObject({
       completed: ['acme/a'],

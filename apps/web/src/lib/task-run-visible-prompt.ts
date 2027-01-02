@@ -126,11 +126,6 @@ function getTaskRunPromptImages(
   return taskRun.payload.images;
 }
 
-/**
- * Builds a session prompt from the task run's launch payload. Explicit
- * visibility remains authoritative. Do not infer prompt authorship from the
- * task initiator: internally generated task prompts can also be user-triggered.
- */
 export function getTaskRunVisiblePrompt(
   taskRun: Pick<TaskRunDetail, 'payload'> | null | undefined,
 ): TaskRunVisiblePrompt | null {

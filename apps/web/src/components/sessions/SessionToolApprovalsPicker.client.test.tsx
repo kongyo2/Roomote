@@ -30,7 +30,6 @@ describe('ToolApprovalsPicker', () => {
     expect(screen.getByText('Tool approvals')).toBeInTheDocument();
     expect(option(/^Run/)).toHaveAttribute('aria-selected', 'true');
     expect(option(/^Auto/)).toHaveAttribute('aria-selected', 'false');
-    // Run is honest about the per-tool choices that still apply.
     expect(
       screen.getByText(
         'Tools run without a check, unless set to Always ask or Disable.',
@@ -56,7 +55,6 @@ describe('ToolApprovalsPicker', () => {
     rerender(<ToolApprovalsPicker mode="auto" onModeChange={onModeChange} />);
     expect(chip()).toHaveTextContent('Auto');
     openMenu();
-    // Picking the mode already in effect changes nothing.
     fireEvent.click(option(/^Auto/));
     expect(onModeChange).toHaveBeenCalledTimes(1);
     openMenu();
@@ -113,7 +111,6 @@ describe('ToolApprovalsPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Resume Auto' }));
     expect(onResume).toHaveBeenCalledOnce();
 
-    // Nothing to resume with while calls still cannot be checked.
     rerender(
       <ToolApprovalsPicker
         mode="auto"

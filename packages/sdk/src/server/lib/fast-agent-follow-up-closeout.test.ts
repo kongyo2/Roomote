@@ -99,8 +99,6 @@ it('runs questions admitted during outbound closeout as ordered, exactly-once qu
     owner = release;
     return release;
   });
-  // Exercise real admission and PostgreSQL queue state; substitute only the
-  // shared lock and whole-turn executor/outbound transport boundaries.
   const postReply = vi.fn(async (message: string) => {
     if (message === 'Original answer.') await originalCloseout.promise;
     if (message === 'First answer.') await firstCloseout.promise;
@@ -150,7 +148,6 @@ it('runs questions admitted during outbound closeout as ordered, exactly-once qu
     expect(oldLock).toHaveBeenCalledOnce();
     drain = drainFastAgentParentEvents(wakeup);
     await firstTurnStarted.promise;
-    // The first question starts without waiting for the later message to arrive.
     expect(turns).toEqual([first.currentMessageId]);
     await admitFastAgentHumanFollowUp({ parent, event: later });
     await admitFastAgentHumanFollowUp({ parent, event: first });

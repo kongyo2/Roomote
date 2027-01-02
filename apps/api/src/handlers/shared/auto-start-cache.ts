@@ -34,12 +34,6 @@ async function hasExpiringAutoStartChannelCache(params: {
   return false;
 }
 
-/**
- * Fast-reject membership check against a provider's auto-start channel cache
- * (a Redis SET of enabled channel ids with an empty sentinel, synced on
- * settings saves and refreshed on stale reads). Shared by every chat
- * provider's channel auto-start consume path.
- */
 export async function checkAutoStartChannelCache(params: {
   redis: Redis;
   cacheKey: string;

@@ -47,18 +47,7 @@ export type TeamsCreateDirectConversationResult = {
 
 export type TeamsDownloadAttachmentInput = {
   contentUrl: string;
-  /**
-   * Hosts (in addition to the default Bot Framework connector hosts) that are
-   * trusted to receive the Bot Framework bearer token. Typically the
-   * activity's `serviceUrl` host. Attachment URLs on any other host are
-   * downloaded without the `Authorization` header so a crafted attachment
-   * cannot exfiltrate the bot token.
-   */
   trustedHosts?: string[];
-  /**
-   * Maximum response size in bytes. Responses whose `content-length` exceeds
-   * this, or whose buffered body exceeds this, are rejected.
-   */
   maxBytes?: number;
 };
 
@@ -153,11 +142,6 @@ async function readResponseText(response: Response): Promise<string> {
   }
 }
 
-/**
- * Raised when the client-credentials token request itself fails. Carries the
- * raw status and body so callers can turn Entra's `AADSTS…` codes into copy
- * that names the field an operator got wrong.
- */
 export class TeamsOAuthTokenError extends Error {
   constructor(
     message: string,
@@ -282,11 +266,6 @@ export class TeamsBotFrameworkClient {
     return { id };
   }
 
-  /**
-   * Fetches Bot Framework team details for a Teams team id. Used to bridge
-   * Bot Framework team ids (`19:...`) to the AAD group id that Microsoft
-   * Graph channel APIs require.
-   */
   async getTeamDetails(input: {
     serviceUrl: string;
     teamId: string;
@@ -412,11 +391,6 @@ export class TeamsBotFrameworkClient {
     };
   }
 
-  /**
-   * Runs the client-credentials token request and discards the token. Callers
-   * use it to prove the configured app id / secret / tenant actually
-   * authenticate instead of assuming that non-empty values are working ones.
-   */
   async verifyCredentials(): Promise<void> {
     await this.getAccessToken();
   }

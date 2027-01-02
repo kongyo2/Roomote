@@ -86,7 +86,6 @@ export function NewTaskForm({
   );
   const { enabled: privateSessionsEnabled } = usePrivateSessionsExperiment();
   const privateModeActive = privateSessionsEnabled && privateSession;
-  // Auto is a per-session choice and starts off for every new session.
   const [autoToolApprovals, setAutoToolApprovals] = useState(false);
   const autoOffer = useNewSessionAutoToolApprovals();
   const autoActive =
@@ -104,7 +103,6 @@ export function NewTaskForm({
     retryFastSession,
   } = useFastSessionLauncher({
     onSessionStarted: onTaskStarted,
-    // The inline Retry below already surfaces start failures here.
     showErrorToast: false,
   });
   const [submitError, setSubmitError] = useState<unknown>(null);
@@ -117,16 +115,9 @@ export function NewTaskForm({
 
   const submitDisabledReason = getTaskLaunchDisabledReason(managedAccess);
 
-  // --- Voice-started sessions ----------------------------------------------
-  // A session needs content to exist, so the composer listens for the first
-  // utterance here, starts the session with it, and hands the conversation
-  // to the session page (which resumes voice and speaks the reply).
   const voiceEnabled = useVoiceEnabled();
   const startFastSessionRef = useRef(startFastSession);
   startFastSessionRef.current = startFastSession;
-  // A voice call lives inside a Session, so the button opens one (sending
-  // anything already typed as the first message) and the Session page starts
-  // the call. Matches the flow of a call button beside the composer.
   const [openingVoiceSession, setOpeningVoiceSession] = useState(false);
   const handleVoiceToggle = useCallback(() => {
     if (openingVoiceSession) return;
@@ -172,8 +163,6 @@ export function NewTaskForm({
           { enforceAttachmentTextLimit: true },
         );
       } catch (error) {
-        // Keep the composer exactly as the user left it and explain the
-        // failure in the shared dialog.
         setSubmitError(error);
         return;
       }
@@ -217,7 +206,6 @@ export function NewTaskForm({
     <div
       ref={promptContainerRef}
       className={cn(
-        // Painted above the character that looks out from behind the composer.
         'relative',
         animate && 'animate-[enter-down_1s_1_100ms_backwards]',
       )}

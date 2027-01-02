@@ -7,13 +7,6 @@ type AgentMailUnsubscribeTokenPayload = {
   expiresAtMs: number;
 };
 
-/**
- * Unsubscribe tokens for outbound-initiated (transactional) email, carried in
- * RFC 8058 List-Unsubscribe headers. Domain-separated from other signed
- * tokens so one can never be replayed as another. Long-lived by design: mail providers
- * fire one-click posts from messages sitting in inboxes for months, and the
- * only action the token authorizes is suppressing its own address.
- */
 const UNSUBSCRIBE_TOKEN_VERSION = 'v1';
 const UNSUBSCRIBE_TOKEN_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 

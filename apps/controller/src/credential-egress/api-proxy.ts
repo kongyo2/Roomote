@@ -16,22 +16,9 @@ import {
 
 import type { CredentialEgressLifecycle } from './lifecycle';
 
-/**
- * API-proxy admission, shared by every supported compute provider.
- *
- * The provider spawns the sandbox normally with a bootstrap nonce. The worker
- * runs its ordinary setup, marks the nonce ready, and waits. The controller
- * then registers the run (minting substitutes), publishes the substitute-only
- * client configuration bound to that nonce, and starts lease renewal. There
- * is nothing to enforce or verify on the network: the API proxy authenticates
- * each request against live state, so delivery is the only step.
- */
-
-/** Bounds the wait for a worker that never finishes bootstrap. */
 const BOOTSTRAP_ADMISSION_DEADLINE_MS = 20 * 60_000;
 const BOOTSTRAP_POLL_MS = 500;
 
-/** Base URL every approved service is called through from this deployment's sandboxes. */
 export function resolveCredentialEgressApiProxyBaseUrl(env: {
   TRPC_URL: string;
   R_CREDENTIAL_EGRESS_PROXY_HOST?: string;
@@ -42,7 +29,6 @@ export function resolveCredentialEgressApiProxyBaseUrl(env: {
   );
 }
 
-/** Worker launcher env: the base URL, the nonsecret manifest, and substitutes only. */
 export function buildCredentialEgressApiProxyWorkerEnv(params: {
   registration: CredentialEgressWorkloadRegistration;
   baseUrl: string;
@@ -63,10 +49,6 @@ type RefusedRegistration = Exclude<
   { status: 'registered' }
 >;
 
-/**
- * The start error shown to the user. Planning already found live grants, so
- * each outcome names what changed while the environment was starting.
- */
 function describeRefusedAdmission(outcome: RefusedRegistration): string {
   if (outcome.status === 'failed') {
     return `Credential egress registration failed: ${outcome.error}. Integration keys could not be issued to this run; retry to start again.`;
@@ -95,8 +77,6 @@ export interface ApiProxyAdmissionDependencies {
   now: () => number;
 }
 
-// Resolved per call, not at module load: callers that mock the SDK or the
-// database (controller unit tests) must be able to import this module.
 function productionDependencies(): ApiProxyAdmissionDependencies {
   return {
     isBootstrapReady: (runId, nonce) =>
@@ -117,12 +97,6 @@ function productionDependencies(): ApiProxyAdmissionDependencies {
   };
 }
 
-/**
- * Run after the worker process is launched. Returns the registration once the
- * substitute-only configuration is published; throws if the run stopped, the
- * worker never reported bootstrap, registration was refused, or delivery
- * failed. Any workload minted along the way is retired before throwing.
- */
 export async function admitCredentialEgressApiProxy(
   input: {
     lifecycle: CredentialEgressLifecycle;
@@ -136,8 +110,6 @@ export async function admitCredentialEgressApiProxy(
   deps: ApiProxyAdmissionDependencies = productionDependencies(),
 ): Promise<CredentialEgressWorkloadRegistration> {
   const deadline = deps.now() + BOOTSTRAP_ADMISSION_DEADLINE_MS;
-  // Setup completion is a request to transition, never authority: the run
-  // must still be live when the controller registers it.
   for (;;) {
     if (input.signal?.aborted) {
       throw new Error('Credential egress bootstrap admission aborted');
@@ -173,7 +145,6 @@ export async function admitCredentialEgressApiProxy(
       input.nonce,
     );
   } catch (error) {
-    // Undelivered substitutes must not stay live.
     await input.lifecycle.terminate(
       input.taskRun.id,
       outcome.workload.workloadId,

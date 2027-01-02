@@ -58,7 +58,6 @@ export function useStartupProgress({
     isConnected: logsConnected,
   } = useSandboxLogs({ runId, enabled: canStreamLogs });
 
-  // Update steps when status changes.
   useEffect(() => {
     if (status !== statusRef.current) {
       statusRef.current = status;
@@ -69,7 +68,6 @@ export function useStartupProgress({
     const isCompleted = isExitedRunStatus(status);
 
     setSteps((prev) => {
-      // Check if a step already maps to this display message.
       const existingIndex = prev.findIndex(
         (item) => getBootStatus(item.status) === displayMessage,
       );
@@ -79,7 +77,6 @@ export function useStartupProgress({
 
         updated[existingIndex] = { status, completed: isCompleted };
 
-        // Mark previous steps as completed.
         for (let i = 0; i < existingIndex; i++) {
           if (updated[i]) {
             updated[i] = { status: updated[i]!.status, completed: true };
@@ -89,7 +86,6 @@ export function useStartupProgress({
         return updated;
       }
 
-      // New step — mark all previous steps as completed.
       const updated = prev.map((step) => ({ ...step, completed: true }));
 
       return [...updated, { status, completed: isCompleted }];

@@ -243,8 +243,6 @@ describe('handlePrReviewLaunch', () => {
     mocks.enqueueTask.mockResolvedValue({
       id: 900,
       taskId: 'review-task',
-      // The reused active run keeps its original payload without this
-      // launch's Session binding.
       payload: { repo: 'acme/api', prNumber: 42 },
     });
     const { c, json } = makeContext();
@@ -268,8 +266,6 @@ describe('handlePrReviewLaunch', () => {
     mocks.enqueueTask.mockResolvedValue({
       id: 900,
       taskId: 'review-task',
-      // The automatic review carries the same parent attachment but not the
-      // session-requested flag, so its feedback stays with the PR's own task.
       payload: {
         repo: 'acme/api',
         prNumber: 42,

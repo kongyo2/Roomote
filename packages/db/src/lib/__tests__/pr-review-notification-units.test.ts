@@ -525,7 +525,6 @@ describe('canonical PR review notification ownership', () => {
     if (!first || first.ownershipVersion !== 'canonical') {
       throw new Error('expected canonical claim');
     }
-    // Eleven more leases came and went with nothing to show for them.
     await db
       .update(prReviewNotificationDeliveries)
       .set({
@@ -605,7 +604,6 @@ describe('canonical PR review notification ownership', () => {
       )
       .where(eq(prReviewNotificationUnits.repository, repository));
     if (!delivery) throw new Error('expected a pending delivery');
-    // Created and due three days and a minute before the claim runs.
     const staleAt = new Date(CLAIM_AT.getTime() - 72 * 60 * 60 * 1000 - 60_000);
     await db
       .update(prReviewNotificationDeliveries)
@@ -1283,8 +1281,6 @@ describe('canonical PR review notification ownership', () => {
       },
     });
 
-    // The rendered session card caches the offer status in the transcript
-    // message payload; retirement must dismiss it there too.
     const user = await userFactory.create();
     const [conversation] = await db
       .insert(fastAgentConversations)
@@ -1313,8 +1309,6 @@ describe('canonical PR review notification ownership', () => {
 
     const secondDeliveryId = await postAction(second!.repository);
 
-    // The newest offer in the session stays actionable; the older one is
-    // retired, and a different conversation's offer is untouched.
     await expect(deliveryStatusOf(firstDeliveryId)).resolves.toBe('dismissed');
     await expect(deliveryStatusOf(secondDeliveryId)).resolves.toBe(
       'awaiting_user_action',
@@ -1744,8 +1738,6 @@ describe('canonical PR review notification ownership', () => {
     );
     await started;
 
-    // The claim has committed, so the row is already visible as pending
-    // dispatch and retirement is not held up behind the enqueue.
     await expect(
       db.query.prReviewNotificationDeliveries.findFirst({
         where: eq(prReviewNotificationDeliveries.id, claim.deliveryId),
@@ -1772,8 +1764,6 @@ describe('canonical PR review notification ownership', () => {
       result: 'queued',
     });
     expect(order).toEqual(['dispatch-start', 'retirement-end', 'dispatch-end']);
-    // Retirement fenced the row; the claimed dispatch still went out and can
-    // be completed, which is the same outcome the row lock used to produce.
     const fenced = await db.query.prReviewNotificationDeliveries.findFirst({
       where: eq(prReviewNotificationDeliveries.id, claim.deliveryId),
       columns: { status: true, actionClaimedAt: true },
@@ -1781,9 +1771,6 @@ describe('canonical PR review notification ownership', () => {
     expect(fenced?.status).toBe('auto_dispatch_pending');
     expect(fenced?.actionClaimedAt).not.toBeNull();
 
-    // The completion transition only guards action_claimed_at when moving
-    // into prompt_posting or auto_dispatch_pending, so the in-flight dispatch
-    // still records its run and finishes the delivery.
     const run = await runFactory.create({ taskId: task.id });
     await expect(
       transitionCanonicalPrReviewDelivery({
@@ -1855,10 +1842,6 @@ describe('canonical PR review notification ownership', () => {
   });
 
   it('does not deadlock when the dispatch locks the target task in its own transaction', async () => {
-    // The production shape: the dispatch launches or resumes a run, which
-    // locks the target task row inside its own transaction. With the claim
-    // still open, its target_task_id foreign key held a key-share lock on
-    // that row and the two connections waited on each other forever.
     const user = await userFactory.create();
     const task = await taskFactory.create({ initiatorUserId: user.id });
     const repository = `owner/deadlock-auto-dispatch-${task.id}`;

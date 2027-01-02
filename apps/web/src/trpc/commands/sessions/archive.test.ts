@@ -127,7 +127,6 @@ describe('archiveSessionCommand turn serialization', () => {
       id: session.id,
       archivedAt: expect.any(Date),
     });
-    // A reply that lands within the grace period is not interrupted.
     expect(stop).not.toHaveBeenCalled();
     expect(
       (await sessionQueries.findAccessibleSession(auth, session.id))

@@ -3,11 +3,6 @@ import path from 'node:path';
 
 import { OPENCODE_PLUGIN_PACKAGE_NAME } from '../../opencode-plugin-seed';
 
-/**
- * Writes the minimum tree OpenCode's `Npm.install` treats as already
- * installed: package.json declaring the plugin, a lockfile whose root lists
- * it, and the installed package's own package.json.
- */
 export function writeOpenCodePluginSeedFixture(
   dir: string,
   version: string,

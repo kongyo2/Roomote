@@ -19,9 +19,6 @@ function buildPullRequest(
 
 describe('listRepositoryPullRequestsForAnalytics', () => {
   it('carries the description and labels the listing already returned', async () => {
-    // body and labels are optional on the item, so the compiler no longer
-    // holds the mapper to them; a listing that returns them and a mapper that
-    // drops them would otherwise store "unknown" for every pull request.
     const list = vi.fn().mockResolvedValueOnce({
       data: [
         {

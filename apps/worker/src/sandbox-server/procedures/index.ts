@@ -1,9 +1,7 @@
-// Subscriptions
 export { diffOutput } from './diffOutput';
 export { sandboxStream } from './sandboxStream';
 export { tailMulti } from './tailMulti';
 
-// Mutations
 export { sendPrompt } from './sendPrompt';
 export { steerTask } from './steerTask';
 export { steerQueuedMessage } from './steerQueuedMessage';
@@ -19,7 +17,6 @@ export { restoreScrubbedCredentials } from './restoreScrubbedCredentials';
 export { prepareRepository } from './prepareRepository';
 export { listRepositories } from './listRepositories';
 
-// Queries
 export { getRuntimeState } from './getRuntimeState';
 export { getHarnessLog } from './getHarnessLog';
 export { getSetupStatus } from './getSetupStatus';

@@ -26,7 +26,6 @@ vi.mock('@roomote/redis', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/redis')>();
   return {
     ...actual,
-    // Preserve lock ownership and footer state without a Redis server.
     getRedis: () => ({
       zadd: async () => 1,
       set: async (key: string, value: string, ...args: unknown[]) => {
@@ -891,8 +890,6 @@ describe('processDiscordFastAgentMessage', () => {
       anchorMessageId: 'reacted-1',
     });
 
-    // The synthesized message id ('source-1' from getDiscordMessageCreate) is
-    // not a real Discord message; the reacted-on message anchors everything.
     expect(provider.createThreadFromMessage).toHaveBeenCalledWith({
       channelId: 'channel-1',
       messageId: 'reacted-1',
@@ -1019,9 +1016,6 @@ describe('processDiscordFastAgentMessage', () => {
   });
 
   it('launches the blank-slate sentinel as the repo without resolving an environment', async () => {
-    // The tool advertises "__no_repositories__" for a sandbox with nothing
-    // checked out; looking that up as an environment id fails as a
-    // malformed uuid and the launch dies before it starts.
     mocks.answerQuestion.mockImplementationOnce(
       async ({
         adapter,

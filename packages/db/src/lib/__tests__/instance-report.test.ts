@@ -350,9 +350,6 @@ describe('instance-report pure helpers', () => {
 
 describe('collectEnabledCustomIntegrationIds', () => {
   it('includes enabled servers only for live owners', async () => {
-    // Assert id membership directly instead of comparing global report
-    // aggregates: this suite shares the test database, so before/after
-    // aggregate deltas and indexed stub assertions would be racy.
     const suffix = Date.now().toString();
     const activeOwner = await userFactory.create();
     const deletedOwner = await userFactory.create();
@@ -392,7 +389,6 @@ describe('collectEnabledCustomIntegrationIds', () => {
     expect(enabledIds).not.toContain(deletedOwnerRow?.id);
     expect(enabledIds).not.toContain(inserted[2]?.id);
 
-    // Clean up so other suites sharing the database see a stable baseline.
     await db.delete(personalMcpServers).where(
       inArray(
         personalMcpServers.id,
@@ -448,7 +444,6 @@ describe('collectEnabledMcpIds', () => {
     expect(enabledIds).not.toContain(deletedUserRow?.mcpId);
     expect(enabledIds).not.toContain(disabledRow?.mcpId);
 
-    // Clean up so other suites sharing the database see a stable baseline.
     await db.delete(mcpConnections).where(
       inArray(
         mcpConnections.id,
@@ -460,8 +455,6 @@ describe('collectEnabledMcpIds', () => {
 
 describe('collectInstanceReportStats pullRequests7d isolation', () => {
   it('includes product-opened associations and kicks automation-linked rows out', async () => {
-    // Scope assertions to this fixture set only: the package suite shares one
-    // database across parallel files, so absolute report totals are flaky.
     const now = new Date();
     const inWindow = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
     const beforeWindow = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
@@ -578,7 +571,6 @@ describe('collectInstanceReportStats pullRequests7d isolation', () => {
         createdAt: inWindow,
         updatedAt: inWindow,
       },
-      // Historical association with different casing than the in-window row.
       {
         taskId: mixedCaseTask.id,
         repositoryId: repository.id,
@@ -688,7 +680,6 @@ describe('collectInstanceReportStats pullRequests7d isolation', () => {
     const since = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const cohort = summarizePullRequestCohort(deduped, since, mergeDurations);
 
-    // PR #10 first-detected outside the window via mixed-case history row.
     expect(cohort).toEqual({
       opened: 3,
       open: 1,
@@ -697,7 +688,6 @@ describe('collectInstanceReportStats pullRequests7d isolation', () => {
       medianTimeToMergeSeconds: 10 * 60 * 60,
     });
 
-    // Smoke: full collector still returns the new field shape under suite load.
     const report = await collectInstanceReportStats(now);
     expect(report.providers.computeConfigured).toContain('docker');
     expect(report.integrations.enabled).toBe(
@@ -721,12 +711,6 @@ describe('collectInstanceReportStats pullRequests7d isolation', () => {
 
 describe('collectInstanceReportStats task usage isolation', () => {
   it('excludes environment snapshots from task usage aggregates', async () => {
-    // The report window is [now - 24h, ∞) with no upper bound, and other test
-    // files write/delete rows in the shared database concurrently (some with
-    // timestamps as late as 2099). Pick a `now` whose window no other suite's
-    // timestamps can reach so the aggregates below cover exactly the rows this
-    // test creates, letting us assert exact values instead of racy baseline
-    // deltas.
     const now = new Date('2200-01-01T00:00:00.000Z');
     const suffix = Date.now().toString();
     const productModel = `product-model-${suffix}`;

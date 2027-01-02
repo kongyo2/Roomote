@@ -22,8 +22,6 @@ const giteaActionWorkflowRunSchema = z
     display_title: z.string().optional(),
     name: z.string().optional(),
     path: z.string().optional(),
-    // Gitea ≤1.24 /actions/tasks rows expose workflow file as workflow_id
-    // and often put the job name in `name` instead of the workflow path.
     workflow_id: z.string().optional(),
     event: z.string().optional(),
     run_number: z.number().optional(),
@@ -46,9 +44,6 @@ const giteaActionWorkflowRunListSchema = z.object({
   total_count: z.number().optional(),
 });
 
-// Gitea ActionTaskResponse uses Go field Entries; the API tags it as
-// `workflow_runs` on current releases, but some payloads/docs use `entries`.
-// Accept either and normalize to `tasks`.
 const giteaActionTaskListSchema = z
   .object({
     total_count: z.number().optional(),
@@ -75,7 +70,6 @@ const giteaActionWorkflowJobListSchema = z.union([
     jobs: z.array(giteaActionWorkflowJobSchema),
     total_count: z.number().optional(),
   }),
-  // Compatible Actions APIs also return the jobs directly without a wrapper.
   z.array(giteaActionWorkflowJobSchema).transform((jobs) => ({ jobs })),
 ]);
 
@@ -96,7 +90,6 @@ function stripGiteaGitRef(refName: string | null | undefined): string {
 function getGiteaWorkflowName(run: GiteaActionWorkflowRun): string {
   const path = (run.path ?? '').trim();
   if (path) {
-    // path is often "ci.yml@refs/heads/main" — keep workflow file only.
     const filePart = path.split('@')[0]?.trim();
     if (filePart) {
       return filePart;
@@ -111,18 +104,12 @@ function getGiteaWorkflowName(run: GiteaActionWorkflowRun): string {
   );
 }
 
-/**
- * Map a Gitea ActionTask (from /actions/tasks) onto the workflow-run shape
- * used by callers. On tasks, conclusion is often absent and status carries
- * terminal outcomes like failure / failed / error / success.
- */
 function mapGiteaActionTaskToWorkflowRun(
   task: GiteaActionWorkflowRun,
 ): GiteaActionWorkflowRun {
   const status = (task.status ?? '').trim() || undefined;
   const conclusion = (task.conclusion ?? '').trim() || status || undefined;
   const htmlUrl = (task.html_url ?? task.url ?? '').trim() || undefined;
-  // Prefer workflow path/id over job name — 1.24 tasks set name=job.
   const path =
     (task.path ?? '').trim() ||
     (task.workflow_id ?? '').trim() ||
@@ -166,7 +153,6 @@ export function getGiteaActionRunConclusion(
   return (run.conclusion ?? run.status ?? '').trim().toLowerCase();
 }
 
-/** True when an Actions conclusion/status means the run or job failed. */
 export function isGiteaActionRunFailed(
   conclusionOrStatus: string | null | undefined,
 ): boolean {
@@ -262,14 +248,6 @@ function formatGiteaActionJobEvidence(params: {
   }${params.logText}`;
 }
 
-/**
- * Newest Actions run for a branch tip. Does not filter by conclusion so
- * callers can detect already-green tips before launching triage.
- *
- * Prefers GitHub-compat GET .../actions/runs (Gitea 1.25+). On 404 falls
- * back to GET .../actions/tasks (Gitea ≤1.24 ActionTaskResponse) and
- * client-filters by head_branch.
- */
 export async function getLatestGiteaActionRun(params: {
   repositoryFullName: string;
   branch: string;
@@ -316,7 +294,6 @@ export async function getLatestGiteaActionRun(params: {
     return runs[0] ?? null;
   }
 
-  // Gitea ≤1.24 does not expose /actions/runs listing — fall back to tasks.
   if (runsResponse.status !== 404) {
     throw new GiteaApiError(runsResponse.status, runsResponse.statusText);
   }
@@ -350,7 +327,6 @@ export async function getLatestGiteaActionRun(params: {
   const parsed = giteaActionTaskListSchema.parse(await tasksResponse.json());
   const tasks = parsed.tasks;
 
-  // Tasks are typically newest-first; pick the first matching branch tip.
   const match = tasks.find(
     (task) => stripGiteaGitRef(task.head_branch) === wantedBranch,
   );
@@ -404,11 +380,6 @@ export async function getGiteaActionRun(params: {
   return giteaActionWorkflowRunSchema.parse(await response.json());
 }
 
-/**
- * List jobs for an Actions run. Prefers Gitea 1.25+ nested jobs path; on 404
- * tries flat GET .../actions/jobs filtered by run_id (when exposed). Returns
- * null when jobs cannot be listed so triage can still launch without evidence.
- */
 async function listGiteaActionRunJobs(params: {
   apiBaseUrl: string;
   token: string;
@@ -450,11 +421,9 @@ async function listGiteaActionRunJobs(params: {
     }
 
     if (nestedResponse.status !== 404) {
-      // Evidence is best-effort; do not block Manual Run / webhook launch.
       return null;
     }
 
-    // Nested runs/{id}/jobs is missing on older Gitea; try flat jobs list.
     const flatResponse = await params.fetchImpl(
       buildGiteaApiUrl(params.apiBaseUrl, `${params.repoPath}/actions/jobs`, {
         limit: GITEA_ACTION_JOBS_PAGE_LIMIT,
@@ -480,11 +449,6 @@ async function listGiteaActionRunJobs(params: {
   }
 }
 
-/**
- * Bounded, prompt-ready snapshot of failed Actions jobs and log tails.
- * Logs use GET .../actions/jobs/{job_id}/logs (available on Gitea 1.24+).
- * Returns null when jobs cannot be listed so Manual Run / webhooks still launch.
- */
 export async function getGiteaActionRunFailureEvidence(params: {
   repositoryFullName: string;
   runId: number;

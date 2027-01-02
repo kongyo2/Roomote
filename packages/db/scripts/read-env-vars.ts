@@ -1,5 +1,3 @@
-// npx dotenvx run -f ../../.env.local -- tsx scripts/read-env-vars.ts
-
 import { Command } from 'commander';
 
 import {

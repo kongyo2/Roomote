@@ -31,20 +31,6 @@ import {
 import { decrypt } from './encryption';
 import { liveServiceCredentialWhere } from './service-credentials';
 
-/**
- * Credential egress control plane persistence.
- *
- * Trust model: every input here arrives from the authenticated controller or
- * from the API's own substitution proxy, never from a sandbox, a Fast tool
- * argument, or a request header the workload could set. Even so, nothing below treats a
- * caller-supplied ID as authority on its own: each decision re-joins the live
- * owner, Session, attached run, grant, workload, and generation rows.
- *
- * Substitute tokens are random capabilities. Only a deployment-keyed hash is
- * stored; the plaintext is returned exactly once to the registering
- * controller and is otherwise unrecoverable.
- */
-
 const ELIGIBLE_RUN_STATUSES = activeRunStatuses as readonly RunStatus[];
 
 export class CredentialEgressRegistrationError extends Error {
@@ -54,7 +40,6 @@ export class CredentialEgressRegistrationError extends Error {
   }
 }
 
-/** Keyed so a database read alone cannot verify guessed tokens offline. */
 export function hashCredentialEgressSubstitute(token: string): string {
   return createHmac('sha256', getEncryptionKey()).update(token).digest('hex');
 }
@@ -73,11 +58,6 @@ const grantPolicyColumns = {
   expiresAt: serviceCredentials.expiresAt,
 };
 
-/**
- * The single user-owned, unarchived Session an eligible run is attached to,
- * with the run's live actor equal to that owner. `session_tasks` keeps a task
- * on one Session; the length check fails closed should that ever loosen.
- */
 async function eligibleRunSession(tx: DatabaseOrTransaction, runId: number) {
   const rows = await tx
     .select({
@@ -101,14 +81,6 @@ async function eligibleRunSession(tx: DatabaseOrTransaction, runId: number) {
   return rows.length === 1 ? rows[0]! : null;
 }
 
-/**
- * Controller preflight: is this run attached to a Session that could receive
- * substitutes, and how many live grants would it get? Runs with no such
- * Session are ordinary runs and never
- * contact the control plane; runs with a Session but zero grants are
- * reported, not registered (grants approved mid-run take effect at the next
- * start or resume).
- */
 export async function findCredentialEgressCandidateForRun(
   runId: number,
 ): Promise<{
@@ -135,7 +107,6 @@ export async function findCredentialEgressCandidateForRun(
   };
 }
 
-/** An active workload whose run, Session, owner, and attachment are all still live. */
 async function liveWorkload(tx: DatabaseOrTransaction, workloadId: string) {
   const [row] = await tx
     .select({ workload: credentialEgressWorkloads })
@@ -167,7 +138,6 @@ async function liveWorkload(tx: DatabaseOrTransaction, workloadId: string) {
   return row?.workload ?? null;
 }
 
-/** Authorization for controller-to-worker delivery of substitute-only client config. */
 export async function isCredentialEgressDeliveryCurrent(input: {
   workloadId: string;
   generation: number;
@@ -205,10 +175,6 @@ async function retireSubstitutes(
     );
 }
 
-/**
- * Mint substitutes for every live grant of the workload's Session that has
- * no live substitute in the current generation. Returns plaintext once.
- */
 async function mintMissingSubstitutes(
   tx: DatabaseOrTransaction,
   workload: typeof credentialEgressWorkloads.$inferSelect,
@@ -236,7 +202,6 @@ async function mintMissingSubstitutes(
     .orderBy(asc(serviceCredentials.createdAt));
   const issued: CredentialEgressSubstituteIssue[] = [];
   for (const grant of grants) {
-    // Withheld plaintext is unrecoverable, so denied grants must remain mintable.
     if (!isOriginAllowed(grant.origin)) continue;
     const substitute = mintSubstitute();
     await tx.insert(credentialEgressSubstitutes).values({
@@ -272,18 +237,11 @@ function registration(
   };
 }
 
-/**
- * Register the attached run as an egress workload, or rotate it to a new
- * generation when it is already registered. Rotation invalidates every
- * earlier substitute; a run whose Session binding changed gets a fresh
- * workload after the stale one is terminated.
- */
 export async function registerCredentialEgressWorkload(
   input: CredentialEgressWorkloadRegister,
   options: { isOriginAllowed?: (origin: string) => boolean } = {},
 ): Promise<CredentialEgressWorkloadRegistration> {
   return db.transaction(async (tx) => {
-    // Serialize concurrent registrations of the same run.
     await tx
       .select({ id: taskRuns.id })
       .from(taskRuns)
@@ -373,7 +331,6 @@ export async function registerCredentialEgressWorkload(
   });
 }
 
-/** Substitutes for grants approved after registration, without rotating. */
 export async function issueCredentialEgressSubstitutes(
   workloadId: string,
   options: { isOriginAllowed?: (origin: string) => boolean } = {},
@@ -392,7 +349,6 @@ export async function issueCredentialEgressSubstitutes(
   });
 }
 
-/** Leases are renewed by the controller only, and only while the binding is live. */
 export async function renewCredentialEgressWorkloadLease(
   workloadId: string,
   leaseSeconds: number,
@@ -456,12 +412,6 @@ export async function terminateCredentialEgressWorkload(
   return db.transaction((tx) => terminate(tx, workloadId, reason));
 }
 
-/**
- * Terminate every active workload bound to a run. Used by the centralized
- * run-finalization path (stop, completion, failure, cancel, standby) so a
- * workload never outlives its run regardless of which process observed the
- * transition. Returns the terminated workload ids.
- */
 export async function terminateCredentialEgressWorkloadsForRun(
   runId: number,
   reason: CredentialEgressWorkloadTerminate['reason'],
@@ -491,12 +441,6 @@ function approvedDestination(origin: string): { host: string; port: number } {
   };
 }
 
-/**
- * Live per-request authorization. Every phase of one HTTP exchange (request,
- * buffered response release, each stream emission) calls this again; nothing
- * here is cached. Plaintext is decrypted only after the whole decision is
- * `allowed`, and only for the `request` phase.
- */
 async function authorizeSubstitute(
   input: {
     substitute: string;
@@ -505,12 +449,6 @@ async function authorizeSubstitute(
     authorizationId?: string;
   },
   options: {
-    /**
-     * Current deployment egress policy for the approved origin (public
-     * address, HTTPS). Approval-time validation is not enough: policy can
-     * tighten after a grant exists, and the proxy's own dial guard is a
-     * second line, not the only one.
-     */
     isOriginAllowed?: (origin: string) => boolean;
   },
 ): Promise<CredentialEgressAuthorization> {
@@ -596,8 +534,6 @@ async function authorizeSubstitute(
 
   const [row] = await load();
   const reason = decide(row);
-  // An unknown token names no workload, Session, or grant, so there is
-  // nothing an audit row could attribute; the caller logs the bounded reason.
   if (!row) return { allowed: false, reason: 'unknown_substitute' };
   const authorizationId = input.authorizationId ?? randomUUID();
   const destination = approvedDestination(row.secret.origin);
@@ -615,9 +551,6 @@ async function authorizeSubstitute(
   });
   if (reason) return { allowed: false, reason };
 
-  // The audit write can wait behind a lock while any binding above changes.
-  // Its row records an evaluation attempt, not a release. The final READ
-  // COMMITTED snapshot is the decision point; never await again on allow.
   const [finalRow] = await load();
   const finalReason = decide(finalRow);
   if (finalReason || !finalRow)
@@ -630,7 +563,6 @@ async function authorizeSubstitute(
     generation: finalRow.workload.generation,
     sessionId: finalRow.workload.sessionId,
     secretRef: finalRow.secret.id,
-    // Earliest of grant expiry (if any) and workload lease: no exchange outlives either.
     expiresAt: new Date(
       Math.min(
         finalRow.secret.expiresAt?.getTime() ?? Infinity,
@@ -649,7 +581,6 @@ async function authorizeSubstitute(
   };
 }
 
-/** A workload presents a substitute; the token alone names the grant. */
 export async function authorizeCredentialEgressProxy(
   input: CredentialEgressProxyAuthorize,
   options: { isOriginAllowed?: (origin: string) => boolean } = {},
@@ -657,7 +588,6 @@ export async function authorizeCredentialEgressProxy(
   return authorizeSubstitute(input, options);
 }
 
-/** Audit rows for one workload: bounded codes only, for tests and operator tooling. */
 export async function listCredentialEgressAudit(workloadId: string) {
   return db
     .select()

@@ -164,13 +164,6 @@ function formatWorkspaceReadinessWarnings(
   ].join('\n');
 }
 
-/**
- * In-session notification delivered when background environment setup
- * settles while the agent is already working. The trailing guard sentence is
- * insurance against the #661 duplicate-question bug for the narrow race where
- * a request_user_input is issued between the delivery-time phase check and
- * the prompt landing in the session.
- */
 function buildEnvironmentSetupSettledPrompt(
   outcome: EnvironmentSetupSettledOutcome,
 ): string {
@@ -222,16 +215,6 @@ function buildEnvironmentSetupSettledOutcomeSummary(
   ];
 }
 
-/**
- * Variant of the settled notice used to wake a task that went idle while
- * background setup was still running, so a task that reported itself blocked
- * on setup can resume without a manual user nudge. The zero-tool-call escape
- * hatch is load-bearing: after a terminal closeout, any non-Slack tool call
- * re-arms the Slack stop hook's closeout requirement
- * (current_turn_terminal_reply_stale), so an agent that "just checks"
- * something before ending an already-completed task would be forced to post
- * a redundant message.
- */
 function buildEnvironmentSetupSettledWakePrompt(
   outcome: EnvironmentSetupSettledOutcome,
 ): string {
@@ -260,10 +243,6 @@ function getInitialSlackTurnMessageTs(taskRun: {
     communicationMessageId?: unknown;
   };
 
-  // Non-Slack communication tasks track the launch message so turn-satisfaction
-  // machinery (ack/closeout enforcement, current-turn reactions) applies.
-  // AgentMail (email) is deliberately excluded from that machinery: email is
-  // low-frequency and must never get ack/silence heartbeats.
   if (
     (payload.communicationProvider === 'telegram' ||
       payload.communicationProvider === 'teams' ||
@@ -311,8 +290,6 @@ function shouldAllowEmojiReactionOnInitialTurn(taskRun: {
   payloadKind: string;
   payload: unknown;
 }): boolean {
-  // Chat-launched tasks must answer their first turn with a real reply, not
-  // just an emoji reaction.
   if (taskRun.payloadKind === TaskPayloadKind.SlackAppMention) {
     return false;
   }
@@ -388,11 +365,6 @@ function getReplySatisfactionPolicyState(taskRun: { payload: unknown }): {
   };
 }
 
-/**
- * Classifies channel-only automation launches for initial-acknowledgement and
- * task-environment behavior. Reply suppression is controlled separately by
- * the explicit task-payload policy copied into reply-satisfaction state.
- */
 function isSilentChannelAutomationLaunch(taskRun: {
   payload: unknown;
 }): boolean {
@@ -407,15 +379,10 @@ function shouldRequireInitialAckOnInitialTurn(taskRun: {
   payloadKind: string;
   payload: unknown;
 }): boolean {
-  // Channel-only automation launches deliberately skip opening
-  // acknowledgements.
   if (isSilentChannelAutomationLaunch(taskRun)) {
     return false;
   }
 
-  // Slack launches already post a free-form/template kickoff into the
-  // originating thread before the worker runs. Forcing another opening reply
-  // only duplicates that message.
   if (taskRun.payloadKind === TaskPayloadKind.SlackAppMention) {
     return false;
   }
@@ -533,33 +500,15 @@ function combineAgentInstructions({
   return combinedInstructions;
 }
 
-/**
- * Crash-persistence context for the currently running task. The
- * `uncaughtException`/`unhandledRejection` listeners are registered at most
- * once per process (see {@link ensureWorkerCrashHandlersRegistered}) and read
- * this mutable slot at crash time, so per-run handler registration can never
- * leak listeners across `executeTaskRun` retries: each `runTask` overwrites the
- * context on entry and clears it on its controlled exits.
- */
 interface WorkerCrashContext {
   runId: number;
   logger: { error: (message: string) => void };
-  /** Reads the latest task run result so unrelated fields are preserved. */
   getResult: () => unknown;
 }
 
 let activeWorkerCrashContext: WorkerCrashContext | null = null;
 let workerCrashHandlersRegistered = false;
 
-/**
- * Persist fatal process errors to the task run result before dying. The
- * worker runs in a remote sandbox whose stdout is unreachable post-mortem;
- * an intermittent turn-end crash was only diagnosable through heartbeat
- * archaeology. Best-effort persist, then preserve crash semantics by
- * exiting non-zero (with a hard exit timer in case the persist hangs).
- * Without an active context (crash outside a run) there is nothing to
- * attribute the crash to: log and exit without a DB write.
- */
 function handleWorkerCrash(kind: string, reason: unknown): void {
   const error = reason instanceof Error ? reason : new Error(String(reason));
   const context = activeWorkerCrashContext;
@@ -600,12 +549,6 @@ function handleWorkerCrash(kind: string, reason: unknown): void {
     .finally(() => process.exit(1));
 }
 
-/**
- * Register the process-level crash listeners exactly once per process. The
- * listeners themselves are permanent; per-run state lives entirely in
- * {@link activeWorkerCrashContext}, so repeated `runTask` invocations (e.g.
- * `executeTaskRun` retries) never accumulate listeners.
- */
 function ensureWorkerCrashHandlersRegistered(): void {
   if (workerCrashHandlersRegistered) {
     return;
@@ -732,12 +675,6 @@ export const runTask = async ({
   });
   await callbacks.onStatus?.(taskRun, RunStatus.Spawning, context);
 
-  // Register the process-level crash listeners (at most once per process) and
-  // point them at this run via the module-level context slot. The `finally` at
-  // the end of `runTask` clears the context unconditionally, so the listeners
-  // can never attribute a later crash to a stale task run even if `runTask`
-  // throws between here and a controlled exit — no per-run listeners are
-  // installed, so nothing leaks across `executeTaskRun` retries.
   ensureWorkerCrashHandlersRegistered();
   activeWorkerCrashContext = {
     runId: taskRun.id,
@@ -750,7 +687,6 @@ export const runTask = async ({
   try {
     const harnessType = resolveWorkerCodingHarness(taskRun.harness);
 
-    // Polling interval state — kept in the worker since it depends on SDK.
     const pollingState: RunTaskState = {
       ...createInitialTaskState(),
       cancelInterval: undefined,
@@ -775,8 +711,6 @@ export const runTask = async ({
         }
       : { ...process.env, ...taskEnvVars };
     delete unsanitizedEnv[SANDBOX_OPENROUTER_API_KEY_ENV_VAR_NAME];
-    // Dequeue sends a chain only for two or more fallbacks. A chain from the
-    // environment's own variables must not replace a saved single fallback.
     for (const role of TASK_MODEL_ROLES) {
       const { fallbackModelEnvVar, fallbackChainEnvVar } =
         TASK_MODEL_ROLE_DESCRIPTORS[role];
@@ -791,10 +725,6 @@ export const runTask = async ({
     const sanitizedEnv = sanitizeEnv(unsanitizedEnv);
     const openCodeHarnessEnv = buildOpenCodeHarnessEnv(unsanitizedEnv);
 
-    // Org env vars (from the dequeue payload) are merged BEFORE sanitizeEnv
-    // so that system-critical vars (HOME, PATH, GH_TOKEN, etc.) from the
-    // sanitized allowlist always take precedence. This prevents an org from
-    // accidentally (or maliciously) overriding vars the worker relies on.
     const deploymentEnvVars: Record<string, string> = Object.fromEntries(
       Object.entries(taskEnvVars).filter(
         (entry): entry is [string, string] => entry[1] !== undefined,
@@ -818,8 +748,6 @@ export const runTask = async ({
         isSilentChannelAutomationLaunch(taskRun)
           ? 'true'
           : 'false',
-      // Exposes `clone_repository` in the Roomote MCP server; the manifest at
-      // the workspace root carries the repository list itself.
       ...(onDemandRepositories
         ? { [ON_DEMAND_REPOSITORIES_ENV_VAR]: 'true' }
         : {}),
@@ -831,28 +759,14 @@ export const runTask = async ({
           unsanitizedEnv.ROOMOTE_AUTH_BYPASS_HEADER_NAME,
       }),
     };
-    // Strip credentials for disabled providers as defense in depth, even if a
-    // stale worker/dequeue payload still contains them.
     for (const envVarName of DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES) {
       delete runtimeEnv[envVarName];
     }
     scrubDisabledModelsFromRoleEnv(runtimeEnv);
 
-    // Inference gateway: dequeue advertises the served provider keys by name
-    // (R_INFERENCE_GATEWAY_KEYS) rather than the gateway URL, so the URL is
-    // built here from the worker's own platform URL — already rewritten to be
-    // container-reachable per compute provider (Docker host.docker.internal,
-    // etc.). The served keys are stripped from the harness env even though
-    // dequeue withheld them, because buildOpenCodeHarnessEnv re-adds provider
-    // keys from the worker daemon's process env (present on sandboxes spawned
-    // before the flag was enabled); this keeps the withheld set out of the
-    // harness env and env.sh regardless of daemon state.
     const inferenceGatewayServedKeys = parseInferenceGatewayKeys(
       unsanitizedEnv[INFERENCE_GATEWAY_KEYS_ENV_VAR_NAME],
     );
-    // A connected ChatGPT subscription served through the gateway carries no
-    // env key; dequeue signals it with a marker instead and omits the OAuth
-    // record, which the gateway holds and injects server-side.
     const inferenceGatewayChatGpt =
       unsanitizedEnv[INFERENCE_GATEWAY_CHATGPT_ENV_VAR_NAME] === '1';
     const inferenceGatewayGitHubCopilot =
@@ -860,8 +774,6 @@ export const runTask = async ({
     const inferenceGatewayXai =
       unsanitizedEnv[INFERENCE_GATEWAY_XAI_ENV_VAR_NAME] === '1';
 
-    // Task sandboxes are gateway-only. Strip legacy direct OAuth content even
-    // when it came from an old worker snapshot or conflicting deployment env.
     delete runtimeEnv[OPENCODE_AUTH_CONTENT_ENV_VAR_NAME];
 
     if (
@@ -910,8 +822,6 @@ export const runTask = async ({
 
     if (workerEnv.credentialEgressBootstrapRequired) {
       Object.assign(runtimeEnv, workerEnv.buildCredentialEgressClientEnv());
-      // Substitutes are only usable through the API proxy, so nothing about
-      // the run's own networking or inference routing changes.
       runtimeEnv.ROOMOTE_CREDENTIAL_EGRESS_API_PROXY = '1';
     }
 
@@ -979,8 +889,6 @@ export const runTask = async ({
       },
     });
 
-    // Admin opt-in for Zero: only install the CLI / activate the skill when
-    // the Integrations page has Zero enabled for the deployment.
     let zeroIntegrationEnabled = false;
 
     try {
@@ -1004,7 +912,6 @@ export const runTask = async ({
     const runtimeInstanceSkills = await instanceSkills
       .listForRuntime()
       .catch(() => {
-        // Do not expose upstream diagnostics or run with stale snapshot skills.
         throw new Error(
           'Failed to fetch instance skills; task startup stopped.',
         );
@@ -1031,8 +938,6 @@ export const runTask = async ({
       );
     }
 
-    // Fetch integration MCP availability. This is best-effort: failures are
-    // logged but never block task execution.
     const integrations: IntegrationMcpOptions = {};
 
     try {
@@ -1047,8 +952,6 @@ export const runTask = async ({
       );
     }
 
-    // Deployment-scoped custom stdio MCP servers. Same best-effort posture:
-    // a fetch failure means the task runs without them, never that it blocks.
     let deploymentMcpServers:
       | Record<
           string,
@@ -1112,10 +1015,6 @@ export const runTask = async ({
       );
     }
 
-    // Build sandbox environment context for the agent.
-    // Reads ROOMOTE_*_HOST and ROOMOTE_*_PREVIEW_URL vars from the unsanitized
-    // env so the generated environment note always sees the injected preview
-    // URLs.
     const sandboxInstruction = buildSandboxInstruction(
       Boolean(environmentConfig?.initialUrl),
       environmentConfig,
@@ -1133,8 +1032,6 @@ export const runTask = async ({
         sandboxInstruction,
       }),
     );
-    // OpenCode consumes Roomote's identity, workflow, and runtime guidance
-    // through its developer-instructions layer.
     const harnessDeveloperInstructions =
       [
         buildRoomoteSystemPrompt(
@@ -1200,10 +1097,6 @@ export const runTask = async ({
       logger,
     });
 
-    // The actor most recently prepared locally (git author synced, MCP
-    // mounts refreshed). Server-authoritative `task_runs.actingUserId` is
-    // the source of truth; this only tracks what this worker last applied so
-    // reconciliation knows when to refresh.
     let lastPreparedActorUserId: string | null = taskRun.actingUserId ?? null;
     let gitAuthorSyncPending = false;
     const getLastKnownActorUserId = () => lastPreparedActorUserId;
@@ -1246,12 +1139,6 @@ export const runTask = async ({
         refreshActorScopedIntegrations,
       });
 
-    // Set when the task's model settings changed while a restart was unsafe
-    // (active turn or pending user-input request). Consumed by the next
-    // queued-prompt delivery: the prompt is restored, the harness restarts
-    // with a regenerated OpenCode config, and the prompt replays on the new
-    // models. User-input answers never consume it — a reconnect there fails
-    // the answer delivery instead of replaying it.
     let pendingTaskModelSettingsRestart = false;
 
     const applyTaskModelSettingsUpdate = async (): Promise<{
@@ -1260,16 +1147,12 @@ export const runTask = async ({
       const freshRun = await sdk.taskRuns.findFirstById(taskRun.id);
 
       if (freshRun?.payload && typeof freshRun.payload === 'object') {
-        // createHarness closed over this taskRun object and re-reads its
-        // payload at every harness spawn, so refreshing it here is what a
-        // restart (or crash reconnect) applies.
         taskRun.payload = freshRun.payload;
       }
 
       const phase = harnessManager?.getStatus().phase ?? 'idle';
 
       if (phase === 'shutting_down' || phase === 'stopped') {
-        // Too late to apply live; the persisted payload applies on resume.
         return { application: 'unavailable' };
       }
 
@@ -1345,14 +1228,6 @@ export const runTask = async ({
           }
           return result;
         } catch (error) {
-          // A rolled-back API (the supported N-1 target) predates these
-          // procedures entirely, and tRPC reports that as NOT_FOUND. The
-          // procedures themselves never answer NOT_FOUND (a missing
-          // authorization is a null result), so this is unambiguous version
-          // skew. Reply-target routing did not exist on that release either,
-          // so canonical routing IS its correct behavior; blocking would
-          // instead stall every queued prompt until the snapshot is
-          // replaced.
           if (isMissingSlackReplyTargetProcedureError(error)) {
             delete context.slackReplyTarget;
             logger.warn(
@@ -1382,10 +1257,6 @@ export const runTask = async ({
         targetUserId,
         workingDirectory: workspacePath,
         logPrefix: '[runTask]',
-        // Queued prompts were accepted through a trusted surface earlier;
-        // if another sender has since taken over the run, this prompt's
-        // content must not run under the new actor's credentials. Skip it
-        // (with a resend notice) rather than stalling the queue forever.
         onMismatch: 'skip',
         getLastKnownActorUserId,
         hasPendingGitAuthorSync,
@@ -1445,8 +1316,6 @@ export const runTask = async ({
       });
     };
 
-    // Create the appropriate runtime harness. Harness setup wires the
-    // callback subscription that handles persistence and callback dispatch.
     const {
       harness,
       getSubprocess,
@@ -1463,10 +1332,6 @@ export const runTask = async ({
       mcpTaskEnv,
       environmentMcpServers: environmentConfig?.mcpServers,
       deploymentMcpServers,
-      // The pre-injection snapshot, NOT deploymentEnvVars: by harness start,
-      // `envVars` has been mutated with runtime-internal entries (auth bypass
-      // values, BASH_ENV, ...) that must not ride the operator overlay past
-      // the reserved-name guard.
       operatorEnvVars: Object.fromEntries(
         Object.entries(userEnvVars ?? {}).filter(
           (entry): entry is [string, string] => entry[1] !== undefined,
@@ -1481,8 +1346,6 @@ export const runTask = async ({
       prepareQueuedPromptActorScope,
     });
     pollingState.isConnected = harness.isConnected;
-    // Stored fallbacks whose run could not be reread, so the task continued on
-    // its previous model. A second time means the fallback cannot be reached.
     const unconfirmedFallbacks = new Set<string>();
     type ModelFallbackRequest = HarnessEvents['modelFallbackRequested'][0];
     type TaskFallbackRequest = ModelFallbackRequest & {
@@ -1505,16 +1368,11 @@ export const runTask = async ({
       } else if (!saved || unconfirmedFallbacks.has(fallbackKey)) {
         markFallbackTargetUnavailable(role, request.toModelId);
       } else {
-        // The run already selects this fallback. If the previous model fails
-        // again, the same request finds it applied and rereads the run.
         unconfirmedFallbacks.add(fallbackKey);
       }
       return payload !== null;
     };
 
-    // Parallel delegations can fail together. Every switch is stored before
-    // the harness restarts, because a restart only applies what is stored when
-    // it begins.
     const pendingFallbackRequests: TaskFallbackRequest[] = [];
     let handlingFallbackRequests = false;
     harness.on('modelFallbackRequested', async (incomingRequest) => {
@@ -1559,8 +1417,6 @@ export const runTask = async ({
         handlingFallbackRequests = false;
       }
 
-      // A stop during the switch ends the request. The reconnect above still
-      // lets the next message run on the stored model.
       const phase = harnessManager?.getStatus().phase;
       if (phase === 'stopped' || phase === 'shutting_down') return;
 
@@ -1657,8 +1513,6 @@ export const runTask = async ({
               ? existingResult.runtimeTaskId
               : null;
 
-          // Keep runtimeTaskId synchronized with the actual started harness
-          // session so SnapshotResume runs do not reuse stale IDs.
           if (existingRuntimeTaskId !== taskId) {
             const nextResult = { ...existingResult, runtimeTaskId: taskId };
             await sdk.taskRuns.update({ id: taskRun.id, result: nextResult });
@@ -1700,27 +1554,8 @@ export const runTask = async ({
       },
     });
     taskCancellation.bindCancelTask(() => {
-      // Polling/MCP cancel stamps canceledAt on the run row — that is a
-      // terminal intent, so shut the sandbox down instead of leaving a soft
-      // resume hold that outlives the canceled task.
       harnessManager?.cancelTask({ terminate: true });
     });
-    // Close the loop on background environment setup: when it settles while
-    // the agent is actively working, push a notification into the session so
-    // the agent can stop polling `.roomote/setup-status.json` and continue.
-    // Delivery is deferred until the runtime signals taskStarted — the phase
-    // flips to running before the StartNewTask command carrying the initial
-    // prompt is delivered, so injecting earlier can race the initial user
-    // prompt and replace it as the session's first message. While a
-    // structured question is outstanding (waiting_for_user_input), hold the
-    // notice instead of injecting: an unsolicited system turn at that point
-    // made agents re-issue the pending request_user_input, which Slack
-    // rendered as duplicate questions (#661). A held notice is retried on the
-    // next phase change once the answer arrives. A task that settled to
-    // waiting_for_prompt is woken with an idle-aware variant — it may have
-    // ended its turn reporting itself blocked on setup — while stopped or
-    // shutting-down tasks drop the notice; .roomote/setup-status.json keeps
-    // the ground truth either way.
     let pendingEnvironmentSetupOutcome:
       | EnvironmentSetupSettledOutcome
       | undefined;
@@ -1737,15 +1572,9 @@ export const runTask = async ({
       const phase = currentManager.getStatus().phase;
 
       if (phase === 'waiting_for_user_input') {
-        // Keep the outcome pending; answering the question flips the phase
-        // back to running, and that stateChange retries delivery.
         return;
       }
 
-      // A task that settled to waiting_for_prompt while setup was still
-      // running may have ended its turn reporting itself blocked on setup, so
-      // wake it with an idle-aware notice instead of dropping the outcome.
-      // Any other non-running phase (stopped, shutting down) stays dropped.
       const wakeFromIdle = phase === 'waiting_for_prompt';
 
       if (phase !== 'running' && !wakeFromIdle) {
@@ -1753,8 +1582,6 @@ export const runTask = async ({
         return;
       }
 
-      // Claim before the async lookup so concurrent state events cannot
-      // deliver the same setup outcome more than once.
       pendingEnvironmentSetupOutcome = undefined;
 
       const sent = currentManager.sendFollowUpPrompt({
@@ -1929,10 +1756,6 @@ export const runTask = async ({
       }
 
       if (deferredPromptPrep.skippedMismatch) {
-        // The resume prompt's sender is no longer the run's acting user (a
-        // trusted write switched the actor after the resume was enqueued).
-        // Retrying cannot converge, so drop the prompt; the sender was asked
-        // to resend via the mismatch notice.
         clearDeferredResumePromptRetryTimer();
         await updateDeferredResumePromptResult({ accepted: false });
         logger.warn(
@@ -1952,7 +1775,6 @@ export const runTask = async ({
         autoSteerWhenQueued: true,
         source: options.source,
         clientMessageId: options.clientMessageId,
-        // Attribute the turn to the identity actor-scoped routes resolve.
         userId: deferredPromptPrep.effectiveUserId ?? undefined,
       });
 
@@ -1998,14 +1820,6 @@ export const runTask = async ({
       });
     };
 
-    // Web/API follow-ups the API queued while the sandbox could not take
-    // commands, read through the task-run API because sandboxes never get
-    // Redis credentials. Each entry is removed only after the runtime accepts it, so
-    // anything left behind is retried on the next tick and the API keeps
-    // queueing later follow-ups behind it.
-    // The runtime lives in this process, so this set is exactly as durable as
-    // what it guards: if the removal below fails after the runtime accepted a
-    // prompt, later ticks retry the removal instead of sending it again.
     const deliveredTaskFollowUpIds = new Set<string>();
     let taskFollowUpDrainPromise: Promise<void> | null = null;
     const drainTaskFollowUps = async (): Promise<void> => {
@@ -2035,10 +1849,6 @@ export const runTask = async ({
           const status = harnessManager.getStatus();
           const hasRuntimeSession = Boolean(status.sessionId);
 
-          // A normal task may still be creating its initial session while the
-          // worker is already polling. Hold a steer until that session exists
-          // so the first startup steer uses native steering instead of being
-          // trapped in a queue that has no turn to drain it.
           if (
             !hasRuntimeSession &&
             message.deliveryMode === 'steer' &&
@@ -2065,14 +1875,11 @@ export const runTask = async ({
           let sent: boolean;
 
           if (queueOnly) {
-            // RuntimePromptQueue prepares the actor when it dequeues this.
             sent = await sendPrompt({ ...promptOptions, queueOnly: true });
           } else {
             const actorChanged = Boolean(
               message.userId && message.userId !== getLastKnownActorUserId(),
             );
-            // The API already switched the actor when it queued this; a
-            // mismatch means a later sender took over, as with chat queues.
             const prepared = await prepareActorScopedTurn(message.userId, {
               ...(isEmptySession ? {} : { allowMcpReconnect: actorChanged }),
               onMismatch: 'skip',
@@ -2130,9 +1937,6 @@ export const runTask = async ({
             !pollingState.phase ||
             pollingState.isConnected === false ||
             pollingState.phase === 'waiting_for_prompt',
-          // Replayed queue entries have no trusted per-message actor write;
-          // a mismatched sender's content is skipped (with a resend notice)
-          // rather than run under the server actor or stalling the replay.
           onMismatch: 'skip',
         });
 
@@ -2160,7 +1964,6 @@ export const runTask = async ({
           images: message.images,
           autoSteerWhenQueued: true,
           source: 'slack',
-          // Attribute the turn to the identity actor-scoped routes resolve.
           userId: turnPrep.effectiveUserId ?? undefined,
         });
 
@@ -2226,9 +2029,6 @@ export const runTask = async ({
             !pollingState.phase ||
             pollingState.isConnected === false ||
             pollingState.phase === 'waiting_for_prompt',
-          // Replayed queue entries have no trusted per-message actor write;
-          // a mismatched sender's content is skipped (with a resend notice)
-          // rather than run under the server actor or stalling the replay.
           onMismatch: 'skip',
         });
 
@@ -2260,7 +2060,6 @@ export const runTask = async ({
           images: message.images,
           autoSteerWhenQueued: true,
           source: message.provider,
-          // Attribute the turn to the identity actor-scoped routes resolve.
           userId: turnPrep.effectiveUserId ?? undefined,
           clientMessageId: `${message.provider}:${message.ts}`,
         });
@@ -2276,8 +2075,6 @@ export const runTask = async ({
           return;
         }
 
-        // AgentMail (email) is deliberately excluded: email turns never feed
-        // the turn-satisfaction machinery (no ack/silence heartbeats).
         if (
           message.provider === 'slack' ||
           message.provider === 'telegram' ||
@@ -2320,9 +2117,6 @@ export const runTask = async ({
             !pollingState.phase ||
             pollingState.isConnected === false ||
             pollingState.phase === 'waiting_for_prompt',
-          // Replayed queue entries have no trusted per-message actor write;
-          // a mismatched sender's content is skipped (with a resend notice)
-          // rather than run under the server actor or stalling the replay.
           onMismatch: 'skip',
         });
 
@@ -2342,7 +2136,6 @@ export const runTask = async ({
         const sent = await sendPrompt({
           prompt: text,
           source: 'linear',
-          // Attribute the turn to the identity actor-scoped routes resolve.
           userId: turnPrep.effectiveUserId ?? undefined,
         });
 
@@ -2406,8 +2199,6 @@ export const runTask = async ({
     });
     await callbacks.onStatus?.(taskRun, RunStatus.Running, context);
 
-    // Subscribe to HarnessManager state changes BEFORE starting/resuming a task
-    // so we capture the initial stateChange event (which carries sessionId).
     syncPollingState(harnessManager, pollingState, persistRuntimeState);
 
     logger.info(
@@ -2530,13 +2321,9 @@ export const runTask = async ({
         visibleInTranscript: false,
       });
     } else {
-      // Session mode: initialize without prompt.
       harnessManager.initializeWithoutPrompt();
     }
 
-    // Start polling for cancellation and integration events.
-    // Polling uses the worker's RunTaskState for interval tracking.
-    // (syncPollingState was already called above, before task start/resume.)
     startPolling({
       taskRun,
       sourceControlTokenExpiresAt: sourceControlToken?.expiresAt,
@@ -2555,9 +2342,6 @@ export const runTask = async ({
       drainTaskFollowUps,
     });
 
-    // Wait for HarnessManager to signal that the container should shut down.
-    // The harness emits 'disconnected' on subprocess exit, so the manager
-    // detects completion for both CLI and extension runtimes.
     const finalTaskState = await harnessManager.waitForShutdown();
     clearDeferredResumePromptRetryTimer();
     await stopPolling(pollingState);
@@ -2567,29 +2351,9 @@ export const runTask = async ({
     await sandboxServer.close();
     harnessManager.dispose();
 
-    // Map TaskState to RunTaskState for resolve-status compatibility.
     const finalState: RunTaskState = { ...pollingState, ...finalTaskState };
     const resolvedResult = resolveStatus(finalState);
 
-    // Wait for BullMQ to pick up the authoritative sleep deadline and claim the
-    // external sleep action. BullMQ is responsible for both resumable snapshots
-    // and non-resumable shutdowns across snapshot-capable providers.
-    //
-    // Terminal cancel must skip this handoff: publish no due sleepAt and
-    // finish as Canceled instead of becoming a snapshot/standby candidate.
-    // Failed turns still use the ordinary idle retention path so a model or
-    // provider error cannot discard an otherwise healthy workspace.
-    //
-    // NOTE: Snapshot creation ultimately tears down the provider runtime. Vercel
-    // does this as part of snapshot creation, while Modal explicitly terminates
-    // the sandbox immediately after snapshotting. In practice, the code below
-    // will usually NOT execute after a successful snapshot because the worker is
-    // terminated while the handoff helper is polling.
-    //
-    // The BullMQ snapshot handler (apps/bullmq/src/jobs/snapshot.ts) is the
-    // primary mechanism for post-snapshot cleanup (e.g., draining pending Linear
-    // messages). The drain check below is kept as a fallback for edge cases where
-    // the snapshot fails or times out but the worker survives.
     const skipSleepAfterTerminalCancel = Boolean(finalState.cancelTriggeredAt);
     const skipSleepWithoutRetentionDeadline =
       resolvedResult.status === RunStatus.Failed &&
@@ -2613,10 +2377,6 @@ export const runTask = async ({
       !skipSleepAfterTerminalCancel &&
       !skipSleepWithoutRetentionDeadline
     ) {
-      // BullMQ may claim the sleep action and snapshot the filesystem while
-      // the handoff helper polls below. The harness has already shut down, so
-      // drop on-disk credential material first; resume re-injects it from the
-      // dequeue response.
       await scrubSandboxSecretsBeforeSnapshot(logger, { homeDir, runtimeEnv });
 
       ({ claimed: sleepActionTriggered, completed: sleepActionCompleted } =
@@ -2626,11 +2386,6 @@ export const runTask = async ({
         }));
     }
 
-    // Fallback: check for pending Linear messages that arrived during the snapshot
-    // window. In practice, the provider runtime is torn down during or
-    // immediately after snapshot creation, so this code only runs if the
-    // snapshot failed/timed out and the worker survived. The primary drain path
-    // is in the BullMQ snapshot handler.
     if (
       sleepActionTriggered &&
       (taskRun.payloadKind === TaskPayloadKind.LinearAgentSession ||
@@ -2663,9 +2418,6 @@ export const runTask = async ({
       }
     }
 
-    // Belt-and-suspenders drain for Slack messages (same pattern as Linear above).
-    // Some Slack-linked jobs learn their thread ts after the worker starts, so use
-    // channel metadata here and let the SDK re-read the authoritative DB row.
     if (
       sleepActionTriggered &&
       (task?.slackThreadTs ||
@@ -2706,9 +2458,6 @@ export const runTask = async ({
     } else {
       taskCancellation.abortController.abort();
     }
-    // BullMQ owns terminal state after a completed snapshot/standby handoff.
-    // Do not let a stale pre-handoff failure overwrite that completion if the
-    // provider leaves this worker alive long enough to return normally.
     return sleepActionCompleted
       ? { status: RunStatus.Completed }
       : resolvedResult;
@@ -2719,10 +2468,6 @@ export const runTask = async ({
   }
 };
 
-/**
- * Sync HarnessManager state changes back to the polling RunTaskState so that
- * cancel polling can check sessionId and cancelTriggeredAt.
- */
 function syncPollingState(
   harnessManager: HarnessManager,
   pollingState: RunTaskState,

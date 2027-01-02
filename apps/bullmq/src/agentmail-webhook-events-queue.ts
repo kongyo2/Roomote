@@ -68,8 +68,6 @@ export async function startAgentMailWebhookEventsQueue() {
   const worker = new Worker<AgentMailQueueJob>(
     AGENTMAIL_WEBHOOK_EVENT_QUEUE_NAME,
     processJob,
-    // Busy conversations immediately move back to delayed; no email thread
-    // can park the worker pool while it owns an active Fast turn.
     { connection, concurrency: 10, autorun: true },
   );
 

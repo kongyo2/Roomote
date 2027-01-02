@@ -25,11 +25,6 @@ export const startPolling = (options: ListenerOptions) => {
   const { taskRun, task, state, logger } = options;
   state.cancelInterval = createCancelInterval(options);
 
-  // Prefer the task channel bindings from the dequeue/resume response; fall
-  // back to payload-derived extraction for payloads that predate them.
-  // Fast children are deliberately unbound from the Slack thread, but their
-  // request_user_input answers are still queued by run ID, so they need the
-  // same answer-polling loop to ever receive them.
   if (
     task?.slackThreadTs ||
     task?.slackChannelId ||
@@ -52,9 +47,6 @@ export const startPolling = (options: ListenerOptions) => {
       });
   }
 
-  // Answers to a Linear elicitation reach the run through this poller, so a
-  // task delegated from a Linear session needs it as much as a direct
-  // Linear task does.
   if (
     taskRun.payloadKind === TaskPayloadKind.LinearAgentSession ||
     (taskRun.payloadKind === TaskPayloadKind.SnapshotResume &&

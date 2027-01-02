@@ -127,7 +127,6 @@ describe('createFastAgentSurfaceReplyStreamer', () => {
     );
     await streamer.abort();
     expect(calls.at(-1)).toBe('abort');
-    // A second abort or deliver without an active stream is a no-op.
     await streamer.abort();
     await expect(
       streamer.deliver({ purpose: 'closeout', message: 'x' }),

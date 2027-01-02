@@ -161,8 +161,6 @@ describe('mergeOpenAiCompatibleProviderConfig', () => {
           'openai/gpt-5.6-luna': {
             cost: { input: 2, output: 10 },
           },
-          // No pricing known: no cost block rather than a fabricated zero,
-          // which OpenCode would report as free.
           unknown: { name: 'unknown' },
         },
       },

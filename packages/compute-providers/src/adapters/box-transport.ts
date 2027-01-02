@@ -102,8 +102,6 @@ export class BoxTransport {
         errorCode !== undefined &&
         RETRYABLE_CONFLICT_CODES.has(errorCode)
       ) {
-        // These errors refuse the operation without side effects while the
-        // box or source snapshot is still provisioning.
         provisioningDeadline ??= Date.now() + this.readinessTimeoutMs();
         if (Date.now() < provisioningDeadline) {
           await sleepWithSignal(this.pollIntervalMs(), options.signal);
@@ -173,7 +171,6 @@ function readErrorPayloadField(
 }
 
 function sanitizeErrorMessage(message: string, apiKey: string): string {
-  // Error text reaches task UI and logs, so redact credentials and cap size.
   const redacted = apiKey ? message.replaceAll(apiKey, '[redacted]') : message;
   return redacted.length > ERROR_MESSAGE_MAX_LENGTH
     ? `${redacted.slice(0, ERROR_MESSAGE_MAX_LENGTH)}…`

@@ -21,18 +21,6 @@ import { type DatabaseOrTransaction, db } from '../db';
 import { decryptSecrets, encryptJSON } from '../encryption';
 import { deploymentSecrets } from '../schema';
 
-/**
- * Server-side lifecycle for the deployment-wide ChatGPT subscription OAuth
- * credential. Roomote owns token refresh; control-plane OpenCode helpers use
- * `OPENCODE_AUTH_CONTENT`, while task sandboxes authenticate through the
- * inference gateway and never receive the OAuth record.
- *
- * The OAuth mechanics (issuer, client id, device-code + refresh grant shapes,
- * JWT `accountId` extraction) mirror opencode's built-in Codex auth plugin so
- * the records Roomote produces are accepted under opencode provider id
- * `openai`.
- */
-
 const CHATGPT_SUBSCRIPTION_SECRET_NAME = 'CHATGPT_SUBSCRIPTION_OAUTH';
 const CHATGPT_SUBSCRIPTION_ADVISORY_LOCK_KEY =
   'roomote-chatgpt-subscription-refresh';
@@ -45,22 +33,16 @@ export type ChatGptSubscriptionStatusValue =
 export interface ChatGptSubscriptionRecord {
   refresh: string;
   access: string;
-  /** Epoch milliseconds when the access token expires. */
   expires: number;
   accountId?: string;
   email?: string;
   status: ChatGptSubscriptionStatusValue;
   fastMode: boolean;
-  /** Last refresh/connect error message, populated when status is 'error'. */
   error?: string;
   connectedAt: string;
   updatedAt: string;
 }
 
-/**
- * Public, token-free status for the Settings UI. Never includes `refresh` or
- * `access`.
- */
 export interface ChatGptSubscriptionPublicStatus {
   connected: boolean;
   status: ChatGptSubscriptionStatusValue;
@@ -92,7 +74,6 @@ interface DeviceUserCodeResponse {
   device_auth_id: string;
   user_code: string;
   interval: string;
-  /** ISO 8601 timestamp after which the user code stops being accepted. */
   expires_at?: string;
 }
 
@@ -101,7 +82,6 @@ interface DeviceTokenPendingResponse {
   code_verifier: string;
 }
 
-/** Error envelope the deviceauth endpoints return on a non-2xx response. */
 interface DeviceAuthErrorResponse {
   error?: {
     code?: string;
@@ -323,15 +303,8 @@ export async function disconnectChatGptSubscription(
     );
 }
 
-/** The issuer definitively refused the refresh; the operator must reconnect. */
 class ChatGptRefreshRejectedError extends Error {}
 
-/**
- * Exchange the refresh token. Throws {@link ChatGptRefreshRejectedError} when
- * the issuer refuses it: a 4xx, or a success without an access token. 408, 429,
- * 5xx, network, and unreadable-body failures throw other errors because a
- * later attempt can succeed.
- */
 async function requestRefreshedTokens(
   fetchImpl: typeof fetch,
   refreshToken: string,
@@ -363,18 +336,6 @@ async function requestRefreshedTokens(
   return tokens;
 }
 
-/**
- * Refresh the access token when it is expiring within
- * `CHATGPT_REFRESH_SAFETY_MARGIN_MS`. Serialized with a Postgres advisory lock
- * so the API, BullMQ, and web processes agree on a single refreshed record.
- * When the issuer rejects the refresh, marks the record `status: 'error'` with
- * the failure reason instead of deleting it, so the UI can prompt reconnect.
- * Any other failure leaves the record connected for a later attempt.
- *
- * Returns the fresh access token (and full record), the current one while it
- * is still valid after a transient refresh failure, or `null` when there is no
- * connected subscription or no usable access token.
- */
 export async function getFreshChatGptAccessToken(
   options: {
     executor?: DatabaseOrTransaction;
@@ -405,7 +366,6 @@ export async function getFreshChatGptAccessToken(
     };
   }
 
-  // Refresh under an advisory lock so concurrent callers reuse one refresh.
   const result: { record: ChatGptSubscriptionRecord | null } = {
     record: null,
   };
@@ -415,7 +375,6 @@ export async function getFreshChatGptAccessToken(
       sql`SELECT pg_advisory_xact_lock(hashtext(${CHATGPT_SUBSCRIPTION_ADVISORY_LOCK_KEY}))`,
     );
 
-    // Re-read inside the lock; another process may have refreshed already.
     const locked = await loadRecord(tx);
 
     if (!locked || locked.status !== 'connected') {
@@ -477,12 +436,6 @@ export async function getFreshChatGptAccessToken(
   };
 }
 
-/**
- * Build the JSON value for the `OPENCODE_AUTH_CONTENT` env var from a
- * ChatGPT subscription record. The shape matches opencode's `Auth.Oauth`
- * schema under provider id `openai`:
- * `{ openai: { type: 'oauth', refresh, access, expires, accountId? } }`.
- */
 export function buildOpenCodeAuthContent(input: {
   access: string;
   refresh: string;
@@ -501,12 +454,6 @@ export function buildOpenCodeAuthContent(input: {
   return JSON.stringify(record);
 }
 
-/**
- * Resolve a fresh `OPENCODE_AUTH_CONTENT` value for control-plane OpenCode
- * when a ChatGPT subscription is connected, or `null` when it is not
- * connected or refresh failed. Performs a central refresh when the access
- * token is near expiry.
- */
 export async function resolveOpenCodeAuthContent(
   options: {
     executor?: DatabaseOrTransaction;
@@ -523,17 +470,6 @@ export async function resolveOpenCodeAuthContent(
   return buildOpenCodeAuthContent(fresh);
 }
 
-/**
- * Initiate the OpenAI device-code authorization flow. Returns the user code
- * and verification URL the operator enters in a browser. The caller polls
- * {@link pollChatGptDeviceAuth} with the returned `deviceAuthId` and
- * `userCode` until it resolves to tokens, and stops once `expiresInMs`
- * elapses. The issuer stops accepting the code at that point and every later
- * poll returns `deviceauth_not_found`.
- *
- * `expiresInMs` is relative rather than absolute so a clock skew between this
- * server and the operator's browser cannot expire the code early or late.
- */
 export async function startChatGptDeviceAuth(
   fetchImpl: typeof fetch = fetch,
   now: number = Date.now(),
@@ -581,18 +517,9 @@ function resolveDeviceCodeExpiresInMs(
     return CHATGPT_DEVICE_CODE_DEFAULT_TTL_MS;
   }
 
-  // Never hand back a non-positive window; a code that is already expired
-  // should still give the dialog one poll before it reports expiry.
   return Math.max(parsed - now, 1_000);
 }
 
-/**
- * Why a poll ended terminally, so the dialog can show guidance the operator
- * can act on instead of a generic error:
- * - `blocked`: the issuer refused the app, typically an org policy on the
- *   ChatGPT workspace. Only an admin of that workspace can clear it.
- * - `expired`: the code aged out or was already consumed; restart the flow.
- */
 export type ChatGptDevicePollFailureReason = 'blocked' | 'expired';
 
 export type ChatGptDevicePollResult =
@@ -604,25 +531,6 @@ export type ChatGptDevicePollResult =
       reason?: ChatGptDevicePollFailureReason;
     };
 
-/**
- * Poll the OpenAI device-token endpoint once. Returns `pending` while the
- * operator has not yet completed authorization, `success` with the persisted
- * subscription record once tokens are exchanged, or `failed` on a terminal
- * error.
- *
- * The endpoint signals pending with HTTP 403 and the structured error code
- * `deviceauth_authorization_pending`, and reuses 403 for refusals that no
- * amount of waiting resolves (an org policy blocking the OAuth app). Classify
- * on the structured code rather than the status alone so a blocked deployment
- * is not rendered as an endless "waiting" spinner. When the body carries no
- * recognizable code we fall back to `pending`; the caller's expiry deadline
- * bounds that fallback.
- */
-/**
- * Read the structured `error.code` from a deviceauth error response, or
- * `undefined` when the body is absent, unparseable, or carries no code. Only
- * the code is inspected; the human-readable `message` is not matched on.
- */
 async function readDeviceAuthErrorCode(
   response: Response,
 ): Promise<string | undefined> {
@@ -635,18 +543,6 @@ async function readDeviceAuthErrorCode(
   }
 }
 
-/**
- * Map a refused device-token poll to a result, keyed only on the structured
- * `error.code`. The HTTP status is deliberately not part of the decision: the
- * issuer reuses 403 for both "not entered yet" and refusals no amount of
- * waiting resolves, so the status alone cannot tell them apart.
- *
- * `undefined` means the body carried no usable code, which stays `pending` to
- * preserve the behavior that shipped before this was classified at all. The
- * caller stops at the device code's expiry, so that fallback is bounded.
- *
- * Pure, so the branch table is testable without an HTTP mock.
- */
 export function classifyDeviceAuthRefusal(
   errorCode: string | undefined,
 ): ChatGptDevicePollResult {

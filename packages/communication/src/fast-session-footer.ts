@@ -45,7 +45,6 @@ export type FastSessionReplyFooterContext = {
   linkedPrs: ThreadReplyLinkedPr[];
   livePreviewUrl: string | null;
   runningTasks?: ThreadReplyRunningTasks | null;
-  /** Session `activityAt` in epoch ms, so a refresh can tell when it has settled. */
   sessionActivityAt?: number | null;
 };
 
@@ -84,8 +83,6 @@ async function getFastSessionLinkedTasks(sessionId: string) {
         .where(
           and(eq(sessionTasks.sessionId, session.id), isNull(tasks.deletedAt)),
         )
-        // Deterministic ordering so "the first task with a preview" is stable
-        // across footer rebuilds.
         .orderBy(asc(sessionTasks.attachedAt), asc(sessionTasks.taskId))
     : [];
   return { session, linkedTaskIds: linkedTasks.map(({ taskId }) => taskId) };
@@ -149,9 +146,6 @@ export function buildSelectedTaskSessionUrl(params: {
   return url.toString();
 }
 
-/**
- * Compact Session links, with task navigation separate from the transcript.
- */
 export function buildFastSessionReplyFooterText(params: {
   provider: FastSessionFooterProvider;
   sessionId: string;
@@ -189,10 +183,6 @@ export function buildFastSessionReplyFooterText(params: {
   });
 }
 
-/**
- * The last Discord chunk of a footer-bearing message with the footer removed,
- * for rewriting that message when the footer relocates to a newer reply.
- */
 export function getDiscordFooterlessFinalChunk(params: {
   textWithFooter: string;
   footerText: string;

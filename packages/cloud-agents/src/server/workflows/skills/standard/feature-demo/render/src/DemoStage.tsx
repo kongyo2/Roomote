@@ -11,9 +11,6 @@ type NarrationClip = {
   words?: WordTiming[] | null;
 };
 
-// Declarative caption styling the demo script may set (merged over the
-// preset defaults): where the caption sits, the active-word accent color,
-// whether the pill background renders, and a font-size multiplier.
 type CaptionStyleOverride = {
   position?: 'top' | 'bottom';
   accent?: string;
@@ -66,9 +63,6 @@ const Cursor: React.FC<{ invScale: number }> = ({ invScale }) => (
   </div>
 );
 
-// The polished demo "window": recorded video on a rounded panel, with the
-// cursor/ripple/caption effects driven by the captured timeline. Laid
-// out for whatever canvas size the preset asks for.
 export const DemoStage: React.FC<{
   canvasW: number;
   canvasH: number;
@@ -85,17 +79,11 @@ export const DemoStage: React.FC<{
   const capAtTop = capStyle.position === 'top';
   const capFontSize = caption.fontSize * (capStyle.sizeScale ?? 1);
 
-  // Captions live in a reserved band on the backdrop (below the window by
-  // default) so they never overlay the recorded content — the window is
-  // inset anyway, so the space is already paid for. The band fits two
-  // caption lines plus the pill padding and the caption's edge offset.
   const hasCaptions = timeline.captions.length > 0;
   const captionBand = hasCaptions
     ? Math.round(caption.bottom + capFontSize * 2 * 1.25 + 28 + 24)
     : 0;
 
-  // The stage is the canvas minus the caption band; the window lays out and
-  // zooms strictly within it.
   const stageTop = capAtTop ? captionBand : 0;
   const stageH = canvasH - captionBand;
 
@@ -109,24 +97,8 @@ export const DemoStage: React.FC<{
   const WIN_X = (canvasW - BASE_W) / 2;
   const WIN_Y = stageTop + (stageH - BASE_H) / 2;
 
-  // Two scales bound how far the preset can grow cleanly: sCrop is where the
-  // window starts spilling out of the stage (top and bottom go flush), and
-  // sCover is where it finally reaches the canvas edges. Between them the
-  // window is cropped AND narrower than the canvas, so backdrop shows down
-  // one side — the state a zoom would otherwise animate through.
-  // The 8px inset keeps a sliver of backdrop above and below even at full
-  // zoom, so the window reads as a card that grew rather than one wedged
-  // against the stage edges — and keeps the clamp crossover off the exact
-  // equality, where floating point is fragile.
   const sCrop = (stageH - 8) / BASE_H;
   const sCover = canvasW / BASE_W;
-  // In the wide preset the stage is far wider than the recording's own
-  // aspect (more so with a caption band reserved), so sCrop lands well below
-  // sCover and that in-between state cannot be skipped by any continuous
-  // zoom — a full-bleed punch-in is simply not reachable cleanly. Cap the
-  // zoom at a whole window there. Where coverage comes first instead (the
-  // tall vertical preset, where the window covers the width at 1.2x and does
-  // not crop until 2.58x) nothing is capped and full-bleed still works.
   const S = sCover > sCrop ? Math.min(baseScale, sCrop) : baseScale;
   const focal = { x: 0.5, y: 0.5 };
   const cursor = lerpVec(timeline.cursorKeys, t);
@@ -136,33 +108,17 @@ export const DemoStage: React.FC<{
   const k = clamp((S - 1) / 1.1, 0, 1) * centerPull;
   const desiredTx = (canvasW / 2 - focal0x) * k;
   const desiredTy = (stageTop + stageH / 2 - focal0y) * k;
-  // Edge-clamp: while zoomed, the scaled window must keep covering the whole
-  // stage so no backdrop shows through — and must stay OUT of the caption
-  // band. With transform-origin at the focal point, the scaled window spans
-  //   left  = WIN_X + Tx - focal.x * BASE_W * (S - 1)
-  //   top   = WIN_Y + Ty - focal.y * BASE_H * (S - 1)
-  // so covering [0, canvasW] x [stageTop, stageTop + stageH] bounds T:
   const txA = focal.x * BASE_W * (S - 1) - WIN_X;
   const txB = canvasW - WIN_X + focal.x * BASE_W * (S - 1) - BASE_W * S;
   const tyA = stageTop - WIN_Y + focal.y * BASE_H * (S - 1);
   const tyB =
     stageTop + stageH - WIN_Y + focal.y * BASE_H * (S - 1) - BASE_H * S;
-  // The same pair of bounds says "keep covering the stage" when the scaled
-  // window is bigger than it and "stay inside the stage" when it is smaller
-  // — the two just swap order — so clamping to their min/max is right in
-  // both regimes, and the two agree exactly at the crossover. Unconditional
-  // is what keeps a nearly-stage-height window from drifting off the stage
-  // (or into the caption band) on the center pull.
   const Tx = clamp(desiredTx, Math.min(txA, txB), Math.max(txA, txB));
   const Ty = clamp(desiredTy, Math.min(tyA, tyB), Math.max(tyA, tyB));
   const invScale = 1 / S;
 
   return (
     <>
-      {/* The window's drop shadow lives OUTSIDE the stage clip (an outer
-          box-shadow paints only beyond the border-box, so this transparent
-          proxy adds nothing else): clipped inside the stage it shears into a
-          hard line at the stage edge, visible on a light backdrop. */}
       <div
         style={{
           position: 'absolute',
@@ -176,8 +132,6 @@ export const DemoStage: React.FC<{
           boxShadow: '0 40px 90px rgba(0,0,0,0.4)',
         }}
       />
-      {/* Stage clip: while zoomed, the scaled window necessarily extends
-          past the stage rect; clipping here keeps the caption band clean. */}
       <div
         style={{
           position: 'absolute',
@@ -245,12 +199,6 @@ export const DemoStage: React.FC<{
           );
         })}
 
-        {/* The capture parks the cursor just outside the window (y just past
-            1) until its first real move, so a demo does not open with a
-            pointer sitting in the middle of the page. The cursor is a
-            sibling of the clipped video, so drawing it there would paint it
-            onto the backdrop; skip it entirely while it is out of frame. It
-            slides in from the edge as the first move interpolates. */}
         {cursor.x >= 0 && cursor.x <= 1 && cursor.y >= 0 && cursor.y <= 1 ? (
           <div
             style={{
@@ -276,9 +224,6 @@ export const DemoStage: React.FC<{
         const pill = capStyle.pill !== false;
         const fontSize = capFontSize;
 
-        // Spoken-word highlight: captions and narration clips are 1:1 in
-        // order, and word times are relative to the clip's start. Without
-        // word timings (captions-only mode) the caption renders plain.
         const clip = (narration.clips as NarrationClip[])[i];
         const words = clip?.words ?? null;
         const tInClip = clip ? t - clip.startSeconds : 0;

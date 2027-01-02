@@ -250,9 +250,6 @@ export function getCustomAutomationNextRunAt(params: {
   }
 
   if (params.scheduleMode === 'weekly') {
-    // An elapsed week can end before the local run boundary after DST or an
-    // explicit early run. The scheduler will still wait for that boundary;
-    // do not preview an ineligible timestamp or skip this morning's run.
     const eligibleAt = new Date(
       Math.max(now.getTime(), presetLastRunAt.getTime() + intervalMs),
     );

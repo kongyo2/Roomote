@@ -64,12 +64,6 @@ type StandardTaskSurface = NonNullable<
   Parameters<typeof standardTask>[0]['taskSurface']
 >;
 
-/**
- * Resolve the standard-task surface for harness context and delivery
- * instructions. Inherited communication context is informational and remains
- * web-originated. Otherwise, chat payload bindings take priority before the
- * task row's launch surface supplies GitHub/GitLab/etc. rules.
- */
 export function resolveStandardTaskSurface({
   hasSlackChannel,
   communicationProvider,
@@ -192,10 +186,6 @@ export async function generatePrompt({
     utm: { campaign: taskRun.payloadKind, source: 'github-comment' },
   });
 
-  // The workflow prompt builders classify logins synchronously (bot-identity
-  // checks, review-summary comment reuse, PR attribution mentions); refresh
-  // the configured app slug first so an app created through the /setup flow
-  // is recognized as ourselves.
   await Promise.all([
     resolveConfiguredGitHubAppSlug(),
     resolveGitHubRoomoteMentionEnabled(),
@@ -249,7 +239,6 @@ export async function generatePrompt({
   const codeReviewReviewOnCommit = reviewCodeSettings?.reviewOnCommit ?? true;
   const codeReviewReviewDraftPrs = reviewCodeSettings?.reviewDraftPrs ?? true;
   switch (taskSpec.type) {
-    // <Workflow: PR review, Trigger: GitHub>
     case TaskPayloadKind.GithubPrReview:
       return githubPrReview({
         taskSpec,
@@ -268,7 +257,6 @@ export async function generatePrompt({
         attribution: commitAuthor,
       });
 
-    // <Workflow: PR review follow-up, Trigger: GitHub>
     case TaskPayloadKind.GithubPrReviewFollowUp:
       return githubPrReviewFollowUp({
         taskSpec,
@@ -278,7 +266,6 @@ export async function generatePrompt({
         attribution: commitAuthor,
       });
 
-    // <Workflow: PR conflict resolution, Trigger: GitHub>
     case TaskPayloadKind.GithubPrConflictResolve:
       return githubPrConflictResolve({
         taskSpec,
@@ -286,7 +273,6 @@ export async function generatePrompt({
         attribution: commitAuthor,
       });
 
-    // <Workflow: standard, Trigger: Slack>
     case TaskPayloadKind.SlackAppMention: {
       return slackAppMention({
         taskSpec,
@@ -301,7 +287,6 @@ export async function generatePrompt({
       });
     }
 
-    // <Workflow: standard, Trigger: Linear>
     case TaskPayloadKind.LinearAgentSession:
       return linearAgentSession({
         taskSpec,
@@ -315,13 +300,9 @@ export async function generatePrompt({
         prAction,
       });
 
-    // <Workflow: standard, Trigger: Manual>
     case TaskPayloadKind.StandardTask:
     case TaskPayloadKind.Scan:
     case TaskPayloadKind.McpRecommendations: {
-      // agentPromptText is the agent-facing prompt override (e.g. channel
-      // auto-start instructions prepended to the message); the payload's
-      // description remains the user-visible task text.
       const baseDescription =
         taskSpec.payload.agentPromptText?.trim() ||
         taskSpec.payload.description;
@@ -334,17 +315,6 @@ export async function generatePrompt({
         ? `${getSkillCommandDelimiter(taskSpec.harness)}${bootstrapSkill}\n${baseDescription}`
         : baseDescription;
 
-      // When the description starts with an explicit skill invocation —
-      // either prepended by `bootstrap.skill` or typed directly into a
-      // Slack Workflow `start_roomote_task` payload — forward the
-      // structured request format so standardTask's matcher can keep the
-      // `$skill` / `/skill` prefix outside the `<request>` wrapper as an
-      // authoritative initial skill selection. Neutralize only the literal
-      // `</request>` sequence that could prematurely close the wrapper;
-      // leave other angle-bracketed content (e.g. `<task_context>`,
-      // `<source>`, `<intended_outcome>` blocks supplied by chore-lab
-      // Slack Workflow templates) untouched so structured metadata still
-      // reaches the skill verbatim.
       const skillPrefixMatch = baseDescriptionWithBootstrap.match(
         /^([$/][A-Za-z0-9._-]+)(?:\n([\s\S]*))?$/,
       );
@@ -381,9 +351,6 @@ export async function generatePrompt({
         getSlackThreadTsFromTaskPayload(taskSpec.payload) ??
         taskRow?.slackThreadTs ??
         null;
-      // Telegram, Teams, and Discord persist generic conversation ids on the payload;
-      // resolve them into the surface-specific fields the PR provenance line
-      // needs to deep-link back to the originating chat message.
       const communicationChannelId = getCommunicationChannelFromTaskPayload(
         taskSpec.payload,
       );

@@ -5,10 +5,6 @@ import {
 
 import { publicProcedure } from '../trpc';
 
-/**
- * Read the workspace-visible environment setup status file so the task UI can
- * list per-command setup log files for the Logs panel.
- */
 export const getSetupStatus = publicProcedure.query(({ ctx }) => {
   const status = readEnvironmentSetupStatus(ctx.workingDirectory);
 

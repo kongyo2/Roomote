@@ -15,10 +15,6 @@ function formatCallDuration(durationMs: number): string {
   return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
 }
 
-/**
- * Centered divider marking where a voice call on the Session started or
- * ended. The spoken turns between two markers are the call's transcript.
- */
 export function AcpVoiceCallMessage({ msg }: AcpVoiceCallMessageProps) {
   const payload = parseAcpVoiceCallPayload(
     (msg.data as Record<string, unknown>) ?? null,

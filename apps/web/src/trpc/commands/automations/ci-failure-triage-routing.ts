@@ -270,7 +270,6 @@ export async function resolveAutomationAdditionalRules(
           })
           .onConflictDoNothing();
       }
-      // Recheck after probing/inserting so a changed mapping cannot select another bot.
       const verified = await db.query.slackInstallationChannels.findMany({
         where: eq(slackInstallationChannels.channelId, channelId),
         with: { slackInstallation: true },

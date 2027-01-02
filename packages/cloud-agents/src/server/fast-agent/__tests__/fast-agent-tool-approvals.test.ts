@@ -164,8 +164,6 @@ describe('buildIntegrationToolApprovalRules', () => {
   });
 
   it('never lets distinct integration/tool pairs share one policy entry', () => {
-    // Regression: a delimiter-less composite key makes `a`/`bc` and `ab`/`c`
-    // the same map entry, so one pair's mode would gate the other.
     const collidingIntegrations = [
       {
         id: 'a',
@@ -196,9 +194,6 @@ describe('buildIntegrationToolApprovalRules', () => {
   });
 
   it('applies the most restrictive mode to an ambiguous flattened key while unaffected tools keep their policies', () => {
-    // `a`/`b_c` and `a_b`/`c` both flatten to `a_b_c`: the shared key gets
-    // the most restrictive mode among the colliding tools, so it can never
-    // execute ungated, and unaffected tools are untouched.
     const ambiguous = [
       {
         id: 'a',
@@ -310,8 +305,6 @@ describe('buildIntegrationToolApprovalRules with mounted server names', () => {
   });
 
   it('keys a rule on the unique mount name when sanitized ids collide', () => {
-    // `foo.bar` and `foo_bar` both sanitize to `foo_bar`; the second mounts
-    // under a suffixed name, and its policy must follow it there.
     const rules = buildIntegrationToolApprovalRules(
       [mounted('foo.bar', 'read'), mounted('foo_bar', 'read')],
       [ask('foo_bar', 'read')],
@@ -322,9 +315,6 @@ describe('buildIntegrationToolApprovalRules with mounted server names', () => {
   });
 
   it('applies the most restrictive mode when two tools flatten to one native key', () => {
-    // `a`/`b_c` and `a_b`/`c` both flatten to `a_b_c`. The native rule cannot
-    // tell them apart, so a gated tool must never run ungated through the
-    // other one's default allow.
     const integrations = [mounted('a', 'b_c'), mounted('a_b', 'c')];
     expect(
       buildIntegrationToolApprovalRules(integrations, [ask('a_b', 'c')]),
@@ -408,7 +398,6 @@ describe('buildIntegrationToolApprovalRules with session overrides', () => {
         },
       ]),
     );
-    // Only the default tool is Auto's; the manual ask and reject are not.
     expect([...autoToolKeys]).toEqual([
       JSON.stringify(['mock-slack', 'read_channel']),
     ]);
@@ -517,7 +506,6 @@ describe('resolveFastAgentToolApprovalRules', () => {
       integrations,
       sessionId: 'session-id',
     });
-    // Auto is this session owner's choice, so its state is read for it.
     expect(resolveIntegrationToolAutoState).toHaveBeenCalledWith({
       sessionId: 'session-id',
     });
@@ -548,8 +536,6 @@ describe('resolveFastAgentToolApprovalRules', () => {
       sessionId: 'session-id',
       ownerUserId: 'owner-id',
     });
-    // The owner is the only one who can decide, so theirs are the personal
-    // policies that apply, whoever sent the turn.
     expect(listIntegrationToolUserPolicies).toHaveBeenCalledWith('owner-id');
     expect(
       Object.fromEntries(
@@ -583,8 +569,6 @@ describe('resolveFastAgentToolApprovalRules', () => {
       ],
       ownerUserId: 'owner-id',
     });
-    // A shared server of the same name has the deployment policy; this
-    // personal one must only see its owner's.
     expect(resolved?.rules.map((rule) => rule.permission)).toEqual([
       codeModeToolKey('mock-slack', 'post_message'),
     ]);
@@ -602,11 +586,6 @@ describe('resolveFastAgentToolApprovalRules', () => {
   });
 
   it('applies the most restrictive mode to a colliding flattened key so it never runs ungated', async () => {
-    // `a`/`b_c` and `a_b`/`c` both flatten to `a_b_c`. With an `ask` policy
-    // on one of them, the shared key asks (never silently executes); with a
-    // `reject` policy, it denies. The bridge resolves which tool actually
-    // runs from the paused call's child record and fails closed when it
-    // cannot (covered below).
     const ambiguous = [
       {
         id: 'a',
@@ -678,8 +657,6 @@ describe('integrationToolApprovalRulesToConfig', () => {
 
 describe('shouldDisposeInstanceForToolConfig', () => {
   it('never disposes on an unknown record: after a restart the instance is fresh, not stale', () => {
-    // Restart/legacy-equivalence cases: there is no live instance to
-    // refresh, and disposing would be a false-positive cache break.
     expect(
       shouldDisposeInstanceForToolConfig({
         recordedHash: undefined,
@@ -701,8 +678,6 @@ describe('shouldDisposeInstanceForToolConfig', () => {
         currentHash: 'hash-b',
       }),
     ).toBe(true);
-    // Experiment turned off: the recorded gated instance must be refreshed
-    // back to the ungated config.
     expect(
       shouldDisposeInstanceForToolConfig({
         recordedHash: 'hash-a',
@@ -828,8 +803,6 @@ describe('extractApprovalCallArgs', () => {
         tool,
       ),
     ).toEqual({ candidates: [{ channel: 'a' }, { channel: 'b' }] });
-    // Identical arguments are one call for approval, flagged as running
-    // together so their asks share a decision.
     expect(
       extractApprovalCallArgs(
         {
@@ -839,7 +812,6 @@ describe('extractApprovalCallArgs', () => {
         tool,
       ),
     ).toEqual({ args: { channel: 'a' }, concurrent: 2 });
-    // Finished calls are not candidates.
     expect(
       extractApprovalCallArgs(
         {
@@ -930,7 +902,6 @@ describe('parallel calls in one script', () => {
         expect(first.reply).toHaveBeenCalledWith(`${status}-a`, ...expected);
         expect(second.reply).toHaveBeenCalledWith(`${status}-b`, ...expected);
       });
-      // One card, listing every call in the batch.
       expect(insertIntegrationToolApproval).toHaveBeenCalledTimes(1);
       expect(insertIntegrationToolApproval).toHaveBeenCalledWith(
         expect.anything(),
@@ -939,7 +910,6 @@ describe('parallel calls in one script', () => {
         }),
       );
     }
-    // The approved card was consumed once for the whole batch.
     expect(markIntegrationToolApprovalConsumed).toHaveBeenCalledTimes(1);
   });
 
@@ -958,7 +928,6 @@ describe('parallel calls in one script', () => {
       expect(first.reply).toHaveBeenCalledWith('ask-a', 'once');
       expect(second.reply).toHaveBeenCalledWith('ask-b', 'once');
     });
-    // Two calls, two assessments, not one set per ask.
     expect(resolveIntegrationToolAutoDecision).toHaveBeenCalledTimes(2);
   });
 
@@ -997,8 +966,6 @@ describe('parallel calls in one script', () => {
       expect(first.reply).toHaveBeenCalledWith('same-a', 'once');
       expect(second.reply).toHaveBeenCalledWith('same-b', 'once');
     });
-    // One assessment for the one distinct call, even though a second
-    // assessment would have asked.
     expect(resolveIntegrationToolAutoDecision).toHaveBeenCalledTimes(1);
   });
 
@@ -1059,7 +1026,6 @@ describe('parallel calls in one script', () => {
     await vi.waitFor(() =>
       expect(first.reply).toHaveBeenCalledWith('later-a', 'once'),
     );
-    // A steer may have changed things since; the settled decision is gone.
     const second = single();
     bridge.handleAsk({ ...ask, requestId: 'later-b' }, second);
     await vi.waitFor(() =>
@@ -1079,7 +1045,6 @@ describe('parallel calls in one script', () => {
     await vi.waitFor(() =>
       expect(approved.reply).toHaveBeenCalledWith('all-ok', 'once'),
     );
-    // Each call was assessed with its own arguments.
     expect(resolveIntegrationToolAutoDecision).toHaveBeenCalledWith(
       expect.objectContaining({ args: { channel: 'C1' } }),
     );
@@ -1117,7 +1082,6 @@ describe('parallel calls in one script', () => {
         'The requester rejected this tool call.',
       ),
     );
-    // One call Auto would not run makes the batch ask, with Auto's reason.
     expect(insertIntegrationToolApproval).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -1165,7 +1129,6 @@ describe('resolveFastAgentToolApprovalSession', () => {
       id: 'unified-session',
       ownerUserId: 'owner-1',
     } as never);
-    // A participant sent the turn; the owner is still the one who decides.
     expect(
       await resolveFastAgentToolApprovalSession('conversation', 'participant'),
     ).toEqual({
@@ -1284,7 +1247,6 @@ describe('tool approval bridge', () => {
       ],
     });
 
-    // This mirrors a native steer being accepted after the bridge already exists.
     steeredHumanRequests.push('Read #release-notes before answering.');
     const helperMocks = helpers();
     helperMocks.fetchCallArgs.mockResolvedValue({
@@ -1364,8 +1326,6 @@ describe('tool approval bridge', () => {
         resolveUserRequest: () => 'Tell the team we shipped.',
       });
 
-    // Routine: the reservation-and-claim path, the model's view on the
-    // audit row, no decider, no card.
     const on = helpers();
     autoBridge().handleAsk(ask, on);
     await vi.waitFor(() =>
@@ -1390,8 +1350,6 @@ describe('tool approval bridge', () => {
       }),
     );
 
-    // Risky while the owner is present: the pending row carries the
-    // assessment, and the existing card is allowed to explain it.
     const riskyEvaluation = { ...evaluation, recommendation: 'ask' as const };
     vi.mocked(resolveIntegrationToolAutoDecision).mockResolvedValue({
       action: 'ask',
@@ -1419,7 +1377,6 @@ describe('tool approval bridge', () => {
     );
     expect(insertAutoRejectedIntegrationToolApproval).not.toHaveBeenCalled();
 
-    // A manual Ask first tool (not in the Auto set) never reaches the model.
     vi.mocked(resolveIntegrationToolAutoDecision).mockClear();
     const manual = helpers();
     bridge().handleAsk({ ...ask, requestId: 'req-4' }, manual);
@@ -1444,7 +1401,6 @@ describe('tool approval bridge', () => {
       evaluation: { recommendation: 'ask', evaluatedAt: '' },
     });
 
-    // A human's one-time approval resumes only this native request.
     const firstCall = helpers();
     bridge().handleAsk({ ...ask, requestId: 'allow-once' }, firstCall);
     await vi.waitFor(() =>
@@ -1459,8 +1415,6 @@ describe('tool approval bridge', () => {
       requesterUserId: 'user-id',
     });
 
-    // A later call in the same session is still assessed. The prior
-    // approval is context for the model, never a skipped assessment.
     const nextCall = helpers();
     createFastAgentToolApprovalBridge({
       sessionId: 'session-id',
@@ -1532,7 +1486,6 @@ describe('tool approval bridge', () => {
       }),
     );
 
-    // A failed lookup leaves the proposal out rather than failing the ask.
     const failed = helpers();
     bridgeWith(async () => {
       throw new Error('db down');
@@ -1598,7 +1551,6 @@ describe('tool approval bridge', () => {
     );
     expect(notify.mock.calls[0]![0].argsSummary).toEqual(argsSummary);
     expect(JSON.stringify(argsSummary)).not.toContain(sentinel);
-    // What the agent read earlier in the turn reaches the assessment.
     expect(resolveIntegrationToolAutoDecision).toHaveBeenCalledWith(
       expect.objectContaining({
         args,
@@ -1776,7 +1728,6 @@ describe('tool approval bridge', () => {
         }),
       );
 
-      // The turn is ending: another call in it is not assessed or carded.
       vi.mocked(resolveIntegrationToolAutoDecision).mockClear();
       const second = helpers();
       turn.handleAsk({ ...ask, requestId: 'pause-2' }, second);
@@ -1790,7 +1741,6 @@ describe('tool approval bridge', () => {
       expect(resolveIntegrationToolAutoDecision).not.toHaveBeenCalled();
       expect(onAutoSuspended).toHaveBeenCalledTimes(1);
 
-      // A later turn in the suspended session asks the owner with a card.
       vi.mocked(isIntegrationToolAutoSuspendedForSession).mockResolvedValue(
         true,
       );
@@ -1826,7 +1776,6 @@ describe('tool approval bridge', () => {
         expect.objectContaining({ nativeRequestId: 'pause-3' }),
       );
 
-      // Auto turned off for the deployment: the tool runs as it always has.
       vi.mocked(resolveIntegrationToolAutoState).mockResolvedValue({
         mode: 'off',
         settings: { mode: 'off', policy: '' },
@@ -1913,7 +1862,6 @@ describe('tool approval bridge', () => {
           'Please post the release update once.',
         ],
       }).handleAsk({ ...ask, requestId: `absent-${_label}` }, helperMocks);
-      // Away only after a second lookup a full presence renewal later.
       for (let second = 0; second < 12; second += 1) {
         await vi.advanceTimersByTimeAsync(1_000);
       }
@@ -1929,7 +1877,6 @@ describe('tool approval bridge', () => {
       expect(helperMocks.reply.mock.calls[0]![2]).toContain(
         'the session owner was away',
       );
-      // Nothing in the transcript can allow a denied call later.
       expect(helperMocks.reply.mock.calls[0]![2]).toContain(
         'they can ask for it again while they are in the session',
       );
@@ -2082,7 +2029,6 @@ describe('tool approval bridge', () => {
       mode: 'on',
       evaluation: { recommendation: 'approve', answers: {}, evaluatedAt: '' },
     });
-    // No rejection when the context is read, one by the time Auto would run.
     vi.mocked(hasRejectedIntegrationToolInSession)
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
@@ -2223,8 +2169,6 @@ describe('tool approval bridge', () => {
     await expect(
       assessWith('owner-known', async () => owner),
     ).resolves.toMatchObject({ owner });
-    // Other people wrote in the session, the lookup failed, or the caller
-    // has no way to look: the owner is not named.
     await expect(
       assessWith('owner-not-sole', async () => undefined),
     ).resolves.not.toHaveProperty('owner');
@@ -2285,9 +2229,6 @@ describe('tool approval bridge', () => {
   });
 
   it('rejects instead of auto-allowing when the disable sweep wins the reservation claim', async () => {
-    // The reservation is written as an unrelayed `approved` decision; the
-    // disable sweep cancels those, so a lost claim means the call rejects
-    // and no terminal auto_approved record exists for it.
     vi.mocked(listIntegrationToolSessionOverrides).mockResolvedValue([
       { integrationId: 'mock-slack', toolName: 'post_message', mode: 'allow' },
     ]);
@@ -2531,8 +2472,6 @@ describe('tool approval bridge', () => {
         undefined,
       ),
     );
-    // The card and audit record the tool that actually executes (a_b/c with
-    // its own arguments), never the first colliding pair.
     expect(insertIntegrationToolApproval).toHaveBeenCalledWith(
       { sessionId: 'session-id', userId: 'user-id' },
       expect.objectContaining({

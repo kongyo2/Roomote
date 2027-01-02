@@ -62,8 +62,6 @@ export function findStartedTodo(
     return null;
   }
 
-  // Runtime plans often fall back to array-position ids, so treat a uniquely
-  // matching active content value as the same logical todo across reindexing.
   if (
     previousActiveTodo.content === nextActiveTodo.content &&
     hasUniqueTodoContent(previousActiveTodo.content, previousTodos) &&

@@ -134,7 +134,6 @@ describe('handleCloneRepository', () => {
   });
 
   it('reports a timeout instead of hanging on a stalled clone', async () => {
-    // Never answer; let the tool deadline fire.
     hang = true;
 
     const result = await handleCloneRepository(

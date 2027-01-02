@@ -36,12 +36,6 @@ interface HarnessCallbackSubscription {
   flushPendingCompletionEvents(): Promise<void>;
 }
 
-/**
- * Subscribe to the worker harness callback surface.
- *
- * The direct OpenCode harness normalizes persisted envelopes and completion
- * signals into the Roomote runtime stream consumed downstream here.
- */
 export function subscribeHarnessCallbacks({
   harness,
   taskRun,
@@ -375,9 +369,6 @@ export function subscribeHarnessCallbacks({
       return;
     }
 
-    // This is intentionally "the harness is producing assistant output", not
-    // a literal token timing metric. The live Roomote runtime stream is a
-    // better signal of harness activity than waiting for persisted envelopes.
     stampFirstAssistantOutput();
   });
 

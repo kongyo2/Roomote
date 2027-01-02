@@ -3,19 +3,6 @@ import { z } from 'zod';
 
 import { McpProxyError, toMcpToolResult } from './proxy-utils';
 
-/**
- * Native `enable_pull_request_auto_merge` tool for the GitHub MCP endpoint.
- *
- * GitHub's own MCP server has no auto-merge tool, so the endpoint answers this
- * one in-process under the same installation token a member's proxied calls
- * use. It mirrors the ADO/Gitea native merge handler conventions: the caller
- * binds the action to a freshly read head SHA, which the mutation passes to
- * GitHub as `expectedHeadOid` so a moved head is rejected atomically rather
- * than detected after the fact; GitHub enforces permissions, branch
- * protections, required checks, and allowed merge methods; and the pull
- * request is re-read after the mutation so success is only reported when
- * auto-merge is actually enabled at the expected head.
- */
 export const ENABLE_PULL_REQUEST_AUTO_MERGE_TOOL =
   'enable_pull_request_auto_merge';
 
@@ -160,11 +147,6 @@ function mergeMethodAllowed(
   }
 }
 
-/**
- * GraphQL failures (permission denials, validation errors, branch-protection
- * rejections) must reach the caller with GitHub's own message instead of a
- * generic 500, so the model can report or correct the call.
- */
 function toAutoMergeError(repositoryFullName: string, error: unknown): unknown {
   if (error instanceof McpProxyError) {
     return error;
@@ -183,8 +165,6 @@ function toAutoMergeError(repositoryFullName: string, error: unknown): unknown {
           : String(error);
     const status = first?.type === 'FORBIDDEN' ? 403 : 422;
     if (status !== 403 && /head/i.test(message)) {
-      // GitHub rejects a moved expectedHeadOid with its own validation error;
-      // surface it as the same stale-head signal the pre-read check uses.
       return new McpProxyError(
         409,
         `GitHub pull request in ${repositoryFullName} is not at the expected head SHA (${message}). Read it again before enabling auto-merge.`,
@@ -309,9 +289,6 @@ export async function callEnablePullRequestAutoMerge({
       );
     }
 
-    // expectedHeadOid makes GitHub itself reject the mutation when the head
-    // moved after the pre-read, closing the read-then-mutate race atomically
-    // on the provider side instead of only detecting it after the fact.
     await octokit.graphql(ENABLE_AUTO_MERGE_MUTATION, {
       pullRequestId: pullRequest.id,
       mergeMethod: input.mergeMethod

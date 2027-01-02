@@ -25,18 +25,12 @@ import type { SourceControlProvider } from '@roomote/types';
 
 import { getCommunicationProviderAdapter } from '../communication-providers';
 
-/** Conversation providers that can render PR review action buttons. */
 export type PrReviewActionProvider = 'slack' | 'discord' | 'telegram';
 
 const PR_REVIEW_ACTION_PREFIX = 'pr-review-action:';
 const PR_REVIEW_ACTION_ORDER_KEY = `${PR_REVIEW_ACTION_PREFIX}order`;
-// The notification stays actionable for a week; after that the buttons report
-// the offer as expired and the user falls back to replying in the thread.
 const PR_REVIEW_ACTION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-// A Fast-parent provider post can be retried with the same visible nonce.
-// Preserve the first attempt's ordering and retired state instead of reviving
-// or reordering it when the retry recreates pending state.
 const SET_PENDING_PR_REVIEW_ACTION_LUA = `
 if redis.call('exists', KEYS[1]) == 1 then return 0 end
 local pending = cjson.decode(ARGV[1])
@@ -53,47 +47,22 @@ function isUuid(value: string): boolean {
   );
 }
 
-/**
- * Pending state behind a PR review-feedback notification's action buttons.
- * Keyed by a nonce carried in the button value; claimed atomically on the
- * first click so double-clicks and concurrent clickers cannot dispatch the
- * follow-up twice.
- */
 export interface PendingPrReviewAction {
   nonce: string;
-  /** Monotonic creation order used when concurrent offers finish out of order. */
   createdOrder?: number;
   provider: PrReviewActionProvider;
-  /** Slack workspace identity. Absent only on legacy pending records. */
   slackTeamId?: string;
   taskId: string;
   repository: string;
   prNumber: number;
   prUrl: string;
   channelId: string;
-  /**
-   * Slack thread_ts, Discord thread channel id, or Telegram topic id; null
-   * for conversations without a thread dimension.
-   */
   threadId: string | null;
-  /**
-   * Self-contained imperative instruction injected into the task when the
-   * user accepts, written by the notification triage LLM alongside the
-   * summary.
-   */
   followUpPrompt: string;
-  /**
-   * Provider-native id of the posted notification message (Slack ts, Discord
-   * or Telegram message id), attached after posting so the offer can be
-   * visually retired later.
-   */
   messageId?: string | null;
-  /** Present for actions owned by the canonical Postgres delivery row. */
   canonicalDeliveryId?: string;
 }
 
-// GETDEL is atomic: exactly one clicker receives the record; every later
-// click sees nil and reports the action as already handled.
 const CLAIM_PR_REVIEW_ACTION_LUA = `
 local val = redis.call('get', KEYS[1])
 if not val then return nil end
@@ -115,8 +84,6 @@ end
 return val
 `;
 
-// Attaching a message must not revive an offer that a typed reply or button
-// click claimed after the notification was posted.
 const ATTACH_PR_REVIEW_ACTION_MESSAGE_LUA = `
 local val = redis.call('get', KEYS[1])
 if not val then return {0} end
@@ -176,8 +143,6 @@ table.insert(claimed, 1, 1)
 return claimed
 `;
 
-// Read, clear, and claim the complete conversation index in one operation so
-// offers added concurrently remain indexed for a later typed reply.
 const CLAIM_PR_REVIEW_ACTIONS_FOR_THREAD_LUA = `
 local nonces = redis.call('smembers', KEYS[1])
 if #nonces == 0 then return {} end
@@ -232,8 +197,6 @@ function getPrReviewActionKey(nonce: string): string {
   return `${PR_REVIEW_ACTION_PREFIX}${nonce}`;
 }
 
-// Secondary index: every pending offer nonce for a conversation, so a typed
-// reply in the thread can retire all of them at once.
 function getPrReviewActionThreadKey(input: {
   provider: PrReviewActionProvider;
   slackTeamId?: string;
@@ -267,12 +230,6 @@ export async function setPendingPrReviewAction(
   );
 }
 
-/**
- * Records the posted notification message id on an already-stored pending
- * offer so retirement can edit the message later. This also atomically claims
- * every older offer for the same PR conversation. No-op when the new offer was
- * already claimed.
- */
 export async function attachPendingPrReviewActionMessage(
   nonce: string,
   messageId: string,
@@ -366,21 +323,13 @@ async function retireLegacyPrReviewActionsForContext(
   return retired;
 }
 
-/**
- * The subset of a pending action needed to strip controls from its posted
- * message. Retirement must not depend on task linkage: the originating task
- * can be deleted (which nulls the delivery's task id) while the message and
- * its buttons remain live.
- */
 export type RetirablePrReviewActionMessage = Pick<
   PendingPrReviewAction,
   'provider' | 'slackTeamId' | 'channelId' | 'threadId' | 'messageId'
 > & {
-  /** Telegram callback text used only when no managed footer record exists. */
   messageText?: string;
 };
 
-/** Removes controls from superseded review offers without failing delivery. */
 export async function retirePrReviewActionMessagesBestEffort(
   pendingActions: RetirablePrReviewActionMessage[],
   options?: { resolution?: string },
@@ -511,8 +460,6 @@ export async function retirePendingPrReviewActionsForPullRequest(input: {
   prNumber: number;
   currentHeadSha: string;
 }): Promise<void> {
-  // Only offers that posted controls carry a follow-up prompt; text-only
-  // messages have nothing to retire.
   const pending = (
     await retireCanonicalPrReviewActionsForPullRequest(input)
   ).flatMap((action) =>
@@ -645,12 +592,6 @@ async function isOnlyActiveSlackWorkspace(teamId: string): Promise<boolean> {
   return installations.length === 1 && installations[0]?.teamId === teamId;
 }
 
-/**
- * Claims every pending offer bound to a conversation — used when a typed
- * reply lands in the thread, which supersedes the offers: the person chose
- * their own response, so the buttons must die. Returns the claimed records
- * so callers can visually retire the posted messages.
- */
 export async function claimPendingPrReviewActionsForThread(input: {
   provider: PrReviewActionProvider;
   slackTeamId?: string;
@@ -724,11 +665,6 @@ export async function claimPendingPrReviewActionsForThread(input: {
   return [...canonical, ...claimed];
 }
 
-/**
- * Marks a task's PR so future review feedback is dispatched into the task
- * automatically instead of asking first. The enabling user becomes the acting
- * user for those auto-dispatched follow-ups.
- */
 export async function enableAutoHandlePrReviewFeedback(input: {
   taskId: string;
   repository: string;

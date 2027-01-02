@@ -147,7 +147,6 @@ describe('Session queries', () => {
           createdByUserId: owner.id,
         })
         .returning();
-      // Deliberately not the automation owner: the run-as user is not authority.
       const conversation = await createFastSession({
         userId: other.id,
         conversationId:
@@ -308,7 +307,6 @@ describe('Session queries', () => {
           provenance === 'task' || provenance === 'legacy-task' ? 1 : 0,
         );
       }
-      // Ownership removal and deletion must not fall back to the run-as user.
       await db
         .update(customAutomations)
         .set({ createdByUserId: null })
@@ -623,14 +621,11 @@ describe('Session queries', () => {
     const pendingSince = () => getFastSessionPendingTurnSince(conversation.id);
 
     await setLease(later);
-    // Only queued behind another turn.
     await expect(pendingSince()).resolves.toBeNull();
-    // Running in the queue worker, then parked there without a lease of its own.
     await setRow({ attempts: 1 });
     await expect(pendingSince()).resolves.toBe(createdAt.getTime());
     await setRow({ retryAt: later });
     await expect(pendingSince()).resolves.toBeNull();
-    // An inline turn keeps the lease while it waits for its retry.
     await setRow({ admission: 'inline' });
     await expect(pendingSince()).resolves.toBe(createdAt.getTime());
     await expect(
@@ -992,7 +987,6 @@ describe('Session queries', () => {
             id: `${session.id.slice(0, 24)}${index.toString().padStart(12, '0')}`,
             eventId: `event-${index}`,
             turnId: `turn-${index}`,
-            // Tie every ordering field except id, including a sub-ms timestamp.
             ts: 1,
             turnSeq: 0,
             createdAt: sql`'2026-01-01 00:00:00.123456+00'::timestamptz`,
@@ -2032,7 +2026,6 @@ describe('Session queries', () => {
       conversationId: 'long-session',
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     });
-    // 101 turns x 10 events = 1010 rows; the newest 1000 land mid-turn.
     const rows = Array.from({ length: 1010 }, (_, index) => ({
       conversationId: session.id,
       eventId: `event-${index}`,
@@ -2055,9 +2048,7 @@ describe('Session queries', () => {
 
     expect(result?.hasOlderMessages).toBe(true);
     expect(result?.messages.length).toBeLessThanOrEqual(1000);
-    // The oldest included message starts its turn.
     expect(result?.messages[0]?.turnSeq).toBe(0);
-    // The newest messages are the ones kept.
     expect(result?.messages.at(-1)?.eventId).toBe('event-1009');
   });
 
@@ -2411,8 +2402,6 @@ describe('Session queries', () => {
       return row!;
     };
 
-    // An idle queued message is withdrawn by its sender and nobody else,
-    // admins included.
     const idle = await queue('Idle');
     await expect(withdraw(idle.clientMessageId, collaborator.id)).resolves.toBe(
       'forbidden',
@@ -2425,15 +2414,12 @@ describe('Session queries', () => {
     });
     await expect(withdraw(idle.clientMessageId)).resolves.toBe('not_queued');
 
-    // A failed attempt parked for a later retry is idle again.
     const parked = await queue('Parked', {
       attempts: 1,
       retryAt: new Date(Date.now() + 60_000),
     });
     await expect(withdraw(parked.clientMessageId)).resolves.toBe('withdrawn');
 
-    // Anything a delivery path has taken stays with it, even a lapsed steer
-    // claim whose owner may still be delivering.
     const attempting = await queue('Attempting', { attempts: 1 });
     const claimed = await queue('Steer claimed', {
       claimedUntil: new Date(Date.now() + 60_000),
@@ -2477,7 +2463,6 @@ describe('Session queries', () => {
     );
     expect(queuedMessages[0]).toMatchObject({ userId: owner.id });
 
-    // The mutation keeps the same rule for callers.
     const viaCommand = await queue('Via command');
     await expect(
       deleteFastSessionQueuedMessageCommand(
@@ -2546,8 +2531,6 @@ describe('Session queries', () => {
         .where(eq(fastAgentParentEvents.id, row!.id));
       const steerWon = steerClaim.has(row!.id);
 
-      // Never both: a steer that delivers the message was never reported as
-      // withdrawn, and a withdrawn message never reached the steer.
       expect({
         withdrawal,
         claimed: state!.claimedUntil !== null,
@@ -2605,7 +2588,6 @@ describe('Session queries', () => {
       conversationId: 'giant-turn-session',
       updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     });
-    // One turn with more visible events than the transcript window holds.
     const rows = Array.from({ length: 1010 }, (_, index) => ({
       conversationId: session.id,
       eventId: `event-${index}`,
@@ -2627,7 +2609,6 @@ describe('Session queries', () => {
     );
 
     expect(result?.hasOlderMessages).toBe(true);
-    // The whole-turn trim must not empty the window; the newest events stay.
     expect(result?.messages.length).toBe(1000);
     expect(result?.messages.at(-1)?.eventId).toBe('event-1009');
   });

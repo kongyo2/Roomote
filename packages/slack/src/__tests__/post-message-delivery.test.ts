@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/slack test src/__tests__/post-message-delivery.test.ts
-
 import {
   isNonRetryableSlackPostErrorCode,
   SlackPostDeliveryError,

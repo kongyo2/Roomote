@@ -58,18 +58,12 @@ export async function runApiServer({
     const { ensureArtifactsBucketAtBoot } = await loadEnsureArtifactsBucket();
     await ensureArtifactsBucketAtBoot();
 
-    // Declarative environment provisioning is deliberately non-fatal: a bad
-    // definition set must not take the API (and with it task execution for
-    // every other environment) down.
     try {
       const { bootstrapDeclarativeEnvironments } =
         await loadDeclarativeEnvironmentsBootstrap();
       const summary = await bootstrapDeclarativeEnvironments();
 
       if (summary && summary.skipped.length > 0) {
-        // Skipped definitions already logged individually by the loader;
-        // surface them to Sentry so operators notice broken declarative
-        // config without watching boot logs.
         captureException(
           new Error(
             'Skipped declarative environment definitions: ' +

@@ -6,11 +6,6 @@ import {
   type ShowWidgetHostTheme,
 } from './show-widget-theme';
 
-/**
- * Bridge the task view's selected theme into an isolated widget iframe.
- * Watching only the host theme attributes keeps the bridge narrow and lets
- * Storybook exercise the same behavior as the application.
- */
 export function useShowWidgetHostTheme() {
   const hostRef = useRef<HTMLDivElement>(null);
   const [hostTheme, setHostTheme] = useState<ShowWidgetHostTheme | null>(null);

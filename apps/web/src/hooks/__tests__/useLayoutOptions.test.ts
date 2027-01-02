@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/web test src/hooks/__tests__/useLayoutOptions.test.ts
-
 import { renderHook, act } from '@testing-library/react';
 
 import {
@@ -226,7 +224,7 @@ describe('useLayoutOptions', () => {
       const state = useLayoutStore.getState();
 
       expect(state.isHeaderVisible).toBe(false);
-      expect(state.isHeaderSticky).toBe(true); // unchanged
+      expect(state.isHeaderSticky).toBe(true);
     });
 
     it('should handle empty options object', () => {
@@ -285,7 +283,6 @@ describe('useLayoutOptions', () => {
     });
 
     it('should not restore options that were not set', () => {
-      // First, change the default values.
       act(() => {
         useLayoutStore.setState({
           isHeaderVisible: false,
@@ -295,7 +292,6 @@ describe('useLayoutOptions', () => {
         });
       });
 
-      // Only set header.visible.
       const { unmount } = renderHook(() =>
         useLayoutOptions({ header: { visible: true } }),
       );
@@ -304,13 +300,11 @@ describe('useLayoutOptions', () => {
 
       unmount();
 
-      // Only header.visible should be restored to default (true).
-      // Other values should remain unchanged from our manual setState.
       const afterUnmount = useLayoutStore.getState();
 
-      expect(afterUnmount.isHeaderVisible).toBe(true); // restored to default
-      expect(afterUnmount.isHeaderSticky).toBe(false); // unchanged (not specified)
-      expect(afterUnmount.isSideNavExpanded).toBe(true); // unchanged (persisted state)
+      expect(afterUnmount.isHeaderVisible).toBe(true);
+      expect(afterUnmount.isHeaderSticky).toBe(false);
+      expect(afterUnmount.isSideNavExpanded).toBe(true);
     });
   });
 

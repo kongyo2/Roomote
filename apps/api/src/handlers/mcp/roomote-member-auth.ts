@@ -7,7 +7,6 @@ import type { Variables } from '../../types';
 import type { McpAuth } from './middleware';
 import { McpProxyError } from './proxy-utils';
 
-/** Public member reads and downloads share the /mcp credential boundary. */
 export async function resolveRoomoteMemberAuth(
   auth: Variables['authContext'],
 ): Promise<McpAuth & { userId: string }> {

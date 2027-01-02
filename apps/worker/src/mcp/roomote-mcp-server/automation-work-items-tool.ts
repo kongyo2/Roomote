@@ -25,11 +25,6 @@ const uuidStringSchema = z
     message: 'Value must be a UUID.',
   });
 
-// One flat work item per call. The previous array-of-nested-objects schema
-// was routinely mangled by some models (arrays sent as JSON strings, fields
-// dropped, reasoning leaking into optional fields), wedging automation scans
-// in retry loops. Fields the platform derives or rejects for automation act
-// items (disposition, workspaceReadiness, readinessMessage) are omitted.
 export const automationWorkItemInputSchema = {
   title: boundedNonEmptyTrimmedStringSchema(140).describe(
     'Non-empty work item title of at most 140 characters.',

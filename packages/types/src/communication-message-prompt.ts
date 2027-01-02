@@ -30,8 +30,6 @@ function wrapCommunicationTurnPolicy(
   turnPolicy: NonNullable<QueuedCommunicationMessage['turnPolicy']>,
 ): string {
   const reactionsAllowed = turnPolicy.reactionsAllowed === true;
-  // Match Slack follow-up policy: when reactions are allowed on the turn,
-  // prefer a lightweight emoji ack over short text when that is enough.
   const preferEmojiAck = reactionsAllowed;
   const tag = `${provider}_turn_policy`;
   const guidance = reactionsAllowed

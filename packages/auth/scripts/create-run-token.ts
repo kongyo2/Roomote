@@ -1,5 +1,3 @@
-// pnpm --silent --filter @roomote/auth development:create-run-token 123 [timeoutMs]
-
 import { db, taskRuns, eq } from '@roomote/db/server';
 
 import { createRunToken } from '../src';
@@ -40,8 +38,6 @@ async function main() {
     process.exit(1);
   }
 
-  // A null acting user mints a deployment-service-principal token for
-  // automation-initiated runs with no human driver.
   const token = await createRunToken({
     runId: taskRun.id,
     userId: taskRun.actingUserId,

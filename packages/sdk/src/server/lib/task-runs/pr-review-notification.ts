@@ -62,32 +62,12 @@ function logPrReviewOperationalEvent(
   );
 }
 
-/**
- * Debounce window for ordinary PR review activity so related review comments
- * collapse into one notification.
- */
 export const PR_REVIEW_NOTIFICATION_DEBOUNCE_MS = 1 * 60 * 1000;
 
-/**
- * Roomote's own inline findings are provisional until its review summary
- * completes. Give the summary five minutes to supersede them, then deliver
- * the inline findings as a fallback so feedback does not appear missing.
- */
 export const PR_REVIEW_NOTIFICATION_ROOMOTE_FALLBACK_MS = 5 * 60 * 1000;
 
-/**
- * Delay before re-checking a notification target that is still active. Fast
- * tasks wait for their parent Session conversation; direct tasks wait for the
- * task itself.
- */
 export const PR_REVIEW_NOTIFICATION_DEFER_MS = 5 * 60 * 1000;
 
-/**
- * Upper bound on idle-wait deferrals. Once the cap is reached, pending feedback
- * is dropped instead of interrupting an active conversation. At the 5-minute
- * recheck interval this cap roughly matches the 24-hour pending-events TTL, so
- * it mainly protects against stale activity scheduling deferral jobs forever.
- */
 export const PR_REVIEW_NOTIFICATION_MAX_DEFERRALS = 288;
 
 const prReviewNotificationBatchKindSchema = z.enum(['human', 'roomote']);
@@ -107,19 +87,12 @@ export const prReviewActivityEventSchema = z.object({
     'review_summary',
   ]),
   authorLogin: z.string(),
-  /** Name of a failed CI check when this event was raised by CI. */
   checkName: z.string().optional(),
-  /** Stable provider identity for a non-Roomote automated reviewer. */
   automatedAuthorId: z.string().optional(),
-  /** Provider ID of the parent comment when this event is a thread reply. */
   inReplyToId: z.string().optional(),
-  /** Untrusted review text retained for notification triage. */
   body: z.string().max(10_000).optional(),
-  /** Commit SHA reviewed by this event. */
   reviewHeadSha: z.string().optional(),
-  /** Roomote review task linked from the canonical review summary. */
   reviewTaskId: z.string().optional(),
-  /** Structured terminal result parsed from a Roomote review summary. */
   reviewResult: z
     .object({
       reviewKind: z.enum(['initial', 'sync']).nullable(),
@@ -129,30 +102,13 @@ export const prReviewActivityEventSchema = z.object({
       headSha: z.string().nullable(),
     })
     .optional(),
-  /**
-   * Stable feedback-batch identity. Human review events use GitHub's review
-   * id; Roomote events use the explicit lifecycle opened by its in-progress
-   * summary comment. This prevents separate passes on the same SHA from being
-   * conflated.
-   */
   batchId: z.string().optional(),
-  /** GitHub review state for `review` events, e.g. `approved`. */
   reviewState: z.string().optional(),
-  /** Short human-readable summary text for `review_summary` events. */
   summary: z.string().optional(),
-  /** HTML URL of the review or comment the event describes, when known. */
   url: z.string().optional(),
-  /** Provider event time used to order review lifecycle transitions. */
   observedAt: z.number().int().nonnegative().optional(),
-  /**
-   * True when the event was authored by Roomote's own GitHub identity (for
-   * example results of the agent's own automated PR review), so the
-   * notification can describe the feedback in the first person.
-   */
   roomoteAuthored: z.boolean().optional(),
-  /** Provider-stable webhook object id used for durable ingestion dedupe. */
   providerEventId: z.string().optional(),
-  /** Original webhook delivery id retained only for cross-service correlation. */
   sourceDeliveryId: z.string().optional(),
 });
 
@@ -276,11 +232,6 @@ export type PrReviewNotificationRoute =
   | { provider: 'telegram'; channelId: string; threadId: string | null }
   | { provider: 'discord'; channelId: string; threadId: string | null };
 
-/**
- * Maps a notification route to the provider adapter's post input. Slack routes
- * are posted through the sticky-footer helper instead of the adapter, so
- * callers handle 'slack' separately.
- */
 export function buildPrReviewNotificationPostInput(
   route: PrReviewNotificationRoute,
   text: string,
@@ -392,7 +343,6 @@ function getLegacyPrReviewCycleStateKey({
   return `pr-review-notification:review-cycle:${encodeURIComponent(repository)}#${prNumber}:${reviewHeadSha}`;
 }
 
-/** Records the start of a concrete Roomote review pass. */
 export async function startPrReviewNotificationCycle(
   input: StartPrReviewNotificationCycleInput,
 ): Promise<void> {
@@ -408,11 +358,6 @@ export async function startPrReviewNotificationCycle(
   });
 }
 
-/**
- * Returns whether the given run carries originating-conversation context for
- * any supported communication provider. The Slack thread binding lives on the
- * tasks row; callers pass it alongside the run payload.
- */
 export function hasPrReviewNotificationThreadContext(job: {
   payload: unknown;
   slackThreadTs: string | null;
@@ -427,13 +372,6 @@ export function hasPrReviewNotificationThreadContext(job: {
   );
 }
 
-/**
- * Resolves the originating conversation for a task run across communication
- * providers. Slack payloads (including legacy field shapes) resolve through
- * the snapshot-resume source-run chain; Teams and Telegram resolve from the
- * provider-neutral communication payload fields, which are copied forward
- * onto resume-run payloads.
- */
 export async function resolvePrReviewNotificationRoute(
   job: PrReviewNotificationRoutingRun,
 ): Promise<PrReviewNotificationRoute | null> {
@@ -515,7 +453,6 @@ export async function resolvePrReviewNotificationRoute(
     : null;
 }
 
-/** Moves an owned database delivery back to pending with a later due time. */
 export async function schedulePrReviewNotificationJob({
   request,
   delayMs,
@@ -604,11 +541,6 @@ export function isDurablePrReviewNotificationRequest(
   );
 }
 
-/**
- * N-1 upgrade path for jobs queued before Postgres became authoritative.
- * Legacy Redis is read only. Cycle state is materialized first, then each
- * pending event is deterministically inserted into the normal database path.
- */
 export async function migrateLegacyPrReviewNotificationRequest(
   request: PrReviewNotificationRequest,
 ): Promise<number> {
@@ -709,17 +641,6 @@ export async function migrateLegacyPrReviewNotificationRequest(
   return events.length;
 }
 
-/**
- * Records PR review activity (submitted reviews and review comments) for the
- * tasks that own the pull request, and schedules a notification job per task.
- * Human feedback and Roomote review cycles use separate batches. A Roomote
- * summary promotes its cycle immediately, while inline findings remain a
- * delayed fallback if no summary arrives. Chat delivery still needs an
- * originating conversation route, but web-only tasks are enqueued too so the
- * summary can land in task history.
- * The notification is informational only: it tells the user about the review
- * feedback once its user-facing conversation is idle. No agent turn is started.
- */
 export async function enqueuePrReviewNotification(
   input: EnqueuePrReviewNotificationInput,
 ): Promise<EnqueuePrReviewNotificationResult> {
@@ -777,11 +698,6 @@ export async function enqueuePrReviewNotification(
     : { notifiedTaskCount: result.projectedTaskCount };
 }
 
-/**
- * Claims due Postgres deliveries and uses BullMQ only as a low-latency wakeup.
- * A failed enqueue releases the lease; the next normal scheduled drain finds
- * the same durable rows without a repair index or replay chain.
- */
 export async function dispatchDuePrReviewNotifications(): Promise<number> {
   const claims = await claimDuePrReviewDeliveries();
   let enqueued = 0;
@@ -1160,15 +1076,6 @@ function getPrReviewLinkFormatter(
 
 const MARKDOWN_LINK_SOURCE = String.raw`\[([^\]]+)\]\((?:<(https?:\/\/[^)\s>]+)>|(https?:\/\/[^)\s]+))\)`;
 
-/**
- * Formats the notification text for aggregated PR review activity. The
- * summary (an LLM-written message that weaves markdown links to the pull
- * request or specific comments inline) is the entire message body; its
- * markdown links are normalized and converted to each provider's link syntax
- * (Slack and Teams Markdown, Telegram plain text). When the summary carries no
- * link at all, a link to the pull request is appended so the target stays
- * reachable.
- */
 export function formatPrReviewActivityMessage({
   repository,
   prNumber,

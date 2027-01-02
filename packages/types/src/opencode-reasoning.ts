@@ -1,12 +1,6 @@
 import { REASONING_EFFORT_VALUES, type ReasoningEffort } from './task-runs';
 import { normalizeTaskModelReasoningAlias } from './task-model-reasoning';
 
-/**
- * Maps a Roomote reasoning effort to the Anthropic extended-thinking token
- * budgets OpenCode uses for its own built-in variants (`high` ~16k tokens,
- * `max` ~32k tokens). Only applies to models predating adaptive thinking —
- * see `resolveAnthropicThinkingMode`.
- */
 const ANTHROPIC_THINKING_BUDGET_TOKENS: Record<ReasoningEffort, number> = {
   low: 4_000,
   medium: 8_000,
@@ -15,27 +9,8 @@ const ANTHROPIC_THINKING_BUDGET_TOKENS: Record<ReasoningEffort, number> = {
   max: 31_999,
 };
 
-/**
- * How an Anthropic model expects reasoning to be configured:
- *
- * - `adaptive` — Opus 4.7+, Sonnet 5+, Haiku 5.5+, and Fable/Mythos reject
- *   `thinking.type: "enabled"` with a 400 and take
- *   `thinking.type: "adaptive"` plus an `effort` (including `xhigh`). These
- *   models also default thinking display to "omitted" (empty thinking
- *   blocks), so we force `display: "summarized"`.
- * - `adaptive-no-xhigh` — the 4.6 family accepts adaptive thinking but not
- *   the `xhigh` effort, and already defaults display to "summarized".
- * - `budget` — older models (Sonnet 4.5, Haiku 4.5, Opus 4.5, ...) still use
- *   `thinking.type: "enabled"` with a token budget.
- */
 type AnthropicThinkingMode = 'adaptive' | 'adaptive-no-xhigh' | 'budget';
 
-/**
- * Parses the `<family>-<major>[-<minor>]` version out of an Anthropic model
- * id, accepting `.` or `-` separators, dated suffixes
- * (`claude-sonnet-4-5-20250929`), Bedrock's `anthropic.` prefix, and the
- * inverted legacy ordering (`claude-3-5-sonnet`).
- */
 function parseAnthropicModelVersion(
   modelID: string,
   family: 'opus' | 'sonnet' | 'haiku',
@@ -168,13 +143,6 @@ function buildAmazonBedrockReasoningOptions(
   return null;
 }
 
-/**
- * Effort constraints for GitHub Copilot models that accept only a subset of
- * the effort scale (or none at all), mirrored from Copilot's `/models`
- * catalog. A configured effort is mapped to the nearest supported level so
- * the request is not rejected outright; an empty list means the model takes
- * no reasoning parameters and must receive none.
- */
 const GITHUB_COPILOT_MODEL_EFFORT_SUPPORT: ReadonlyArray<{
   pattern: RegExp;
   supported: readonly ReasoningEffort[];
@@ -187,11 +155,6 @@ const GITHUB_COPILOT_MODEL_EFFORT_SUPPORT: ReadonlyArray<{
   },
 ];
 
-/**
- * Maps an effort onto a model's supported subset of the scale: unchanged when
- * supported, otherwise the nearest supported level below it, falling back to
- * the lowest supported level above it.
- */
 function clampReasoningEffortToSupported(
   effort: ReasoningEffort,
   supported: readonly ReasoningEffort[],
@@ -225,10 +188,6 @@ function buildGitHubCopilotReasoningOptions(
   modelID: string,
   reasoningEffort: ReasoningEffort,
 ): Record<string, unknown> | null {
-  // Copilot exposes older Claude models through its OpenAI-compatible chat
-  // endpoint, where extended thinking is configured with the provider's
-  // snake_case `thinking_budget` option. Newer Copilot models expose effort
-  // directly and continue to use `reasoningEffort`.
   if (
     modelID.toLowerCase().includes('claude') &&
     resolveAnthropicThinkingMode(modelID) === 'budget'
@@ -280,17 +239,6 @@ function isOpenAiStyleOpenRouterModel(modelID: string): boolean {
   return normalized.includes('openai/') || normalized.includes('gpt');
 }
 
-/**
- * Builds the OpenCode per-model `options` payload that applies a reasoning
- * effort for the given `provider/model` id. The option keys mirror the
- * provider-specific shapes OpenCode uses for its own built-in reasoning
- * variants: OpenRouter takes `reasoning.effort`, Anthropic takes adaptive
- * thinking with an effort (or an extended-thinking budget on models
- * predating adaptive thinking), and OpenAI-compatible providers take
- * `reasoningEffort`.
- *
- * Returns `null` when the model id cannot be parsed.
- */
 export function buildOpenCodeModelReasoningOptions(
   modelId: string,
   reasoningEffort: ReasoningEffort,
@@ -312,8 +260,6 @@ export function buildOpenCodeModelReasoningOptions(
 
   switch (selection.providerID) {
     case 'openrouter': {
-      // OpenRouter only accepts `xhigh` on OpenAI reasoning models; clamp it
-      // to `high` elsewhere so the request is not rejected outright.
       const effort =
         reasoningEffort === 'xhigh' &&
         !isOpenAiStyleOpenRouterModel(selection.modelID)
@@ -331,8 +277,6 @@ export function buildOpenCodeModelReasoningOptions(
         reasoningEffort,
       );
     case 'litellm':
-      // LiteLLM's OpenAI-compatible endpoint rejects `xhigh`; keep the
-      // highest accepted setting instead of failing the inference request.
       return {
         reasoningEffort: reasoningEffort === 'xhigh' ? 'high' : reasoningEffort,
       };
@@ -341,13 +285,6 @@ export function buildOpenCodeModelReasoningOptions(
   }
 }
 
-/**
- * Merges reasoning options for one model into an OpenCode `provider` config
- * subtree (`provider.<id>.models.<model>.options`). Existing entries for the
- * same model win so higher-priority roles (for example the coding model) are
- * not overridden by lower-priority roles sharing the same model, unless an
- * explicit request-scoped override is supplied.
- */
 export function mergeOpenCodeModelReasoningOptions(
   providerConfig: Record<string, unknown>,
   modelId: string,
@@ -406,11 +343,6 @@ export function mergeOpenCodeModelReasoningOptions(
   };
 }
 
-/**
- * Every per-model `options` key that {@link buildOpenCodeModelReasoningOptions}
- * can emit, across all providers. Kept next to the builders so a new provider
- * shape and its strip coverage change together.
- */
 const OPENCODE_MODEL_REASONING_OPTION_KEYS = [
   'thinking',
   'effort',
@@ -424,19 +356,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Removes reasoning options from every `provider.<id>.models.<model>.options`
- * entry of an OpenCode `provider` config subtree, leaving all other model
- * options (variant routing, service tiers, modalities) untouched.
- *
- * Exists for calls that must never run with thinking enabled: OpenCode
- * fulfils `format: json_schema` structured output by forcing tool choice,
- * and Amazon Bedrock rejects thinking combined with forced tool use — so a
- * reasoning effort configured for the coding harness would otherwise fail
- * every structured call routed through the same model. Entries emptied by
- * the strip are pruned so a config that only carried reasoning collapses to
- * one without a `provider` subtree at all.
- */
 export function stripOpenCodeModelReasoningOptions(
   providerConfig: Record<string, unknown>,
 ): Record<string, unknown> {

@@ -181,8 +181,6 @@ export async function createInviteCommand(
         : input.expiresInDays * 24 * 60 * 60 * 1000,
   });
 
-  // Anonymous analytics (no-op unless enabled): invite creation with the
-  // invited role only; no labels, tokens, or emails.
   void captureEvent('user_invited', {
     userId: auth.userId,
     properties: { role: input.role ?? 'member' },
@@ -190,10 +188,6 @@ export async function createInviteCommand(
 
   return {
     inviteId: invite.id,
-    // The raw token is only available at creation time; the list endpoint
-    // can never reconstruct the link. Build on the public origin: in local
-    // dev R_APP_URL is plain-http localhost, which invitees cannot
-    // reach and which HTTPS-first browsers refuse to load.
     url: buildInviteUrl(Env.R_PUBLIC_URL ?? Env.R_APP_URL, token),
   };
 }

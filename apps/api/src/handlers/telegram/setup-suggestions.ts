@@ -44,12 +44,6 @@ export function parseTelegramSuggestionCallbackData(
   return suggestionId || null;
 }
 
-/**
- * Telegram counterpart of the Slack starter-suggestions intro. Where Slack
- * fans out into a root message plus one reply per idea, Telegram gets a
- * single message with one start button per idea to keep notification noise
- * to one ping (see the noise guardrails in slack-onboarding.md).
- */
 export async function postSetupTaskSuggestionsToTelegram(params: {
   sourceTaskId: string;
   createdByUserId: string | null;
@@ -139,20 +133,6 @@ export async function postSetupTaskSuggestionsToTelegram(params: {
   });
 }
 
-/**
- * Atomically claim a suggestion button click so a double tap cannot launch
- * two tasks. Returns the work item to launch, or null when it was already
- * claimed/launched or does not exist. The suggestion id from the `idea:<id>`
- * callback is the backing `work_items` row id; the chat id scopes the claim to
- * a suggestion card actually posted in this Telegram chat.
- *
- * The claim CAS (including its 10-minute stale-claim recovery) lives in the
- * shared `claimWorkItem` helper so every launch surface behaves identically.
- * The returned `launchClaimedAt` is this launcher's fencing token — the caller
- * must thread it through `finalizeWorkItemLaunched`/`releaseWorkItemClaim` so a
- * slow launcher whose claim was reclaimed cannot stomp the new claimant's
- * state.
- */
 export async function claimTelegramSuggestionLaunch(input: {
   suggestionId: string;
   chatId: string;
@@ -163,17 +143,12 @@ export async function claimTelegramSuggestionLaunch(input: {
   investigationContext: string | null;
   targetRepositoryFullName: string | null;
   targetEnvironmentId?: string | null;
-  /** The card's explicit launch target, kept even when its environment FK was cleared. */
   launchTarget?: string;
   usesRouterLaunch: boolean;
-  /** The scan or onboarding task that produced the suggestion. */
   sourceTaskId: string | null;
   originSessionId?: unknown;
   launchClaimedAt: Date;
 } | null> {
-  // Scope: a suggestion card for this work item must have been posted in this
-  // chat. Suggestion buttons from any Telegram suggestion surface (setup
-  // onboarding, scheduled automations) share the idea:<id> callback and path.
   const trackedCard = await db.query.trackedMessages.findFirst({
     where: and(
       eq(trackedMessages.kind, 'suggestion_card'),
@@ -193,10 +168,6 @@ export async function claimTelegramSuggestionLaunch(input: {
     return null;
   }
 
-  // Cards marked launchRouting: 'router' are presentation-only chat-reply
-  // suggestions; drop their pinned launch metadata so the task router selects
-  // the workspace. Unmarked cards (scan and setup) keep their verified
-  // targets.
   const routed = trackedCard.metadata?.launchRouting === 'router';
 
   return {

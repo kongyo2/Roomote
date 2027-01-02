@@ -130,7 +130,6 @@ describe('unified Session queries', () => {
       const taskIds: string[] = [];
 
       try {
-        // One valid row must not mask another owner's or an invalid row.
         for (const automationId of [
           owned!.id,
           unowned!.id,
@@ -147,7 +146,6 @@ describe('unified Session queries', () => {
               });
               taskIds.push(task.id);
               if (actorExternalId === null) {
-                // The factory supplies a default for null actorExternalId.
                 await db
                   .update(tasks)
                   .set({ actorExternalId: null })
@@ -551,7 +549,6 @@ describe('unified Session queries', () => {
       title: 'Visible Session',
     });
 
-    // Anyone with the link can open the Session.
     await expect(
       findAccessibleSession({ userId: owner.id, isAdmin: false }, session.id),
     ).resolves.toMatchObject({ id: session.id });
@@ -562,8 +559,6 @@ describe('unified Session queries', () => {
       ),
     ).resolves.toMatchObject({ id: session.id });
 
-    // The list defaults mirror /tasks: admins see everything, other users
-    // see only Sessions they own or participate in.
     const ownerList = await getSessions(
       { userId: owner.id, isAdmin: false },
       { scope: 'all' },
@@ -2047,8 +2042,6 @@ describe('unified Session queries', () => {
       initiatorUserId: owner.id,
       title: 'Second task',
     });
-    // Explicit attachedAt values: rows inserted in one statement share a
-    // timestamp, which makes the attachedAt ordering below nondeterministic.
     await db.insert(sessionTasks).values([
       {
         sessionId: session.id,
@@ -2437,8 +2430,6 @@ describe('unified Session queries', () => {
       },
     ]);
 
-    // The invisible newer message must count for neither the unread max nor
-    // the read cursor, or the badge could never be cleared.
     const latest = await getLatestExternalSessionEvent(
       { userId: owner.id, isAdmin: false },
       session.id,

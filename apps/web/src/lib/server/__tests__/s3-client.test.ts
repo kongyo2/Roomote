@@ -13,7 +13,6 @@ import {
   getArtifactKey,
 } from '../s3-client';
 
-// Mock the S3 client
 const s3Mock = mockClient(S3Client);
 
 beforeEach(() => {
@@ -91,11 +90,9 @@ describe('generateUploadUrl', () => {
       1024,
     );
 
-    // Presigned URLs should be strings
     expect(typeof url).toBe('string');
     expect(url.length).toBeGreaterThan(0);
 
-    // Should contain the key path with version
     expect(url).toContain(
       'tasks/task-123/artifacts/artifact-456/v1/document.pdf',
     );
@@ -120,7 +117,6 @@ describe('generateUploadUrl', () => {
       4096,
     );
 
-    // URLs should be different for different artifacts
     expect(url1).not.toBe(url2);
     expect(url1).toContain(
       'tasks/task-123/artifacts/artifact-456/v1/image.png',
@@ -140,11 +136,9 @@ describe('generateDownloadUrl', () => {
       1,
     );
 
-    // Presigned URLs should be strings
     expect(typeof url).toBe('string');
     expect(url.length).toBeGreaterThan(0);
 
-    // Should contain the key path with version
     expect(url).toContain(
       'tasks/task-123/artifacts/artifact-456/v1/document.pdf',
     );
@@ -165,7 +159,6 @@ describe('generateDownloadUrl', () => {
       1,
     );
 
-    // URLs should be different for different artifacts
     expect(url1).not.toBe(url2);
     expect(url1).toContain(
       'tasks/task-123/artifacts/artifact-456/v1/report.xlsx',
@@ -182,7 +175,6 @@ describe('deleteArtifact', () => {
 
     await deleteArtifact('task-123', 'artifact-456', 'document.pdf', 1);
 
-    // Verify DeleteObjectCommand was called
     const calls = s3Mock.commandCalls(DeleteObjectCommand);
     expect(calls.length).toBe(1);
 
@@ -208,7 +200,6 @@ describe('deleteArtifactsBatch', () => {
     expect(result.deleted).toBe(0);
     expect(result.errors).toBe(0);
 
-    // Should not call S3 at all
     const calls = s3Mock.commandCalls(DeleteObjectsCommand);
     expect(calls.length).toBe(0);
   });
@@ -234,11 +225,9 @@ describe('deleteArtifactsBatch', () => {
     expect(result.deleted).toBe(3);
     expect(result.errors).toBe(0);
 
-    // Verify DeleteObjectsCommand was called once
     const calls = s3Mock.commandCalls(DeleteObjectsCommand);
     expect(calls.length).toBe(1);
 
-    // Verify all artifacts were included
     const command = calls[0]!.args[0]!.input;
     expect(command.Delete?.Objects).toHaveLength(3);
   });
@@ -271,7 +260,6 @@ describe('deleteArtifactsBatch', () => {
   });
 
   it('should handle >1000 artifacts in multiple batches', async () => {
-    // Create 1500 artifacts to test batch splitting
     const artifacts = Array.from({ length: 1500 }, (_, i) => ({
       taskId: `task-${Math.floor(i / 10)}`,
       artifactId: `art-${i}`,
@@ -279,7 +267,6 @@ describe('deleteArtifactsBatch', () => {
       version: 1,
     }));
 
-    // Mock first batch (1000 items)
     s3Mock
       .on(DeleteObjectsCommand)
       .resolvesOnce({
@@ -288,7 +275,6 @@ describe('deleteArtifactsBatch', () => {
         })),
         Errors: [],
       })
-      // Mock second batch (500 items)
       .resolvesOnce({
         Deleted: Array.from({ length: 500 }, (_, i) => ({
           Key: `tasks/task-${Math.floor((i + 1000) / 10)}/artifacts/art-${i + 1000}/v1/file-${i + 1000}.txt`,
@@ -301,11 +287,9 @@ describe('deleteArtifactsBatch', () => {
     expect(result.deleted).toBe(1500);
     expect(result.errors).toBe(0);
 
-    // Verify DeleteObjectsCommand was called twice
     const calls = s3Mock.commandCalls(DeleteObjectsCommand);
     expect(calls.length).toBe(2);
 
-    // Verify batch sizes
     expect(calls[0]!.args[0]!.input.Delete?.Objects).toHaveLength(1000);
     expect(calls[1]!.args[0]!.input.Delete?.Objects).toHaveLength(500);
   });
@@ -318,7 +302,6 @@ describe('deleteArtifactsBatch', () => {
       version: 1,
     }));
 
-    // First batch: 950 deleted, 50 errors
     s3Mock
       .on(DeleteObjectsCommand)
       .resolvesOnce({
@@ -331,7 +314,6 @@ describe('deleteArtifactsBatch', () => {
           Message: 'Error',
         })),
       })
-      // Second batch: 180 deleted, 20 errors
       .resolvesOnce({
         Deleted: Array.from({ length: 180 }, (_, i) => ({
           Key: `key-${i + 1000}`,
@@ -345,8 +327,8 @@ describe('deleteArtifactsBatch', () => {
 
     const result = await deleteArtifactsBatch(artifacts);
 
-    expect(result.deleted).toBe(1130); // 950 + 180
-    expect(result.errors).toBe(70); // 50 + 20
+    expect(result.deleted).toBe(1130);
+    expect(result.errors).toBe(70);
 
     const calls = s3Mock.commandCalls(DeleteObjectsCommand);
     expect(calls.length).toBe(2);
@@ -364,7 +346,6 @@ describe('deleteArtifactsBatch', () => {
 
     const result = await deleteArtifactsBatch(artifacts);
 
-    // Should handle undefined gracefully
     expect(result.deleted).toBe(0);
     expect(result.errors).toBe(0);
   });

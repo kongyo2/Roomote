@@ -364,7 +364,6 @@ describe('Gitea API helpers', () => {
           return new Response(null, { status: 204 });
         }
 
-        // acme/backend: our hook exists -> delete it
         if (url.includes('/repos/acme/backend/hooks')) {
           return new Response(
             JSON.stringify([
@@ -380,7 +379,6 @@ describe('Gitea API helpers', () => {
           );
         }
 
-        // acme/tools: only unrelated hooks -> nothing to remove
         return new Response(
           JSON.stringify([
             {

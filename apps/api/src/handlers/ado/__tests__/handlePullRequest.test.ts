@@ -13,8 +13,6 @@ const {
   mockUpdateTaskPrStatus: vi.fn(),
   mockRecordPrStatusChangeInTaskHistory: vi.fn(),
   mockRepositoriesFindFirst: vi.fn(),
-  // Resolves the rows for each `db.select().from(tasks).innerJoin(...)`
-  // dedup lookup, in call order.
   mockDedupSelect: vi.fn(),
   mockScheduleNotifyPullRequestTerminalStatus: vi.fn(),
   mockScheduleSourceControlPullRequestFactSync: vi.fn(),
@@ -250,8 +248,6 @@ describe('handleAdoPullRequest', () => {
         launchClass: 'automation',
       }),
     );
-    // A repository row without a recorded host omits the payload host field
-    // entirely so resolution falls back to (provider, fullName).
     const [{ task }] = mockEnqueueTask.mock.calls[0]! as unknown as [
       { task: { payload: Record<string, unknown> } },
     ];
@@ -325,7 +321,6 @@ describe('handleAdoPullRequest', () => {
   });
 
   it('selects and stamps the webhook host among same-name repositories on multiple hosts', async () => {
-    // Two active rows share the repository identity; only the host differs.
     const rows = [
       { id: 'repo-host-a', host: 'ado.host-a.example' },
       { id: 'repo-host-b', host: 'ado.host-b.example' },
@@ -360,11 +355,9 @@ describe('handleAdoPullRequest', () => {
       }),
     );
 
-    // The handler derives the instance host from the webhook URL...
     expect(mockGetAdoAutomationTargets).toHaveBeenCalledWith(
       expect.objectContaining({ webhookHost: 'ado.host-a.example' }),
     );
-    // ...and the launched payload pins the matching row's host.
     expect(mockEnqueueTask).toHaveBeenCalledWith(
       expect.objectContaining({
         task: expect.objectContaining({
@@ -398,7 +391,6 @@ describe('handleAdoPullRequest', () => {
         task: expect.objectContaining({
           payload: expect.objectContaining({
             sourceControlProvider: 'ado',
-            // Pins repository resolution to the webhook repository's host.
             sourceControlHost: 'ado.example.com',
           }),
         }),

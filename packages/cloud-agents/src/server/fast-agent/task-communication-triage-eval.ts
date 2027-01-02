@@ -1,24 +1,3 @@
-/**
- * Offline calibration check for Session task-communication triage.
- *
- * Scores fixtures (a triage state plus the outcome a person would want)
- * through the real judgment questions and policy, then prints each case's
- * signals and, per signal, the highest score among should-stay-quiet cases
- * and the lowest among should-reach-the-Session cases. Use the margins to
- * move `TASK_COMMUNICATION_SIGNAL_THRESHOLDS` or reword a question.
- *
- *   pnpm --filter @roomote/cloud-agents task-communication-triage:eval
- *   pnpm --filter @roomote/cloud-agents task-communication-triage:eval \
- *     --fixtures evals/task-communication-triage/runs.local.json
- *
- * Build fixtures from a local deployment's recent delegated tasks with
- * `--export-runs 480-500 --out evals/task-communication-triage/runs.local.json`,
- * then hand-label each `expected`. Exports carry real task content, so keep
- * them in `*.local.json` (gitignored), never in the checked-in fixtures.
- *
- * Requires the local database and a judgment model key (TypeSafe,
- * OpenRouter, or Vercel AI Gateway) in the environment.
- */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -55,7 +34,6 @@ import {
   type TaskCommunicationUpdate,
 } from './fast-agent-task-communication-triage';
 
-/** `either` marks a case where both outcomes are acceptable. */
 type Expected = 'reaches_session' | 'quiet' | 'either';
 
 type Fixture = {
@@ -102,13 +80,6 @@ function silenceBucket(
   return 'over_20_minutes';
 }
 
-/**
- * Rebuild the triage state each delegated-task event had when it arrived,
- * mirroring the Session-side builder. Presence is not recorded, so exports
- * assume the requester was present. Events production skips without a
- * judgment (activity after a relayed result or after the run settled) are
- * left out.
- */
 async function exportRuns(fromRunId: number, toRunId: number) {
   const events = await db
     .select({
@@ -234,7 +205,6 @@ async function exportRuns(fromRunId: number, toRunId: number) {
   return fixtures;
 }
 
-/** Whether production would spend a Session turn on this update. */
 function reachesSession(
   result: TaskCommunicationTriageResult,
   update: TaskCommunicationUpdate,

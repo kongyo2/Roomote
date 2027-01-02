@@ -126,9 +126,6 @@ export function SetupBootstrapFlow() {
 
   useRedirectToSignIn(shouldRedirectToSignIn);
 
-  // Setup docs are server-rendered from this query parameter. Keep the
-  // effective provider in the URL while signed out just as the signed-in flow
-  // does, so provider-specific bootstrap instructions remain visible.
   useEffect(() => {
     const params = readSetupSearchParams();
 

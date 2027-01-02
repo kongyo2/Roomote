@@ -1,9 +1,5 @@
 import type { TaskMessageContentBlock } from '@roomote/types';
 
-/**
- * Builds the canonical content blocks for a human prompt: the text first,
- * then one image block per base64 data URL that parses.
- */
 export function buildFastAgentUserContentBlocks(
   text: string,
   images: string[],

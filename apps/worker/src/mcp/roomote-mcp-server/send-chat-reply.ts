@@ -179,8 +179,6 @@ export async function handleSendChatReply(
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    // Only the thread_reply call itself counts as a delivery attempt; image
-    // upload or validation failures say nothing about channel deliverability.
     const deliveryFailureFields = reachedDeliveryCall
       ? { deliveryFailure: describeChatDeliveryFailure(error) }
       : undefined;

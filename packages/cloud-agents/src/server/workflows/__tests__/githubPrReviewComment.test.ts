@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/cloud-agents test src/server/workflows/__tests__/githubPrReviewComment.test.ts
-
 const { mockFetchIssueComment, mockUpdateIssueComment } = vi.hoisted(() => ({
   mockFetchIssueComment: vi.fn(),
   mockUpdateIssueComment: vi.fn(),
@@ -274,7 +272,6 @@ describe('buildTerminalReviewSummaryBody', () => {
     expect(updated).toContain(
       `${REVIEW_STATUS_START_MARKER}\n${terminal}\n${REVIEW_STATUS_END_MARKER}`,
     );
-    // Checklist history is preserved verbatim.
     expect(updated).toContain(
       `${REVIEW_CHECKLIST_START_MARKER}\n- [ ] Fix the thing\n- [x] Already addressed\n${REVIEW_CHECKLIST_END_MARKER}`,
     );

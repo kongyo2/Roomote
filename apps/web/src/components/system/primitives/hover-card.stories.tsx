@@ -37,7 +37,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic hover card
 export const Default: Story = {
   render: () => (
     <HoverCard>
@@ -64,7 +63,6 @@ export const Default: Story = {
   ),
 };
 
-// User profile hover card
 export const UserProfile: Story = {
   render: () => (
     <HoverCard>
@@ -114,7 +112,6 @@ export const UserProfile: Story = {
   ),
 };
 
-// Product showcase hover card
 export const ProductShowcase: Story = {
   render: () => (
     <HoverCard>
@@ -168,7 +165,6 @@ export const ProductShowcase: Story = {
   ),
 };
 
-// Code snippet hover card
 export const CodeSnippet: Story = {
   render: () => (
     <HoverCard>
@@ -207,7 +203,6 @@ const doubled = numbers.map(x => x * 2);
   ),
 };
 
-// Social media hover card
 export const SocialMedia: Story = {
   render: () => (
     <div className="flex gap-4 items-center">
@@ -290,7 +285,6 @@ export const SocialMedia: Story = {
   ),
 };
 
-// Different alignments
 export const Alignments: Story = {
   render: () => (
     <div className="flex gap-8 items-center">
@@ -330,7 +324,6 @@ export const Alignments: Story = {
   ),
 };
 
-// Different sides
 export const Sides: Story = {
   render: () => (
     <div className="grid grid-cols-3 gap-8 place-items-center min-h-75">
@@ -381,7 +374,6 @@ export const Sides: Story = {
   ),
 };
 
-// With custom delays
 export const CustomDelays: Story = {
   render: () => (
     <div className="flex gap-4">
@@ -417,7 +409,6 @@ export const CustomDelays: Story = {
   ),
 };
 
-// Interactive content
 export const InteractiveContent: Story = {
   render: () => (
     <HoverCard>
@@ -458,7 +449,6 @@ export const InteractiveContent: Story = {
   ),
 };
 
-// Complex content with images
 export const ComplexContent: Story = {
   render: () => (
     <HoverCard>
@@ -519,7 +509,6 @@ export const ComplexContent: Story = {
   ),
 };
 
-// Playground with controls
 export const Playground: Story = {
   args: {
     openDelay: 200,

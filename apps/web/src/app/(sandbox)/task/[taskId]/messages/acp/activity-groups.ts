@@ -85,8 +85,6 @@ function isProviderRetryNoticeBlock(block: AcpRenderBlock): boolean {
 }
 
 function isTextBoundaryBlock(block: AcpRenderBlock): boolean {
-  // Provider retry notices are assistant text envelopes, but they are activity
-  // rows (status chrome), not narrative turns that should split groups.
   if (isProviderRetryNoticeBlock(block)) {
     return false;
   }
@@ -198,8 +196,6 @@ export function isActivityCollapsibleBlock(
   artifacts?: readonly TaskArtifact[] | null,
   keepDelegatedTasksVisible = false,
 ): boolean {
-  // Keep in-flight reasoning/tool rows outside default-closed groups so current
-  // activity stays visible without a manual expand.
   if (isLivePartialBlock(block)) {
     return false;
   }
@@ -247,12 +243,6 @@ export function buildAcpActivityRenderBlocks(
   return buildActivitySegmentRenderBlocks(blocks, options);
 }
 
-/**
- * Build one activity group per contiguous assistant-work segment. Narrative
- * replies and progress headings are durable boundaries: a live group may grow
- * only until the next such boundary, and the same group ID is retained after
- * that segment settles into "Worked for …".
- */
 function buildActivitySegmentRenderBlocks(
   blocks: AcpRenderBlock[],
   options: BuildAcpActivityRenderBlocksOptions,

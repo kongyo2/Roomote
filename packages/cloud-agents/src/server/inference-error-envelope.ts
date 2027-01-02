@@ -1,8 +1,3 @@
-/**
- * Decode bounded provider envelopes in breadth-first order. Display deliberately
- * follows only known envelope fields; classification also inspects arbitrary
- * enumerable values. Only content-filter detection reads native Error text.
- */
 export function* decodeInferenceErrorEnvelope(
   error: unknown,
   policy: 'classification' | 'content-filter' | 'display',

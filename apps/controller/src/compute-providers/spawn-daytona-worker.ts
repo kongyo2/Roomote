@@ -121,7 +121,6 @@ export async function spawnDaytonaWorker(
     localTarballPath?: string;
     deploymentSlug?: string;
     daytonaTags?: Record<string, string>;
-    /** Session-egress admission; omitted in unit paths that do not exercise it. */
     credentialEgress?: CredentialEgressLifecycle;
   },
 ): Promise<{
@@ -181,8 +180,6 @@ export async function spawnDaytonaWorker(
       sourceSnapshotId: snapshotId,
     };
   } else if (taskRun.payloadKind === TaskPayloadKind.SnapshotEnvironment) {
-    // Environment snapshot refreshes must rebuild from the configured base
-    // worker snapshot instead of inheriting the previous environment snapshot.
     launchOptions = { launchMode: 'fresh' };
   } else {
     const snapshotId =
@@ -243,8 +240,6 @@ export async function spawnDaytonaWorker(
     },
   });
 
-  // Stamp provisionStartedAt + launchMode before the Daytona API call. Only-if-
-  // null semantics preserve the earliest provision timestamp.
   await stampTaskRunMilestone({
     runId: taskRun.id,
     field: 'provisionStartedAt',
@@ -297,7 +292,6 @@ export async function spawnDaytonaWorker(
       configuredMemoryMiB: sandboxResources.memoryMiB,
     });
 
-    // Infrastructure is usable; worker.js hand-off follows.
     await stampTaskRunMilestone({
       runId: taskRun.id,
       field: 'provisionReadyAt',

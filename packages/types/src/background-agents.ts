@@ -69,7 +69,6 @@ export function isScheduleOnlyBackgroundAutomationFrequency(
   ).includes(value);
 }
 
-/** Cadence presets supported by user-defined custom automations. */
 export type CustomAutomationScheduleMode =
   | ScheduleOnlyBackgroundAutomationFrequency
   | 'on_demand'
@@ -94,30 +93,18 @@ export type SecurityAuditorFrequency =
 export type CodeQualityAuditorFrequency =
   ScheduleOnlyBackgroundAutomationFrequency;
 
-// CI failure triage and Triage Issues are webhook-driven and have no schedule;
-// 'daily' is only the stored enabled sentinel so they reuse the generic
-// schedule-only settings machinery.
 export type CiFailureTriageFrequency = 'off' | 'daily';
 
 export type IssueFixerFrequency = 'off' | 'daily';
 
 export type MergeAnnouncerFrequency = 'off' | 'daily';
 
-/**
- * User-facing automations shown on the Automations settings page. Each key is
- * the canonical snake_case identifier used everywhere: the automations table
- * primary key, tasks.initiator_automation, and BullMQ scheduler job names.
- */
 export const USER_FACING_AUTOMATION_KEYS = [
   'review_code',
   'conflict_resolver',
   'suggester',
   'announcer',
   'call_roomote_via_emoji',
-  // Channel auto-start for ALL chat providers (Slack + Discord targets live in
-  // this one row, distinguished by target provider/targetKind). The key keeps
-  // its historical Slack-only name because renaming an automation's primary key
-  // would break the N-1 rollback release.
   'slack_channel_auto_start',
   'manager_stats',
   'provider_usage_limit',
@@ -134,16 +121,10 @@ export const USER_FACING_AUTOMATION_KEYS = [
   'merge_announcer',
 ] as const;
 
-/**
- * Internal automations that launch tasks (and therefore need automations rows
- * for the tasks.initiator_automation FK) but are hidden from the settings UI.
- */
 export const INTERNAL_AUTOMATION_KEYS = [
   'snapshot_refresh',
   'mcp_recommendations',
   'slack_workflow',
-  // Seeds automations.key so custom-automation task launches can FK-stamp
-  // initiator_automation. User-defined definitions live in custom_automations.
   'custom_automation',
 ] as const;
 
@@ -208,13 +189,11 @@ export function isBackgroundAutomationUserTargetKind(
   );
 }
 
-/** Chat providers that can act as automation destinations. */
 export type AutomationCapableCommunicationProvider = Exclude<
   CommunicationProvider,
   'agentmail'
 >;
 
-/** User-facing providers supported by shared automation destination controls. */
 export type AutomationDestinationProvider =
   | AutomationCapableCommunicationProvider
   | 'email';
@@ -269,7 +248,6 @@ export function isCommunicationAutomationTarget(
   );
 }
 
-/** Channel-level report target on a communication provider. */
 export function buildChannelAutomationTarget(
   provider: Exclude<AutomationDestinationProvider, 'email'>,
   channelId: string,
@@ -290,11 +268,6 @@ export function isAutomationDestinationTarget(
   );
 }
 
-/**
- * Email destinations keep the direct-message invariant (`externalRef` is the
- * owner user id) and pin the server-issued identity in target metadata, so
- * every consumer that treats user-kind targets as owner refs stays correct.
- */
 export const AUTOMATION_TARGET_EMAIL_IDENTITY_KEY = 'emailIdentityId';
 
 export function getAutomationTargetEmailIdentityId(
@@ -308,9 +281,6 @@ export function getAutomationTargetEmailIdentityId(
   return typeof identityId === 'string' && identityId ? identityId : null;
 }
 
-/**
- * A single automation target stored in automations.targets (jsonb array).
- */
 export type AutomationTarget = {
   provider: BackgroundAutomationProvider;
   targetKind: BackgroundAutomationTargetKind;
@@ -318,11 +288,6 @@ export type AutomationTarget = {
   metadata?: Record<string, unknown>;
 };
 
-/**
- * A custom automation's stored report destination: a full AutomationTarget,
- * or the empty object (the column default) when no report destination is
- * configured.
- */
 export type OptionalAutomationTarget = AutomationTarget | Record<string, never>;
 
 export function isConfiguredAutomationTarget(
@@ -331,24 +296,9 @@ export function isConfiguredAutomationTarget(
   return Boolean(target?.provider && target?.targetKind && target?.externalRef);
 }
 
-/**
- * Merged-PR scan resume cursor stored in automations.scan_cursor
- * (security_auditor / code_quality_auditor).
- */
 export type AutomationScanCursor = {
   mergedAt: string;
-  /**
-   * `pull_request_facts.id` of the last row in the previous batch: the
-   * globally-unique pagination tie-breaker. Absent on cursors written before
-   * this field existed; those resume from `mergedAt` alone.
-   */
   factId?: string;
-  /**
-   * Legacy tie-breaker, still written for rolling-deploy compatibility but no
-   * longer used to resume: for Bitbucket/ADO it is the per-repository PR
-   * number, so same-timestamp rows from different repositories could be
-   * skipped forever at a page boundary.
-   */
   externalPullRequestId?: number;
 };
 

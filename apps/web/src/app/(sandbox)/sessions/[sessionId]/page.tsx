@@ -45,15 +45,10 @@ const getSessionPageData = cache(async (sessionId: string) => {
   if (!authorizedUser.success) {
     notFound();
   }
-  // Both lookup columns are uuid; a garbage route param would otherwise throw
-  // 22P02 in Postgres instead of 404ing.
   if (!z.guid().safeParse(sessionId).success) {
     notFound();
   }
 
-  // Old links may carry a fast-conversation id whose session row hasn't been
-  // backfilled yet; getSessionByIdCommand falls back by fastConversationId,
-  // and the fast lookup below covers a conversation with no session row.
   const unifiedSession = await getSessionByIdCommand(authorizedUser, sessionId);
   const session = unifiedSession?.fastConversationId
     ? await getFastSessionById(
@@ -115,8 +110,6 @@ export default async function SessionDetailPage({
     searchParams,
   ]);
   const autoStartVoice = hasVoiceAutostartFlag(resolvedParams);
-  // The chip's "default" must reflect what Fast actually runs with: the
-  // deployment's orchestration model, not the task launch default.
   const defaultModelId =
     modelEnv.R_ORCHESTRATION_MODEL || modelEnv.R_MODEL || null;
   const rawDefaultEffort = modelEnv.R_ORCHESTRATION_MODEL_REASONING_EFFORT;

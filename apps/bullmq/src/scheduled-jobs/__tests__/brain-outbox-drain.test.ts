@@ -55,8 +55,6 @@ vi.mock('@roomote/cloud-agents/server', () => ({
 }));
 
 vi.mock('@roomote/sdk/server', async (importOriginal) => ({
-  // Keep the real gbrain transport: the classification tests drive it
-  // through the mocked global fetch.
   ...(await importOriginal<typeof import('@roomote/sdk/server')>()),
   resolveBrainConnection: mockResolveConnection,
   isBrainEmbeddingAvailable: mockIsBrainEmbeddingAvailable,
@@ -283,7 +281,6 @@ describe('task memory drain classification', () => {
   });
 
   it('never runs the check for a run outside the freshness window', async () => {
-    // A backfilled run, or a re-put after a pull request settles days later.
     vi.useFakeTimers({ now: new Date('2026-09-20T05:00:00Z') });
     vi.stubGlobal(
       'fetch',
@@ -616,9 +613,6 @@ describe('collector continuation orchestration', () => {
       vi.useRealTimers();
     }
 
-    // The mid-scan collector holds the loop open for one more pass and is
-    // handed back so only its collect phase reruns; a settled second pass
-    // ends the loop.
     expect(mockRunBrainCollectors).toHaveBeenCalledTimes(2);
     expect(mockRunBrainCollectors).toHaveBeenNthCalledWith(
       2,
@@ -1034,8 +1028,6 @@ describe('task memory pull request outcomes', () => {
   });
 
   it('keeps a never-observed status unknown instead of calling it open', () => {
-    // A failed details fetch leaves the association's status null. That PR
-    // may already be merged or closed, so the page must not claim otherwise.
     expect(summarizePullRequestOutcome([{ status: null }])).toBeNull();
     expect(summarizePullRequestOutcome([{}])).toBeNull();
     expect(
@@ -1127,9 +1119,6 @@ describe('postToBrain failure classification', () => {
   });
 
   it('reports a Brain that cannot embed as not-ready, not a bad page', async () => {
-    // Exactly what gbrain returns when its embedding provider is unreachable.
-    // Counting this against the page would burn its retry budget and bury a
-    // good memory in a terminal state that no later claim picks up.
     stubUpstream(
       JSON.stringify({
         result: {
@@ -1175,9 +1164,6 @@ describe('postToBrain failure classification', () => {
   });
 
   it('classifies a transport-level failure as backpressure, not a page failure', async () => {
-    // undici's contract: fetch rejects with TypeError('fetch failed') and the
-    // real network error under `cause` — the shape produced when gbrain is
-    // mid-restart during a fleet image roll.
     const cause = Object.assign(new Error('connect ECONNREFUSED'), {
       code: 'ECONNREFUSED',
     });
@@ -1194,8 +1180,6 @@ describe('postToBrain failure classification', () => {
   });
 
   it('classifies a mid-stream disconnect while reading the body as backpressure', async () => {
-    // The connection dropped while gbrain streamed its MCP response: headers
-    // arrived, the body read rejects with undici's terminated shape.
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({
@@ -1223,8 +1207,6 @@ describe('postToBrain failure classification', () => {
       (thrown: unknown) => thrown,
     );
 
-    // A reachable server rejecting one payload must keep consuming that
-    // page's attempts, or a poison memory would block the queue forever.
     expect(isBrainNotReady(error)).toBe(false);
     expect(isBrainRateLimited(error)).toBe(false);
     expect(error).toBeInstanceOf(Error);
@@ -1277,11 +1259,6 @@ describe('Brain readiness gate', () => {
       baseUrl: 'http://brain.test',
       token: 'ingest-token',
     });
-    // A Brain container exists and provisioning succeeded, but nobody has
-    // configured a provider yet. Draining now would post pages the Brain
-    // cannot embed, burn every memory through its retry budget into a
-    // terminal state, and mark the one-shot history backfill complete before
-    // a single page landed.
     mockIsBrainEmbeddingAvailable.mockResolvedValue(false);
 
     await brainOutboxDrainJob();

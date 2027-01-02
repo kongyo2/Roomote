@@ -213,8 +213,6 @@ describe('syncSourceControlPullRequestFacts', () => {
     );
 
     const syncStateValues = syncStateInserts()[0]![1];
-    // The cursor advances to the newest updatedAt among ingested PRs and the
-    // backfill checkpoint is preserved.
     expect(syncStateValues).toMatchObject({
       lastIncrementalUpdatedAt: new Date('2026-07-10T00:00:00Z'),
       backfillCompletedAt: new Date('2026-07-01T00:00:00Z'),

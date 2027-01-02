@@ -195,7 +195,6 @@ describe('validateArtifactPath', () => {
       'plans/architecture.md',
       'docs/api/endpoints.json',
       'images/diagrams/flow-chart.png',
-      // Filenames with consecutive dots are valid (not traversal attempts)
       'file..name.txt',
       'report..final.pdf',
       'data...backup.csv',
@@ -281,11 +280,11 @@ describe('validateArtifactPath', () => {
 describe('validateArtifactSize', () => {
   it('should accept valid file sizes', () => {
     const validSizes = [
-      1, // 1 byte
-      1024, // 1 KB
-      1024 * 1024, // 1 MB
-      50 * 1024 * 1024, // 50 MB
-      100 * 1024 * 1024, // 100 MB (max size)
+      1,
+      1024,
+      1024 * 1024,
+      50 * 1024 * 1024,
+      100 * 1024 * 1024,
     ];
 
     validSizes.forEach((size) => {
@@ -316,8 +315,8 @@ describe('validateArtifactSize', () => {
     const oversizedFiles = [
       maxSize + 1,
       maxSize + 1024,
-      200 * 1024 * 1024, // 200 MB
-      1024 * 1024 * 1024, // 1 GB
+      200 * 1024 * 1024,
+      1024 * 1024 * 1024,
     ];
 
     oversizedFiles.forEach((size) => {

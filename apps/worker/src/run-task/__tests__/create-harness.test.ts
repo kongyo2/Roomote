@@ -139,7 +139,6 @@ interface FallbackStartOptions {
   getTriedModels: (role: TaskModelRole, activeModelId: string) => string[];
 }
 
-/** Runs the real harness factory and plays the worker's part of a switch. */
 async function createFallbackHarness(options: {
   runtimeEnv: Record<string, string>;
   taskRun?: Record<string, unknown>;
@@ -492,8 +491,6 @@ describe('createHarness', () => {
       }),
     );
 
-    // A live model-settings update mutates the shared payload and restarts
-    // the harness; the respawn must pick up the current overrides.
     taskRun.payload.modelRoleOverrides = {
       planning: { model: 'openrouter/test/other-planner' },
     } as never;
@@ -919,11 +916,9 @@ describe('createHarness', () => {
       task.prompt();
       await task.switchAgent('explore', MODEL_B, MODEL_C);
 
-      // A message during the turn joins the same request.
       task.prompt();
       expect(task.next('explore', MODEL_C)).toBeNull();
 
-      // A failed background delegation wakes the agent without a prompt.
       task.endTurn();
       expect(task.next('explore', MODEL_C)).toBeNull();
       task.prompt('model-fallback-recovery');

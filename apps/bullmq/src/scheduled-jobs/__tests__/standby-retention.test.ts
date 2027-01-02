@@ -98,13 +98,8 @@ vi.mock('@roomote/compute-providers', () => ({
   createComputeProviderClient: mockCreateComputeProviderClient,
 }));
 
-// Import after mocks are set up.
 import { standbyRetentionJob } from '../standby-retention';
 
-/**
- * Configure provider-specific query results without depending on the order of
- * the concurrent retention passes.
- */
 function queueSelectResults({
   boxReSuspendCandidates = [],
   boxReSuspendProtected = [],

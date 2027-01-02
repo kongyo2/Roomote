@@ -3,11 +3,6 @@ import { sdk } from '@roomote/sdk/client';
 
 import type { HarnessLogger } from '../logging';
 
-// Sandbox logs do not survive the sandbox (and Modal exposes none at all), so
-// runtime facts worth a post-mortem are recorded as durable `diagnostic` task
-// run events instead. Recording is observer-only: it runs on rare events, it
-// never throws into the caller, and every string is size-capped and secret-
-// scrubbed before it leaves the process.
 const MAX_MESSAGE_CHARS = 2_000;
 const MAX_DETAIL_STRING_CHARS = 4_000;
 const MAX_DETAIL_DEPTH = 4;
@@ -74,8 +69,6 @@ export function createDiagnosticEventRecorder(options: {
             string,
             unknown
           >),
-          // Last so a caller-supplied details.kind can never override the
-          // recorder's classification.
           kind: input.kind,
         };
 

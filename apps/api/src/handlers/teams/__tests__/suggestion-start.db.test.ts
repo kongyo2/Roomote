@@ -1,10 +1,3 @@
-// pnpm --filter @roomote/api test teams/__tests__/suggestion-start.db.test.ts
-//
-// Real-DB coverage for the Teams "start idea N" resolver: matching the idea
-// number against the newest tracked suggestion-card group in the conversation
-// (ordered by work_items.sort_order), and claiming the backing work item
-// through the shared launch CAS. Mirrors the Telegram claim db test.
-
 import {
   db,
   eq,
@@ -126,7 +119,6 @@ describe('resolveAndClaimTeamsSuggestionStart (work_items launch CAS)', () => {
 
     const row = await readStatus(secondId!);
     expect(row?.status).toBe('launching');
-    // The returned token is the row's stamped launch_claimed_at.
     expect(resolution.suggestion.launchClaimedAt.getTime()).toBe(
       row?.launchClaimedAt?.getTime(),
     );
@@ -213,8 +205,6 @@ describe('resolveAndClaimTeamsSuggestionStart (work_items launch CAS)', () => {
     expect(resolution.suggestion.originSessionId).toBe('session-new');
     expect(resolution.suggestion.sourceTaskId).toBeNull();
 
-    // Idea 2 exists only in the old group, so against the newest (1-item)
-    // group it is out of range rather than a stale-list launch.
     const outOfRange = await resolveAndClaimTeamsSuggestionStart({
       conversationId,
       ideaNumber: 2,

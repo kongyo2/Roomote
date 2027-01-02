@@ -149,8 +149,6 @@ describe('normalizeSessionWakeupSchedule', () => {
       expression: '0 9 * * 1-5',
       timezone: 'America/New_York',
     });
-    // 2026-09-04 is a Friday; 17:00Z is 13:00 in New York, so the next
-    // weekday 9am is Monday 2026-09-07 09:00 EDT.
     expect(result.firstRunAt.toISOString()).toBe('2026-09-07T13:00:00.000Z');
   });
 

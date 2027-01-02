@@ -1,13 +1,3 @@
-/**
- * Per-project Docker log files.
- *
- * Each Docker project gets a well-known log file (see
- * `getDockerProjectLogFilePath`) containing Compose startup output, failure
- * diagnostics, and a live `docker compose logs --follow` stream, so the web
- * Logs panel and the agent can follow container output without shelling into
- * the sandbox.
- */
-
 import { createWriteStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 
@@ -35,11 +25,6 @@ export async function appendDockerProjectLog(
   }
 }
 
-/**
- * Stream container logs into the project's log file. Runs detached for the
- * lifetime of the sandbox; only containers that exist when it starts are
- * followed.
- */
 export async function startDockerProjectLogFollower({
   projectName,
   composeArgs,
@@ -70,8 +55,6 @@ export async function startDockerProjectLogFollower({
         detached: true,
         reject: false,
         stdin: 'ignore',
-        // The stream has an underlying file descriptor, so execa hands it to
-        // the child directly — no pumping through this process.
         stdout: logStream,
         stderr: logStream,
       },

@@ -25,7 +25,6 @@ export const useRealtimePolling = ({
       setIsVisible(!document.hidden);
     };
 
-    // Automatically pauses polling when the tab is not visible.
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {

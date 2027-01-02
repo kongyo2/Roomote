@@ -21,14 +21,6 @@ function stripGitRef(refName: string | null | undefined): string {
   return (refName ?? '').trim().replace(/^refs\/heads\//, '');
 }
 
-/**
- * Gitea adapter: map failed default-branch Actions workflow_run events into
- * FailedCiRun and hand off to the shared CI failure triage launch core.
- *
- * Gitea's Actions surface uses GitHub-compatible `workflow_run` webhooks. Non-
- * completed / non-failure conclusions are ignored (fail-closed for non-Actions
- * noise).
- */
 export async function handleGiteaWorkflowRun(
   payload: GiteaWorkflowRunWebhook,
 ): Promise<WebhookResponse> {

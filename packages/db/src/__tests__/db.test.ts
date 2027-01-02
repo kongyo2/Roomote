@@ -429,7 +429,6 @@ describe('dev client cache', () => {
     await first.initializeDb('postgres://localhost:5432/dev');
     expect(mockPostgres).toHaveBeenCalledTimes(1);
 
-    // Simulate a next dev HMR recompile: fresh module scope, same globalThis.
     vi.resetModules();
     const second = await import('../db');
     await second.initializeDb('postgres://localhost:5432/dev');

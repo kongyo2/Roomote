@@ -41,7 +41,6 @@ const meta: Meta<typeof Tooltip> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default tooltip
 export const Default: Story = {
   render: () => (
     <Tooltip>
@@ -53,7 +52,6 @@ export const Default: Story = {
   ),
 };
 
-// Different positions
 export const Positions: Story = {
   render: () => (
     <div className="grid grid-cols-2 gap-8">
@@ -96,7 +94,6 @@ export const Positions: Story = {
   ),
 };
 
-// Different trigger types
 export const TriggerTypes: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -148,7 +145,6 @@ export const TriggerTypes: Story = {
   ),
 };
 
-// Content variations
 export const ContentVariations: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -207,7 +203,6 @@ export const ContentVariations: Story = {
   ),
 };
 
-// With delay
 export const WithDelay: Story = {
   render: () => (
     <div className="flex gap-4">
@@ -241,7 +236,6 @@ export const WithDelay: Story = {
   ),
 };
 
-// Custom styling
 export const CustomStyling: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -278,7 +272,6 @@ export const CustomStyling: Story = {
   ),
 };
 
-// Icon buttons with tooltips
 export const IconButtons: Story = {
   render: () => (
     <div className="flex gap-2">
@@ -367,7 +360,6 @@ export const IconButtons: Story = {
   ),
 };
 
-// Disabled trigger
 export const DisabledTrigger: Story = {
   render: () => (
     <div className="flex gap-4">
@@ -407,7 +399,6 @@ export const DisabledTrigger: Story = {
   ),
 };
 
-// Form field with tooltip
 export const FormFieldTooltip: Story = {
   render: () => (
     <div className="w-full max-w-sm space-y-4">
@@ -486,7 +477,6 @@ export const FormFieldTooltip: Story = {
   ),
 };
 
-// Multiple tooltips in a row
 export const MultipleTooltips: Story = {
   render: () => (
     <div className="flex items-center gap-1">
@@ -533,7 +523,6 @@ export const MultipleTooltips: Story = {
   ),
 };
 
-// Playground - interactive story
 export const Playground: Story = {
   render: (args) => (
     <Tooltip {...args}>

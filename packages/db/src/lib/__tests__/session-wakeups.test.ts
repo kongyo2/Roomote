@@ -1,7 +1,3 @@
-// Real-DB coverage for session wakeups. The compare-and-set claim on
-// next_run_at is load-bearing: it is what keeps a duplicate delayed job, or
-// two workers holding the same job, from firing one occurrence twice.
-
 import {
   MAX_ACTIVE_SESSION_WAKEUPS,
   SESSION_WAKEUP_MAX_CONSECUTIVE_FAILURES,
@@ -301,7 +297,6 @@ describe('session wakeup helpers', () => {
     expect(claimed?.status).toBe('active');
     expect(claimed?.nextRunAt?.toISOString()).toBe(nextRunAt.toISOString());
 
-    // A duplicate job for the same occurrence finds the row already moved.
     const duplicate = await claimSessionWakeupFire({
       id: row.id,
       expectedNextRunAt: firstRunAt,

@@ -16,13 +16,6 @@ import {
   type SetupCardPresentation,
 } from './SetupSessionActionCard';
 
-/**
- * Inline sandbox setup for first-run setup. Runtime/env-var configured
- * providers make the compute status ready and therefore never show this card.
- * Otherwise, this trusted provider/configuration UI appears when the caller
- * forces it, or once the administrator selects coding work that needs to
- * launch.
- */
 export function SetupSandboxCard({
   forceVisible = false,
   onDismiss,
@@ -36,7 +29,6 @@ export function SetupSandboxCard({
   const queryClient = useQueryClient();
   const [selectedProvider, setSelectedProvider] =
     useState<ComputeProvider | null>(null);
-  // The choice is saved on selection, so going back must outrank it.
   const [choosingProvider, setChoosingProvider] = useState(false);
   const statusQuery = useQuery(
     trpc.setupNew.status.queryOptions(undefined, {

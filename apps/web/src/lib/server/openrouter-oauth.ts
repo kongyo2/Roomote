@@ -1,18 +1,3 @@
-/**
- * OpenRouter PKCE OAuth helpers.
- *
- * OpenRouter supports connecting users via PKCE (https://openrouter.ai/docs/guides/overview/auth/oauth):
- * 1. Send the user to `https://openrouter.ai/auth` with a `callback_url` and an
- *    S256 `code_challenge` derived from a locally stored `code_verifier`.
- * 2. OpenRouter redirects back to the callback with a one-time `code`.
- * 3. Exchange the code (plus the original `code_verifier`) at
- *    `https://openrouter.ai/api/v1/auth/keys` for a user-controlled API key.
- *
- * The verifier is kept in a short-lived HTTP-only cookie between the two
- * redirects; PKCE itself guarantees a foreign authorization code cannot be
- * exchanged without the verifier stored in the operator's browser.
- */
-
 const OPENROUTER_AUTH_URL = 'https://openrouter.ai/auth';
 const OPENROUTER_KEY_EXCHANGE_URL = 'https://openrouter.ai/api/v1/auth/keys';
 

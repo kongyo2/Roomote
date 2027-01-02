@@ -100,8 +100,6 @@ describe('MockSlackServer', () => {
       expect(replies.messages[0]?.attachments).toEqual([
         { text: 'root attachment' },
       ]);
-      // Bot-authored messages must mirror real Slack: `user` carries the
-      // bot's user ID while `bot_id` comes from a separate `B…` ID space.
       expect(replies.messages[1]?.user).toBe('BROOMOTE');
       expect(replies.messages[1]?.bot_id).toBe('BMOCKAPP');
       expect(replies.messages[1]?.bot_id).not.toBe('BROOMOTE');
@@ -575,8 +573,6 @@ describe('MockSlackServer', () => {
         },
       };
 
-      // Config-token routes must not require a bot token: the config token
-      // is the only credential on this request.
       const response = await fetch(
         `${server.baseUrl}/api/apps.manifest.create`,
         {
@@ -636,7 +632,6 @@ describe('MockSlackServer', () => {
         },
       );
 
-      // Real Slack reports Web API failures as HTTP 200 with ok=false.
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({
         ok: false,

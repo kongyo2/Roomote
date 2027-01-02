@@ -138,7 +138,6 @@ vi.mock('@roomote/sdk/server', () => ({
   getMcpOauthReplay: getMcpOauthReplayMock,
   updateAuthStatus: updateAuthStatusMock,
   resolveCustomMcpAuthTarget: resolveCustomMcpAuthTargetMock,
-  // The real rule, so these suites exercise who may authorize a custom server.
   canManageCustomMcpServer: (
     server: { ownerUserId: string | null; createdByUserId: string | null },
     actor: { userId: string; isAdmin: boolean },
@@ -477,9 +476,6 @@ describe('GET /api/mcp-oauth/callback', () => {
     expect(response.headers.get('location')).toBe(
       'https://customer.example/settings?mcp=error&reason=callback_failed',
     );
-    // The kill switch now applies per connection kind (custom servers have
-    // their own flag), so the one-time state is consumed during lookup; the
-    // flow must still stop before any token exchange.
     expect(exchangeCodeForTokensMock).not.toHaveBeenCalled();
   });
 

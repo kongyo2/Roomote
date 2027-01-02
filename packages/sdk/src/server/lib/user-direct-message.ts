@@ -239,9 +239,6 @@ export async function findUserDirectMessageDestination(
     case 'discord':
       return findDiscordUserDirectMessageDestination(userId);
     case 'agentmail':
-      // Email conversations are created at send time (there is no standing
-      // DM channel), so email cannot be a pre-resolved task destination;
-      // automation destinations over email are a follow-up.
       return null;
   }
 
@@ -292,8 +289,6 @@ export async function hasUserDirectMessageIdentity(
         }),
       );
     case 'agentmail':
-      // True when a consent-checked account address exists, is not suppressed,
-      // and email is set up. Inbound sender verification is separate.
       return canStartAgentMailConversationWithUser(userId);
   }
 }
@@ -418,8 +413,6 @@ async function sendTeamsUserDirectMessage(
       return null;
     }
 
-    // Proactive DMs need a service URL, which lives on installations rather
-    // than user mappings; the primary conversation's URL covers the tenant.
     const conversation = await findTeamsPrimaryConversation();
 
     if (!conversation) {
@@ -571,10 +564,6 @@ async function sendTelegramUserDirectMessage(
   }
 }
 
-/**
- * Email needs a subject line the chat providers never supply; derive one
- * from the first content line so the inbox row is meaningful.
- */
 function deriveEmailSubject(text: string): string {
   const firstLine = text
     .split('\n')
@@ -824,10 +813,6 @@ export async function sendUserDirectMessage(
   return (await sendUserDirectMessageWithReceipt(input)).delivered;
 }
 
-/**
- * Best-effort DM to a Roomote user through the first personal integration that
- * accepts it. Failures are logged and swallowed so the waterfall can continue.
- */
 export async function sendUserDirectMessageBestEffort({
   userId,
   text,

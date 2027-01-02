@@ -1,11 +1,6 @@
 import type { SourceControlProvider } from '@roomote/types';
 import { db, resolveWorkspaceRepositoryProviders } from '@roomote/db/server';
 
-/**
- * Resolve the primary provider for an explicitly selected repository set.
- * Mixed-provider sets are supported; the queue stamps the complete provider
- * map before persistence.
- */
 export function resolveSelectedRepositorySourceControlProvider(
   repositories: Array<{
     fullName: string;
@@ -32,13 +27,6 @@ export function resolveSelectedRepositorySourceControlProvider(
   return undefined;
 }
 
-/**
- * Resolve the provider for an environment-backed launch by delegating to the
- * shared resolver (single source of truth for the environment-repository join).
- *
- * Mixed environments use their first repository's provider as the scalar
- * compatibility value. Queue stamping adds the complete repository map.
- */
 export async function resolveEnvironmentSourceControlProvider(
   environmentId: string | undefined,
 ): Promise<SourceControlProvider | undefined> {

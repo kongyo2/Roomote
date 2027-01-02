@@ -74,16 +74,11 @@ function AuthenticatedLayoutShell({ children }: { children: React.ReactNode }) {
     setupSessionPath !== null &&
     (pathname === setupSessionPath ||
       pathname.startsWith(`${setupSessionPath}/`));
-  // Platform issue reports can be raised by the setup Session itself, so the
-  // admin must be able to confirm them before setup is complete.
   const isSetupExemptRoute =
     isVisiblePrimaryNavPath(pathname, { isAdmin: user?.isAdmin === true }) ||
     pathname === '/settings' ||
     pathname.startsWith('/settings/') ||
     pathname.startsWith('/platform-issues/');
-  // An incomplete administrator must not briefly see another authenticated
-  // page while we look up their setup Session. A known setup Session remains
-  // accessible during a background refresh.
   const isSetupSessionLookupPending =
     setupRedirectPath !== null &&
     isSetupSessionLoading &&
@@ -92,8 +87,6 @@ function AuthenticatedLayoutShell({ children }: { children: React.ReactNode }) {
   const effectiveSetupRedirectPath =
     setupRedirectPath === null ? null : (setupSessionPath ?? setupRedirectPath);
 
-  // Treat the redirect target itself and any page beneath it as allowed so
-  // setup can keep ownership of any remaining required bootstrap screens.
   const isRedirectingForSetup =
     !isSetupSessionLookupPending &&
     effectiveSetupRedirectPath !== null &&

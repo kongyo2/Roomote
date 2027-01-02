@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/slack test src/__tests__/slack-notifier.test.ts
-
 import type { SlackFile, WorkObjectMetadata, WorkObjectUnfurl } from '../types';
 import { SlackNotifier } from '../slack-notifier';
 import { Env } from '@roomote/env';
@@ -1082,7 +1080,6 @@ describe('SlackNotifier', () => {
           headers: expect.objectContaining({
             Authorization: `Bearer ${token}`,
           }),
-          // Every Slack call is bounded by a timeout signal.
           signal: expect.any(AbortSignal),
         }),
       );
@@ -1384,7 +1381,7 @@ describe('SlackNotifier', () => {
       const largeImage: SlackFile = {
         ...smallImage,
         id: 'F2',
-        size: 11 * 1024 * 1024, // > 10MB
+        size: 11 * 1024 * 1024,
       };
 
       const textFile: SlackFile = {
@@ -3971,7 +3968,6 @@ describe('SlackNotifier', () => {
         oldest: '110.000',
       });
 
-      // One bounded history page plus five lookback pages.
       expect(getGlobalWithFetch().fetch).toHaveBeenCalledTimes(6);
       expect(messages).toEqual([
         expect.objectContaining({ text: 'in window', ts: '111.000' }),

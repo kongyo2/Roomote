@@ -124,9 +124,6 @@ const ENABLED_MODELS = [
 function createApp() {
   const app = new Hono<{ Variables: Variables & { mcpAuth: McpAuth } }>();
 
-  // Mirrors the generic-error branch of `app.onError` in
-  // apps/api/src/server.ts: routes rethrow unexpected errors so the app-level
-  // handler logs them and returns an opaque 500.
   const onError = vi.fn((_error: Error, c: Context) =>
     c.json({ error: 'internal_server_error' }, 500),
   );

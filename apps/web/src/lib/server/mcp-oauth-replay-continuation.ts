@@ -5,14 +5,6 @@ import type { UserAuthSuccess } from '@/types';
 import { logger } from '@/lib/server/logger';
 import { replyToFastSessionCommand } from '@/trpc/commands/fast-sessions';
 
-/**
- * Consume the replay token an agent-issued authorization link carried and
- * post a continuation into the Session that asked for the connection, so
- * the conversation resumes whether authorization succeeded or never
- * started. Returns whether a continuation was posted. The replay must name
- * the signed-in human, the connection, and the integration the caller is
- * acting on; anything else is silently ignored.
- */
 export async function resumeFastSessionFromReplay(input: {
   replayToken: string;
   authResult: UserAuthSuccess;

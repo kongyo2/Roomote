@@ -10,7 +10,6 @@ describe('mergeKimiForCodingProviderConfig', () => {
       mergeKimiForCodingProviderConfig(providerConfig, [
         'anthropic/claude-sonnet-5',
         undefined,
-        // A different provider whose model merely mentions Kimi.
         'moonshotai/kimi-k3',
         'kimi-for-coding/',
       ]),
@@ -20,9 +19,6 @@ describe('mergeKimiForCodingProviderConfig', () => {
   it('registers the full provider definition so OpenCode needs no catalog entry', () => {
     const merged = mergeKimiForCodingProviderConfig({}, ['kimi-for-coding/k3']);
 
-    // Without `npm` and `api` OpenCode falls back to
-    // `@ai-sdk/openai-compatible` with an empty base URL and every request
-    // fails with `"undefined/chat/completions" cannot be parsed as a URL`.
     expect(merged['kimi-for-coding']).toMatchObject({
       npm: '@ai-sdk/anthropic',
       api: 'https://api.kimi.com/coding/v1',
@@ -97,7 +93,6 @@ describe('mergeKimiForCodingProviderConfig', () => {
       {
         other: { options: { keep: true } },
         'kimi-for-coding': {
-          // e.g. an operator override, or the gateway rebase target.
           api: 'https://proxy.example/kimi/v1',
           options: { baseURL: 'https://gateway.example/kimi-for-coding/v1' },
           models: {
@@ -120,7 +115,6 @@ describe('mergeKimiForCodingProviderConfig', () => {
         k3: {
           name: 'Operator K3',
           options: { thinking: { type: 'enabled' } },
-          // Defaults still fill what the existing entry left out.
           limit: { context: 1_048_576, output: 131_072 },
         },
       },

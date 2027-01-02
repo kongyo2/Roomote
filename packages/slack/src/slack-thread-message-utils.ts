@@ -3,10 +3,6 @@ import { TASK_STARTING_MESSAGE_PREFIX } from '@roomote/communication/chat-messag
 
 import type { SlackThreadMessage } from './types';
 
-// Text-only fallback for older template kickoffs only. Dynamic kickoffs are
-// not matched by prefix; they rely on the stored started-message ts and/or
-// Follow/Cancel action blocks so unrelated "Getting started…" bot replies are
-// not suppressed from task context.
 const SLACK_STARTED_MESSAGE_PREFIX = TASK_STARTING_MESSAGE_PREFIX;
 const PROMPT_CONTROL_ACTION_IDS = new Set(['follow_task', 'cancel_task']);
 
@@ -45,10 +41,6 @@ export function isTargetSlackBotMessage(
     return false;
   }
 
-  // Real Slack bot-authored messages carry the bot's user ID (`U…`, the OAuth
-  // `bot_user_id`) in `user` and an unrelated `B…` ID in `bot_id`, so match on
-  // either field. A `user` match alone is only trusted for bot-authored
-  // messages (`bot_id` present) so a human user can never collide with it.
   return (
     message.bot_id === botUserId ||
     (Boolean(message.bot_id) && message.user === botUserId)

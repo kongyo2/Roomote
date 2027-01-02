@@ -33,7 +33,6 @@ async function resolveWakeupSession(
     };
   }
 
-  // Older Fast conversations may not have a canonical Session row yet.
   const fast = await (
     readOnly ? findReadableFastSession : findAccessibleFastSession
   )(auth, sessionId);

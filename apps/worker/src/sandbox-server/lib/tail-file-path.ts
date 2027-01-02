@@ -4,25 +4,6 @@ import path from 'node:path';
 const TMP_ROOT = '/tmp';
 const REAL_TMP_ROOT = fs.realpathSync.native(TMP_ROOT);
 
-/**
- * Validate a path accepted by sandbox log tails and return the path that
- * should be passed to `tail`.
- *
- * Allowed:
- * - workspace-relative paths (resolved against the sandbox cwd by the tail
- *   process)
- * - absolute paths confined under `/tmp` after realpath resolution — used for
- *   harness.log, Docker project logs, and environment detached `logfile`s
- *
- * For absolute paths, the canonical target must remain under `/tmp` so a
- * symlink such as `/tmp/link -> /etc/passwd` cannot bypass the boundary.
- * When the file does not exist yet (common for followed logfiles), the
- * deepest existing ancestor is realpath'd and remaining segments are
- * re-joined, then re-checked under `/tmp`.
- *
- * Rejected: path traversal, shell metacharacters, and absolute paths outside
- * `/tmp` (which would otherwise let clients read host files via `tail`).
- */
 export function resolveSafeTailFilePath(filePath: string): string {
   assertCommonPathRules(filePath);
 
@@ -30,7 +11,6 @@ export function resolveSafeTailFilePath(filePath: string): string {
     return filePath;
   }
 
-  // Normalize so `/tmp/../etc/passwd` is rejected before resolution-work.
   const normalized = path.posix.normalize(filePath);
 
   if (!isStrictlyUnderTmp(normalized)) {
@@ -66,7 +46,6 @@ function assertCommonPathRules(filePath: string): void {
 }
 
 function isStrictlyUnderTmp(absolutePath: string): boolean {
-  // Require a path *inside* /tmp (not bare `/tmp` itself).
   return absolutePath.startsWith(`${TMP_ROOT}/`);
 }
 
@@ -81,10 +60,6 @@ function isRealTmpPath(absolutePath: string): boolean {
   );
 }
 
-/**
- * realpath the target when it exists. For not-yet-created logfiles, realpath
- * the deepest existing ancestor, re-join missing segments, and re-validate.
- */
 function resolveAbsoluteUnderTmp(normalized: string): string {
   try {
     return fs.realpathSync.native(normalized);
@@ -108,8 +83,6 @@ function resolveAbsoluteUnderTmp(normalized: string): string {
     current = parent;
   }
 
-  // Existing ancestor may be `/tmp` itself when the logfile has not been
-  // created yet.
   if (!isTmpRootOrBelow(current) || !fs.existsSync(current)) {
     throw new Error('Absolute paths outside /tmp are not allowed');
   }
@@ -124,8 +97,6 @@ function resolveAbsoluteUnderTmp(normalized: string): string {
     return realBase;
   }
 
-  // Preserve the logical `/tmp` spelling for paths that do not exist yet.
-  // The existing ancestor was already checked through its canonical path.
   return path.posix.join(current, ...missingSegments);
 }
 

@@ -7,16 +7,10 @@ import type { Variables } from '../../types';
 import type { McpAuth } from '../mcp/middleware';
 import { logHandlerError } from '../utils';
 
-/**
- * GET /api/environments
- *
- * List all deployment environments.
- */
 export async function listEnvironments(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
   try {
-    // Fetch environments with their repository mappings.
     const envs = await db.query.environments.findMany({
       where: eq(environments.isEval, false),
       columns: { id: true, name: true, description: true },

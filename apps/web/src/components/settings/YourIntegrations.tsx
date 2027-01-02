@@ -40,10 +40,6 @@ function describeExpiry(secret: ServiceCredentialMetadata) {
     : 'kept until revoked';
 }
 
-/**
- * API keys available to the user for HTTPS services. Metadata only: the key
- * is never returned, so nothing here can be copied out.
- */
 export function useYourIntegrations(view: IntegrationView = 'shared'): {
   items: IntegrationItem[];
   isLoading: boolean;
@@ -183,7 +179,6 @@ export function useYourIntegrations(view: IntegrationView = 'shared'): {
             }
           : undefined,
       })),
-    // `active` is derived from the latest fetch and intentionally rebuilt.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [secrets, busyRef, view],
   );
@@ -338,7 +333,6 @@ function AddIntegrationForm({
         setBusy(true);
         setError(null);
         try {
-          // Keep the credential out of component state and telemetry.
           const request = fetch(endpoint, {
             method: 'POST',
             cache: 'no-store',

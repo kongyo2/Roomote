@@ -8,11 +8,6 @@ import {
 } from '../typesafe-judgment';
 import type { FastAgentSurface } from './fast-agent-conversation';
 
-/**
- * How long the person who asked for the work has gone without hearing from
- * the Session. Measured by code from the transcript, never estimated by a
- * model.
- */
 export type TaskCommunicationSilence =
   | 'never_heard'
   | 'under_5_minutes'
@@ -35,12 +30,9 @@ export type TaskCommunicationUpdate =
 
 export type TaskCommunicationTriageState = {
   surface: FastAgentSurface;
-  /** The requester has the Session open, or spoke in it moments ago. */
   requesterIsPresent: boolean;
   silenceSinceRequesterLastHeard: TaskCommunicationSilence;
-  /** Oldest first: the task's instructions, then what people said after. */
   whatTheRequesterAskedFor: string[];
-  /** Most recent last: what the Session already told people. */
   whatTheRequesterWasAlreadyTold: string[];
   task: { title: string | null };
   update: TaskCommunicationUpdate;
@@ -139,13 +131,6 @@ export type TaskCommunicationTriageResult = {
   latencyMs: number;
 };
 
-/**
- * Per-signal level at which a signal counts as clearly true. The judgment
- * model compresses these probabilities differently per question, so each was
- * set by replaying real task updates: routine updates never scored
- * `changes_picture` above ~0.2 or `judgment_call` above ~0.3, while the
- * moments worth hearing about scored 0.4 and up.
- */
 export const TASK_COMMUNICATION_SIGNAL_THRESHOLDS: TaskCommunicationSignals = {
   needs_user: 0.7,
   changes_picture: 0.35,
@@ -154,15 +139,8 @@ export const TASK_COMMUNICATION_SIGNAL_THRESHOLDS: TaskCommunicationSignals = {
   off_track: 0.7,
   already_told: 0.7,
 };
-/** Below this share of its threshold, a signal is clearly false. */
 const ROUTINE_SHARE_OF_THRESHOLD = 0.75;
 
-/**
- * Deterministic policy over the judgment signals. Steering wins because a
- * task heading the wrong way wastes work every minute; the user hears about
- * it from the steering turn itself. A milestone can wait for the closeout
- * unless the requester is watching or has not heard anything in a while.
- */
 export function decideTaskCommunication(
   signals: TaskCommunicationSignals,
   context: Pick<
@@ -182,8 +160,6 @@ export function decideTaskCommunication(
   if (high('already_told')) {
     return { decision: 'quiet', reason: 'already_told' };
   }
-  // The task's own result or question is what the user is waiting for; it
-  // is never deferred or dropped on the strength of a low score.
   if (context.update.kind === 'task_report') {
     if (context.update.purpose === 'closeout') {
       return { decision: 'relay', reason: 'task_result' };
@@ -230,11 +206,6 @@ export function decideTaskCommunication(
   return { decision: 'uncertain', reason: 'mixed_signals' };
 }
 
-/**
- * Ask the judgment model whether a delegated task's update matters to the
- * person who asked for the work. Returns `null` when no judgment model is
- * configured; throws on provider failure so callers can fall back.
- */
 export async function triageTaskCommunication(
   state: TaskCommunicationTriageState,
   options: { timeoutMs?: number } = {},
@@ -301,7 +272,6 @@ export function captureTaskCommunicationTriage(input: {
   });
 }
 
-/** What the parent model is told about a triaged task update. */
 export type TaskCommunicationTriageHint = {
   decision: Exclude<TaskCommunicationDecision, 'quiet'>;
   reason: TaskCommunicationDecisionReason;

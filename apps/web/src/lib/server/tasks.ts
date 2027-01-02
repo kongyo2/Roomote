@@ -50,10 +50,6 @@ import { type SimpleTaskRun, getLatestTaskRunsByTaskId } from './task-runs';
 import { getTaskModelDisplayNameMap } from './task-models';
 import { customAutomationTaskAccess } from './custom-automation-task-access';
 
-/**
- * Task Filter Conditions
- */
-
 type TaskFilterCondition = SQL<unknown>;
 
 function getEffectiveFilters(
@@ -78,16 +74,12 @@ function getSelectedWorkflows(filters: Filter[]): TaskWorkflow[] {
   ];
 }
 
-/**
- * Creator filters are a pure function of the tasks initiator columns.
- */
 export function getCreatorFilterCondition(value: string): TaskFilterCondition {
   const creatorFilter = parseCreatorFilterValue(value);
 
   if (creatorFilter.kind === 'automation') {
     return and(
       eq(tasks.initiatorKind, 'automation'),
-      // The filter value is user input; unknown keys simply match no rows.
       eq(
         tasks.initiatorAutomation,
         creatorFilter.key as BackgroundAutomationKey,
@@ -267,12 +259,6 @@ function parseTaskActivityCursor(
   };
 }
 
-/**
- * Task creator display: a pure function of the tasks initiator columns.
- * - automation -> the automation key (humanized label)
- * - user + linked user -> the user's name/avatar
- * - user + no linked user -> the frozen external actor display
- */
 export function resolveTaskCreatorDisplay(
   task: {
     initiatorKind: 'user' | 'automation';
@@ -303,10 +289,6 @@ export function resolveTaskCreatorDisplay(
   };
 }
 
-/**
- * Get Tasks
- */
-
 export type Task = SimpleTask & {
   attributionLabel: string;
   attributionKind: TaskCreatorKind;
@@ -323,10 +305,6 @@ type GetTasksResult = {
   nextCursor?: string;
 };
 
-/**
- * Aggregates inference usage (event count + cost in micro-USD) for a batch of
- * task IDs. Tasks with no usage events are omitted from the returned map.
- */
 async function getTaskInferenceUsageByTaskIds(
   taskIds: string[],
 ): Promise<Record<string, TaskInferenceUsageSummary>> {
@@ -432,7 +410,6 @@ export const getTasks = async ({
   const access = customAutomationTaskAccess({ userId, isAdmin });
   if (access) conditions.push(access);
 
-  // An explicit workflow filter is the only way to reveal hidden tasks.
   if (!hasTaskTypeFilter) {
     conditions.push(eq(tasks.visibility, 'visible'));
   }
@@ -458,9 +435,6 @@ export const getTasks = async ({
     }
   }
 
-  // Single-table read: display identity, classification, and state are all
-  // columns on tasks. The latest-run join happens separately and only feeds
-  // live runtime status/phase/preview fields.
   const taskResults = await db
     .select({
       id: tasks.id,
@@ -485,9 +459,8 @@ export const getTasks = async ({
     .from(tasks)
     .where(and(...conditions))
     .orderBy(desc(tasks.activityAt), desc(tasks.id))
-    .limit(limit + 1); // Request one extra to determine hasMore.
+    .limit(limit + 1);
 
-  // Fetch associations (users, latest runs, usage) in parallel.
   const userIds = [
     ...new Set(
       taskResults
@@ -540,29 +513,20 @@ export const getTasks = async ({
     })
     .filter((task): task is NonNullable<typeof task> => task !== null);
 
-  // Calculate hasMore and nextCursor using limit + 1 pattern.
   const hasMore = enrichedTasks.length === limit + 1;
   const lastTask = hasMore ? enrichedTasks[limit - 1] : undefined;
 
   const nextCursor =
     lastTask !== undefined
-      ? `${lastTask.activityAt}:${lastTask.id}` // Use the last item we'll return, not the extra one.
+      ? `${lastTask.activityAt}:${lastTask.id}`
       : undefined;
 
   return {
-    tasks: hasMore ? enrichedTasks.slice(0, limit) : enrichedTasks, // Slice down to the requested limit.
+    tasks: hasMore ? enrichedTasks.slice(0, limit) : enrichedTasks,
     hasMore,
     nextCursor,
   };
 };
-
-/**
- * Search Tasks
- *
- * Simple search by title with ILIKE, scoped to tasks initiated by the
- * current user (matches the default tasks list). Explicit `includeIds`
- * ensure the user's pinned / recently visited tasks are included.
- */
 
 type SearchTaskResult = {
   id: string;
@@ -581,7 +545,6 @@ export const searchTasks = async ({
   userId: string;
   query?: string;
   limit?: number;
-  /** Task IDs that should always be included in the results (e.g. recently visited). */
   includeIds?: string[];
 }): Promise<SearchTaskResult[]> => {
   const visibleConditions = [
@@ -603,7 +566,6 @@ export const searchTasks = async ({
     searchConditions.push(sql`${tasks.title} ILIKE ${'%' + escaped + '%'}`);
   }
 
-  // Main search query: only the current user's tasks.
   const searchResults = await db
     .select({
       id: tasks.id,
@@ -616,8 +578,6 @@ export const searchTasks = async ({
     .orderBy(desc(tasks.activityAt), desc(tasks.id))
     .limit(limit);
 
-  // Fetch the current user's pinned / visited tasks that aren't already in the
-  // search results.
   const searchResultIds = new Set(searchResults.map((t) => t.id));
 
   const missingIds = (includeIds ?? []).filter(

@@ -45,7 +45,6 @@ import {
 export const SESSION_DELETION_DESCRIPTION =
   'This first stops the active response and tasks, then permanently deletes the session, its associated tasks and artifacts, and Brain memories saved directly from them. It does not remove independently collected Slack or pull request content, broader summaries, or every reference elsewhere. This action cannot be undone.';
 
-/** Why a session was left in place, or undefined when the cause is unknown. */
 export function getSessionDeletionFailureCause(
   reason: string | undefined,
 ): string | undefined {
@@ -61,10 +60,6 @@ export function getSessionDeletionFailureCause(
   }
 }
 
-/**
- * The layouts route an unfinished setup to its session, so they have to know
- * when that session may be gone.
- */
 export function refreshSetupStatusAfterDeletion(
   queryClient: QueryClient,
   trpc: ReturnType<typeof useTRPC>,
@@ -132,8 +127,6 @@ export function SessionActions({
           setOpen(false);
           await refreshSetupStatusAfterDeletion(queryClient, trpc);
           if (!listRow) {
-            // Deleting the setup session leads back to the choice of how to
-            // continue setup.
             const setup = queryClient.getQueryData(
               trpc.setup.sessionStatus.queryKey(),
             );

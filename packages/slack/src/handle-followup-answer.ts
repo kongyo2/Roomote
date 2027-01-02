@@ -129,13 +129,6 @@ function parseStructuredRequestUserInputButtonValue(
   return null;
 }
 
-/**
- * Fast children are deliberately unbound from tasks.slackThreadTs, so
- * findActiveSlackTaskRun cannot see them. When this thread holds a pending
- * structured prompt whose requestId matches the clicked button, resolve the
- * child run directly from that prompt's run ID and verify the run's
- * fastAgentParent stamp points back at this exact thread and workspace.
- */
 async function findFastAgentChildRunForPendingInput(params: {
   threadId: string;
   slackTeamId: string;
@@ -475,8 +468,6 @@ export async function handleFollowupAnswer(payload: SlackInteractivePayload) {
               payload: activeRun.payload,
             }),
             taskId: activeRun.taskId,
-            // PR linkage lives on task_pull_requests now; the footer context
-            // resolves it from the taskId, so no run-level fallback remains.
             prRepo: null,
             prNumber: null,
             channelId: payload.channel.id,

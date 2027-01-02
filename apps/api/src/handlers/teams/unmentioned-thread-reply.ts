@@ -22,10 +22,6 @@ import {
   findTaskBackedTeamsAutomationReportRun,
 } from './find-active-teams-run.js';
 
-/**
- * Normalizes bot/application identifiers so Bot Framework ids (`28:<appId>`)
- * and Graph application ids (`<appId>`) compare equal.
- */
 function normalizeTeamsAppIdentifier(
   value: string | undefined | null,
 ): string | undefined {
@@ -87,8 +83,6 @@ function toSharedHistoryMessages(
               mention.userId !== message.authorUserId)),
       ),
       text: message.text,
-      // teamsGraphHtmlToText renders a mention's `<at>Name</at>` tag as
-      // `@Name`, so that is the token to replace.
       mentions: message.mentions
         .filter((mention) => Boolean(mention.name))
         .map((mention) => ({
@@ -100,17 +94,6 @@ function toSharedHistoryMessages(
   });
 }
 
-/**
- * Decides whether a Teams channel-thread reply that does not mention the bot
- * should still route to the agent. Provider filters stay Teams-specific;
- * eligibility and interjection window rules come from the shared Slack/Discord
- * core in `handlers/shared/unmentioned-thread-reply`.
- *
- * Teams has no stored thread state, so the decision is computed from Graph
- * thread history each time. When history is unavailable (no delegated Graph
- * token, missing team metadata, or a failed read) the explicit-mention
- * requirement stays in place.
- */
 export async function shouldRouteUnmentionedTeamsThreadReplyToAgent(params: {
   activity: TeamsActivity;
   metadata: TeamsActivityCommunicationMetadata;
@@ -124,15 +107,10 @@ export async function shouldRouteUnmentionedTeamsThreadReplyToAgent(params: {
     return false;
   }
 
-  // Personal chats already route without a mention, and mentioned messages
-  // are handled by the task-entry path.
   if (isTeamsPersonalConversation(activity) || isTeamsBotMentioned(activity)) {
     return false;
   }
 
-  // Only replies inside an existing thread qualify. A top-level channel
-  // message derives its thread id from its own activity id, so a distinct
-  // thread id is the reliable reply signal.
   const threadId = metadata.communicationThreadId;
   const messageId = metadata.communicationMessageId;
 
@@ -143,16 +121,10 @@ export async function shouldRouteUnmentionedTeamsThreadReplyToAgent(params: {
   const normalizedBotAppId = normalizeTeamsAppIdentifier(params.botAppId);
   const senderAadObjectId = activity.from?.aadObjectId?.trim();
 
-  // Unmentioned routing needs a linked sender: the Graph history read runs
-  // with the sender's delegated token, and ownership checks compare their
-  // mapped Roomote user. Unlinked senders keep the explicit-mention flow so
-  // the account-link prompt is never triggered by a drive-by reply.
   if (!normalizedBotAppId || !senderAadObjectId || !params.mappedUserId) {
     return false;
   }
 
-  // Replies that mention somebody else are directed at that person, not the
-  // bot.
   if (teamsActivityMentionsUserOtherThanBot(activity)) {
     return false;
   }
@@ -173,16 +145,10 @@ export async function shouldRouteUnmentionedTeamsThreadReplyToAgent(params: {
 
   const threadMessages = await params.fetchThreadMessages();
 
-  // A real thread always contains at least its root message, so a missing or
-  // empty history means it is unreliable. Require an explicit mention instead
-  // of routing blind.
   if (!threadMessages || threadMessages.length === 0) {
     return false;
   }
 
-  // Graph channel message ids match Bot Framework activity ids and encode
-  // the send time in epoch milliseconds, so numeric comparison gives message
-  // ordering.
   if (!Number.isFinite(Number(messageId))) {
     return false;
   }

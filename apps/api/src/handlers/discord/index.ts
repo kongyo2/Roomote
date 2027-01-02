@@ -443,8 +443,6 @@ async function processDiscordGatewayEvent(
   const metadata = discordMetadataForChannel({
     channel,
     messageId: reactionTarget?.messageId ?? event.eventId,
-    // Only a real channel message provides an anchor for the task thread;
-    // interactions (slash commands, buttons) do not.
     ...(reactionTarget?.messageId
       ? { anchorMessageId: reactionTarget.messageId }
       : message?.id
@@ -463,9 +461,6 @@ async function processDiscordGatewayEvent(
     return { ok: true, component: result };
   }
 
-  // Auto-respond channels run first, mirroring Slack: a message in a
-  // configured channel — mentioned or not, bot- or human-authored — is
-  // consumed here and never reaches the mention/task-entry gating below.
   if (message && !interaction && !reactionTarget) {
     const handledAsChannelAutoStart = await maybeHandleDiscordChannelAutoStart({
       event,
@@ -659,8 +654,6 @@ async function processDiscordGatewayEvent(
     );
     return { ok: true, ignored: 'discord_automation_missing_installer' };
   }
-  // Match automated channel entry: act as the installer, while delegated tasks
-  // retain the external author's automation provenance.
   const automationEntry =
     isAutomatedMessage && senderUserId
       ? {
@@ -683,8 +676,6 @@ async function processDiscordGatewayEvent(
       : {}),
   };
   const forceNewTask = command?.name === 'new';
-  // Automated mentions use this Discord conversation, not personal notification
-  // or cross-surface reply routes owned by the installer.
   const attentionResolution =
     !isAutomatedMessage &&
     !forceNewTask &&
@@ -748,8 +739,6 @@ async function processDiscordGatewayEvent(
     repliedFastSession?.conversation.surface === 'web'
       ? repliedFastSession
       : null;
-  // Message-backed Discord threads share the immutable report root's ID;
-  // a reply reference inside the thread may point to any later message.
   const automationReportRootMessageId = message
     ? (metadata.communicationThreadId ?? message.message_reference?.message_id)
     : undefined;
@@ -817,9 +806,6 @@ async function processDiscordGatewayEvent(
   }
 
   if (!senderUserId) {
-    // Mirror Slack: unlinked people chatting in a task thread without
-    // @mentioning Roomote are ignored. Only explicit task entry (DM,
-    // @mention, or slash command) should nudge them to link.
     const addressedBot =
       Boolean(command) ||
       channel.isDirectMessage ||
@@ -862,10 +848,6 @@ async function processDiscordGatewayEvent(
     };
   }
 
-  // Mirror Slack/Teams: unmentioned guild-thread follow-ups only route when the
-  // sender is already in the conversation and nobody else interjected since
-  // the bot's last reply. Explicit @mentions, DMs, and slash commands stay on
-  // the normal task-entry path above.
   if (
     message &&
     !channel.isDirectMessage &&
@@ -935,9 +917,6 @@ async function processDiscordGatewayEvent(
     });
   }
 
-  // Fast mode is unconditional for ordinary linked-human messages, including
-  // reaction summons: a configured emoji synthesizes a bot mention that enters
-  // the fast agent, matching Slack's call-roomote-via-emoji flow.
   const defaultFastMessage =
     message != null && command == null ? message : null;
 
@@ -1008,9 +987,6 @@ async function processDiscordGatewayEvent(
   for (const warning of processedAttachments.warnings) {
     apiLogger.warn(`[discord] Attachment warning: ${warning}`);
   }
-  // The queued-message builder already folds attachment summaries and any
-  // extracted attachment text into one prompt, so an attachment-only message
-  // still has something to say to Fast.
   const fastEntryText = message
     ? (discordEventToQueuedCommunicationMessage(event, {
         botUserId: resolved.botUserId,
@@ -1069,14 +1045,8 @@ async function processDiscordGatewayEvent(
   }
 
   if (command?.name === 'new' && command.request && interaction) {
-    // `/new` opens a fresh conversation. In a server it gets its own thread
-    // beside the current one; a DM keeps one conversation, so the request
-    // simply joins it.
     let fastChannel = channel;
     let fastMetadata = metadata;
-    // In a DM the interaction reply is the conversation, so Fast answers
-    // through it. In a server the answer belongs in the new thread, so the
-    // interaction only gets a pointer and Fast posts directly to the thread.
     let fastInteraction:
       | ReturnType<typeof interactionReplyContext>
       | undefined = interactionReplyContext(event);
@@ -1100,9 +1070,6 @@ async function processDiscordGatewayEvent(
         communicationChannelId: thread.parentChannelId,
         communicationThreadId: thread.channelId,
       };
-      // The Gateway deferred this command publicly, so the pointer is a
-      // public message in the invoking channel, the way the old task starter
-      // acknowledgement was.
       await replyToDiscordEvent({
         provider: resolved.provider,
         applicationId: resolved.applicationId,
@@ -1147,8 +1114,6 @@ async function processDiscordGatewayEvent(
         conversationId:
           repliedFastSession?.conversation.conversationId ?? channel.channelId,
         ...(repliedFastSession ? { createAnchoredThread: false } : {}),
-        // A reaction summon's synthesized message id is not a real Discord
-        // message; anchor replies on the reacted-on message instead.
         ...(reactionTarget
           ? { anchorMessageId: reactionTarget.messageId }
           : {}),
@@ -1175,8 +1140,6 @@ async function processDiscordGatewayEvent(
       !channel.isDirectMessage &&
       defaultFastMessage.message_reference?.message_id
     ) {
-      // A channel-level reply mention carries the message it answers, the
-      // way a task launch used to, without dumping whole-channel history.
       const repliedTo = await fetchDiscordRepliedToMessageBestEffort({
         provider: resolved.provider,
         channelId:
@@ -1188,8 +1151,6 @@ async function processDiscordGatewayEvent(
       }
     }
     if (reactionTarget) {
-      // Match Slack's emoji summon: inline the reacted-on message so the fast
-      // agent sees what it was asked to act on even without thread history.
       try {
         const targetMessage = await resolved.provider.getMessage({
           channelId: reactionTarget.channelId,
@@ -1216,10 +1177,6 @@ async function processDiscordGatewayEvent(
       applicationId: resolved.applicationId,
       channel,
       metadata,
-      // A reaction summon anchors its fast conversation (and any created
-      // thread) on the reacted-on message, mirroring Slack threading under
-      // the reacted-on message; the synthesized message id is not a real
-      // Discord message.
       conversationId: getDiscordFastConversationId(
         channel,
         reactionTarget?.messageId ?? defaultFastMessage.id,
@@ -1232,8 +1189,6 @@ async function processDiscordGatewayEvent(
     return { ok: true, fastAnswered: true, fastDefaulted: true };
   }
 
-  // Every remaining entry shape already entered Fast above; a message with
-  // nothing to say and nothing attached has no conversation to join.
   return { ok: true, ignored: 'no_fast_entry' };
 }
 
@@ -1299,8 +1254,6 @@ discord.post('/events/process', async (c) => {
   try {
     const result = await withDiscordGatewayEventProcessingTimeout(processing);
     stopLeaseRenewal();
-    // The queue retries processing failures. If this bookkeeping write is
-    // unavailable, the short lease expires and a later job attempt can claim it.
     await completeDiscordApiEvent({ ...eventRef, token: claim.token }).catch(
       (error) => {
         apiLogger.warn(
@@ -1311,8 +1264,6 @@ discord.post('/events/process', async (c) => {
     return c.json(result);
   } catch (error) {
     if (error instanceof DiscordGatewayEventProcessingTimeoutError) {
-      // The timeout only ends this HTTP request. Keep the lease until the
-      // original handler settles so a retry cannot start duplicate work.
       void processing
         .then(
           () =>

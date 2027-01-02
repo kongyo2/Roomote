@@ -5,10 +5,6 @@ import { withAptLock } from '../commands/setup/package-manager';
 import type { ServiceDefinition } from './types';
 import { SERVICE_CONFIG } from './constants';
 
-/**
- * Creates a Redis service definition for the specified major version on the
- * Ubuntu-based worker runtime.
- */
 export function createRedisService(majorVersion: string): ServiceDefinition {
   const isValkey = majorVersion === '7';
   const rawConfig = isValkey ? SERVICE_CONFIG.redis7 : SERVICE_CONFIG.redis6;
@@ -44,7 +40,6 @@ export function createRedisService(majorVersion: string): ServiceDefinition {
     defaultPort: rawConfig.defaultPort,
 
     async install(executor) {
-      // Check if Redis/Valkey is already installed (e.g., from a snapshot).
       const versionResult = await executor.execute({
         name: `Check installed ${displayName} version`,
         run: `${rawConfig.serverBinary} --version 2>/dev/null || echo "not_installed"`,
@@ -60,8 +55,6 @@ export function createRedisService(majorVersion: string): ServiceDefinition {
         executor.execute({
           name: `Install ${displayName}`,
           run: `sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ${rawConfig.packageName}`,
-          // Package installs can legitimately exceed three minutes on slow
-          // mirrors, and aborting here fails the whole sandbox bootstrap.
           timeout: 300,
           continue_on_error: false,
         }),
@@ -76,7 +69,6 @@ export function createRedisService(majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Stop any distro-managed Redis/Valkey instance before starting our own.
       await executor.execute({
         name: 'Stop auto-started Redis',
         run: `sudo systemctl stop valkey 2>/dev/null || sudo service valkey stop 2>/dev/null || true; sudo systemctl stop redis-server 2>/dev/null || sudo service redis-server stop 2>/dev/null || true; sudo systemctl stop redis 2>/dev/null || sudo service redis stop 2>/dev/null || true; sudo systemctl stop redis6 2>/dev/null || sudo service redis6 stop 2>/dev/null || true`,

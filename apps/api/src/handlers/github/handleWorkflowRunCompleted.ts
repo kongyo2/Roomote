@@ -30,10 +30,6 @@ interface WorkflowRunCompletedPayload {
   installation?: { id: number } | null;
 }
 
-/**
- * GitHub adapter: map workflow_run.completed into FailedCiRun and hand off to
- * the provider-neutral CI failure triage launch core.
- */
 export async function handleWorkflowRunCompleted(
   payload: WorkflowRunCompletedPayload,
 ): Promise<WebhookResponse> {

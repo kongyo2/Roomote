@@ -158,11 +158,6 @@ function normalizeOperationalLogValue(
   return normalized ? normalized.slice(0, 256) : undefined;
 }
 
-/**
- * Formats a query-friendly operational event using only explicitly safe fields.
- * Arbitrary metadata is intentionally dropped so payloads, bodies, URLs, and
- * credentials cannot be added to lifecycle logs by accident.
- */
 export function formatOperationalEvent(
   event: string,
   fields: OperationalLogFields,

@@ -21,9 +21,7 @@ interface PreviewPaneContextType {
   previewPaneServiceName: string | null;
   openPreviewPane: (url: string, runId: number, serviceName?: string) => void;
   closePreviewPane: () => void;
-  /** Whether the preview pane was already auto-opened in this session. */
   hasAutoOpened: boolean;
-  /** Mark the preview pane as having been auto-opened. */
   setHasAutoOpened: (value: boolean) => void;
 }
 
@@ -69,7 +67,6 @@ export function PreviewPaneProvider({ children }: PreviewPaneProviderProps) {
 
   const closePreviewPane = useCallback(() => {
     setState(null);
-    // URL cleanup is now handled by use-task-side-panel via path-based routing.
   }, []);
 
   return (

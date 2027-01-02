@@ -67,11 +67,6 @@ function mergeRecord(current: unknown, required: JsonRecord): JsonRecord {
   return merged;
 }
 
-/**
- * Reconciles Roomote-owned Slack settings while retaining custom fields from
- * the exported manifest. Additive arrays preserve custom scopes, events, and
- * redirect URLs because apps.manifest.update replaces the entire manifest.
- */
 export function reconcileSlackAppManifest({
   current,
   required,

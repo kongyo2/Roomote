@@ -338,9 +338,6 @@ describe('POST /api/mcp-remote-oauth/token', () => {
   });
 
   it('revokes the session family when a rotated refresh token is replayed', async () => {
-    // A rotated token no longer resolves to an active session; the route must
-    // still report the replay so the family (including its current token) is
-    // revoked instead of surviving the theft signal.
     mockGetRefreshSession.mockResolvedValue(null);
     mockRevokeOnReplay.mockResolvedValue(true);
 

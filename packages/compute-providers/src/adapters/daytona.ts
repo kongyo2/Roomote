@@ -36,7 +36,6 @@ const DAYTONA_SANDBOX_CACHE_TTL_MS = 30 * 60_000;
 
 const DAYTONA_DETACHED_EXIT_GRACE_PERIOD_MS = 1_000;
 
-/** Product filesystem snapshots can be slow; mirror Modal's 20-minute budget. */
 const DAYTONA_SNAPSHOT_TIMEOUT_SECONDS = 20 * 60;
 
 const DAYTONA_PRODUCT_SNAPSHOT_NAME_PREFIX = 'roomote-run-snap';
@@ -48,10 +47,6 @@ const DEFAULT_DAYTONA_COMMAND_HOME = '/home/roomote';
 const DEFAULT_DAYTONA_COMMAND_PATH =
   '/home/roomote/.local/bin:/opt/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 
-/**
- * Detached commands run inside a Daytona session; the persisted command ID
- * encodes both halves so log lookups can find the session again.
- */
 const DAYTONA_COMMAND_ID_SEPARATOR = '::';
 
 export class DaytonaClient implements ComputeProviderClient {
@@ -60,8 +55,6 @@ export class DaytonaClient implements ComputeProviderClient {
   public readonly capabilities: ComputeProviderCapabilities =
     DAYTONA_CAPABILITIES_VALUE;
 
-  // Per-instance so cached sandbox handles die with the client that created
-  // them and never outlive its credentials (see ModalClient.sandboxCache).
   private readonly sandboxCache = new LRUCache<string, DaytonaSandbox>({
     max: 100,
     ttl: DAYTONA_SANDBOX_CACHE_TTL_MS,
@@ -161,7 +154,6 @@ export class DaytonaClient implements ComputeProviderClient {
     input: GetInstanceStatusInput,
   ): Promise<GetInstanceStatusResult> {
     try {
-      // Bypass the cache so state reflects the live sandbox.
       const sandbox = await raceWithAbort({
         promise: this.sdk.get(input.instanceId),
         signal: input.signal,
@@ -355,8 +347,6 @@ export class DaytonaClient implements ComputeProviderClient {
 
     const commandId = `${sessionId}${DAYTONA_COMMAND_ID_SEPARATOR}${response.cmdId}`;
 
-    // Give the detached command a short grace period so immediate startup
-    // failures surface as structured results instead of silent exits.
     await sleepWithSignal(DAYTONA_DETACHED_EXIT_GRACE_PERIOD_MS, input.signal);
 
     const startedCommand = await raceWithAbort({
@@ -476,8 +466,6 @@ export class DaytonaClient implements ComputeProviderClient {
         });
       }
     } finally {
-      // Let the underlying log request settle in the background; it has no
-      // public cancellation surface.
       streamPromise.catch(() => {});
     }
   }
@@ -625,8 +613,6 @@ export class DaytonaClient implements ComputeProviderClient {
       `[DaytonaClient] Snapshot created: ${snapshotName}; destroying sandbox ${input.instanceId}`,
     );
 
-    // Daytona's name is derived from the instance id, so this one is
-    // reconstructable -- persist here anyway to keep the contract uniform.
     await input.onSnapshotCreated?.(snapshotName);
 
     await this.destroySandboxAfterSnapshot(input.instanceId);
@@ -655,7 +641,6 @@ export class DaytonaClient implements ComputeProviderClient {
     let sandbox: DaytonaSandbox;
 
     try {
-      // Product snapshots are named Daytona snapshots bootable via create(...).
       sandbox = await raceWithAbort({
         promise: this.sdk.create({
           snapshot: input.sourceSnapshotId,
@@ -730,7 +715,6 @@ export class DaytonaClient implements ComputeProviderClient {
       const sandbox = await this.getSandbox(instanceId);
       await sandbox.delete();
     } catch (error) {
-      // Snapshot itself succeeded; a leftover sandbox can be cleaned up later.
       console.error(
         `[DaytonaClient] Failed to destroy sandbox after snapshot ${JSON.stringify(
           {
@@ -849,10 +833,6 @@ function mapSandboxState(state: string | undefined): InstanceSummary['status'] {
   }
 }
 
-/**
- * Daytona session commands do not accept env/cwd options, so detached
- * commands inline both into the shell command itself.
- */
 function buildDetachedCommand(
   input: RunCommandInput,
   execEnv: Record<string, string>,
@@ -871,10 +851,6 @@ function buildDetachedCommand(
   return input.cwd ? `cd ${shellQuote(input.cwd)} && ${command}` : command;
 }
 
-/**
- * Inject the worker-image user environment so mise, pnpm, and other
- * user-scoped tooling resolve regardless of the exec user Daytona picks.
- */
 function buildCommandEnv(
   env: Record<string, string> | undefined,
 ): Record<string, string> {
@@ -907,10 +883,6 @@ function parseDaytonaCommandId(commandId: string): {
   };
 }
 
-/**
- * Product task/env snapshots must never collide with the worker base snapshot
- * (`roomote-worker-*` / DAYTONA_SNAPSHOT_NAME).
- */
 export function deriveDaytonaProductSnapshotName(instanceId: string): string {
   const sanitizedInstance = instanceId
     .toLowerCase()

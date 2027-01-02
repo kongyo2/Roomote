@@ -29,13 +29,6 @@ async function deploymentAllowsTokenAuth(): Promise<boolean> {
 
 const INFERENCE_GATEWAY_PATH_PREFIX = '/api/inference';
 
-/**
- * Provider SDKs pointed at the inference gateway send their "API key" (the
- * run token) through provider-specific headers: `x-api-key` for Anthropic,
- * `api-key` for Azure, and `x-goog-api-key` for Gemini. Accept the token from
- * those headers on the inference gateway surface only; everywhere else the
- * Authorization bearer header remains the single token transport.
- */
 function extractBearerToken(
   c: Context<{ Variables: Variables }>,
 ): string | undefined {
@@ -63,9 +56,6 @@ function extractBearerToken(
 
 export const tokenAuthMiddleware = () =>
   createMiddleware(async (c: Context<{ Variables: Variables }>, next: Next) => {
-    // The credential egress proxy authenticates a substitute token in the
-    // grant's own header slot. It is never a Roomote bearer, so validating it
-    // here would only log a failed lookup on every proxied request.
     if (c.req.path.startsWith(`${CREDENTIAL_EGRESS_PROXY_PATH}/`)) {
       await next();
       return;
@@ -74,7 +64,6 @@ export const tokenAuthMiddleware = () =>
     const token = extractBearerToken(c);
 
     if (token) {
-      // This token is intentionally invalid on every other API/MCP resource.
       if (c.req.path === '/api/mcp/http-integrations') {
         try {
           const auth = await validateSessionBrokerToken(token);
@@ -88,7 +77,6 @@ export const tokenAuthMiddleware = () =>
           return;
         }
       }
-      // Try run token first (has more specific claims)
       let isRunToken = false;
 
       try {
@@ -101,9 +89,6 @@ export const tokenAuthMiddleware = () =>
               })
             : undefined;
 
-          // Deployment-principal run tokens are not tied to a user. A
-          // user-scoped run token, however, must stop authenticating as soon
-          // as that user is removed.
           if (!jobContext.userId || (user && user.deletedAt == null)) {
             c.set('authContext', jobContext);
             isRunToken = true;
@@ -147,7 +132,6 @@ export const tokenAuthMiddleware = () =>
             columns: { id: true, deletedAt: true },
           });
 
-          // Removed users keep no standing access: their API tokens die with them.
           if (user && user.deletedAt == null) {
             c.set('authContext', userScopedAuth);
           }

@@ -212,7 +212,6 @@ describe('evaluateTypeSafeJudgments', () => {
       mockGetJudgmentSelection.mockResolvedValue(selection);
       const fetchMock = mockFetchResponse({ answers: directAnswers });
 
-      // The ordinary cache is still warm, as on another API process.
       expect((await resolveJudgmentBackend())?.provider).toBe('typesafe');
       expect(
         (await resolveJudgmentBackend({ bypassCache: true }))?.provider,
@@ -301,7 +300,6 @@ describe('evaluateTypeSafeJudgments', () => {
         model: 'roomote-judgment',
         questions,
       });
-      // A self-run model gets more room than a hosted API.
       expect((init.signal as AbortSignal | undefined)?.aborted).toBe(false);
     });
 
@@ -813,7 +811,6 @@ describe('evaluateTypeSafeJudgments', () => {
 
       await expect(
         evaluateDecisionModel({
-          // Every catalog decision is registered; a new one would not be yet.
           decision: 'a-new-decision' as JudgmentDecisionId,
           state: 'hi',
           questions,
@@ -1378,7 +1375,6 @@ describe('testJudgmentBackend', () => {
       answers: directAnswers,
       invalid: [],
     });
-    // One request: the Roomote upstream is not called as a shadow.
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(mockCaptureJudgment).not.toHaveBeenCalled();

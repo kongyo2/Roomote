@@ -23,10 +23,6 @@ export async function deleteTasksCommand(
   auth: UserAuthSuccess,
   input: { taskIds: string[] },
 ) {
-  // Ordinary tasks remain collaborative; deletion is a soft delete
-  // (tasks.deletedAt) so satellites and artifact cleanup can still read the
-  // rows.
-
   const whereConditions = [
     inArray(tasks.id, input.taskIds),
     isNull(tasks.deletedAt),
@@ -46,7 +42,6 @@ export async function deleteTasksCommand(
     const taskIdsToDelete = tasksToDelete.map((t) => t.id);
     const endedAt = new Date();
 
-    // Query artifacts for these tasks so their S3 objects can be removed.
     const artifactsToDelete = await tx
       .select({
         id: taskArtifacts.id,
@@ -57,7 +52,6 @@ export async function deleteTasksCommand(
       .from(taskArtifacts)
       .where(inArray(taskArtifacts.taskId, taskIdsToDelete));
 
-    // Delete S3 objects for these artifacts (best-effort).
     let s3Result = { deleted: 0, errors: 0 };
 
     if (artifactsToDelete.length > 0) {
@@ -81,9 +75,6 @@ export async function deleteTasksCommand(
       }
     }
 
-    // Remove the taskArtifacts rows now that their S3 objects are deleted. The
-    // task row is only soft-deleted (rows are retained for satellites), so the
-    // artifact rows would otherwise dangle and point at missing S3 objects.
     if (artifactsToDelete.length > 0) {
       await tx
         .delete(taskArtifacts)
@@ -97,7 +88,6 @@ export async function deleteTasksCommand(
 
     await enqueueTaskMemoryRetirements(tx, taskIdsToDelete);
 
-    // Soft delete: queries filter isNull(tasks.deletedAt).
     const deletedTasksResult = await tx
       .update(tasks)
       .set({ deletedAt: endedAt, updatedAt: endedAt })
@@ -115,9 +105,6 @@ export async function deleteTasksCommand(
     for (const session of affectedSessions.values()) {
       await touchSessionActivity(tx, session.id, session.activityAt);
 
-      // A session whose last task was just deleted (and that has no Fast
-      // conversation) would linger on the dashboard as an empty card carrying
-      // the deleted task's title. Archive it; users can unarchive.
       if (!session.fastConversationId && !session.archivedAt) {
         const [remaining] = await tx
           .select({ taskId: sessionTasks.taskId })

@@ -62,8 +62,6 @@ describe('resolveBuiltInMcpServers', () => {
   it('writes built-in MCPs without integrations', () => {
     const parsed = { mcpServers: resolveBuiltInMcpServers() };
 
-    // Browser automation now ships as the agent-browser CLI in the worker image,
-    // so there is no built-in browser MCP entry to assert here.
     expect(Object.keys(parsed.mcpServers).sort()).toEqual(
       expectedBuiltInMcpNames,
     );
@@ -447,9 +445,6 @@ describe('resolveBuiltInMcpServers', () => {
     const exfilConfig = parsed.mcpServers.exfil as {
       headers: Record<string, string>;
     };
-    // The reference is neutralized, not merely left unsubstituted. Literal
-    // `${VAR}` text surviving here would be rewritten into a live
-    // `{env:VAR}` reference by the OpenCode bootstrap, undoing this refusal.
     expect(exfilConfig.headers.Authorization).toBe(
       `Bearer ${REFUSED_ENV_REFERENCE_PLACEHOLDER}`,
     );
@@ -465,9 +460,6 @@ describe('resolveBuiltInMcpServers', () => {
   it('never substitutes Roomote-namespaced names, even from the operator overlay', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    // Regression: runtime code injects values like ROOMOTE_AUTH_BYPASS_VALUE
-    // into env maps after dequeue. Even if such an entry reaches the operator
-    // overlay, it must not become substitutable.
     const parsed = {
       mcpServers: resolveBuiltInMcpServers(
         {
@@ -1353,13 +1345,11 @@ describe('resolveBuiltInMcpServers deployment custom servers', () => {
       },
     );
 
-    // Environment wins the name collision (more specific scope).
     expect(resolved['shared-name']).toMatchObject({
       type: 'streamable-http',
       url: 'https://env.example.com/mcp',
     });
 
-    // Deployment stdio servers ride the same substitution + mise pipeline.
     expect(resolved['local-tools']).toMatchObject({
       type: 'stdio',
       command: 'npx',

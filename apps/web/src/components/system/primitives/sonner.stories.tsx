@@ -59,7 +59,6 @@ const meta: Meta<typeof Toaster> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default toaster with basic notifications
 export const Default: Story = {
   render: () => (
     <>
@@ -73,7 +72,6 @@ export const Default: Story = {
   ),
 };
 
-// Different toast types
 export const Types: Story = {
   render: () => (
     <>
@@ -109,7 +107,6 @@ export const Types: Story = {
   ),
 };
 
-// Different positions
 export const Positions: Story = {
   render: () => {
     const positions = [
@@ -130,13 +127,10 @@ export const Positions: Story = {
               key={position}
               variant="outline"
               onClick={() => {
-                // Clear existing toasts
                 toast.dismiss();
-                // Show new toast at position
                 const id = toast(`Toast at ${position}`, {
                   id: position,
                 });
-                // Update the toaster position (in real app, you'd control this via state)
                 setTimeout(() => toast.dismiss(id), 3000);
               }}
             >
@@ -152,7 +146,6 @@ export const Positions: Story = {
   },
 };
 
-// Toast with description
 export const WithDescription: Story = {
   render: () => (
     <>
@@ -193,7 +186,6 @@ export const WithDescription: Story = {
   ),
 };
 
-// Toast with actions
 export const WithActions: Story = {
   render: () => (
     <>
@@ -247,7 +239,6 @@ export const WithActions: Story = {
   ),
 };
 
-// Custom duration
 export const CustomDuration: Story = {
   render: () => (
     <>
@@ -297,7 +288,6 @@ export const CustomDuration: Story = {
   ),
 };
 
-// Loading state
 export const LoadingState: Story = {
   render: () => (
     <>
@@ -343,7 +333,6 @@ export const LoadingState: Story = {
   ),
 };
 
-// Promise-based toasts
 export const PromiseBased: Story = {
   render: () => {
     const createPromise = (shouldSucceed: boolean, delay: number = 2000) =>
@@ -403,7 +392,6 @@ export const PromiseBased: Story = {
   },
 };
 
-// Multiple toasts
 export const MultipleToasts: Story = {
   render: () => (
     <>
@@ -439,7 +427,6 @@ export const MultipleToasts: Story = {
   ),
 };
 
-// Custom styled toasts
 export const CustomStyled: Story = {
   render: () => (
     <>
@@ -510,7 +497,6 @@ export const CustomStyled: Story = {
   ),
 };
 
-// Close button and dismissible
 export const Dismissible: Story = {
   render: () => (
     <>
@@ -531,7 +517,6 @@ export const Dismissible: Story = {
             const id = toast('Click me to dismiss', {
               duration: Infinity,
             });
-            // Dismiss on click can be handled differently
             setTimeout(() => {
               const toastElement = document.querySelector(
                 `[data-sonner-toast="${id}"]`,
@@ -560,7 +545,6 @@ export const Dismissible: Story = {
   ),
 };
 
-// Rich colors
 export const RichColors: Story = {
   render: () => (
     <>
@@ -600,7 +584,6 @@ export const RichColors: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     position: 'bottom-right',

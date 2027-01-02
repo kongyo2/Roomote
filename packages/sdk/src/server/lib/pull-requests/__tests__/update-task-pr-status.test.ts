@@ -332,7 +332,6 @@ describe('updateTaskPrStatus', () => {
       { taskId: 'task-1', createdByRoomote: true },
       { taskId: 'task-1', createdByRoomote: false },
     ]);
-    // The originating-task workflow lookup that follows a merge.
     mockDbSelect.mockReturnValue({
       from: () => ({ where: () => Promise.resolve([]) }),
     });

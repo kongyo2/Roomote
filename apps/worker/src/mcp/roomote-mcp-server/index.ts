@@ -563,11 +563,6 @@ function shouldRegisterEnvVarRequestTool(): boolean {
   return !!taskType && WEB_TASK_TYPES_WITH_SECURE_ENV_REQUESTS.has(taskType);
 }
 
-/**
- * The Brain is delivered to the sandbox only when the deployment has one,
- * and setup-mcps mirrors that into this flag — so agents without a Brain
- * never see a memory tool that cannot work.
- */
 function shouldRegisterTaskMemoryTool(): boolean {
   return process.env.ROOMOTE_BRAIN_AVAILABLE === 'true';
 }
@@ -585,7 +580,6 @@ function isFastAgentChild(): boolean {
   return process.env.ROOMOTE_FAST_AGENT_CHILD === 'true';
 }
 
-/** Review children report through the PR feedback relay instead. */
 function fastAgentChildReportsToParentSession(): boolean {
   return (
     isFastAgentChild() &&
@@ -1783,7 +1777,6 @@ if (
       : 'Use Markdown when it makes the reply clearer.';
   const supportsDataVisualizations =
     reportsToParentSession || chatReplySurfaceLabel === 'Slack';
-  // Email is a low-frequency surface: no play-by-play progress posting.
   const chatReplyEmailCadenceGuidance =
     chatReplySurfaceLabel === 'email thread'
       ? 'Email is a low-frequency surface: batch updates instead of posting play-by-play progress, and aim for roughly two emails per task — an initial ack and the final result. '
@@ -2006,12 +1999,6 @@ function recordSuccessfulSlackTurnSatisfactionResult(
   }
 }
 
-/**
- * Records a failed delivery attempt flagged by the tool handler. When the
- * failure becomes terminal (non-retryable, or the bounded attempt budget is
- * spent), rewrites the tool result so the agent stops retrying an
- * undeliverable post; the stop and silence hooks now allow completion.
- */
 function recordFailedChatDeliveryResult(
   result: ToolResult,
   options: { sessionId?: string } = {},
@@ -2149,8 +2136,6 @@ if (shouldRegisterChatMessageTool()) {
       hasTelegramChatContext() ||
       hasTeamsChatContext() ||
       hasDiscordChatContext() ||
-      // Registered for email tasks too so a call gets the structured
-      // "email has no reactions" result instead of an unknown-tool error.
       hasAgentMailChatContext())
   ) {
     const reactionSurface = getChatReplySurfaceLabel();

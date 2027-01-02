@@ -84,10 +84,6 @@ async function linkSourceControlIdentity({
   return { externalAccountId: storedExternalAccountId };
 }
 
-/**
- * resolveGitAuthor resolves a linked live acting user and falls back to
- * Roomote when a run has no current actor.
- */
 describe('resolveGitAuthor', () => {
   it('returns the default Roomote identity when the commit author is unevaluated', async () => {
     const task = await taskFactory.create({});

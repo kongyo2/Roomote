@@ -22,8 +22,6 @@ const BLOCKED_WORKER_ENV_KEYS = new Set([
   'DASHBOARD_PASSWORD',
   'SETUP_TOKEN',
   'MODAL_TOKEN_SECRET',
-  // The hosting-managed Roomote inference key is gateway-served. Block it so
-  // no env passthrough can ever ship it into a sandbox.
   'R_TRIAL_OPENROUTER_API_KEY',
   SANDBOX_OPENROUTER_API_KEY_ENV_VAR_NAME,
   ...DISABLED_MODEL_PROVIDER_ENV_VAR_NAMES,
@@ -34,8 +32,6 @@ function isBlockedWorkerEnvKey(key: string): boolean {
     return true;
   }
 
-  // Denylist sensitive suffixes so a typo in R_MODEL_ENV_KEYS cannot ship
-  // deployment credentials into untrusted sandboxes.
   return (
     /_SECRET$/i.test(key) ||
     /_PRIVATE_KEY$/i.test(key) ||
@@ -94,12 +90,6 @@ function buildOperatorModelProviderEnv(): Record<string, string> {
     env.R_MODEL_ENV_KEYS = process.env.R_MODEL_ENV_KEYS;
   }
 
-  // Gateway-covered provider keys (OpenRouter, Anthropic, OpenAI, Gemini,
-  // the aggregators, Bedrock) stay off the worker daemon process env so they
-  // never appear in the sandbox's /proc; the per-task dequeue env routes the
-  // harness through the inference gateway instead. ChatGPT subscriptions use
-  // their dedicated run-token gateway route, while disabled-provider
-  // credentials such as Vertex are blocked from the worker env entirely.
   const gatewayCoveredKeys = new Set(INFERENCE_GATEWAY_PROVIDER_ENV_VAR_NAMES);
 
   for (const key of getOperatorModelProviderEnvKeys()) {
@@ -131,37 +121,20 @@ export function buildBaseWorkerEnv({
 
   return {
     AUTH_TOKEN: authToken,
-    // Deployment identity metadata, independent of the worker's operational env.
     ...(Env.R_APP_ENV !== undefined && {
       ROOMOTE_RELEASE_APP_ENV: Env.R_APP_ENV,
     }),
-    // Intentionally reads process.env.APP_ENV (not the resolved `appEnv`)
-    // so we only forward an explicit APP_ENV setting. resolveAppEnv() may
-    // derive a value from other env vars that reflect the *controller's*
-    // deploy context, not necessarily the environment the worker should
-    // operate in.
     ...(process.env.APP_ENV && {
       R_APP_ENV: process.env.APP_ENV,
-      // Legacy alias: pre-rename snapshot workers read ROOMOTE_APP_ENV and
-      // would otherwise fall back to development behavior. Remove with the
-      // ROOMOTE_APP_URL alias below once pre-rename snapshots have aged out.
       ROOMOTE_APP_ENV: process.env.APP_ENV,
     }),
     ...(sandboxExpiresAtMs !== undefined && {
       SANDBOX_EXPIRES_AT_MS: String(sandboxExpiresAtMs),
     }),
     R_APP_URL: Env.R_APP_URL,
-    // Legacy alias: sandboxes resumed from snapshots created before the R_*
-    // rename run a worker build that requires ROOMOTE_APP_URL at startup.
-    // Remove once pre-rename snapshots have aged out.
     ROOMOTE_APP_URL: Env.R_APP_URL,
     TRPC_URL: Env.TRPC_URL,
     SKIP_ENV_VALIDATION: '1',
-    // These are launcher-to-worker transport values. Keep them tied to the
-    // current process env instead of the shared Env snapshot because the worker
-    // bootstrap captures and scrubs them very early for nested-sandbox safety.
-    // Only the public key is needed in worker sandboxes for token validation;
-    // token-signing private keys must remain in server/controller runtimes.
     ...(process.env.JOB_AUTH_PUBLIC_KEY && {
       JOB_AUTH_PUBLIC_KEY: process.env.JOB_AUTH_PUBLIC_KEY,
     }),

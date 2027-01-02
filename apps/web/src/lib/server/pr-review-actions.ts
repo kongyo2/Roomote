@@ -21,12 +21,6 @@ type WebPrReviewActionInput = {
   ) => Promise<void>;
 };
 
-/**
- * Owns the canonical lifecycle shared by every web review-action surface.
- * Authorization remains with the route because Fast conversations and coding
- * tasks have different access rules; once authorized, their claim, dispatch,
- * retry, and terminal-state behavior must stay identical.
- */
 export async function handleWebPrReviewAction(
   input: WebPrReviewActionInput,
 ): Promise<{ status: PrReviewActionOfferStatus }> {
@@ -39,8 +33,6 @@ export async function handleWebPrReviewAction(
   });
 
   if (!action) {
-    // Another request may have completed this offer. Return its durable state
-    // without letting the losing request replace that state with `stale`.
     return { status: (await input.getOfferStatus()) ?? 'stale' };
   }
 

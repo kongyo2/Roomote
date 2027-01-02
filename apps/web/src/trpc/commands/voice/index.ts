@@ -36,19 +36,10 @@ async function assertVoiceConsent(auth: UserAuthSuccess): Promise<void> {
   });
 }
 
-/**
- * Whether live voice conversation is available on this deployment. Voice
- * requires its own `R_VOICE_OPENAI_API_KEY`; without one the UI hides the
- * feature entirely.
- */
 export async function getVoiceStatusCommand(): Promise<{ enabled: boolean }> {
   return { enabled: Boolean(await resolveVoiceOpenAiKey()) };
 }
 
-/**
- * Create GPT-Live on the server so the deployment key never reaches the
- * browser. The browser supplies only its SDP offer and receives the answer.
- */
 export async function createVoiceLiveSessionCommand(
   auth: UserAuthSuccess,
   input: { sdp: string },
@@ -106,7 +97,6 @@ export async function previewVoiceCommand(
     return await createVoicePreview({ apiKey, voiceId: input.voiceId });
   } catch (error) {
     if (error instanceof VoicePreviewPermissionError) {
-      // The admin can fix this one themselves; say exactly what is missing.
       throw new TRPCError({
         code: 'PRECONDITION_FAILED',
         message: error.message,
@@ -122,11 +112,6 @@ export async function previewVoiceCommand(
   }
 }
 
-/**
- * Turn a raw speech transcript into the text that enters the Session. The
- * spoken request is never lost: when cleanup fails the raw transcript is
- * returned so the session still receives it.
- */
 export async function cleanVoiceTranscriptCommand(
   auth: UserAuthSuccess,
   input: { text: string },
@@ -158,18 +143,8 @@ export async function cleanVoiceTranscriptCommand(
   }
 }
 
-/** Rows written by the voice call carry this source so they read as spoken. */
 const VOICE_MESSAGE_SOURCE = 'voice';
 
-/**
- * Record one spoken turn of a voice call in the Session transcript: what the
- * person said when the voice answered them directly (`user`), or what the
- * voice said (`assistant`). Delegated requests are already recorded by the
- * Fast turn they start, so they do not come through here.
- *
- * The turn also joins Fast's conversation history so later requests can
- * refer back to what was said on the call.
- */
 export async function recordVoiceTurnCommand(
   auth: UserAuthSuccess,
   input: { sessionId: string; role: 'user' | 'assistant'; text: string },
@@ -229,7 +204,6 @@ export async function recordVoiceTurnCommand(
   return { eventId };
 }
 
-/** Mark where a voice call started or ended in the Session transcript. */
 export async function recordVoiceCallEventCommand(
   auth: UserAuthSuccess,
   input: {

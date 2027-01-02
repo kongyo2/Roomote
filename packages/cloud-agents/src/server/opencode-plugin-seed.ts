@@ -8,23 +8,10 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-/**
- * OpenCode Arborist-installs `@opencode-ai/plugin` into every config
- * directory it loads (the XDG global one and `OPENCODE_CONFIG_DIR`) and, when
- * any plugin is configured, blocks instance bootstrap on that install. In a
- * fresh container those directories start empty, so the first request after
- * every deploy paid a cold registry install (minutes on a slow path, and a
- * hard failure once it outran the SDK's 300s headers timeout). The app image
- * bakes a complete install; this module copies it into place before the
- * server is spawned so OpenCode's own `Npm.install` check no-ops.
- */
-
 export const OPENCODE_PLUGIN_PACKAGE_NAME = '@opencode-ai/plugin';
 export const OPENCODE_PLUGIN_SEED_DIR_ENV = 'ROOMOTE_OPENCODE_PLUGIN_SEED_DIR';
-/** Image bake path shared with the worker image's sandbox seed. */
 const DEFAULT_OPENCODE_PLUGIN_SEED_DIR = '/opt/roomote/opencode-plugin-seed';
 
-/** Copied verbatim; package.json is merged instead (see below). */
 const SEED_COPY_ENTRIES = ['package-lock.json', 'node_modules'];
 
 type OpenCodePluginSeedResult = 'already-complete' | 'copied' | 'no-seed';
@@ -57,12 +44,6 @@ function dependencyNames(maps: DependencyMaps): Set<string> {
   ]);
 }
 
-/**
- * Mirrors OpenCode's `Npm.install` short-circuit: `node_modules` exists and
- * the lockfile root lists every declared dependency, including the plugin
- * OpenCode itself adds. Also requires the installed plugin to match the
- * declared version so a stale seed never masquerades as complete.
- */
 export function isOpenCodePluginSeedComplete(configDir: string): boolean {
   const packageJson = readJson(join(configDir, 'package.json'));
   const lock = readJson(join(configDir, 'package-lock.json'));
@@ -109,11 +90,6 @@ function resolveOpenCodePluginSeedSourceDir(
   );
 }
 
-/**
- * The directories OpenCode will install into for a server launched with
- * `env`: `OPENCODE_CONFIG_DIR` when set, plus the XDG global config dir
- * (`$XDG_CONFIG_HOME/opencode`, else `$HOME/.config/opencode`).
- */
 export function resolveOpenCodePluginInstallDirs(
   env: NodeJS.ProcessEnv,
 ): string[] {
@@ -129,11 +105,6 @@ export function resolveOpenCodePluginInstallDirs(
 
 let missingSeedWarned = false;
 
-/**
- * Copies the image-baked plugin install into `configDir` unless it is already
- * complete. Returns `no-seed` (and keeps OpenCode's own install as the
- * fallback) when the image has no usable seed, which is the local-dev case.
- */
 export function seedOpenCodePluginDependencies(
   configDir: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -152,10 +123,6 @@ export function seedOpenCodePluginDependencies(
   }
 
   mkdirSync(configDir, { recursive: true });
-  // Merge rather than replace package.json: the shared Fast tools directory
-  // already carries `type: "module"` for its ESM tool files (as OpenCode's
-  // own Arborist install would have preserved), so only the dependency
-  // declarations come from the seed.
   const existingPackageJson = readJson(join(configDir, 'package.json'));
   const seedPackageJson = readJson(join(sourceDir, 'package.json'));
   for (const entry of SEED_COPY_ENTRIES) {
@@ -192,7 +159,6 @@ export function seedOpenCodePluginDependencies(
   return 'copied';
 }
 
-/** Seeds every directory OpenCode would install into for a server spawned with `env`. */
 export function seedOpenCodePluginDependenciesForEnv(
   env: NodeJS.ProcessEnv,
 ): Record<string, OpenCodePluginSeedResult> {

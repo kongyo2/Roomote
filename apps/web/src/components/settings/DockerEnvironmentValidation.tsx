@@ -33,11 +33,6 @@ const CHECK_LABELS: Record<string, string> = {
   release_archive: 'Worker release archive',
 };
 
-/**
- * On-demand Docker environment validation for self-host settings. Runs the
- * same checks the controller preflights before a spawn, so operators can find
- * boot blockers before their first task.
- */
 export function DockerEnvironmentValidation() {
   const trpc = useTRPC();
   const [output, setOutput] = useState<ValidationOutput | null>(null);

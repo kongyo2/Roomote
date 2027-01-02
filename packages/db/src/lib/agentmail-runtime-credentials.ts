@@ -15,9 +15,7 @@ export type AgentMailRuntimeCredentials = {
 
 const CACHE_TTL_MS = 30_000;
 const CLOUD_READ_TIMEOUT_MS = 5_000;
-// Allocation creates the inbox, its key, and its webhook at AgentMail.
 const CLOUD_ALLOCATE_TIMEOUT_MS = 45_000;
-// A failed allocation is not retried by every send in a burst.
 const CLOUD_ALLOCATE_RETRY_AFTER_MS = 15_000;
 
 let cachedCredentials: {
@@ -27,11 +25,6 @@ let cachedCredentials: {
 let allocation: Promise<AgentMailRuntimeCredentials | null> | null = null;
 let allocateRetryAfterMs = 0;
 
-/**
- * Roomote Cloud provisions each hosted deployment with a signed key in
- * `R_LICENSE_KEY`; it authenticates the deployment to Cloud's managed email
- * API.
- */
 function getCloudDeploymentKey(): string | null {
   return Env.R_LICENSE_KEY?.trim() || null;
 }
@@ -55,12 +48,6 @@ function isComplete(credentials: AgentMailRuntimeCredentials): boolean {
   );
 }
 
-/**
- * Whether Roomote Cloud hands this deployment its email inbox on demand.
- * Cloud turns the channel on for its tenants without allocating an inbox
- * until one is needed; the tenant then asks Cloud for it with its
- * Cloud-issued deployment key.
- */
 export function isAgentMailCloudManaged(): boolean {
   return (
     isRoomoteCloudEnabled(Env.R_CLOUD_ENABLED) &&
@@ -90,7 +77,6 @@ async function requestCloudManagedCredentials(
         ),
       },
     );
-    // Not allocated yet (a read) or not eligible: nothing to use.
     if (response.status === 404) return null;
     if (!response.ok) {
       console.warn(
@@ -119,7 +105,6 @@ async function requestCloudManagedCredentials(
   }
 }
 
-/** One allocation per process at a time; concurrent sends share it. */
 function allocateCloudManagedCredentials(): Promise<AgentMailRuntimeCredentials | null> {
   if (Date.now() < allocateRetryAfterMs) return Promise.resolve(null);
   allocation ??= requestCloudManagedCredentials(true)
@@ -135,15 +120,6 @@ function allocateCloudManagedCredentials(): Promise<AgentMailRuntimeCredentials 
   return allocation;
 }
 
-/**
- * Resolve the AgentMail credentials the way operators configure them: real
- * environment variables always win, and values saved from the comms settings
- * UI (encrypted deployment env vars) fill any gaps. On a Cloud deployment
- * whose inbox is allocated on demand, Cloud supplies them instead: `allocate`
- * (a send that is about to happen) creates the inbox if the deployment has
- * none yet, while plain reads never do. Resolved values are cached briefly
- * so webhook-path callers do not hit the database or Cloud on every call.
- */
 export async function resolveAgentMailRuntimeCredentials(options?: {
   allocate?: boolean;
 }): Promise<AgentMailRuntimeCredentials> {
@@ -178,7 +154,6 @@ export async function resolveAgentMailRuntimeCredentials(options?: {
     const fromCloud = options?.allocate
       ? await allocateCloudManagedCredentials()
       : await requestCloudManagedCredentials(false);
-    // Cloud's set is whole; never mix it with a partial local one.
     if (fromCloud) {
       value = fromCloud;
     }
@@ -189,11 +164,6 @@ export async function resolveAgentMailRuntimeCredentials(options?: {
   return value;
 }
 
-/**
- * Whether email could be sent right now, counting an inbox Cloud would
- * allocate on the first send. For availability checks, which must not
- * allocate on their own.
- */
 export async function canSendAgentMailWithRuntimeCredentials(): Promise<boolean> {
   if (!(await isAgentMailOutboundEnabled())) {
     return false;
@@ -205,7 +175,6 @@ export async function canSendAgentMailWithRuntimeCredentials(): Promise<boolean>
   return Boolean(credentials.apiKey && credentials.inboxId);
 }
 
-/** Drop the cached credentials, e.g. right after the settings UI saves. */
 export function invalidateAgentMailRuntimeCredentialsCache(): void {
   cachedCredentials = null;
   allocateRetryAfterMs = 0;

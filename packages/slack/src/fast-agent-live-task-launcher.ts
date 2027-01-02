@@ -32,18 +32,6 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * Fast delegation launcher that also posts a native task card (a
- * `task_card` block) in the parent thread. The card opens as a bare
- * "Starting task…" placeholder; once the sandbox is up the worker renders
- * the generated title and then re-renders the whole card through
- * chat.update for the task's lifetime, so it always shows the latest state.
- *
- * The kickoff message omits the task link because the card carries it, so
- * every failure path here must still leave a link in the thread: either the
- * card itself (flipped to an error state when it cannot be tracked) or a
- * plain link message.
- */
 export function createFastAgentSlackLiveTaskLauncher(
   params: Omit<
     FastAgentSlackTaskLauncherParams,
@@ -89,9 +77,6 @@ export function createFastAgentSlackLiveTaskLauncher(
             taskId: taskRun.taskId,
           })
         : context.taskUrl;
-      // A card for this task already exists (for example an idempotent
-      // relaunch of the same task); keep updating it instead of posting
-      // a second card in the thread.
       if (await getSlackLiveTaskStreamData(taskRun.taskId)) {
         return;
       }
@@ -111,8 +96,6 @@ export function createFastAgentSlackLiveTaskLauncher(
       messageTs = posted.ts;
 
       if (!messageTs) {
-        // The thread root is gone: nothing in this thread can be read any
-        // more, so a link would be as invisible as the card.
         if (posted.skippedMissingThreadRoot) {
           return;
         }
@@ -123,8 +106,6 @@ export function createFastAgentSlackLiveTaskLauncher(
         return;
       }
 
-      // The stored title is the prompt-derived fallback the worker renders
-      // if no generated title exists yet.
       await setSlackLiveTaskStreamData(taskRun.taskId, {
         teamId: launcherParams.teamId,
         channel: launcherParams.channelId,
@@ -145,9 +126,6 @@ export function createFastAgentSlackLiveTaskLauncher(
         return;
       }
 
-      // The card was posted but its pointer was not recorded, so no worker
-      // will ever update it. Settle it now rather than leave it spinning;
-      // it still carries the task link.
       let settled = false;
       try {
         settled = await slack.updateMessage({

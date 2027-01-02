@@ -15,8 +15,6 @@ export const runFactory = Factory.define<
   onCreate(async (values) => {
     const database = transientParams.db || db;
 
-    // `task_runs.task_id` is a real FK now; create a backing task when the
-    // test did not supply one.
     const taskId =
       values.taskId ||
       (await taskFactory.transient({ db: database }).create()).id;

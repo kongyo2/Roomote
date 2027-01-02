@@ -30,12 +30,6 @@ export type AutomationDiscordTarget = {
   messageId?: string;
 };
 
-/**
- * Resolves the configured Discord destination: the automation's own channel
- * target first (mirroring Slack's per-automation channel), then the
- * deployment default. The caller applies provider precedence, then every
- * work item materializes a child thread/forum post.
- */
 export async function resolveAutomationDiscordTarget(
   automationKey?: BackgroundAutomationKey,
 ): Promise<AutomationDiscordTarget | null> {
@@ -124,12 +118,6 @@ async function rememberAutomationTaskThread(
   );
 }
 
-/**
- * Transient Discord failure while preparing the work item's task thread. The
- * thread coordinate (when reserved) is already persisted, so the work item
- * can be reopened and a later launch attempt resumes in the same thread
- * instead of terminally failing.
- */
 export class DiscordAutomationTargetPreparationError extends Error {
   constructor(cause: unknown) {
     super(
@@ -152,7 +140,6 @@ function isTransientDiscordError(error: unknown): boolean {
   );
 }
 
-/** Creates the Discord task conversation before the execution run starts. */
 export async function createAutomationDiscordTaskThread(params: {
   target: AutomationDiscordTarget;
   workItem: PersistedAutomationWorkItem;
@@ -184,9 +171,6 @@ export async function createAutomationDiscordTaskThread(params: {
             })
           )?.tagId ?? null,
       });
-      // A queue publish failure reopens this same work item. Save the Discord
-      // coordinate before posting the starter so that every retry resumes
-      // here.
       await rememberAutomationTaskThread(params.workItem.id, thread);
     }
 
@@ -199,10 +183,6 @@ export async function createAutomationDiscordTaskThread(params: {
       await rememberAutomationTaskThread(params.workItem.id, thread);
     }
   } catch (error) {
-    // Rate limits, Discord outages, and network failures are retryable: the
-    // persisted coordinate lets the reopened work item resume in the same
-    // thread. Permanent failures (permissions, deleted channel) stay
-    // terminal.
     if (isTransientDiscordError(error)) {
       throw new DiscordAutomationTargetPreparationError(error);
     }

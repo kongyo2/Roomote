@@ -53,11 +53,7 @@ export const discordMessageSchema = z
     id: z.string(),
     channel_id: z.string(),
     guild_id: z.string().optional(),
-    // Discord message type: 0 = DEFAULT, 19 = REPLY; other values are system
-    // messages (pins, joins, boosts, ...) that must not enter task flows.
     type: z.number().int().optional(),
-    // Present when a webhook (e.g. a deploy-notification feed) authored the
-    // message; such authors do not reliably carry `author.bot`.
     webhook_id: z.string().optional(),
     content: z.string().default(''),
     author: discordUserSchema,
@@ -109,14 +105,9 @@ export const discordInteractionSchema = z
       })
       .passthrough()
       .optional(),
-    // Component interactions include the message whose button was pressed.
     message: discordMessageSchema.optional(),
     data: z
       .object({
-        // Slash commands carry the command's snowflake here (a string);
-        // component interactions carry the numeric layout id of the pressed
-        // component. Real button clicks were rejected as invalid while the
-        // string-only shape was assumed.
         id: z.union([z.string(), z.number()]).optional(),
         name: z.string().optional(),
         type: z.number().int().optional(),
@@ -212,7 +203,6 @@ const discordReactionAddEnvelopeSchema = z
   })
   .passthrough();
 
-/** Durable envelope forwarded from the Discord Gateway service to the API. */
 export const discordGatewayEventSchema = z.discriminatedUnion('eventType', [
   discordMessageEnvelopeSchema,
   discordInteractionEnvelopeSchema,
@@ -242,30 +232,16 @@ export type DiscordEventCommunicationMetadata = {
   communicationThreadId?: string;
   communicationMessageId: string;
   communicationGuildId?: string;
-  /**
-   * Id of the real channel message that triggered the event, present only
-   * for message events. Interactions (slash commands, buttons) have no
-   * channel message a task thread could anchor to.
-   */
   communicationAnchorMessageId?: string;
 };
 
 export type DiscordEventNormalizationOptions = {
   botUserId?: string;
   userId?: string;
-  /** Set when the channel is already known to be a Roomote-owned task thread. */
   isTaskThread?: boolean;
-  /**
-   * Set when the message arrived in a configured auto-respond channel: task
-   * entry then needs no mention/DM/task-thread, and bot- or webhook-authored
-   * messages qualify (the caller has already excluded Roomote's own).
-   */
   channelAutoStart?: boolean;
-  /** Parent channel supplied by the Gateway cache when Discord omits channel data. */
   parentChannelId?: string;
-  /** Safe data URLs produced after immediately downloading image attachments. */
   attachmentImages?: string[];
-  /** Server-extracted document text; attachment URLs never enter task prompts. */
   attachmentText?: string[];
 };
 
@@ -494,11 +470,6 @@ function formatDiscordMentionLabel(user: DiscordUser): string | null {
   return label || null;
 }
 
-/**
- * Turn raw Discord mention tokens into readable @names using the message's
- * resolved mention metadata. Unknown leftover mention markup is dropped so
- * thread titles and agent prompts do not surface snowflake ids.
- */
 export function expandDiscordUserMentions(
   text: string,
   mentions: DiscordUser[],

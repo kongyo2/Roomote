@@ -5,11 +5,6 @@ import { RunStatus, TaskPayloadKind } from '@roomote/types';
 
 import { findFinishedRunsWithSandbox } from '../sleep-check';
 
-/**
- * Runs the real selection query for sandboxes that outlived their run. Every
- * other sleep-check path looks only at active statuses, so a run that failed
- * or was canceled with its sandbox still up was selected by none of them.
- */
 describe('sleep check selection of finished runs that may still hold a sandbox (real database)', () => {
   const now = new Date();
   const minutesAgo = (minutes: number) =>

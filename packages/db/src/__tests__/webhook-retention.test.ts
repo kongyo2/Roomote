@@ -1,8 +1,3 @@
-/**
- * Real-database coverage for the webhook retention delete used by the
- * WebhookCleanup scheduled job (apps/bullmq). Runs against the real test
- * database so Postgres parses the batched delete-with-subquery.
- */
 import { randomUUID } from 'node:crypto';
 
 import { db, deleteExpiredWebhooks, inArray, webhooks } from '../server';

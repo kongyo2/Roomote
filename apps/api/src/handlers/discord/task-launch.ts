@@ -31,8 +31,6 @@ import {
 
 const DISCORD_THREAD_TYPES = new Set([10, 11, 12]);
 const DISCORD_ROOT_TASK_CHANNEL_TYPES = new Set([0, 5, 15, 16]);
-// Text and announcement channels support Slack-style threads anchored to the
-// triggering message; forum/media channels can only host detached posts.
 const DISCORD_MESSAGE_ANCHORED_CHANNEL_TYPES = new Set([0, 5]);
 const DISCORD_PENDING_TASK_THREAD_PREFIX = 'discord:pending_task_thread:';
 const DISCORD_PENDING_TASK_THREAD_TTL_SECONDS = 24 * 60 * 60;
@@ -42,12 +40,6 @@ type DiscordReactionTarget = {
   messageId: string;
 };
 
-/**
- * Real MESSAGE_CREATE launches pin 👀 on the triggering message before enqueue.
- * Interaction launches (`/new`) have no message target at intake, so they
- * permanently record the acknowledgement / thread-starter message as the
- * terminal/cancel reaction target after launch (without a post-enqueue 👀).
- */
 function resolveDiscordOriginReactionTarget(input: {
   channel: DiscordChannelContext;
   metadata: DiscordEventCommunicationMetadata;
@@ -57,7 +49,6 @@ function resolveDiscordOriginReactionTarget(input: {
     return null;
   }
   return {
-    // Intake uses channel.channelId for eyes (thread or parent DM/channel).
     channelId: input.channel.channelId,
     messageId,
   };
@@ -117,11 +108,6 @@ export async function resolveDiscordChannelContext(
 export function discordMetadataForChannel(input: {
   channel: DiscordChannelContext;
   messageId: string;
-  /**
-   * The real channel message that triggered the event — set only for
-   * message events. Interactions have no message a task thread could
-   * anchor to, so launches from them keep detached threads.
-   */
   anchorMessageId?: string;
 }): DiscordEventCommunicationMetadata {
   return {
@@ -239,11 +225,6 @@ async function forgetPendingTaskThread(sourceEventId: string): Promise<void> {
   await getRedis().del(pendingTaskThreadKey(sourceEventId));
 }
 
-/**
- * Align a reserved Discord task thread to the cleaned provisional title used
- * for the current request. Covers Discord redelivery recoveries and Redis
- * pending-thread memos that may still carry a pre-cleanup title.
- */
 async function alignProvisionalTaskThreadName(input: {
   provider: DiscordCommunicationProvider;
   thread: DiscordTaskThread;
@@ -268,17 +249,6 @@ async function alignProvisionalTaskThreadName(input: {
   }
 }
 
-/**
- * Starts the task thread on the message that asked for the task, ahead of the
- * launch itself, so a routing card can be posted inside it the way Slack posts
- * its card into the thread on the requesting message. `launchDiscordTask`
- * reuses whatever this reserved via the pending-thread memo.
- *
- * Returns null when this surface cannot anchor — DMs, forum channels,
- * interactions with no triggering message, `/new` siblings from inside a
- * thread — or when the triggering message is already gone. Those callers keep
- * the detached task thread that the launch creates.
- */
 async function reserveDiscordAnchoredThread(input: {
   provider: DiscordCommunicationProvider;
   queuedMessage: QueuedCommunicationMessage;
@@ -296,8 +266,6 @@ async function reserveDiscordAnchoredThread(input: {
     parentId,
   );
   if (existing) {
-    // Redis memoranda can outlive a deploy and still hold a pre-cleanup title
-    // (or a title from an older sibling message). Reconcile before launching.
     const aligned = await alignProvisionalTaskThreadName({
       provider: input.provider,
       thread: existing,
@@ -322,13 +290,9 @@ async function reserveDiscordAnchoredThread(input: {
       name: provisionalName,
     });
   } catch (error) {
-    // The triggering message was deleted before the thread could start; fall
-    // back to a detached task thread rather than failing the launch.
     if (isDiscordUnknownMessageError(error)) return null;
     throw error;
   }
-  // Discord may recover an existing thread with its prior name (for example on
-  // redelivery). Align the provisional title immediately.
   thread = await alignProvisionalTaskThreadName({
     provider: input.provider,
     thread,
@@ -340,43 +304,22 @@ async function reserveDiscordAnchoredThread(input: {
 
 export async function launchDiscordTask(input: {
   provider: DiscordCommunicationProvider;
-  /** Required unless an explicit `initiator` carries the attribution. */
   launchOwnerUserId?: string;
-  /**
-   * Overrides the default `{ kind: 'user', userId: launchOwnerUserId }`
-   * initiator — channel auto-start passes richer user shapes and
-   * automation-owned launches for bot-authored messages.
-   */
   initiator?: TaskInitiator;
-  /** Explicit visibility from the task-launch origin, independent of initiator. */
   visibleInTranscript?: boolean;
-  /**
-   * Agent-facing prompt override (e.g. auto-respond channel instructions
-   * prepended to the message); the queued message text stays the
-   * user-visible task description.
-   */
   agentPromptText?: string;
   queuedMessage: QueuedCommunicationMessage;
   metadata: DiscordEventCommunicationMetadata;
   channel: DiscordChannelContext;
   workspace: DiscordWorkspaceSelection;
-  /** `/new` in an existing task thread creates a sibling, never a second run in-place. */
   forceNewThread?: boolean;
-  /** Exact deployment-enabled model selected by the Fast orchestrator. */
   model?: string;
   fastAgentSessionId?: string;
   fastAgentParent?: FastAgentParent;
-  /** Post the Fast model-authored kickoff before enqueueing and suppress the
-   * generic Discord task acknowledgement. */
   beforeEnqueueKickoff?: (task: {
     taskId: string;
     taskUrl?: string;
   }) => Promise<void>;
-  /**
-   * True only when a pre-enqueue MESSAGE_CREATE 👀 reaction succeeded on the
-   * origin message. Worker onStart cleanup keys off this so failed soft-acks
-   * do not produce DELETE 404 warnings.
-   */
   intakeAckPinned?: boolean;
 }) {
   let createdThread: DiscordTaskThread | null = null;
@@ -398,8 +341,6 @@ export async function launchDiscordTask(input: {
             })
           )?.tagId ?? null,
       });
-      // Persist the external coordinate before the public-thread starter is
-      // sent, so a failed send can resume in this exact thread on redelivery.
       await rememberPendingTaskThread(input.queuedMessage.ts, createdThread);
     }
 
@@ -423,8 +364,6 @@ export async function launchDiscordTask(input: {
     channel: input.channel,
     metadata: input.metadata,
   });
-  // Prefer a real origin message when present. For interaction launches the
-  // thread starter (if any) is a valid target until the acknowledgement posts.
   let reactionTarget: DiscordReactionTarget | null =
     originReaction ??
     (createdThread?.messageId
@@ -469,7 +408,6 @@ export async function launchDiscordTask(input: {
           ? {
               discordReactionChannelId: reactionTarget.channelId,
               discordReactionMessageId: reactionTarget.messageId,
-              // Only when the caller successfully pinned 👀 before enqueue.
               ...(originReaction && input.intakeAckPinned
                 ? { discordIntakeAckPending: true }
                 : {}),
@@ -505,18 +443,9 @@ export async function launchDiscordTask(input: {
       trigger: 'message',
     },
     {
-      // Automation initiators derive the 'automation' launch class; forcing
-      // 'human' would misclassify bot-authored auto-respond launches.
       ...(initiator.kind === 'automation'
         ? {}
         : { launchClass: 'human' as const }),
-      // Mirror Telegram: apply the early LLM title directly onto the task-
-      // owned thread with the same provider credentials that reserved it.
-      // Going through runtime-credential sync can skip the rename when this
-      // request already holds a working Discord provider.
-      // Re-read the canonical task title after each provider call so a concurrent
-      // manual rename that lands later cannot be overwritten by this older
-      // early-title request.
       ...(titleThreadId
         ? {
             onEarlyTitleGenerated: async ({
@@ -541,8 +470,6 @@ export async function launchDiscordTask(input: {
                       error instanceof Error ? error.message : String(error)
                     }`,
                   );
-                  // Re-throw only when no rename has landed yet so enqueue
-                  // keeps checkpoint 0 and the first-message path can retry.
                   if (!appliedTitle) {
                     throw error;
                   }
@@ -590,8 +517,6 @@ export async function launchDiscordTask(input: {
     }),
     buttons: discordTaskButtons({ runId: launchResult.id, taskUrl }),
   };
-  // Replacing already falls back to posting when the original message cannot
-  // be edited, so the task is acknowledged either way.
   const acknowledgement = beforeEnqueueKickoff
     ? null
     : await input.provider.postMessage({
@@ -600,10 +525,6 @@ export async function launchDiscordTask(input: {
         ...acknowledgementMessage,
       });
 
-  // Interaction launches (`/new`) have no MESSAGE_CREATE origin. Persist the
-  // acknowledgement message so terminal/cancel reactions have a valid target.
-  // Do not pin 👀 here: intake eyes are MESSAGE_CREATE-only, and post-enqueue
-  // eyes race worker onStart cleanup (which can already have run).
   if (!originReaction && acknowledgement?.messageId) {
     reactionTarget = {
       channelId: communicationThreadId ?? communicationChannelId,

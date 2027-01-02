@@ -1,11 +1,6 @@
 import { Daytona } from '@daytonaio/sdk';
 import { WORKER_RUNTIME_SCHEMA_TAG } from '@roomote/types';
 
-/**
- * Default name prefix for the Roomote worker base snapshot. The suffix is
- * derived from the worker image tag so each snapshot name identifies exactly
- * one worker image build (Daytona snapshot names cannot contain colons).
- */
 export const DAYTONA_WORKER_SNAPSHOT_NAME_PREFIX = 'roomote-worker';
 
 export function deriveDaytonaWorkerSnapshotName(imageRef: string): string {
@@ -20,24 +15,14 @@ export function deriveDaytonaWorkerSnapshotName(imageRef: string): string {
 
 export interface RegisterDaytonaWorkerSnapshotOptions {
   apiKey: string;
-  /** Custom Daytona API URL for self-hosted installs. */
   apiUrl?: string;
-  /** Target region for the snapshot. */
   target?: string;
-  /**
-   * Registry-qualified worker image reference (e.g. `ghcr.io/...:tag`).
-   * Daytona pulls this from the registry, so the image must be public or the
-   * registry must be configured in the Daytona organization — snapshot
-   * registration has no per-call registry credentials.
-   */
   imageRef: string;
-  /** Overrides `roomote-worker-<image-tag>-r<schema>`. */
   snapshotName?: string;
   onLog?: (chunk: string) => void;
 }
 
 export interface RegisteredDaytonaWorkerSnapshot {
-  /** Snapshot name suitable for `DAYTONA_SNAPSHOT_NAME`. */
   snapshotName: string;
 }
 
@@ -51,13 +36,6 @@ function isAlreadyExistsError(error: unknown): boolean {
   return message.includes('already exists') || message.includes('conflict');
 }
 
-/**
- * Registers the Roomote worker base snapshot in the authenticated Daytona
- * organization from a published worker image. Shared by the setup-time
- * provisioning flow; `snapshot.create` waits for the registration to finish
- * and streams build logs. Re-registering an existing name resolves to the
- * existing snapshot when it is usable.
- */
 export async function registerDaytonaWorkerSnapshot(
   options: RegisterDaytonaWorkerSnapshotOptions,
 ): Promise<RegisteredDaytonaWorkerSnapshot> {
@@ -99,8 +77,6 @@ export async function registerDaytonaWorkerSnapshot(
       throw error;
     }
 
-    // A retry after a partial earlier run can hit the existing name; accept
-    // it when the snapshot is usable, otherwise surface its real state.
     const existing = await sdk.snapshot.get(snapshotName);
 
     if (existing.state !== 'active') {

@@ -41,9 +41,6 @@ function compareDiscordMessageIds(left: string, right: string): number {
   }
 }
 
-/**
- * Soft-clear the MESSAGE_CREATE intake 👀 when a path ends without a worker.
- */
 async function clearDiscordIntakeAckBestEffort(input: {
   provider: DiscordCommunicationProvider;
   channel: DiscordChannelContext;
@@ -64,20 +61,12 @@ async function clearDiscordIntakeAckBestEffort(input: {
     .catch(() => undefined);
 }
 
-/**
- * Launches a Discord task into a workspace that is already decided, either by
- * the Fast orchestrator's delegation or by a pinned suggestion card. The
- * thread history and any attachments in it travel with the task as context.
- */
 export async function startNewDiscordTask(input: {
   provider: DiscordCommunicationProvider;
   applicationId: string;
   requesterDiscordUserId: string;
-  /** Absent only for automation-owned launches. */
   launchOwnerUserId?: string;
-  /** Attribution override; takes precedence over the default user initiator. */
   initiator?: TaskInitiator;
-  /** Explicit visibility from the task-launch origin, independent of initiator. */
   visibleInTranscript?: boolean;
   queuedMessage: QueuedCommunicationMessage;
   metadata: DiscordEventCommunicationMetadata;
@@ -86,32 +75,18 @@ export async function startNewDiscordTask(input: {
     interaction: DiscordInteraction;
     interactionDeferred: boolean;
   };
-  /** The workspace the task runs in; never decided here. */
   workspace: DiscordWorkspaceSelection;
   forceNewThread?: boolean;
   model?: string | null;
   fastAgentSessionId?: string;
   fastAgentParent?: FastAgentParent;
-  /** Fast owns the visible acknowledgement and must post it before the child
-   * becomes runnable. Other Discord launches use the standard task card. */
   beforeEnqueueKickoff?: (task: {
     taskId: string;
     taskUrl?: string;
   }) => Promise<void>;
-  /**
-   * True when the Discord intake path successfully pinned 👀 on the origin
-   * message before calling into launch (soft-ack failures stay false).
-   */
   intakeAckPinned?: boolean;
-  /**
-   * Discord `message_reference.message_id` when the triggering mention is a
-   * client reply. Always folded into thread context so channel-level replies
-   * still carry the original message without dumping whole-channel history.
-   */
   replyToMessageId?: string;
-  /** Discord `message_reference.channel_id` when present. */
   replyToChannelId?: string;
-  /** Real Discord message included as the endpoint of synthetic reaction context. */
   contextThroughMessageId?: string;
 }) {
   const existingRun = await findCommunicationTaskRunBySourceEvent({
@@ -146,11 +121,6 @@ export async function startNewDiscordTask(input: {
   }
 
   try {
-    // Full transcript + prior attachments belong on task start only when the
-    // launch already lives inside a Discord thread and is not a forced
-    // sibling. Top-level channel launches never dump unrelated channel history
-    // into the agent prompt, except the single message the user explicitly
-    // replied to via Discord's reply UI.
     const includeFullThreadContext =
       input.channel.isThread && !input.forceNewThread;
     const shouldFetchRepliedTo =
@@ -198,8 +168,6 @@ export async function startNewDiscordTask(input: {
     )
       ? contextHistory
       : [...contextHistory, triggeringMessage];
-    // Full thread launches get the reconstructed transcript; top-level channel
-    // reply launches only pass the explicit reply target + current turn.
     const includeReplyContext =
       includeFullThreadContext ||
       (Boolean(repliedToMessage) && !input.forceNewThread);

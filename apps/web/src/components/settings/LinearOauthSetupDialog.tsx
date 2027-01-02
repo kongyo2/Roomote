@@ -119,7 +119,6 @@ export function LinearOauthSetupDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Continue to the Linear OAuth step once credentials are saved. */
   connectAfterSave?: boolean;
   onSaved?: () => void;
   setup: LinearOauthSetupDetails | undefined;

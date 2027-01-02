@@ -37,10 +37,6 @@ function getMergeRequestHeadSha(payload: GitLabMergeRequestWebhook): string {
   return payload.object_attributes.last_commit?.id ?? '';
 }
 
-/**
- * GitLab reports draft changes as an `update` with `changes.draft`. Closed and
- * merged merge requests can also be retitled, so only open ones count.
- */
 function getDraftTransition(
   payload: GitLabMergeRequestWebhook,
 ): 'ready' | 'draft' | null {
@@ -66,7 +62,6 @@ function getDraftTransition(
   return null;
 }
 
-// A draft -> ready update without new commits (pushes carry `oldrev`).
 function isDraftToReady(payload: GitLabMergeRequestWebhook): boolean {
   return (
     !payload.object_attributes.oldrev && getDraftTransition(payload) === 'ready'
@@ -85,8 +80,6 @@ function getReviewTaskType(
     return TaskPayloadKind.GithubPrReview;
   }
 
-  // Full review on draft -> ready, like GitHub `ready_for_review`: there may be
-  // no earlier review for a sync to build on.
   if (isDraftToReady(payload)) {
     return TaskPayloadKind.GithubPrReview;
   }
@@ -98,12 +91,6 @@ function getReviewTaskType(
   return null;
 }
 
-/**
- * Notifies Slack, Teams, Telegram, Discord, and Linear threads/sessions linked to the
- * MR after it becomes terminal (merged or closed). GitLab has no installation
- * gate, so verify the repository is an active synced GitLab row before
- * notifying (fire-and-forget, mirroring the GitHub status handler).
- */
 async function notifyTerminalMergeRequestThreads(
   payload: GitLabMergeRequestWebhook,
   repoFullName: string,
@@ -173,8 +160,6 @@ export async function handleGitLabMergeRequest(
         title: mergeRequest.title,
         body: mergeRequest.description ?? null,
         url: mergeRequest.url,
-        // The merge-request webhook carries the acting user, not the MR
-        // author; the scheduled sync backfills authorLogin.
         authorLogin: null,
         state: status,
         createdAt: mergeRequest.created_at ?? null,
@@ -243,7 +228,6 @@ export async function handleGitLabMergeRequest(
   const result = await getGitLabAutomationTargets({
     workflow: 'pr_review',
     payload,
-    // The MR web URL carries the instance host, matching repositories.host.
     webhookHost: toHostFromUrl(mergeRequest.url),
   });
 
@@ -262,8 +246,6 @@ export async function handleGitLabMergeRequest(
       return false;
     }
 
-    // As on GitHub, drafts that were already reviewed are not reviewed again
-    // on draft -> ready.
     if (isDraftToReady(payload)) {
       return !reviewDraftPrs;
     }
@@ -302,9 +284,6 @@ export async function handleGitLabMergeRequest(
   const mrAuthorName = payload.user?.name ?? payload.user?.username;
 
   const enqueued = await pMap(targets, async (target) => {
-    // A PR opened by a session-delegated task pulls its review into that
-    // same session, so the review shows up as a task there instead of
-    // spawning an unrelated one.
     const reviewBranch = mergeRequest.source_branch;
     const originParent = reviewBranch
       ? await getPrOriginFastAgentParent({
@@ -313,9 +292,6 @@ export async function handleGitLabMergeRequest(
           branchName: reviewBranch,
           sourceControlProvider: 'gitlab',
           repositoryId: target.repo.id,
-          // Legacy repository rows may lack a host; fall back to the
-          // webhook's own host so a same-named repository on another
-          // instance can never supply this review's session.
           host: target.repo.host ?? toHostFromUrl(mergeRequest.url),
         }).catch(() => null)
       : null;
@@ -326,9 +302,6 @@ export async function handleGitLabMergeRequest(
           payload: {
             repo: repoFullName,
             sourceControlProvider: 'gitlab',
-            // Pin repository resolution to the webhook repository's host so
-            // same-name repositories on other hosts cannot be picked up.
-            // Legacy rows without a recorded host omit the field.
             ...(target.repo.host
               ? { sourceControlHost: target.repo.host }
               : {}),

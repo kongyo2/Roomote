@@ -35,18 +35,6 @@ import {
 
 import { type AppEnv, resolveAppEnv } from '../app-env';
 
-/**
- * Runtime environment accessor backed by dotenvx.
- *
- * Uses the shared @roomote/env schema, but resolves raw values through
- * dotenvx first so preview deploys can decrypt runtime env files on Vercel
- * without relying on process.env already being populated.
- *
- * The web runtime bootstrap loads dotenvx-backed files during startup, and the
- * web-owned Env proxy only falls back to first-access initialization outside
- * the real Next.js runtime lifecycle (for example in tests and tooling).
- */
-
 type RoomoteEnv = ReturnType<typeof createRoomoteEnv>;
 type WebRuntimeEnvInitReason = 'explicit-bootstrap' | 'lazy';
 type WebRuntimeEnvDiagnostics = {
@@ -102,9 +90,6 @@ function loadWebRuntimeEnvFiles(): void {
     (envFilePath) => existsSync(path.resolve(process.cwd(), envFilePath)),
   );
 
-  // Skip dotenvx entirely when no env files exist (for example hosted deploys
-  // configured purely through process.env). dotenvx logs MISSING_ENV_FILE to
-  // stderr even with `quiet`, which floods logs on every bootstrap otherwise.
   if (envFilePaths.length === 0) {
     webRuntimeEnvFilesUnavailable = true;
     return;
@@ -214,33 +199,20 @@ export {
   resolveAppEnv,
 };
 
-/** Whether the web server binds a non-loopback interface. */
 export function isWebServerBindExposed(): boolean {
   return isExposedBindHost(process.env.HOST);
 }
 
-/** Web-env binding of {@link sharedAssertSecureBootBinding}. */
 export function assertSecureWebBoot(): void {
   sharedAssertSecureBootBinding({ env: Env });
 }
 
-/**
- * Secret provider backed by the web-owned dotenvx resolver rather than the
- * shared `@roomote/env` singleton. This keeps request-time secret reads
- * (`getEncryptionKey()` etc.) resolving through `resolveDotenvxValue` at read
- * time, so a value that lands in `process.env` in an encrypted/stale form on a
- * preview deploy does not diverge from the freshly-decrypted dotenvx value.
- */
 const webSecretProvider: SecretProvider = {
   getSecret(name: SecretName): string | undefined {
     return Env[name] || undefined;
   },
 };
 
-/**
- * Install the web-owned secret provider. Call during web runtime bootstrap so
- * the shared secret accessors resolve through the web resolver in this process.
- */
 export function installWebSecretProvider(): void {
   setSecretProvider(webSecretProvider);
 }

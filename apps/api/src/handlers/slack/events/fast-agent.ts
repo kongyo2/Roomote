@@ -70,10 +70,6 @@ export async function processFastAgentMessage(params: {
   resolveActiveTasks?: () => Promise<FastAgentActiveTask[]>;
   launchTask: LaunchFastAgentTask;
   directedAtRoomote?: boolean;
-  /**
-   * The judgment model found this unmentioned reply addressed to Roomote.
-   * The turn shows activity and answers, but may still end silently.
-   */
   addressedToRoomote?: boolean;
   roomoteSlackUserId?: string;
   peerConversationsEnabled?: boolean;
@@ -134,9 +130,6 @@ export async function processFastAgentMessage(params: {
     eligiblePeerConversationMessage &&
     mentionsSlackUserOtherThanBotOrUser(event, roomoteSlackUserId, event.user);
 
-  // Every Slack round trip from the control plane costs a few hundred
-  // milliseconds. Start the thread history lookup as soon as the turn is
-  // serialized so it overlaps with session resolution.
   const threadContextPromise: Promise<
     Awaited<ReturnType<typeof slack.fetchThreadMessages>>
   > = slack
@@ -160,9 +153,6 @@ export async function processFastAgentMessage(params: {
   let unregisterActivity: (() => void) | undefined;
 
   try {
-    // Resolve route-based aliases only after serializing the inbound Slack
-    // thread. Delayed automation roots retain their original conversation
-    // identity, so their canonical session has a separate turn lock.
     const releaseRootBindingLock = await acquireSlackFastRootBindingLock({
       teamId,
       channelId: event.channel,
@@ -196,13 +186,6 @@ export async function processFastAgentMessage(params: {
     const currentMessage = threadContext.find(
       (message) => message.ts === event.ts,
     );
-    // The copy of this message returned by conversations.replies is the
-    // full message object, attachments and blocks included; the webhook
-    // event is a slimmer projection whose exact shape Slack does not
-    // document. Add the context derived from the fetched copy unless the
-    // event's own context already carries it. The event context is kept
-    // regardless: entry routes (configured channels) prepend instructions
-    // to it that no message fetch can reconstruct.
     const fetchedMessageContext = currentMessage
       ? formatSlackAttachmentContext(
           baseQuestion,
@@ -255,16 +238,12 @@ export async function processFastAgentMessage(params: {
             message.user,
           ),
       );
-    // An explicit current peer mention remains authoritative after a Roomote
-    // reply. Only history-derived carryover yields to Roomote's latest reply;
-    // Roomote-authored thread roots remain direct conversations throughout.
     const continuesPeerConversation =
       eligiblePeerConversationMessage &&
       !mentionsAnySlackUser(event) &&
       !roomoteWasLastSpeaker &&
       (previousSenderMessageWasPeerDirected ||
         recentHistoryAddressedAnotherHuman);
-    // Peer caution only applies when no judgment model decided the addressee.
     const peerDirectedTurn =
       !addressedToRoomote &&
       !roomoteStartedThread &&
@@ -316,9 +295,6 @@ export async function processFastAgentMessage(params: {
         Boolean(message.user) &&
         message.user !== event.user,
     );
-    // One rule: an unmentioned message in a thread with other people may end
-    // silently. Who spoke last no longer forces a reply; the judgment model
-    // (when configured) already decided whether the message is for Roomote.
     const allowSilentAmbientReply =
       eligibleAmbientHumanMessage &&
       (addressedToRoomote || peerDirectedTurn || hasOtherHumanParticipant);
@@ -368,8 +344,6 @@ export async function processFastAgentMessage(params: {
       return;
     }
     wakeFastAgentParentEventsOnTurnRelease(activeTurnLock, session.id);
-    // Durable admission: the turn is persisted under this process's claim
-    // before it runs, so an interruption hands it to the queue.
     durableTurn ??= await persistFastAgentInlineHumanTurn({
       parent: { sessionId: session.id, conversation },
       event: humanFollowUpEvent,
@@ -415,9 +389,6 @@ export async function processFastAgentMessage(params: {
         new Error('Fast suggestion launch settlement failed.'),
       ),
     );
-    // Resolving reply tasks claims pending PR-review actions for this turn,
-    // so it must wait until the turn is actually admitted: a steered or
-    // queued follow-up must not consume actions it will never carry.
     const resolvedActiveTasks = resolveActiveTasks
       ? await resolveActiveTasks()
       : activeTasks;
@@ -438,8 +409,6 @@ export async function processFastAgentMessage(params: {
       currentMessageId: event.ts,
       signal: activeTurnLock.signal,
       ...(durableTurn ? { durableAdmission: { eventId: durableTurn.id } } : {}),
-      // A redelivered event whose earlier inline attempt never settled
-      // resumes that attempt instead of repeating its recorded actions.
       ...(durableTurn?.resumed ? { resumedAfterInterruption: true } : {}),
       senderExternalId: event.user,
       senderDisplayName:
@@ -567,16 +536,10 @@ export async function processFastAgentMessage(params: {
             throw new Error('Slack did not accept the Fast parent reply.');
           }
           if (posted === 'suppressed' && kickoff) {
-            // The launch gate requires a visible, durable parent kickoff
-            // before the child becomes runnable; a suppressed kickoff must
-            // abort the launch instead of opening the gate silently.
             throw new Error(
               'The Fast kickoff was suppressed because the triggering message was deleted.',
             );
           }
-          // Suppression of an ordinary reply is deliberate (the triggering
-          // message was deleted); treat it as delivered so the turn is not
-          // aborted mid-flight.
           didSendVisibleResponse = true;
           if (typeof posted !== 'object') {
             return undefined;
@@ -589,9 +552,6 @@ export async function processFastAgentMessage(params: {
           return { messageId: posted.messageId };
         },
         replaceReply: async ({ messageId }, { message, charts }) => {
-          // Keep the sticky footer when the edited message is its current
-          // carrier; the lookup and edit share the footer lock so a
-          // concurrent relocation cannot slip in between them.
           const updated = await withSlackThreadReplyFooterLock({
             channel: event.channel,
             threadTs: threadId,

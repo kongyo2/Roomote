@@ -1,32 +1,12 @@
-/** How many times one prompt follows its event stream onto a new instance. */
 const MAX_RESUBSCRIBES = 3;
 const RESUBSCRIBE_DELAY_MS = 50;
-/** How long a reopened stream may take to deliver its first event. */
 const RECONNECT_TIMEOUT_MS = 10_000;
 
-/**
- * One prompt's OpenCode events, followed across an instance disposal.
- *
- * OpenCode closes a directory's event streams when that directory's instance
- * is disposed, after announcing it with `server.instance.disposed`. A disposal
- * can still be finishing when the prompt subscribes (a tool-configuration
- * refresh disposes the instance just before), which would close the new
- * stream moments later. Nothing would then relay a `permission.asked`, and
- * the prompt would wait on an ask nobody answers. So a stream that ends on a
- * disposal is reopened; any other ending is final.
- *
- * A stream connects when it is first read, so a reopened stream counts as
- * open once it delivers an event. Only then does `onResubscribed` run, so
- * whatever it reads covers everything up to a live stream. If the stream
- * cannot be reopened, `onResubscribeFailed` is told, so the caller can stop
- * the prompt instead of leaving it without anyone to answer an ask.
- */
 export async function* streamOpenCodeEventsAcrossDisposal<
   Event extends { type: string },
 >(input: {
   stream: EventStream<Event>;
   resubscribe: () => Promise<EventStream<Event>> | EventStream<Event>;
-  /** Runs once a reopened stream is live, before its events: catch up on what the gap hid. */
   onResubscribed?: () => Promise<void>;
   onResubscribeFailed?: (error: unknown) => void;
   signal: AbortSignal;
@@ -82,7 +62,6 @@ export async function* streamOpenCodeEventsAcrossDisposal<
 
 type EventStream<Event> = AsyncIterable<Event> | Iterable<Event>;
 
-/** Read either kind of stream the way `for await` would. */
 function iteratorOf<Event>(
   stream: EventStream<Event>,
 ): AsyncIterator<Event> | Iterator<Event> {

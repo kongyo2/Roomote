@@ -270,7 +270,6 @@ describe('integration key route boundary', () => {
   ])(
     'does not resume or expose a key when the SDK denies omitted or mismatched methods %j',
     async ({ allowedMethods }) => {
-      // Exact prepared-policy matching belongs to the SDK, not a second route lookup.
       mocks.create.mockRejectedValueOnce(new Error(plaintext));
       const args = { ...createArgs, allowedMethods };
       await expectError(await POST(request('POST', args), props), 500);

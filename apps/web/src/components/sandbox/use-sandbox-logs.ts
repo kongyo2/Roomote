@@ -69,7 +69,6 @@ export function useSandboxLogs({
     });
 
     eventSource.addEventListener('error', (event) => {
-      // Check if this is a custom error event from our endpoint.
       if (event instanceof MessageEvent && event.data) {
         try {
           const result = sandboxErrorEventSchema.safeParse(
@@ -79,11 +78,9 @@ export function useSandboxLogs({
           if (result.success) {
             setError(result.data.error);
           } else {
-            // Connection error, not a custom error event.
             setError('Connection lost');
           }
         } catch {
-          // Malformed error event, treat as connection error.
           setError('Connection lost');
         }
       }

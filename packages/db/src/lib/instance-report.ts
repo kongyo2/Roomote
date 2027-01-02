@@ -57,10 +57,6 @@ const DEFAULT_DEPLOYMENT_ID = 'default';
 const REPORT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const PR_REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * Resolves connected model providers from configuration names only. The report
- * never includes environment-variable values.
- */
 export function collectConfiguredInferenceProviders(options: {
   persistedEnvVarNames: Iterable<string>;
   runtimeEnvVarNames: Iterable<string>;
@@ -87,7 +83,6 @@ export function collectConfiguredInferenceProviders(options: {
             provider.runtimeApiKeySatisfied || provider.savedApiKeySatisfied,
         )
         .map((provider) => provider.id),
-      // Subscription providers also enable their API-compatible model ids.
       ...(options.chatgptConnected ? ['openai'] : []),
       ...(options.xaiSubscriptionConnected ? ['xai'] : []),
     ]),
@@ -102,11 +97,6 @@ export function collectConfiguredRuntimeEnvVarNames(
     .map(([name]) => name);
 }
 
-/**
- * Workflows that attach to an existing PR rather than opening one. Derived from
- * the shared source-control automation vocabulary so new attach-to-PR workflows
- * stay excluded from the product-opened funnel.
- */
 const PRODUCT_OPENED_WORKFLOW_EXCLUSIONS = [
   ...SOURCE_CONTROL_AUTOMATION_WORKFLOWS,
 ] as const;
@@ -118,17 +108,10 @@ export type InstanceReportModelUsage = {
 };
 
 export type InstanceReportPullRequests7d = {
-  /** Distinct product-authored PRs first associated in the trailing 7 days. */
   opened: number;
-  /** Current disposition of that cohort; draft counts as still open. */
   open: number;
   closed: number;
   merged: number;
-  /**
-   * Median seconds from remote PR creation to merge among the merged subset
-   * when a matching `pull_request_facts` row exists. Null when none of the
-   * merged PRs have facts (for example non-GitHub providers or avoided sync).
-   */
   medianTimeToMergeSeconds: number | null;
 };
 
@@ -145,21 +128,9 @@ export type InstanceReportAutomations = {
 
 export type InstanceReportIntegrations = {
   enabled: number;
-  /**
-   * Built-in catalog integrations keep their safe catalog ids. Custom MCP
-   * integrations appear as `custom-integration-N` and API-key (service
-   * credential) integrations as `api-key-integration-N`: owner-authored
-   * names are sensitive metadata and never leave the instance.
-   */
   enabledNames: string[];
 };
 
-/**
- * Anonymous daily instance stats blob sent to the Ping service and forwarded
- * to PostHog. Extensible: add fields freely, never repurpose existing ones.
- * Contains only aggregate counts and provider/product names, never customer
- * data, repository names, or user identifiers.
- */
 export type InstanceReportStats = {
   reportSchemaVersion: 1;
   instanceCreatedAt: string | null;
@@ -188,15 +159,11 @@ export type InstanceReportStats = {
       costMicroUsd: number;
     };
   };
-  /** Session rows created in the same inclusive trailing window as tasks24h. */
   sessions24h: {
-    /** Sessions themselves, never their linked or delegated tasks. */
     created: number;
-    /** Creation-cohort breakdowns from immutable session dimensions. */
     bySourceSurface: Record<string, number>;
     bySourceTrigger: Record<string, number>;
     byOwnerKind: Record<string, number>;
-    /** Session-attributed usage events in the trailing window. */
     tokens: {
       input: number;
       output: number;
@@ -204,11 +171,6 @@ export type InstanceReportStats = {
       costMicroUsd: number;
     };
   };
-  /**
-   * Product PR funnel over the trailing 7 days, derived from local
-   * `task_pull_requests` (+ optional `pull_request_facts` for merge timing).
-   * No live source-control API calls.
-   */
   pullRequests7d: InstanceReportPullRequests7d;
   providers: {
     comms: string[];
@@ -278,23 +240,6 @@ export function summarizeAutomations(options: {
   };
 }
 
-/**
- * Enabled integration names for the report. Classification is per record, in
- * one fixed order, so nothing is double-counted: built-in catalog ids are
- * recognized first with `getMcpIntegration`; custom integrations come from
- * the enabled custom/personal server rows (servers using `none`,
- * `static_headers`, or stdio never create an OAuth connection row, so the
- * `custom:<id>` connection ids must not be the only custom source);
- * unrecognized MCP ids fall into the custom bucket defensively; and API-key
- * integrations are counted from live service-credential rows. A custom MCP
- * id stays custom even when it authenticates with an API-key-style header,
- * so each category consumes exactly one bucket.
- *
- * Custom and API-key names are user-authored, so they are replaced with
- * deterministic numbered stubs (`custom-integration-N`,
- * `api-key-integration-N`) derived from sorted underlying ids. The `enabled`
- * total always equals `enabledNames.length`.
- */
 export function summarizeIntegrations(options: {
   mcpIds: string[];
   customIntegrationIds: string[];
@@ -308,14 +253,9 @@ export function summarizeIntegrations(options: {
       builtInIds.push(mcpId);
       continue;
     }
-    // `custom:<id>` connection entries are skipped here: custom/personal
-    // server rows are the authoritative custom bucket, so OAuth connection
-    // rows never double-count a server.
     if (mcpId.startsWith('custom:')) {
       continue;
     }
-    // Unrecognized ids still count, defensively, so unknown MCP records do
-    // not vanish silently and no user-authored name can leak.
     customIds.push(mcpId);
   }
 
@@ -339,12 +279,6 @@ export function summarizeIntegrations(options: {
   };
 }
 
-/**
- * Enabled MCP ids: deployment enablement rows plus enabled connection rows.
- * User-scoped connections of soft-deleted owners are excluded, while
- * deployment connections (userId NULL) are retained — same live-owner rule
- * as the service-credential predicate.
- */
 export async function collectEnabledMcpIds(): Promise<string[]> {
   const [enablements, connections] = await Promise.all([
     db
@@ -369,13 +303,6 @@ export async function collectEnabledMcpIds(): Promise<string[]> {
   ];
 }
 
-/**
- * Ids of enabled custom/personal MCP server rows: the authoritative custom
- * bucket. Personal rows of soft-deleted owners are excluded, matching
- * `findCustomMcpServerById` runtime semantics, and disabled rows are
- * filtered out. Exported so tests can assert on ids instead of the report's
- * anonymized stubs.
- */
 export async function collectEnabledCustomIntegrationIds(): Promise<string[]> {
   const [deploymentRows, personalRows] = await Promise.all([
     db
@@ -413,10 +340,6 @@ function getAuthoredPullRequestKey(row: {
   return `${row.sourceControlProvider}:${host}:url:${row.prUrl.toLowerCase()}`;
 }
 
-/**
- * Draft is a form of open for product funnel reporting. Unknown/null status
- * stays in open so it is not silently dropped from the cohort.
- */
 export function bucketPullRequestStatus(
   status: PullRequestStatus | null | undefined,
 ): 'open' | 'closed' | 'merged' {
@@ -429,7 +352,6 @@ export function bucketPullRequestStatus(
   return 'open';
 }
 
-/** Sample median for a non-empty numeric list. */
 export function median(values: number[]): number | null {
   if (values.length === 0) {
     return null;
@@ -451,11 +373,6 @@ export function median(values: number[]): number | null {
   return Math.round((low + high) / 2);
 }
 
-/**
- * Deduplicate product-authored PR association rows into one current-status
- * cohort entry per PR key. The earliest detection wins the "opened" time;
- * the latest update wins the current status/repo identity.
- */
 export function dedupeAuthoredPullRequests(
   rows: AuthoredPullRequestRow[],
 ): DedupedAuthoredPullRequest[] {
@@ -584,8 +501,6 @@ async function collectPullRequestFactsDurations(
     filters.push(inArray(pullRequestFacts.repositoryId, repositoryIds));
   }
   if (repositoryNames.length > 0) {
-    // Match facts case-insensitively: task_pull_requests casing can drift from
-    // pull_request_facts.repository_full_name.
     const repositoryNamesLower = [
       ...new Set(repositoryNames.map((name) => name.toLowerCase())),
     ];
@@ -677,12 +592,6 @@ const authoredPullRequestSelect = {
   updatedAt: taskPullRequests.updatedAt,
 } as const;
 
-/**
- * Product-opened PR associations for the funnel. Source-control automation
- * workflows that attach to an existing PR (`pr_review`, `pr_conflict_resolve`)
- * are excluded so the funnel measures PRs Roomote opened, not PRs it only
- * reviewed or conflict-resolved.
- */
 async function collectAuthoredPullRequestRows(
   since?: Date,
 ): Promise<AuthoredPullRequestRow[]> {
@@ -698,11 +607,6 @@ async function collectAuthoredPullRequestRows(
     );
 }
 
-/**
- * For PR keys that appear in the trailing window, load the full product-opened
- * association history so first-detection is first-ever, not first-in-window.
- * That keeps older PRs which are only re-linked later out of the opened cohort.
- */
 async function collectAuthoredPullRequestHistoryForKeys(
   seedRows: AuthoredPullRequestRow[],
 ): Promise<AuthoredPullRequestRow[]> {
@@ -738,8 +642,6 @@ async function collectAuthoredPullRequestHistoryForKeys(
   ];
 
   const clauses = [];
-  // Prefer repositoryId (case-proof). Fall back to lowercased repository
-  // names so mixed-case association rows still compete for first-detection.
   if (repositoryIds.length > 0 && prNumbers.length > 0) {
     clauses.push(
       and(
@@ -773,8 +675,6 @@ async function collectAuthoredPullRequestHistoryForKeys(
     return seedRows;
   }
 
-  // Repository × prNumber is a cross product of the seed attributes, so tightening
-  // in app to the exact seed keys avoids counting unrelated (repo, number) pairs.
   const seedKeys = new Set(seedRows.map(getAuthoredPullRequestKey));
   const historyRows = await db
     .select(authoredPullRequestSelect)
@@ -801,7 +701,6 @@ async function collectPullRequests7d(
   const deduped = dedupeAuthoredPullRequests(
     historyRows.length > 0 ? historyRows : seedRows,
   );
-  // Only the merged subset of the 7d opened cohort needs facts for TTM.
   const cohort = deduped.filter((entry) => entry.firstDetectedAt >= since);
   const mergeDurationsSecondsByKey =
     await collectPullRequestFactsDurations(cohort);
@@ -809,10 +708,6 @@ async function collectPullRequests7d(
   return summarizePullRequestCohort(deduped, since, mergeDurationsSecondsByKey);
 }
 
-/**
- * Aggregates the anonymous daily instance report. Read-only; safe to run
- * from any server process with database access.
- */
 export async function collectInstanceReportStats(
   now: Date = new Date(),
 ): Promise<InstanceReportStats> {
@@ -996,8 +891,6 @@ export async function collectInstanceReportStats(
     isXaiSubscriptionConnected(),
     collectEnabledMcpIds(),
     collectEnabledCustomIntegrationIds(),
-    // Active API-key integrations: labels and origins are user-authored, so
-    // only the count leaves the instance and stubs are numbered in order.
     db
       .select({ total: count() })
       .from(serviceCredentials)
@@ -1054,8 +947,6 @@ export async function collectInstanceReportStats(
     sessionsByOwnerKind.map((row) => [row.ownerKind, toNumber(row.total)]),
   );
 
-  // Only ship catalog MCP ids; anything unrecognized (defensive: custom or
-  // future ids) is reported as 'custom' so no user-authored name can leak.
   const enabledMcpIds = enabledMcpIdsFromQuery;
   const mcpEnabled = [
     ...new Set(

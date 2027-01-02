@@ -162,11 +162,6 @@ export function getReviewSummaryMarkerPhase(
   return phase === 'reviewing' ? 'Reviewing' : 'Reviewed';
 }
 
-/**
- * Version 3 terminal markers carry the authoritative review disposition.
- * Unversioned and v1/v2 markers remain eligible for legacy prose/checklist
- * parsing; malformed v3 and unknown versions fail closed.
- */
 export function parseReviewSummaryResultMetadata(
   body: string,
 ): ParsedReviewSummaryResultMetadata {
@@ -229,11 +224,6 @@ export function parseReviewSummaryResultMetadata(
   };
 }
 
-/**
- * Uses the versioned hidden marker when present so presentation text cannot
- * accidentally complete a review cycle. Footer and status parsing are retained
- * only for comments created before marker phases were required.
- */
 export function isReviewSummaryInProgress(body: string): boolean {
   const markerPhase = getReviewSummaryMarkerPhase(body);
 
@@ -327,10 +317,6 @@ export function buildGithubCommitHref({
   return `https://github.com/${owner}/${repo}/commit/${sha}`;
 }
 
-/**
- * Visible trailing status footer for the main Roomote review summary comment.
- * Example: `<sub>Reviewing <a ...>abc1234</a></sub>`
- */
 export function buildReviewMetaFooter({
   phase,
   sha,
@@ -483,12 +469,6 @@ export function buildInProgressReviewSummaryBody({
   });
 }
 
-/**
- * Build a terminal summary-comment body that replaces a still-in-progress status
- * block. Returns `null` when the comment is not a recognizable in-progress
- * Roomote review summary (missing marker, or already finalized), so callers can
- * skip the PATCH and avoid clobbering a real agent completion.
- */
 export function buildTerminalReviewSummaryBody({
   existingBody,
   terminalStatus,
@@ -572,17 +552,9 @@ export function buildTerminalReviewStatus({
   return `${TERMINAL_REVIEW_STATUS_MESSAGES[outcome]} ${link}`;
 }
 
-/**
- * Server-side safety net: ensures the PR review summary comment reflects the
- * terminal job outcome when the agent never updated its in-progress status line
- * (failed before running, skipped the summary update, or posted the result as a
- * separate comment). Only PATCHes when the comment still shows an in-progress
- * status, so a real agent completion is never clobbered.
- */
 export type FinalizeGithubPrReviewCommentResult = {
   finalized: boolean;
   body?: string;
-  /** The summary comment exists but GitHub did not return it. */
   fetchFailed?: boolean;
   commentId?: number;
 };
@@ -621,9 +593,6 @@ export async function finalizeGithubPrReviewComment({
       signal,
     });
   } catch (error) {
-    // A transient GitHub failure here is not evidence about the review. The
-    // caller decides what to do with an unreadable summary; swallowing the
-    // error made every such hiccup read as "no review result was published".
     console.warn(
       `[finalizeGithubPrReviewComment] Could not read review summary comment ${resolvedCommentId} on ${fullName}#${prNumber}: ${
         error instanceof Error ? error.message : String(error)

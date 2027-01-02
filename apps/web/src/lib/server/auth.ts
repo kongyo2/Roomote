@@ -5,8 +5,7 @@ import { nextCookies } from 'better-auth/next-js';
 import { genericOAuth, slack } from 'better-auth/plugins';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { normalizeAdoLinkedAccountKey } from '@roomote/ado';
-// Subpath import on purpose: the SDK barrel drags the whole server graph
-// into auth, which the auth unit tests mock only partially.
+
 import {
   sendAgentMailSystemEmail,
   type AgentMailSystemEmailResult,
@@ -357,8 +356,6 @@ function normalizeGitLabBaseUrl(baseUrl: string | null | undefined) {
     : DEFAULT_GITLAB_BASE_URL;
 }
 
-// Unlike GitLab there is no default Gitea host: Gitea is always
-// instance-specific, so the provider stays disabled without GITEA_BASE_URL.
 function normalizeBitbucketBaseUrl(baseUrl: string | null | undefined) {
   const trimmed = baseUrl?.trim();
 
@@ -483,9 +480,6 @@ function readGiteaProfileString(
   return readNonEmptyString(profile[key]);
 }
 
-// The Gitea comment-attribution gate matches auth_accounts.account_id against
-// the stringified numeric Gitea user id, so the linked account must store the
-// same value.
 function readGiteaProfileId(profile: GiteaOAuthProfile): string | null {
   if (typeof profile.id === 'number' && Number.isFinite(profile.id)) {
     return String(profile.id);
@@ -659,7 +653,6 @@ async function resolveSourceControlIdentityProfile({
     provider,
     host: getSourceControlHost(adoBaseUrl),
     externalAccountId,
-    // Azure DevOps exposes uniqueName as an email/UPN, not a public handle.
     username: null,
     displayName:
       (profile && readAdoProfileString(profile, 'displayName')) ??
@@ -1025,12 +1018,6 @@ async function createAuth(authProviderConfig: ResolvedAuthProviderConfig) {
                 readAdoConnectionDataUserString(user, 'uniqueName') ??
                 `Azure DevOps user ${accountId}`;
 
-              // Key the linked account on the uniqueName (UPN/email). The
-              // vssps connectionData `id` used here does not match the org
-              // identity id Azure DevOps sends as the comment author on PR
-              // webhooks, so id-based matching never resolves. The uniqueName
-              // is the one identifier both surfaces share. Fall back to the
-              // email and then the vssps id if a uniqueName is unavailable.
               const linkedAccountKey =
                 normalizeAdoLinkedAccountKey(
                   readAdoConnectionDataUserString(user, 'uniqueName'),
@@ -1073,12 +1060,6 @@ async function createAuth(authProviderConfig: ResolvedAuthProviderConfig) {
       modelName: 'authSessions',
       expiresIn: 30 * 24 * 60 * 60,
       updateAge: 24 * 60 * 60,
-      // Better Auth gates account unlinking (and similar operations) behind a
-      // "fresh session" check that defaults to one day, which makes
-      // Settings > Linked Accounts unlink fail with "Session is not fresh"
-      // for any session older than that. Roomote has no re-authentication
-      // prompt, so disable the freshness gate and rely on normal session
-      // expiry instead.
       freshAge: 0,
     },
     account: {
@@ -1090,22 +1071,11 @@ async function createAuth(authProviderConfig: ResolvedAuthProviderConfig) {
     verification: {
       modelName: 'authVerifications',
     },
-    // Sign-up is gated by the invite/access checks in the database hooks
-    // below. Password sign-in for existing accounts is always available:
-    // the email channel never gates sign-in on verification, because the
-    // deployment may have the channel flag on before its sender is
-    // configured (or an address may be suppressed after a bounce), and a
-    // verification gate would lock those accounts out with no way back in.
-    // Inbound email can act as the account only after verification, but that
-    // authorization requirement lives in the AgentMail inbound path, not at
-    // sign-in. Outbound account and lifecycle email may arrive before then.
     emailAndPassword: {
       enabled: true,
       resetPasswordTokenExpiresIn: PASSWORD_RESET_TOKEN_EXPIRES_IN_SECONDS,
       revokeSessionsOnPasswordReset: true,
       sendResetPassword: async ({ user, url }) => {
-        // Admin-initiated resets capture the link for the settings UI; with
-        // the email channel on, the user also gets it by email.
         const capture = resetPasswordLinkCapture.getStore();
         if (capture) {
           capture.url = url;
@@ -1132,11 +1102,6 @@ async function createAuth(authProviderConfig: ResolvedAuthProviderConfig) {
     },
     ...(emailChannelEnabled
       ? {
-          // Verification is offered, never required: a new password sign-up
-          // gets a verification email so its address can be recognized on
-          // the email channel, and signs in right away regardless. Accounts
-          // from before the channel was enabled verify from Personal settings
-          // > Linked Accounts (Resend).
           emailVerification: {
             sendOnSignUp: true,
             autoSignInAfterVerification: true,
@@ -1154,8 +1119,6 @@ async function createAuth(authProviderConfig: ResolvedAuthProviderConfig) {
                 logContext: 'auth.sendVerificationEmail',
               });
               if (!result.sent) {
-                // Best effort: an unsent verification email (sender not yet
-                // configured, address suppressed) must never fail sign-up.
                 console.warn(
                   `[auth] Could not send the verification email to ${user.email} (${result.reason}).`,
                 );
@@ -1210,8 +1173,6 @@ async function createAuth(authProviderConfig: ResolvedAuthProviderConfig) {
           before: async (user, context) => {
             const allowed = await isNewAuthUserEmailAllowed(
               typeof user.email === 'string' ? user.email : null,
-              // Email/password sign-up cannot defer to an org-membership
-              // check at session creation, so it requires an invite outright.
               { isCredentialSignUp: context?.path === '/sign-up/email' },
             );
 
@@ -1267,8 +1228,6 @@ export async function handleAuthRequest(request: Request) {
   const auth = await getAuth();
   const normalizedRequest = withCanonicalForwardedProto(request, Env.R_APP_URL);
 
-  // Expose the visitor's invite cookie to the database hooks above, which
-  // otherwise have no access to the request.
   return runWithInviteContext(
     extractInviteTokenFromRequest(normalizedRequest),
     () => auth.handler(normalizeLegacyOAuthCallback(normalizedRequest)),

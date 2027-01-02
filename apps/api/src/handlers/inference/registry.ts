@@ -19,14 +19,6 @@ export function getInferenceProvider(
   return getInferenceGatewayProvider(providerId);
 }
 
-/**
- * The Roomote trial key resolves from the encrypted Settings store only
- * (never the process env), so without a cache every request on a trial
- * deployment — all of its LLM traffic — would pay a DB read plus decryption
- * on this hot path. Cached with a short TTL like
- * `isBrainProviderConfigured` in @roomote/db; the TTL bounds how long a
- * deleted or rotated stored key keeps serving.
- */
 const ROOMOTE_KEY_CACHE_TTL_MS = 30_000;
 
 let roomoteKeyCache: {
@@ -34,7 +26,6 @@ let roomoteKeyCache: {
   expiresAtMs: number;
 } | null = null;
 
-/** Drop the cached trial key, so the next request re-reads Settings. */
 export function resetRoomoteInferenceKeyCache(): void {
   roomoteKeyCache = null;
 }
@@ -62,7 +53,6 @@ async function resolveProviderApiKey(
   return value;
 }
 
-/** The upstream URL and auth headers the gateway forwards for one request. */
 export interface ResolvedGatewayUpstream {
   upstreamUrl: string;
   headers: Record<string, string>;
@@ -72,15 +62,6 @@ export type GatewayUpstreamResolution =
   | { ok: true; resolved: ResolvedGatewayUpstream }
   | { ok: false; status: 404 | 500; error: string };
 
-/**
- * Resolve the upstream URL and auth headers for a gateway request, per the
- * provider's auth strategy:
- * - `api-key`: inject the deployment's static key at the request path.
- * - `chatgpt-oauth`: mint a fresh subscription access token, add the
- *   account-id header, and collapse the request onto the Codex backend.
- * - `xai-oauth`: prefer a connected Grok subscription access token, then
- *   fall back to `XAI_API_KEY`.
- */
 export async function resolveGatewayUpstream(
   provider: InferenceGatewayProvider,
   upstreamPath: string,
@@ -148,11 +129,6 @@ export async function resolveGatewayUpstream(
   };
 }
 
-/**
- * xAI supports both SuperGrok OAuth and a BYOK API key. Prefer a connected
- * subscription (fresh access token) so subscription users never need a key;
- * fall back to the deployment key when only that is configured.
- */
 async function resolveXaiUpstream(
   provider: InferenceGatewayProvider,
   upstreamPath: string,
@@ -248,18 +224,6 @@ async function resolveChatGptUpstream(
   return { ok: true, resolved: { upstreamUrl, headers } };
 }
 
-/**
- * A path is allowed when it exactly matches an inference endpoint. Providers
- * whose route shape requires it (Google model routes, Vercel's AI Gateway
- * protocol, OpenCode Zen's Gemini routes) additionally allow nested paths;
- * their upstreams serve no account surface below the allowed prefixes.
- *
- * Paths containing dot segments or percent-encoded slashes are always rejected
- * first: the match runs on the WHATWG-parsed pathname (which preserves `%2F`
- * and does not collapse `%2e%2e`), so a nested-path provider could otherwise
- * pass `/v1beta/models/..%2F..%2Fadmin` through the `startsWith` check and
- * have the upstream normalize it back out of the inference surface.
- */
 export function isInferencePathAllowed(
   provider: InferenceGatewayProvider,
   upstreamPath: string,
@@ -286,18 +250,12 @@ function hasTraversalOrEncodedSlash(upstreamPath: string): boolean {
     return true;
   }
 
-  // Any `.` or `..` path segment (literal or percent-encoded dots) is out of
-  // bounds for an inference endpoint allowlist.
   return lowered
     .replace(/%2e/g, '.')
     .split('/')
     .some((segment) => segment === '.' || segment === '..');
 }
 
-/**
- * Resolve the provider's upstream base, substituting constrained deployment
- * values into region- and resource-templated upstreams.
- */
 async function resolveProviderUpstreamBaseUrl(
   provider: InferenceGatewayProvider,
   options: { regionSource?: 'runtime' | 'persisted' } = {},
@@ -353,8 +311,6 @@ async function resolveProviderUpstreamBaseUrl(
           options.regionSource === 'persisted' ? { runtimeEnv: {} } : {},
         )) ?? provider.region.default;
 
-  // Providers with discrete regional hosts select a base outright; the
-  // `{region}` template and its cloud-region pattern do not apply to them.
   if (provider.region.baseUrls) {
     const baseUrl = provider.region.baseUrls[region];
 
@@ -409,7 +365,7 @@ function validateDynamicUpstreamBaseUrl(
 function stripDynamicEndpointVersionSuffix(pathname: string): string {
   let end = pathname.length;
 
-  while (end > 0 && pathname.charCodeAt(end - 1) === 47 /* '/' */) {
+  while (end > 0 && pathname.charCodeAt(end - 1) === 47) {
     end -= 1;
   }
 

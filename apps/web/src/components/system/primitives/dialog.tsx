@@ -77,10 +77,6 @@ function DialogContent({
       <DialogPrimitive.Content
         ref={contentRef}
         onPointerDownOutside={(e) => {
-          // Detect if click actually happened within the bounds of content.
-          // This can happen if click was on an absolutely positioned element overlapping content,
-          // such as the 1password extension icon in the text input.
-          // See: https://github.com/radix-ui/primitives/issues/1280#issuecomment-1319109163
           if (contentRef.current) {
             const contentRect = contentRef.current.getBoundingClientRect();
             const actuallyClickedInside =
@@ -99,18 +95,13 @@ function DialogContent({
         }}
         data-slot="dialog-content"
         className={cn(
-          // Mobile: Bottom sheet with rounded top corners
           'fixed inset-x-0 bottom-0 z-dialog grid w-full gap-4 rounded-t-xl border-t border-x bg-popover p-6 shadow-lg',
-          // Scrollable by default
           'max-h-[calc(var(--effective-viewport-height)-3rem)] md:max-h-[calc(var(--effective-viewport-height)-5rem)] overflow-y-auto',
-          // Mobile animations
           'data-[state=open]:animate-in data-[state=closed]:animate-out',
           'data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom',
           'data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0',
-          // Desktop: Centered modal
           'md:inset-auto md:bottom-auto md:left-[50%] md:top-[50%] md:min-w-lg md:translate-x-[-50%] md:translate-y-[-50%] md:rounded-xl md:border',
           dialogSizes[size],
-          // Desktop animations
           'md:data-[state=closed]:zoom-out-95 md:data-[state=open]:zoom-in-95',
           'duration-200',
           className,

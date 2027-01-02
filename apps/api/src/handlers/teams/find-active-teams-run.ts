@@ -42,11 +42,6 @@ const SNAPSHOT_RESUME_TEAMS_JOB_SELECTION = {
   vendor: taskRuns.vendor,
 };
 
-/**
- * Collapses the split initiator/acting user columns back into the single
- * `userId` shape Teams callers key off: the task initiator when known,
- * otherwise the run's acting user.
- */
 function withResolvedUserId<
   T extends { initiatorUserId: string | null; actingUserId: string | null },
 >(
@@ -59,13 +54,6 @@ function withResolvedUserId<
   return { ...rest, userId: initiatorUserId ?? actingUserId };
 }
 
-/**
- * Strips the Bot Framework channel-thread `;messageid=<root>` suffix from a
- * Teams conversation id so the bare channel conversation id is compared
- * regardless of whether the id came from the thread-root message (bare) or a
- * reply inside the thread (suffixed). Personal (`a:`) and group chat ids have
- * no suffix and are returned unchanged.
- */
 export function stripTeamsMessageIdSuffix(conversationId: string): string {
   const separatorIndex = conversationId.indexOf(';messageid=');
 
@@ -74,18 +62,6 @@ export function stripTeamsMessageIdSuffix(conversationId: string): string {
     : conversationId.slice(0, separatorIndex);
 }
 
-/**
- * Builds the SQL match conditions used to find the active (or
- * snapshot-resumable completed) Teams task run for an inbound activity.
- *
- * Conversation ids are normalized to their bare channel form before
- * comparison: a task launched from a top-level channel message stores the bare
- * conversation id (`19:...@thread.tacv2`), while follow-up replies in that
- * thread arrive with a thread-scoped conversation id
- * (`19:...@thread.tacv2;messageid=<root>`). Comparing the bare form on both
- * sides keeps the follow-up associated with the original task run. Thread
- * disambiguation still relies on the root activity id (threadMatch).
- */
 export function buildTeamsTaskRunMatchConditions(input: {
   conversationId: string;
   threadId?: string;
@@ -177,13 +153,6 @@ export async function findCompletedTeamsTaskRunWithSnapshot(input: {
   return withResolvedUserId(row);
 }
 
-/**
- * Finds the most recent Teams task run for a conversation thread regardless
- * of status. Used to decide whether a Teams thread is Roomote-owned (Roomote
- * has run a task in it before), mirroring the Slack
- * `findRoomoteOwnedSlackThread` ownership check for unmentioned thread
- * replies.
- */
 export async function findLatestTeamsThreadTaskRun(input: {
   conversationId: string;
   threadId: string;
@@ -213,7 +182,6 @@ export async function findLatestTeamsThreadTaskRun(input: {
   return row ? withResolvedUserId(row) : undefined;
 }
 
-/** Finds an automation report by its immutable Teams thread root. */
 export async function findTaskBackedTeamsAutomationReportRun(input: {
   conversationId: string;
   threadId: string;

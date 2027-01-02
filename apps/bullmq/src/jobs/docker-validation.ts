@@ -7,15 +7,9 @@ import {
 } from '@roomote/compute-providers';
 
 export interface DockerValidationJobData {
-  /** Image resolved by the requesting web process; falls back to this process's env. */
   image?: string;
 }
 
-/**
- * Runs the Docker environment checks on behalf of the settings UI. This
- * process holds the Docker socket in self-host Docker deployments; the web
- * app does not, so it requests validation through this queue.
- */
 export async function dockerValidationJob(
   job: Job<DockerValidationJobData, DockerEnvironmentValidationResult, string>,
 ): Promise<DockerEnvironmentValidationResult> {

@@ -33,8 +33,6 @@ export function TRPCReactProvider({
 
   const [trpcClient] = useState(() =>
     createTRPCClient<AppRouter>({
-      // Streaming so one slow procedure in a batch cannot hold back the
-      // responses of the fast ones.
       links: [
         httpBatchStreamLink({ url: '/api/trpc', transformer: superjson }),
       ],

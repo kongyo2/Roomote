@@ -294,10 +294,8 @@ function TaskModelRoleEditor({
   reasoningManagedByEnv: boolean;
   selectValue: string;
   optionGroups: DisplayModelProviderGroup<EditableRuntimeModelOption>[];
-  /** Metadata of the effective coding model, constraining the sentinel. */
   codingModelMetadata?: TaskModelMetadata | null;
   codingModelId?: string | null;
-  /** Display name used when Vision inherits the coding model. */
   codingModelName?: string | null;
   supportsReasoning: boolean;
   reasoningEffort: ReasoningEffort | null;
@@ -517,9 +515,6 @@ function CustomModelMappingRolePicker({
   );
 }
 
-/**
- * Opens the preset picker for the model mapping section.
- */
 function UseRecommendedDefaultsAction({
   providers,
   customPresets,
@@ -624,8 +619,6 @@ function UseRecommendedDefaultsAction({
   );
 }
 
-// Subscription connect surfaces are not model-id prefixes: ChatGPT keeps
-// `openai/`, SuperGrok keeps `xai/`.
 function getModelIdProviderPrefix(
   provider: SetupModelProviderId,
 ): SetupModelProviderId {
@@ -1055,8 +1048,6 @@ export function ModelSettingsSection({
     EMPTY_SUGGESTION_STATE,
   );
   const settingsData = settingsQuery.data;
-  // Hidden (hosting-managed) providers like the Roomote trial expose no
-  // add-model surface; their models are managed by the trial seeding.
   const sortedConnectedProviders = useMemo(
     () =>
       connectedProviders
@@ -1110,9 +1101,6 @@ export function ModelSettingsSection({
       },
     ),
   );
-  // Recommended models of connected providers are permanent rows in the
-  // Available Models list (the server merges them into the catalog), so they
-  // cannot be deleted while their provider is connected — only disabled.
   const recommendedModelIds = useMemo(
     () =>
       new Set(
@@ -1302,8 +1290,6 @@ export function ModelSettingsSection({
   const persistFallbacks = async (next: ModelFallbackConfig) => {
     const previous = modelFallbacks;
     setModelFallbacks(next);
-    // Each save replaces the whole config, so further edits wait until the
-    // saved one has been read back.
     setIsSavingFallbacks(true);
     try {
       await updateFallbacksMutation.mutateAsync(next);
@@ -1311,7 +1297,6 @@ export function ModelSettingsSection({
         queryKey: trpc.taskModels.get.queryKey(),
       });
     } catch (error) {
-      // A newer stored list may have arrived during the save; keep it.
       setModelFallbacks((current) => (current === next ? previous : current));
       toast.error(
         error instanceof Error
@@ -1480,7 +1465,6 @@ export function ModelSettingsSection({
           TASK_MODEL_ROLE_DESCRIPTORS[role].runtimeStatusKey
         ];
 
-      // The Apply macro deliberately leaves env-managed roles untouched.
       if (status?.managedByEnv) {
         return false;
       }
@@ -1505,8 +1489,6 @@ export function ModelSettingsSection({
     },
     {} as Record<TaskModelRole, string>,
   );
-  // "Same as coding model" resolves to the effective coding model, including
-  // env-managed overrides; its metadata constrains the sentinel's efforts.
   const effectiveCodingModelMetadata =
     models.find((model) => model.id === roleSelectValues.coding)?.metadata ??
     null;
@@ -1514,9 +1496,6 @@ export function ModelSettingsSection({
     models.find((model) => model.id === roleSelectValues.coding)?.displayName ??
     (roleSelectValues.coding.split('/').at(-1) || null);
 
-  // Reasoning selectors are hidden when the resolved model for a role is
-  // known not to support configurable reasoning. Unknown support (missing
-  // metadata or an unrecognized model) keeps the selector visible.
   const modelSupportsReasoning = (
     modelId: string | null | undefined,
   ): boolean => {
@@ -1688,9 +1667,6 @@ export function ModelSettingsSection({
   };
 
   const updateRoleModel = (role: TaskModelRole, modelId: string | null) => {
-    // Derive from the authoritative draft ref: the picker can emit a model
-    // change and a reasoning change in the same event, and rebuilding from
-    // the render-scoped roleDrafts would clobber the earlier update.
     const currentRoles = draftStateRef.current.roles;
     const resolvedModelId =
       role === 'coding' ? modelId : (modelId ?? currentRoles.coding.modelId);
@@ -2005,9 +1981,6 @@ export function ModelSettingsSection({
     toast.success('Task model removed.');
   };
 
-  // A mapping preset resets the default-model
-  // roles to the provider's recommended defaults (adding and enabling any
-  // recommended models that are missing) through the normal draft/save flow.
   const applyRecommendedDefaults = (
     provider: SetupModelProviderStatus,
     preset: RecommendedModelPreset,
@@ -2105,8 +2078,6 @@ export function ModelSettingsSection({
         ];
       const roleMapping = preset.roles[role];
       if (!roleMapping) {
-        // Invalid env-managed selections are ignored just like unavailable
-        // ones. Other invalid roles are rejected by the availability guard.
         if (status?.managedByEnv) continue;
         toast.error('Choose current models for every role before applying.');
         return;
@@ -2116,9 +2087,6 @@ export function ModelSettingsSection({
         (model) => model.id === modelId,
       );
 
-      // Match the provider preset macro: add and enable preset models even
-      // when the environment currently owns that role, while leaving its
-      // runtime selection untouched.
       if (status?.managedByEnv && !option) {
         continue;
       }

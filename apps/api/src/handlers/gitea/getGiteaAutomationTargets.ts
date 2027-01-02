@@ -74,11 +74,6 @@ export async function getGiteaAutomationTargets({
 }: {
   workflow: SourceControlAutomationWorkflow;
   payload: GiteaAutomationWebhookContext;
-  /**
-   * Instance host derived from the webhook's own URLs. Scopes the repository
-   * lookup host-first (legacy NULL-host rows as fallback) so same-name
-   * repositories on other self-managed hosts are never selected.
-   */
   webhookHost?: string | null;
   ignoreAuthorPolicy?: boolean;
   requireLinkedSenderAccount?: boolean;

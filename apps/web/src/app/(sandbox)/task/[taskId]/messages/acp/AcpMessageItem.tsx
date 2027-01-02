@@ -75,7 +75,6 @@ function AcpMessageItemBase({
       );
     }
     case 'plan':
-      // Displayed in the header.
       return null;
     case 'task_cancelled':
       return <AcpTaskCancelledMessage msg={msg} />;

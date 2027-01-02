@@ -10,7 +10,6 @@ import {
 } from '../html-injector';
 import { HIDE_PREVIEW_WIDGET_COOKIE } from '@roomote/types';
 
-// Helper to create a mock IncomingMessage (proxy response)
 function createMockProxyRes(
   headers: Record<string, string> = {},
   body = '',
@@ -30,7 +29,6 @@ function createMockProxyRes(
   return readable as unknown as http.IncomingMessage;
 }
 
-// Helper to create a mock ServerResponse that captures written data
 function createMockRes() {
   const chunks: Buffer[] = [];
   let status = 0;
@@ -173,7 +171,6 @@ describe('injectScriptIntoResponse', () => {
     expect(getBody()).toContain('/rooproxy/inject.js');
     expect(getBody()).toContain('<title>App</title>');
     expect(getStatus()).toBe(200);
-    // content-length should have been removed from headers
     expect(getHeaders()).not.toHaveProperty('content-length');
   });
 
@@ -198,8 +195,6 @@ describe('injectScriptIntoResponse', () => {
     });
     const proxyRes = readable as unknown as http.IncomingMessage;
 
-    // For gzip, the output gets piped through a gzip stream back to res.
-    // We capture all data written through piping.
     const outputChunks: Buffer[] = [];
     const res = new EventEmitter() as unknown as http.ServerResponse;
     (res as unknown as Record<string, unknown>).writeHead = vi.fn(() => res);
@@ -222,10 +217,8 @@ describe('injectScriptIntoResponse', () => {
 
     injectScriptIntoResponse(proxyRes, res);
 
-    // Wait for the entire pipeline to complete
     await new Promise<void>((resolve) => setTimeout(resolve, 200));
 
-    // The output should be gzip-compressed; decompress to verify
     const output = Buffer.concat(outputChunks);
     if (output.length > 0) {
       const decompressed = zlib.gunzipSync(output).toString('utf-8');

@@ -4,12 +4,6 @@ import { db } from '../db';
 import { slackInstallationChannels, slackInstallations } from '../schema';
 import type { SlackInstallation } from '../types';
 
-/**
- * Resolve a channel's sole recorded owner, only while that installation is active.
- * Ambiguous or inactive ownership fails closed. Only channels with no mappings
- * may fall back to the deployment's sole active installation for legacy settings.
- * An expected team requires recorded ownership and disables the legacy fallback.
- */
 export async function findActiveSlackInstallationForChannel(
   channelId: string,
   expectedTeamId?: string,

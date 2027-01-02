@@ -112,7 +112,6 @@ async function isLeaseActive(
   return (await redis.zcard(key)) > 0;
 }
 
-/** Refreshes one browser tab's short-lived presence lease. */
 export async function refreshSessionPresence(
   lease: SessionPresenceLease,
   options: SessionPresenceOptions = {},
@@ -131,7 +130,6 @@ export async function refreshSessionPresence(
   return { expiresAt };
 }
 
-/** Best-effort immediate release; lease expiry remains the disconnect fallback. */
 export async function disconnectSessionPresence(
   lease: SessionPresenceLease,
   options: Pick<SessionPresenceOptions, 'redis'> = {},
@@ -143,7 +141,6 @@ export async function disconnectSessionPresence(
   });
 }
 
-/** Lists distinct users with an unexpired tab lease, without scanning user keys. */
 export async function listSessionPresentUserIds(
   sessionId: string,
   options: SessionPresenceOptions = {},
@@ -162,7 +159,6 @@ export async function listSessionPresentUserIds(
   ];
 }
 
-/** Returns whether the user has any unexpired browser-tab lease for a Session. */
 export async function isSessionUserPresent(
   identity: SessionPresenceIdentity,
   options: SessionPresenceOptions = {},
@@ -170,7 +166,6 @@ export async function isSessionUserPresent(
   return isLeaseActive(identity, sessionPresenceKey(identity), options);
 }
 
-/** Keeps one mounted Session/task page eligible for browser attention. */
 export async function refreshSessionBrowserAttentionLease(
   lease: SessionBrowserAttentionLease,
   options: SessionPresenceOptions = {},
@@ -188,7 +183,6 @@ export async function refreshSessionBrowserAttentionLease(
   return { expiresAt };
 }
 
-/** Best-effort release; expiry covers abrupt browser disconnects. */
 export async function disconnectSessionBrowserAttentionLease(
   lease: SessionBrowserAttentionLease,
   options: Pick<SessionPresenceOptions, 'redis'> = {},
@@ -198,7 +192,6 @@ export async function disconnectSessionBrowserAttentionLease(
   await redis.zrem(key, sessionBrowserAttentionMember(lease));
 }
 
-/** Returns notification capabilities for every unexpired mounted tab. */
 export async function getSessionBrowserAttentionCapabilities(
   identity: SessionPresenceIdentity,
   options: SessionPresenceOptions = {},
@@ -228,7 +221,6 @@ export async function getSessionBrowserAttentionCapabilities(
   return result;
 }
 
-/** Refreshes one browser tab's short-lived active voice-call lease. */
 export async function refreshSessionVoiceCall(
   lease: SessionVoiceCallLease,
   options: SessionPresenceOptions = {},
@@ -249,7 +241,6 @@ export async function refreshSessionVoiceCall(
   return { expiresAt };
 }
 
-/** Best-effort immediate release; lease expiry covers abrupt disconnects. */
 export async function disconnectSessionVoiceCall(
   lease: SessionVoiceCallLease,
   options: Pick<SessionPresenceOptions, 'redis'> = {},
@@ -263,7 +254,6 @@ export async function disconnectSessionVoiceCall(
     .exec();
 }
 
-/** Returns whether the user has an unexpired voice-call lease for a Session. */
 export async function isSessionVoiceCallActive(
   identity: SessionPresenceIdentity,
   options: SessionPresenceOptions = {},

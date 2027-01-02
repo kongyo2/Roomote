@@ -56,17 +56,13 @@ export type MockDiscordServerState = {
 };
 
 export type MockDiscordRoomoteTarget = {
-  /** Roomote's internal Gateway-events endpoint, e.g. http://localhost:3001/api/internal/discord/events */
   eventsUrl: string;
-  /** Value for the x-roomote-discord-gateway-secret header. */
   gatewaySecret?: string;
 };
 
 export type MockDiscordReplayEvent = {
   kind: 'message' | 'interaction';
-  /** Raw MESSAGE_CREATE or INTERACTION_CREATE payload (the Gateway `d` field). */
   payload: Record<string, unknown>;
-  /** Override the durable-envelope event id; defaults to payload.id. */
   eventId?: string;
 };
 
@@ -80,11 +76,6 @@ export type MockDiscordServerOptions = {
   bot?: { id: string; username: string; globalName?: string | null };
   application?: { id: string; name: string };
   guildId?: string;
-  /**
-   * When set, `/mock/events` (and `dispatch`) forward durable Gateway
-   * envelopes to Roomote's internal Discord events endpoint, standing in for
-   * the real Gateway service.
-   */
   roomoteTarget?: MockDiscordRoomoteTarget;
 };
 
@@ -113,10 +104,6 @@ async function readBody(init: RequestInit | undefined): Promise<unknown> {
   return JSON.parse(await new Response(init.body).text()) as unknown;
 }
 
-/**
- * Deterministic Discord REST + forwarded-Gateway harness. Tests can inject it
- * directly as `fetch`, or start a local HTTP listener for end-to-end services.
- */
 export class MockDiscordServer {
   readonly state: MockDiscordServerState = {
     requests: [],
@@ -138,7 +125,6 @@ export class MockDiscordServer {
     flags: number;
   };
   readonly guildId: string;
-  /** Permission bitfield granted to the bot role for channel diagnostics tests. */
   botRolePermissions: bigint;
   private nextId = 1_000;
   private readonly failures: QueuedFailure[] = [];
@@ -224,10 +210,6 @@ export class MockDiscordServer {
     this.state.gatewayEvents.push(event);
   }
 
-  /**
-   * Forwards a durable Gateway envelope to Roomote's internal Discord events
-   * endpoint, standing in for the real Gateway service's delivery loop.
-   */
   async dispatch(
     event: MockDiscordReplayEvent,
   ): Promise<MockDiscordDispatchResult> {
@@ -241,9 +223,6 @@ export class MockDiscordServer {
     const eventId =
       event.eventId ??
       (typeof payloadId === 'string' ? payloadId : String(this.allocateId()));
-    // A replayed user message exists on "Discord" the moment it is
-    // dispatched, so record it — message-anchored thread creation looks the
-    // message up before starting a thread on it.
     if (event.kind !== 'interaction') {
       const message = event.payload as {
         id?: string;
@@ -351,7 +330,6 @@ export class MockDiscordServer {
   private async handleRequest(url: URL, init: RequestInit): Promise<Response> {
     const method = (init.method ?? 'GET').toUpperCase();
 
-    // Harness control endpoints; not part of the mocked Discord REST API.
     if (method === 'GET' && url.pathname === '/mock/state') {
       return jsonResponse(this.state);
     }
@@ -432,9 +410,6 @@ export class MockDiscordServer {
     }
     const guildMember = /^\/guilds\/([^/]+)\/members\/([^/?]+)$/u.exec(path);
     if (method === 'GET' && guildMember && guildMember[1] === this.guildId) {
-      // Real Discord rejects the literal `@me` on this route (unlike
-      // /users/@me); keep the mock as strict so provider code cannot pass
-      // against the mock while failing in production.
       if (guildMember[2] === '@me') {
         return jsonResponse({ message: 'Invalid Form Body', code: 50035 }, 400);
       }
@@ -483,8 +458,6 @@ export class MockDiscordServer {
       if (!this.findMessage(parentId, messageId)) {
         return jsonResponse({ message: 'Unknown Message', code: 10008 }, 404);
       }
-      // A message can only ever have one thread, and a message-anchored
-      // thread reuses the source message id.
       if (this.state.channels[messageId]) {
         return jsonResponse(
           {

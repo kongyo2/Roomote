@@ -39,14 +39,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default label
 export const Default: Story = {
   args: {
     children: 'Label text',
   },
 };
 
-// Basic labels
 export const BasicLabels: Story = {
   render: () => (
     <div className="space-y-4">
@@ -60,7 +58,6 @@ export const BasicLabels: Story = {
   ),
 };
 
-// With required indicator
 export const RequiredIndicator: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -103,17 +100,14 @@ export const RequiredIndicator: Story = {
   ),
 };
 
-// With different form controls
 export const WithFormControls: Story = {
   render: () => (
     <div className="space-y-6 w-full max-w-md">
-      {/* With Input */}
       <div className="space-y-2">
         <Label htmlFor="input-example">Text Input</Label>
         <Input id="input-example" type="text" placeholder="Enter text..." />
       </div>
 
-      {/* With Textarea */}
       <div className="space-y-2">
         <Label htmlFor="textarea-example">Message</Label>
         <Textarea
@@ -123,7 +117,6 @@ export const WithFormControls: Story = {
         />
       </div>
 
-      {/* With Select */}
       <div className="space-y-2">
         <Label htmlFor="select-example">Country</Label>
         <Select>
@@ -139,7 +132,6 @@ export const WithFormControls: Story = {
         </Select>
       </div>
 
-      {/* With Checkbox */}
       <div className="flex items-center space-x-2">
         <Checkbox id="checkbox-example" />
         <Label
@@ -150,13 +142,11 @@ export const WithFormControls: Story = {
         </Label>
       </div>
 
-      {/* With Switch */}
       <div className="flex items-center justify-between">
         <Label htmlFor="switch-example">Enable notifications</Label>
         <Switch id="switch-example" />
       </div>
 
-      {/* With Radio Group */}
       <div className="space-y-2">
         <Label>Subscription Plan</Label>
         <RadioGroup defaultValue="basic">
@@ -184,7 +174,6 @@ export const WithFormControls: Story = {
   ),
 };
 
-// With helper text
 export const WithHelperText: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -226,7 +215,6 @@ export const WithHelperText: Story = {
   ),
 };
 
-// Disabled state
 export const DisabledState: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-sm">
@@ -255,7 +243,6 @@ export const DisabledState: Story = {
   ),
 };
 
-// Styled labels
 export const StyledLabels: Story = {
   render: () => (
     <div className="space-y-4">
@@ -272,7 +259,6 @@ export const StyledLabels: Story = {
   ),
 };
 
-// Complex form example
 export const ComplexFormExample: Story = {
   render: () => (
     <form className="space-y-6 w-full max-w-lg p-6 border rounded-lg">
@@ -395,7 +381,6 @@ export const ComplexFormExample: Story = {
   ),
 };
 
-// Inline labels
 export const InlineLabels: Story = {
   render: () => (
     <div className="space-y-4 w-full max-w-md">
@@ -439,7 +424,6 @@ export const InlineLabels: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     children: 'Edit this label text',

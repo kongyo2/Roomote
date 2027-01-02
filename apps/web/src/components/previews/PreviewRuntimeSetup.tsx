@@ -58,11 +58,6 @@ function getPreviewExampleDisplay(
   }
 }
 
-/**
- * Admin-only live preview infrastructure setup: runtime status, preview origin
- * configuration, DNS records, and a DNS check. Rendered inside the task page's
- * preview pane when the preview runtime is not ready.
- */
 export function PreviewRuntimeSetup() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();

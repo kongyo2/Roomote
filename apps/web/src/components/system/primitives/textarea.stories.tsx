@@ -46,14 +46,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default textarea
 export const Default: Story = {
   args: {
     placeholder: 'Type your message here...',
   },
 };
 
-// Different sizes
 export const Sizes: Story = {
   render: () => (
     <div className="flex flex-col gap-4 w-full max-w-md">
@@ -88,7 +86,6 @@ export const Sizes: Story = {
   ),
 };
 
-// With placeholder
 export const WithPlaceholder: Story = {
   render: () => (
     <div className="flex flex-col gap-4 w-full max-w-md">
@@ -102,7 +99,6 @@ export const WithPlaceholder: Story = {
   ),
 };
 
-// Disabled state
 export const Disabled: Story = {
   render: () => (
     <div className="flex flex-col gap-4 w-full max-w-md">
@@ -116,7 +112,6 @@ export const Disabled: Story = {
   ),
 };
 
-// Readonly state
 export const Readonly: Story = {
   render: () => (
     <div className="flex flex-col gap-4 w-full max-w-md">
@@ -138,7 +133,6 @@ Last updated: January 1, 2024`}
   ),
 };
 
-// With rows and cols
 export const RowsAndCols: Story = {
   render: () => (
     <div className="flex flex-col gap-4">
@@ -173,7 +167,6 @@ export const RowsAndCols: Story = {
   ),
 };
 
-// Error states
 export const ErrorStates: Story = {
   render: () => (
     <div className="flex flex-col gap-4 w-full max-w-md">
@@ -204,7 +197,6 @@ export const ErrorStates: Story = {
   ),
 };
 
-// With character count
 export const WithCharacterCount: Story = {
   render: () => {
     const CharCountTextarea = () => {
@@ -241,7 +233,6 @@ export const WithCharacterCount: Story = {
   },
 };
 
-// Form integration example
 export const FormIntegration: Story = {
   render: () => {
     const ContactForm = () => {
@@ -312,7 +303,6 @@ export const FormIntegration: Story = {
   },
 };
 
-// Auto-resize example
 export const AutoResize: Story = {
   render: () => (
     <div className="w-full max-w-md">
@@ -329,7 +319,6 @@ export const AutoResize: Story = {
   ),
 };
 
-// With default value
 export const WithDefaultValue: Story = {
   render: () => (
     <div className="flex flex-col gap-4 w-full max-w-md">
@@ -347,7 +336,6 @@ that spans several lines`}
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     placeholder: 'Enter text...',

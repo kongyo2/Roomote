@@ -11,13 +11,6 @@ import type {
   EntityTimelineEvidence,
 } from './contracts';
 
-/**
- * Soft-delete one superseded page via gbrain's `delete_page` (write scope;
- * gbrain keeps a recovery window before the purge). Idempotent by design: a
- * retirement pass that partially applied before a restart retries the same
- * slugs, so a page that is already gone counts as retired. Backpressure keeps
- * its type so the engine ends the pass instead of burying it.
- */
 export { retireBrainPage };
 
 export async function appendBrainTimelineEvidence(

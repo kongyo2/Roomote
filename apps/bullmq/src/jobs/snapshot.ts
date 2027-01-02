@@ -199,23 +199,11 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     },
     { logPrefix: 'snapshotJob', logger: console },
   );
-  // A stalled-job redelivery can land after `onSnapshotCreated` already
-  // persisted the id (see the createSnapshot call below). By then the adapter
-  // has terminated the sandbox, and no provider can look an image up by its
-  // source instance -- so re-snapshotting is impossible as well as pointless.
-  // Finalize from the persisted id instead of failing the run on an instance
-  // that is stopped precisely because the snapshot succeeded.
   let snapshotResult: CreateSnapshotResult | null = taskRun.snapshotId
     ? { snapshotId: taskRun.snapshotId }
     : null;
-  // Real creation time of the snapshot, carried from the early persist (or
-  // from the row when this is a redelivery) so expiry is measured from when
-  // the snapshot was taken rather than from whenever this job finishes.
   let persistedSnapshotCreatedAt: Date | null =
     taskRun.snapshotCreatedAt ?? null;
-  // Set once `onSnapshotCreated` has recorded an id for this attempt. If the
-  // attempt then fails, the failure was in teardown rather than in the
-  // snapshot, and the recorded id must be finalized rather than abandoned.
   let persistedSnapshotId: string | null = null;
   const snapshotAttemptStartedAt = new Date();
   let reconciledSnapshot: SourceInstanceSnapshot | null = null;
@@ -242,8 +230,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     });
   }
 
-  // Skipped entirely when a persisted snapshot short-circuited the attempt:
-  // the sandbox is already gone and its status tells us nothing useful.
   const status = snapshotResult
     ? null
     : (await client.getInstanceStatus({ instanceId })).status;
@@ -320,7 +306,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
           clearedSnapshotRequestedAt: true,
         },
       });
-      // Clear the request flag and record the error.
       await db
         .update(taskRuns)
         .set({
@@ -360,9 +345,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     }
   }
 
-  // `status` is non-null exactly when no snapshot was already persisted, so
-  // this is the same condition as `!snapshotResult` -- spelled out so the
-  // status stays narrowed for the reconcile helpers below.
   if (!snapshotResult && status !== null) {
     await requestPreSnapshotScrub({
       taskRun,
@@ -408,17 +390,11 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
             snapshotIntentId,
             triggerPath,
           });
-          // Whatever is on the row wins, which is not necessarily the id this
-          // attempt just produced.
           persistedSnapshotId = recorded.snapshotId;
           persistedSnapshotCreatedAt = recorded.snapshotCreatedAt;
         },
       });
 
-      // A concurrent attempt may have claimed the row while this one was
-      // snapshotting. The finalizing update is unconditional, so finalizing
-      // our own id here would overwrite the recorded one and point the run at
-      // a snapshot no consumer ever saw. Ours becomes an orphaned image.
       if (
         persistedSnapshotId &&
         persistedSnapshotId !== snapshotResult.snapshotId
@@ -461,9 +437,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
         },
       });
     } catch (error) {
-      // A terminal finalizer or recovery changed the run while the provider
-      // was snapshotting. The adapter propagates callback failures, so stop
-      // this attempt before its completion path can overwrite the winner.
       if (error instanceof SnapshotRunOwnershipLostError) {
         throw new UnrecoverableError(error.message);
       }
@@ -509,12 +482,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
         },
       });
 
-      // The provider handed over an id before this attempt threw, so the
-      // snapshot itself succeeded and only the teardown that follows it
-      // failed. Finalize from the recorded id rather than abandoning it:
-      // sleep-check skips runs that already carry a snapshot id, and the
-      // abandon path ends in an UnrecoverableError that stops BullMQ from
-      // redelivering, so nothing downstream would ever finish this run.
       if (persistedSnapshotId) {
         await recordSnapshotQueueEvent(taskRun, {
           eventType: 'decision',
@@ -615,10 +582,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
           },
         });
 
-        // The pre-snapshot scrub removed on-disk credentials and quiesced
-        // credential writers, but this snapshot attempt is being abandoned
-        // and the sandbox may still be running. Ask it to restore credential
-        // state so a surviving task can keep working.
         await requestPostFailureCredentialRestore({
           taskRun,
           instanceId,
@@ -628,7 +591,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
           triggerPath,
         });
 
-        // Mark the environment snapshot as failed so the UI stops showing "Snapshotting..."
         if (taskRun.payloadKind === TaskPayloadKind.SnapshotEnvironment) {
           const environmentId = taskRun.payload.environmentId;
 
@@ -690,11 +652,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
           },
         );
 
-        // A sandbox that is dead after the failure means no worker can ever
-        // claim or resume this run, the same exposure as the pre-snapshot
-        // branch above. The helper no-ops for every other status: transient
-        // failures on a live sandbox leave the run alone, and the credential
-        // restore above lets a surviving task keep working.
         await finalizeUnresumableRunAfterSnapshotFailure({
           taskRun,
           instanceId,
@@ -717,9 +674,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
   const { snapshotId, usageObservation } = snapshotResult;
   const now = new Date();
 
-  // Expiry runs from when the snapshot was actually taken. On a redelivery
-  // that can be minutes before `now`, and restamping it here would hand out a
-  // resume window the snapshot no longer has.
   const snapshotCreatedAt = persistedSnapshotCreatedAt ?? now;
 
   const snapshotExpiresAt = getSnapshotExpiresAt(snapshotCreatedAt, provider);
@@ -727,18 +681,12 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
   const expectedSnapshotId = persistedSnapshotId ?? taskRun.snapshotId ?? null;
   let phaseBeforeCompletion = taskRun.taskPhase;
   const completed = await db.transaction(async (tx) => {
-    // A turn can start or end while the provider snapshots the sandbox, and the
-    // update below clears the phase, so read it under the row lock first.
     const [lockedRun] = await tx
       .select({ taskPhase: taskRuns.taskPhase })
       .from(taskRuns)
       .where(eq(taskRuns.id, runId))
       .for('update');
 
-    // The snapshot's own teardown can make the worker report that it is
-    // shutting down. That hides whether a turn was under way, so the phase from
-    // the start of the job stands. `stopped` is different: only an explicit
-    // cancel sets it, and a canceled turn has ended.
     if (lockedRun && lockedRun.taskPhase !== 'shutting_down') {
       phaseBeforeCompletion = lockedRun.taskPhase;
     }
@@ -772,8 +720,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     }
 
     if (shouldCompleteTask && taskRun.taskId) {
-      // Derive the task state from all its runs now that this run is completed;
-      // the shared helper keeps a non-terminal sibling from being overwritten.
       await syncTaskStateFromRuns(tx, taskRun.taskId);
     }
 
@@ -819,7 +765,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     logPrefix: 'SnapshotQueue',
   });
 
-  // Before the message drains below, which can start a resume run.
   await settleReviewOfPreservedRun({
     id: runId,
     status: taskRun.status,
@@ -841,8 +786,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
       snapshotStatus: 'ready',
       snapshotCreatedAt,
       snapshotExpiresAt,
-      // Environment snapshot runs boot fresh, so the worker that dequeued this
-      // run is the release baked into the snapshot.
       workerVersion: taskRun.workerVersion ?? null,
       attachmentSource,
       maxPendingUpdatedAt: attachmentSource ? null : taskRun.createdAt,
@@ -902,8 +845,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     `[SnapshotQueue] ✅ Created snapshot ${snapshotId} for task run #${runId}`,
   );
 
-  // Channel bindings live on the task row now; the drain helpers need them
-  // to decide whether a resume run must be created for pending messages.
   const taskChannelBindings = await db.query.tasks.findFirst({
     where: eq(tasks.id, taskRun.taskId),
     columns: {
@@ -914,11 +855,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
     },
   });
 
-  // Drain pending Linear messages to prevent loss during manual snapshots.
-  // When a snapshot is triggered via the UI, the worker never calls
-  // drainLinearMessages before the container is killed. Any messages queued
-  // to the old run's Redis list during the ~30s snapshot window would be
-  // orphaned. We check here and create a SnapshotResume run to pick them up.
   if (taskChannelBindings?.linearSessionId) {
     try {
       const drainResult = await drainLinearMessagesToResumeRun(
@@ -941,14 +877,12 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
         );
       }
     } catch (drainError) {
-      // Log but don't fail the snapshot -- the snapshot itself succeeded.
       console.error(
         `[SnapshotQueue] Failed to drain Linear messages for run #${runId}: ${drainError instanceof Error ? drainError.message : String(drainError)}`,
       );
     }
   }
 
-  // Drain pending Slack messages using the same pattern as Linear.
   if (taskChannelBindings?.slackThreadTs) {
     try {
       const drainResult = await drainSlackMessagesToResumeRun(
@@ -969,7 +903,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
         );
       }
     } catch (drainError) {
-      // Log but don't fail the snapshot -- the snapshot itself succeeded.
       console.error(
         `[SnapshotQueue] Failed to drain Slack messages for run #${runId}: ${drainError instanceof Error ? drainError.message : String(drainError)}`,
       );
@@ -977,16 +910,6 @@ export const snapshotJob = async (job: SnapshotJob): Promise<void> => {
   }
 };
 
-/**
- * Ask the sandbox server to drop worker-managed credential files before the
- * provider snapshots the filesystem. Worker-cooperative paths (the snapshot
- * command and the sleep handoff) already scrub on their own; this covers
- * queue-triggered snapshots where the worker never ran its pre-snapshot
- * scrub, such as the heartbeat-recovery paths. The scrub is idempotent and
- * everything it removes is re-materialized at the next run start, so it is
- * requested on every snapshot. Best-effort only: failures are recorded as
- * run events and never block the snapshot.
- */
 async function requestPreSnapshotScrub(input: {
   taskRun: TaskRun;
   instanceId: string;
@@ -1020,7 +943,6 @@ async function requestPreSnapshotScrub(input: {
   try {
     await withSandboxServerRpcClient({
       runId: taskRun.id,
-      // Platform automation with no human actor.
       userId: null,
       sandboxServerUrl: taskRun.sandboxServerUrl,
       timeoutMs: SANDBOX_CREDENTIAL_RPC_TIMEOUT_MS,
@@ -1053,13 +975,6 @@ async function requestPreSnapshotScrub(input: {
   }
 }
 
-/**
- * After a terminal snapshot failure leaves the sandbox running, ask the
- * sandbox server to restore the credential state the pre-snapshot scrub
- * removed (release the credential write barrier, rewrite token files and
- * env vars) so the surviving task can keep working. Best-effort only:
- * failures are recorded as run events and never affect the failure handling.
- */
 async function requestPostFailureCredentialRestore(input: {
   taskRun: TaskRun;
   instanceId: string;
@@ -1084,7 +999,6 @@ async function requestPostFailureCredentialRestore(input: {
   try {
     await withSandboxServerRpcClient({
       runId: taskRun.id,
-      // Platform automation with no human actor.
       userId: null,
       sandboxServerUrl: taskRun.sandboxServerUrl,
       timeoutMs: SANDBOX_CREDENTIAL_RPC_TIMEOUT_MS,
@@ -1117,19 +1031,6 @@ async function requestPostFailureCredentialRestore(input: {
   }
 }
 
-/**
- * Write the snapshot id the instant the provider hands it over, before the
- * adapter tears the sandbox down and long before this job reaches its
- * finalizing transaction. Everything between those two points -- the teardown
- * RPC, a stalled-job redelivery, a worker restart -- used to be a window where
- * a perfectly good snapshot was lost with no way to find it again, leaving the
- * task unresumable.
- *
- * Guarded on the observed run status, sandbox, and `snapshotId IS NULL`. If a
- * concurrent snapshot already recorded an id, return that winner. If the row
- * advanced without a snapshot (for example, terminal finalization won), abort
- * this attempt so its later completion cannot overwrite the new state.
- */
 async function persistCreatedSnapshotId(input: {
   runId: number;
   taskRun: TaskRun;
@@ -1248,11 +1149,6 @@ class SnapshotRunOwnershipLostError extends Error {
   }
 }
 
-/**
- * A run cannot resume after its sandbox dies without producing a snapshot.
- * Claim the terminal transition before finishRun so concurrent recovery or a
- * late snapshot cannot be overwritten.
- */
 async function finalizeUnresumableRunAfterSnapshotFailure(input: {
   taskRun: TaskRun;
   instanceId: string;

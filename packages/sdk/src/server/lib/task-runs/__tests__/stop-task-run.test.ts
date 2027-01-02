@@ -108,8 +108,6 @@ describe('stopTaskRun', () => {
     expect(mockDbUpdateSet).toHaveBeenCalledWith({
       cancelRequestedAt: expect.any(Date),
     });
-    // Intent must be durable before the sandbox is asked to cancel, so a
-    // sandbox that dies mid-cancel still leaves the stop request behind.
     expect(mockDbUpdateSet.mock.invocationCallOrder[0]!).toBeLessThan(
       mockWithSandboxServerRpcClient.mock.invocationCallOrder[0]!,
     );
@@ -133,8 +131,6 @@ describe('stopTaskRun', () => {
   });
 
   it('stops a running sandbox with a deployment-principal token when no human actor is known', async () => {
-    // Slack/Telegram cancel buttons often fire while actingUserId is still
-    // null on chat-started runs; cancel must still mint a principal run token.
     const run = {
       id: 7,
       status: RunStatus.Running,
@@ -282,9 +278,6 @@ describe('stopTaskRun', () => {
     });
 
     expect(result).toEqual({ success: true, mode: 'direct_cancel' });
-    // The guarded terminal write (status/cancelRequestedAt/canceledAt) and the
-    // parallel-count close live in the shared cancelTaskRunDirect helper,
-    // covered by its real-DB tests in packages/db.
     expect(mockCancelTaskRunDirect).toHaveBeenCalledWith({ runId: 7 });
   });
 

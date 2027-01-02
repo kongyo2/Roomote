@@ -81,9 +81,7 @@ export const sourceControlPullRequestReadInputSchema = z
       'list_pull_requests',
     ]),
     repositoryFullName: z.string().trim().min(1),
-    // Required for the single-PR actions; unused by list_pull_requests.
     prNumber: z.number().int().positive().optional(),
-    // list_pull_requests filters. Only open pull requests are supported.
     state: z.literal('open').optional(),
     limit: z
       .number()
@@ -122,20 +120,15 @@ export type SourceControlPullRequestDetailsResult = {
   headSha: string | null;
   baseSha: string | null;
   author: string | null;
-  /** Null when the provider has not computed mergeability or does not expose it. */
   mergeable: boolean | null;
-  /** The provider's raw merge-state string, for honest reporting. */
   mergeStateDescription: string | null;
-  /** True when the PR head lives in a different repository/fork than the base; null when the provider cannot say. */
   isCrossRepository: boolean | null;
-  /** Full name of the head (source) repository when the provider exposes it. */
   headRepositoryFullName: string | null;
   warnings: string[];
 };
 
 type SourceControlPullRequestComment = {
   id: string;
-  /** Provider review id that owns this inline comment, when exposed. */
   reviewId?: string;
   author: string | null;
   body: string;
@@ -148,12 +141,6 @@ type SourceControlPullRequestCommentThread = {
   resolved: boolean | null;
   path: string | null;
   line: number | null;
-  /**
-   * True when the provider reports the thread's anchored line was changed by
-   * commits after the comment was posted (GitHub); null where the provider
-   * has no such signal. An outdated anchor keeps its original line in `line`
-   * so the thread stays matchable to the finding it was raised for.
-   */
   outdated: boolean | null;
   comments: SourceControlPullRequestComment[];
 };
@@ -174,48 +161,30 @@ export type SourceControlPullRequestCommentsResult = {
   number: number;
   threads: SourceControlPullRequestCommentThread[];
   issueComments: SourceControlPullRequestComment[];
-  /** Present when the provider exposes top-level review state (currently GitHub). */
   reviews?: SourceControlPullRequestReview[];
   warnings: string[];
 };
 
 export type SourceControlPullRequestSummary = {
   number: number;
-  /**
-   * The provider's globally unique pull request id when the list payload
-   * exposes one distinct from the per-repository number (GitHub, GitLab,
-   * Gitea). Null when the provider only has the number (Bitbucket, ADO).
-   */
   externalId: number | null;
   url: string;
   title: string;
-  /** The description as the list payload carries it; null when the provider's list omits it. */
   body: string | null;
   state: 'open' | 'closed' | 'merged';
   draft: boolean;
   sourceBranch: string;
   targetBranch: string;
   author: { id: string | null; login: string | null } | null;
-  /** Null when the provider's list payload has no last-updated timestamp (Azure DevOps). */
   updatedAt: string | null;
   createdAt: string | null;
-  /** Null for open PRs and when the provider exposes no merge timestamp (Bitbucket). */
   mergedAt: string | null;
-  /** Null for open PRs and when the provider exposes no close timestamp (Bitbucket). */
   closedAt: string | null;
-  /**
-   * Null when the provider's list payload carries no labels at all (Azure
-   * DevOps), which is distinct from an explicitly empty label set: a writer
-   * that does not know the labels must not erase stored ones.
-   */
   labels: string[] | null;
   headSha: string | null;
   baseSha: string | null;
-  /** Null when the provider's list payload carries no mergeability signal. */
   mergeable: boolean | null;
-  /** The provider's raw merge-state string when the list payload exposes one. */
   mergeStateDescription: string | null;
-  /** True when the PR head lives in a different repository/fork than the base; null when the provider cannot say. */
   isCrossRepository: boolean | null;
   headRepositoryFullName: string | null;
 };
@@ -233,11 +202,6 @@ type SourceControlPullRequestReadResult =
   | SourceControlPullRequestCommentsResult
   | SourceControlPullRequestListResult;
 
-/**
- * Mirrors SourceControlMutationError in source-control-pull-requests.ts so
- * read callers can map client-addressable failures to HTTP statuses the same
- * way the mutation surface does.
- */
 export class SourceControlReadError extends Error {
   constructor(
     public readonly httpStatus: number,
@@ -672,7 +636,6 @@ export async function readSourceControlPullRequestForTaskRun({
   fetchImpl?: FetchImpl;
   useGitHubConditionalRequests?: boolean;
   onGitHubApiRequest?: () => void;
-  /** Optional task-scoped token reused by a larger GitHub read workflow. */
   githubToken?: string;
 }): Promise<SourceControlPullRequestReadResult> {
   const payloadRecord = getPayloadRecord(taskRun.payload);
@@ -770,12 +733,6 @@ export async function readSourceControlPullRequestForTaskRun({
   }
 }
 
-/**
- * Single-PR details for a resolved repository row, dispatched by provider.
- * Exported for server-side automations (e.g. the conflict scan) that operate
- * outside a task run; the task-run entry point above adds scope checks before
- * delegating here.
- */
 export async function getSourceControlPullRequestDetailsForRepository({
   repository,
   provider,
@@ -821,13 +778,6 @@ export async function getSourceControlPullRequestDetailsForRepository({
   }
 }
 
-/**
- * The list states the per-provider implementations support. 'open' maps to
- * each provider's open/active filter; 'merged' maps to the closest
- * server-side filter (GitLab state=merged, ADO status=completed, Bitbucket
- * state=MERGED) plus a client-side merged check where the provider's closed
- * list mixes in unmerged PRs (GitHub, Gitea).
- */
 type PullRequestListState = 'open' | 'merged';
 
 async function listSourceControlPullRequestsForRepository({
@@ -897,12 +847,6 @@ async function listSourceControlPullRequestsForRepository({
   }
 }
 
-/**
- * Open pull requests for a resolved repository row, dispatched by provider.
- * Exported for server-side automations (e.g. the conflict scan) that operate
- * outside a task run; the task-run entry point above adds scope checks before
- * delegating here.
- */
 export async function listOpenSourceControlPullRequestsForRepository({
   repository,
   provider,
@@ -923,14 +867,6 @@ export async function listOpenSourceControlPullRequestsForRepository({
   });
 }
 
-/**
- * Merged pull requests for a resolved repository row, dispatched by provider.
- * Used by the provider-neutral merged-PR facts sync. `updatedAfter` narrows
- * the result to PRs updated after the given time: server-side on GitLab
- * (updated_after) and via early pagination cut-off on the update-sorted
- * GitHub/Gitea/Bitbucket lists; ADO lists carry no update ordering, so ADO is
- * only filtered client-side here. Rows without any usable timestamp are kept.
- */
 export async function listMergedSourceControlPullRequestsForRepository({
   repository,
   provider,
@@ -1138,9 +1074,6 @@ async function listGitHubPullRequestComments({
     threads = groupGitHubReviewCommentsIntoThreads(reviewComments);
   }
 
-  // GraphQL supplies resolution and thread ids, but REST is the authoritative
-  // comment inventory. A newly published comment can be present in REST before
-  // it appears in the reviewThreads connection; never silently drop it.
   const threadByCommentId = new Map(
     threads.flatMap((thread) =>
       thread.comments.map((comment) => [comment.id, thread] as const),
@@ -1355,9 +1288,6 @@ async function fetchGitHubReviewThreadsViaGraphql({
     id: thread.id,
     resolved: thread.isResolved,
     path: thread.path ?? null,
-    // Outdated threads (the anchored line changed after the comment was
-    // posted) report line as null; fall back to the original anchor so the
-    // thread stays matchable to the finding it was raised for.
     line: thread.line ?? thread.originalLine ?? null,
     outdated: thread.isOutdated ?? null,
     comments: thread.comments.nodes.map((comment) => ({
@@ -1402,8 +1332,6 @@ function groupGitHubReviewCommentsIntoThreads(
         resolved: null,
         path: comment.path ?? null,
         line: comment.line ?? comment.original_line ?? null,
-        // REST review comments report line as null once the anchored line
-        // changed; original_line alone marks the thread outdated.
         outdated: comment.line == null && comment.original_line != null,
         comments: [],
       };
@@ -1490,8 +1418,6 @@ async function getGitLabMergeRequestDetails({
       typeof mergeRequest.target_project_id === 'number'
         ? mergeRequest.source_project_id !== mergeRequest.target_project_id
         : null,
-    // The GitLab MR payload does not carry the source project path; left null
-    // rather than fetching the source project from another endpoint.
     headRepositoryFullName: null,
     warnings: [],
   };
@@ -1558,8 +1484,6 @@ async function listGitLabMergeRequestComments({
         resolvableNotes.length > 0
           ? resolvableNotes.every((note) => Boolean(note.resolved))
           : null,
-      // Old-side comments (deleted lines) carry only old_path/old_line, so
-      // fall back to the old-side anchor to keep those threads matchable.
       path: isDiffNote
         ? (firstNote.position?.new_path ?? firstNote.position?.old_path ?? null)
         : null,
@@ -1988,7 +1912,6 @@ async function getAdoPullRequestDetails({
           ? false
           : null,
     mergeStateDescription: pullRequest.mergeStatus ?? null,
-    // ADO exposes forkSource only on fork PRs, so its absence means same-repo.
     isCrossRepository: pullRequest.forkSource ? true : false,
     headRepositoryFullName: pullRequest.forkSource?.repository?.name ?? null,
     warnings: [],
@@ -2105,10 +2028,6 @@ function truncationWarning(limit: number, state: PullRequestListState): string {
   return `Result truncated to the ${limit} most relevant ${state} pull requests; more exist.`;
 }
 
-/**
- * True when a page of update-sorted rows ended at or before `updatedAfter`,
- * meaning later pages can only contain older rows.
- */
 function reachedUpdatedAfterCutoff(
   lastRowUpdatedAt: string | null | undefined,
   updatedAfter: Date | null | undefined,
@@ -2145,8 +2064,6 @@ async function listGitHubPullRequests({
     {
       owner,
       repo,
-      // GitHub has no merged filter; merged PRs are the closed list minus
-      // the closed-without-merging ones.
       state: state === 'open' ? ('open' as const) : ('closed' as const),
       sort: 'updated',
       direction: 'desc',
@@ -2262,7 +2179,6 @@ async function listGitLabMergeRequests({
           sort: 'desc',
           per_page: GITLAB_MR_LIST_PAGE_SIZE,
           page,
-          // GitLab filters updated_after server-side.
           ...(updatedAfter
             ? { updated_after: updatedAfter.toISOString() }
             : {}),
@@ -2322,7 +2238,6 @@ async function listGitLabMergeRequests({
       closedAt: mergeRequest.closed_at ?? null,
       labels: mergeRequest.labels ?? [],
       headSha: mergeRequest.sha ?? null,
-      // The GitLab MR list payload has no diff_refs, so the base sha is unknown.
       baseSha: null,
       mergeable:
         typeof mergeRequest.has_conflicts === 'boolean'
@@ -2371,8 +2286,6 @@ async function listGiteaPullRequests({
         apiBaseUrl,
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls`,
         {
-          // Gitea has no merged filter; merged PRs are the closed list
-          // filtered by the merged flag below.
           state: state === 'open' ? 'open' : 'closed',
           limit: GITEA_PULLS_LIST_PAGE_SIZE,
           page,
@@ -2542,8 +2455,6 @@ async function listBitbucketPullRequests({
 
       return {
         number: pullRequest.id,
-        // Bitbucket PR ids are already the per-repository number; there is
-        // no separate global id.
         externalId: null,
         url:
           pullRequest.links?.html?.href ??
@@ -2576,8 +2487,6 @@ async function listBitbucketPullRequests({
         createdAt: pullRequest.created_on ?? null,
         mergedAt: null,
         closedAt: null,
-        // Bitbucket's pull request list carries no labels; null says "not
-        // known" so a stored label set is preserved rather than cleared.
         labels: null,
         headSha: pullRequest.source?.commit?.hash ?? null,
         baseSha: pullRequest.destination?.commit?.hash ?? null,
@@ -2623,7 +2532,6 @@ async function listAdoPullRequests({
       fetchImpl,
       url: buildApiUrl(organizationApiBaseUrl, repositoryPullRequestsPath, {
         'api-version': ADO_API_VERSION,
-        // Azure DevOps calls merged PRs "completed".
         'searchCriteria.status': state === 'open' ? 'active' : 'completed',
         $top: ADO_PULLS_LIST_PAGE_SIZE,
         $skip: page * ADO_PULLS_LIST_PAGE_SIZE,
@@ -2661,7 +2569,6 @@ async function listAdoPullRequests({
     repositoryFullName: repository.fullName,
     pullRequests: rows.slice(0, limit).map((pullRequest) => ({
       number: pullRequest.pullRequestId,
-      // Azure DevOps pullRequestId is the only PR identifier it exposes.
       externalId: null,
       url: buildPullRequestUrl({
         provider,
@@ -2687,7 +2594,6 @@ async function listAdoPullRequests({
               null,
           }
         : null,
-      // Azure DevOps pull request lists carry no last-updated timestamp.
       updatedAt: null,
       createdAt: pullRequest.creationDate ?? null,
       mergedAt:
@@ -2695,8 +2601,6 @@ async function listAdoPullRequests({
           ? (pullRequest.closedDate ?? null)
           : null,
       closedAt: pullRequest.closedDate ?? null,
-      // Azure DevOps omits labels from some list responses (see the warning
-      // this listing emits); an omission is unknown, not an empty set.
       labels: pullRequest.labels
         ? pullRequest.labels
             .map((label) => label.name)
@@ -2711,7 +2615,6 @@ async function listAdoPullRequests({
             ? false
             : null,
       mergeStateDescription: pullRequest.mergeStatus ?? null,
-      // ADO exposes forkSource only on fork PRs, so its absence means same-repo.
       isCrossRepository: pullRequest.forkSource ? true : false,
       headRepositoryFullName: pullRequest.forkSource?.repository?.name ?? null,
     })),

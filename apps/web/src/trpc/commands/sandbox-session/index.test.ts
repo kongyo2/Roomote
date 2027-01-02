@@ -187,7 +187,6 @@ describe('getSessionState', () => {
       startedAt,
     });
 
-    // Before the timeout: still booting
     expect(
       getSessionState(taskRun, {
         hasMessages: false,
@@ -196,7 +195,6 @@ describe('getSessionState', () => {
       }),
     ).toBe('booting');
 
-    // At the timeout boundary: interactive
     expect(
       getSessionState(taskRun, {
         hasMessages: false,
@@ -214,7 +212,6 @@ describe('getSessionState', () => {
       startedAt,
     });
 
-    // Before the timeout: still resuming
     expect(
       getSessionState(taskRun, {
         hasMessages: false,
@@ -223,7 +220,6 @@ describe('getSessionState', () => {
       }),
     ).toBe('resuming');
 
-    // At the timeout boundary: interactive
     expect(
       getSessionState(taskRun, {
         hasMessages: false,

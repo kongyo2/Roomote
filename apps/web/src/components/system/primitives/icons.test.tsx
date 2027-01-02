@@ -7,8 +7,6 @@ import * as lucide from 'lucide-react';
 import * as icons from './icons';
 import * as kitIcons from './kit-icons.generated';
 
-// Every name that code may import from the barrel, with the kit drawing behind
-// it. The drawing's name is also the `lucide-<name>` class that tests query.
 const KIT_ICON_NAMES = {
   Activity: 'activity',
   AlertCircle: 'circle-alert',

@@ -1,4 +1,3 @@
-/** Finite platform defaults; these are safety bounds, not dollar budgets. */
 export const AGENT_SAFETY = {
   identicalCompletions: 5,
   pollingCompletions: 20,
@@ -8,7 +7,6 @@ export const AGENT_SAFETY = {
 
 export type AgentSafetyReason =
   | 'identical_tool_loop'
-  // N-1: no longer raised; kept so older workers can still report them.
   | 'pass_step_limit'
   | 'pass_tool_limit'
   | 'pass_time_limit'
@@ -27,7 +25,6 @@ export const AGENT_SAFETY_STOP_TEXT =
   'Roomote stopped this task at a safety limit. Automatic retries are disabled. Review the partial work and safety notice before starting a new task.';
 
 export function isAgentSafetyStop(error: unknown): boolean {
-  // SDK/provider envelopes may stringify nested response bodies.
   const text =
     error instanceof Error
       ? `${error.message} ${JSON.stringify(error.cause ?? '')}`
@@ -54,7 +51,6 @@ export function canonicalSafetyJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-/** One execution pass. Only digests and invocation IDs are retained. */
 export class AgentSafetyPass {
   readonly startedAtMs: number;
   private readonly completedCalls = new Set<string>();
@@ -105,8 +101,6 @@ export class AgentSafetyPass {
     this.identical =
       fingerprint === this.lastFingerprint ? this.identical + 1 : 1;
     this.lastFingerprint = fingerprint;
-    // Only explicit read-only status APIs get a larger, still finite allowance.
-    // bash/execute/search are never exempt, even if their text mentions polling.
     const args = input.args as { action?: unknown } | undefined;
     const polling =
       ['roomote_manage_tasks', 'manage_tasks'].some(

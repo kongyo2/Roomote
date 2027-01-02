@@ -20,10 +20,6 @@ export type LinearFastConversation = Extract<
   { surface: 'linear' }
 >;
 
-/**
- * A Linear agent session is one Fast conversation: the organization is the
- * workspace and the session id is both the identity and the reply target.
- */
 export function buildLinearFastConversation(input: {
   organizationId: string;
   agentSessionId: string;
@@ -36,16 +32,9 @@ export function buildLinearFastConversation(input: {
   };
 }
 
-/**
- * The deployment's Linear client for an organization, or null when the
- * organization is not connected or its token cannot be refreshed.
- */
 export async function resolveLinearFastSessionClient(
   organizationId: string,
 ): Promise<LinearClient | null> {
-  // Loaded on use: the MCP data layer and the Linear package pull in the
-  // whole schema, and this module sits on the Fast delivery path that many
-  // lighter callers import.
   const [
     { findLinearDeploymentMcpConnectionByIdentity },
     { getValidAccessToken },
@@ -65,11 +54,6 @@ export async function resolveLinearFastSessionClient(
   return accessToken ? createLinearClient(accessToken) : null;
 }
 
-/**
- * Direct issue delegations can arrive without any human identity. The signed
- * webhook and the organization connection make them trusted, and the
- * deployment's first administrator owns the Session they run in.
- */
 export async function resolveLinearAutomationLaunchUserId(): Promise<
   string | null
 > {
@@ -86,11 +70,6 @@ type LinearAgentSessionIssue = NonNullable<
   Awaited<ReturnType<LinearClient['getAgentSessionIssue']>>
 >;
 
-/**
- * Delegated work from a Linear Session is a standard task bound to the agent
- * session and linked to its issue. The Session owns every reply into Linear;
- * the child only reports to its orchestrator.
- */
 export function createFastAgentLinearTaskLauncher(params: {
   userId: string;
   conversation: LinearFastConversation;
@@ -149,7 +128,6 @@ export function createFastAgentLinearTaskLauncher(params: {
   };
 }
 
-/** Stable id for a Linear response activity, which Linear does not return. */
 export function buildLinearFastReplyMessageId(): string {
   return `linear-response:${randomUUID()}`;
 }

@@ -49,12 +49,6 @@ const DATA_PLANE_SCOPE = 'https://dynamicsessions.io/.default';
 const DEFAULT_CPU_MILLICORES = 1000;
 const DEFAULT_MEMORY_MIB = 2048;
 
-/**
- * Provider-side auto-delete backstop (30 days, matching the default azure
- * standby-retention window in apps/bullmq). Auto-delete only fires on
- * suspended sandboxes, so this bounds how long a standby sandbox survives
- * without being woken; Roomote's own timeout stays the Roomote-side one.
- */
 const AUTO_DELETE_BACKSTOP_MS = 30 * 24 * 60 * 60 * 1_000;
 
 const RUNNING_POLL_INTERVAL_MS = 1_000;
@@ -78,12 +72,6 @@ function logHttp(message: string, fields: Record<string, unknown>): void {
   }
 }
 
-/**
- * Root for detached-command state inside the sandbox. Mirrors the shared
- * `/sandbox` worker layout; logs + exit sentinels for detached commands live
- * here because ACA exec is one-shot (no sessions API), with a 1 MiB output
- * cap and a ~60s wall-clock limit (measured 2026-07-28).
- */
 const DETACHED_LOG_ROOT = '/sandbox/.roomote/logs';
 
 const IDEMPOTENCY_LABEL = 'roomote-idempotency-key';
@@ -176,10 +164,6 @@ export class AzureClient implements ComputeProviderClient {
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
 
-  // -------------------------------------------------------------------------
-  // Instances
-  // -------------------------------------------------------------------------
-
   public async listInstances(
     input: ListInstancesInput,
   ): Promise<InstanceSummary[]> {
@@ -211,8 +195,6 @@ export class AzureClient implements ComputeProviderClient {
     const timeoutRemainingMs = this.timeoutRemainingMs(sandbox);
     return {
       status: this.mapState(sandbox.state),
-      // Omit when the sandbox has no auto-delete policy: sleep-check's
-      // provider-timeout backstop must only see real provider-side deadlines.
       ...(timeoutRemainingMs !== undefined ? { timeoutRemainingMs } : {}),
     };
   }
@@ -286,7 +268,6 @@ export class AzureClient implements ComputeProviderClient {
   ): Promise<DestroyInstanceResult> {
     throwIfAborted(input.signal);
 
-    // Best-effort usage observation before the sandbox disappears.
     const usageObservation = await this.readUsageObservation(input.instanceId);
 
     try {
@@ -300,10 +281,6 @@ export class AzureClient implements ComputeProviderClient {
     return usageObservation ? { usageObservation } : {};
   }
 
-  // -------------------------------------------------------------------------
-  // Commands
-  // -------------------------------------------------------------------------
-
   public async runCommand(input: RunCommandInput): Promise<RunCommandResult> {
     throwIfAborted(input.signal);
 
@@ -311,9 +288,6 @@ export class AzureClient implements ComputeProviderClient {
       return this.runDetachedCommand(input);
     }
 
-    // NOTE: blocking exec is one-shot with a ~60s wall-clock limit and a
-    // 1 MiB stdout cap (the process is killed past either). Callers needing
-    // more must use `detached`.
     const command = buildShellCommand(input);
     const result = (await this.request(
       'POST',
@@ -381,8 +355,6 @@ export class AzureClient implements ComputeProviderClient {
       };
     }
 
-    // Give fast-failing commands a moment to land in the exit sentinel so
-    // callers see immediate failures synchronously.
     await sleepWithSignal(DETACHED_START_GRACE_MS, input.signal);
     const earlyExit = await this.readExitCode(input.instanceId, commandId);
 
@@ -401,11 +373,6 @@ export class AzureClient implements ComputeProviderClient {
     return { commandId, exitCode: null };
   }
 
-  /**
-   * Background watcher: polls the exit sentinel and reports a detached
-   * command's exit through `onExit`. Fire-and-forget; errors are swallowed
-   * (a destroyed sandbox ends the watch via repeated read failures).
-   */
   private watchDetachedExit(input: RunCommandInput, commandId: string): void {
     const onExit = input.onExit;
     if (!onExit) return;
@@ -428,7 +395,6 @@ export class AzureClient implements ComputeProviderClient {
         }
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, DETACHED_EXIT_POLL_INTERVAL_MS);
-          // Let the process exit even if a watch is still pending.
           (timer as { unref?: () => void }).unref?.();
         });
       }
@@ -483,14 +449,8 @@ export class AzureClient implements ComputeProviderClient {
         : Promise.resolve(''),
     ]);
 
-    // The detached scheme keeps stdout/stderr in separate files; "both"
-    // concatenates (matches the e2b adapter's combined-log behavior).
     return stdout + stderr;
   }
-
-  // -------------------------------------------------------------------------
-  // Files
-  // -------------------------------------------------------------------------
 
   public async writeFiles(input: WriteFileInput): Promise<void> {
     throwIfAborted(input.signal);
@@ -510,10 +470,6 @@ export class AzureClient implements ComputeProviderClient {
     );
   }
 
-  // -------------------------------------------------------------------------
-  // Snapshots
-  // -------------------------------------------------------------------------
-
   public async createSnapshot(
     input: CreateSnapshotInput,
   ): Promise<CreateSnapshotResult> {
@@ -522,12 +478,6 @@ export class AzureClient implements ComputeProviderClient {
     const snapshotName = deriveAzureProductSnapshotName(input.instanceId);
     const usageObservation = await this.readUsageObservation(input.instanceId);
 
-    // ACA snapshots capture memory+disk and get restored into future
-    // sandboxes — purge CLOSED detached-command logs first so stale output
-    // (and anything it contains) doesn't ride into every restored sandbox.
-    // Only triples with an exit sentinel are removed: the in-flight worker's
-    // own logs stay readable after restore, and its exit watcher keeps
-    // working. Best effort; the snapshot is still valid without the purge.
     await this.request(
       'POST',
       `${this.sandboxPath(input.instanceId)}/executeShellCommand`,
@@ -545,8 +495,6 @@ export class AzureClient implements ComputeProviderClient {
       // Continue; stale logs are a hygiene issue, not a correctness one.
     });
 
-    // The dataplane snapshot endpoint is synchronous: the returned body
-    // already carries the snapshot id.
     const snapshot = (await this.request(
       'POST',
       `${this.sandboxPath(input.instanceId)}/snapshot`,
@@ -557,8 +505,6 @@ export class AzureClient implements ComputeProviderClient {
       },
     )) as AzureSnapshot;
 
-    // Persist the id before teardown: a crash between destroy and caller
-    // persistence would otherwise orphan the snapshot (see CreateSnapshotInput).
     await input.onSnapshotCreated?.(snapshot.id);
 
     await this.destroySandboxAfterSnapshot(input.instanceId);
@@ -630,9 +576,6 @@ export class AzureClient implements ComputeProviderClient {
       ...(labels ? { labels } : {}),
     };
 
-    // Snapshot restore replays captured state; older previews rejected
-    // labels on restore, newer ones accept them. Fall back to a bare restore
-    // when the service rejects the labeled body.
     let created: AzureSandbox;
     try {
       created = await this.createSandboxAndWait(body, input.signal, 'resume');
@@ -653,10 +596,7 @@ export class AzureClient implements ComputeProviderClient {
     }
 
     try {
-      // Restore inherits the snapshot's lifecycle; the create endpoint does
-      // not accept overrides. Refresh before handing the clone to a worker.
       await this.refreshLifecyclePolicy(created, input.signal);
-      // Ports do NOT persist through snapshot/restore (measured) — re-add.
       const domains = await this.ensurePorts(
         created.id,
         input.ports ?? [],
@@ -674,10 +614,6 @@ export class AzureClient implements ComputeProviderClient {
       throw error;
     }
   }
-
-  // -------------------------------------------------------------------------
-  // Standby (ACA suspend/resume preserves full memory+disk)
-  // -------------------------------------------------------------------------
 
   public async enterStandby(
     input: EnterStandbyInput,
@@ -699,9 +635,6 @@ export class AzureClient implements ComputeProviderClient {
       ) {
         throw error;
       }
-      // A concurrent stop may already have succeeded. Confirm it rather
-      // than treating every conflict as success: preview APIs can also
-      // reject stop while GET still reports Running.
       const current = await this.getSandbox(input.instanceId, input.signal);
       if (
         this.mapState(current.state) !== 'stopped' &&
@@ -727,11 +660,7 @@ export class AzureClient implements ComputeProviderClient {
   ): Promise<CreatedInstance> {
     throwIfAborted(input.signal);
 
-    // No-op when already Running (double-wake race): resuming a Running
-    // sandbox is rejected by the service.
     const current = await this.getSandbox(input.resumeHandle, input.signal);
-    // Retained sandboxes may predate the idle backstop. Install it before
-    // resuming so a failed policy update cannot wake an unprotected sandbox.
     await this.refreshLifecyclePolicy(current, input.signal);
     if (current.state !== 'Running') {
       await this.request(
@@ -745,8 +674,6 @@ export class AzureClient implements ComputeProviderClient {
       await this.waitForState(input.resumeHandle, ['Running'], input.signal);
     }
 
-    // Ports persist through stop/resume (measured); ensure anyway so callers
-    // always get domains back.
     const domains = await this.ensurePorts(
       input.resumeHandle,
       input.ports ?? [],
@@ -760,10 +687,6 @@ export class AzureClient implements ComputeProviderClient {
       ...(Object.keys(domains).length > 0 ? { domains } : {}),
     };
   }
-
-  // -------------------------------------------------------------------------
-  // Internals
-  // -------------------------------------------------------------------------
 
   private sandboxPath(sandboxId: string): string {
     return `${this.groupPath}/sandboxes/${sandboxId}`;
@@ -804,11 +727,6 @@ export class AzureClient implements ComputeProviderClient {
         }
       : { id: this.config.diskImage };
 
-    // ACA tiers cap BOTH memory (cores × 2Gi) and disk (cores × 20Gi) at
-    // the CPU anchor (verified live: 400 InvalidResourceTier past either).
-    // Scale CPU up to fit the requested memory rather than failing —
-    // millicores directly, so XS/S presets (250m/500m) are not rounded up
-    // to whole cores.
     const memoryMiB = this.config.memoryMiB ?? DEFAULT_MEMORY_MIB;
     const minCpuMillicores = Math.ceil((memoryMiB / 2048) * 1000);
     const cpuMillicores = Math.max(
@@ -816,7 +734,6 @@ export class AzureClient implements ComputeProviderClient {
       minCpuMillicores,
     );
 
-    // Clamp an explicit disk request to the tier cap (cores × 20Gi).
     const maxDiskGiB = Math.floor((cpuMillicores / 1000) * 20);
     const requestedDiskGiB = this.config.diskSize
       ? Number.parseInt(this.config.diskSize, 10)
@@ -834,8 +751,6 @@ export class AzureClient implements ComputeProviderClient {
         ...(diskSize ? { disk: diskSize } : {}),
       },
       lifecycle: this.buildLifecyclePolicy(),
-      // Default Partial inspection: no rules configured means no TLS
-      // resigning at all (clean trust stores, SSH allowed). See AzureConfig.
       egressPolicy: {
         defaultAction: 'Allow',
         trafficInspection: this.config.egressTrafficInspection ?? 'Partial',
@@ -845,10 +760,6 @@ export class AzureClient implements ComputeProviderClient {
   }
 
   private buildLifecyclePolicy(): NonNullable<AzureSandbox['lifecycle']> {
-    // Auto-delete never limits running time. Use a provider-side idle
-    // backstop too, including when the controller/database is unavailable.
-    // Detached worker activity is not necessarily Azure API activity, so
-    // allow the full task timeout before automatically preserving its state.
     const timeoutMs = this.config.timeoutMs ?? SANDBOX_TIMEOUT_MS;
     const autoSuspendSeconds =
       this.config.autoSuspendSeconds ?? Math.ceil(timeoutMs / 1_000);
@@ -891,11 +802,6 @@ export class AzureClient implements ComputeProviderClient {
     });
   }
 
-  /**
-   * PUT the create body and poll until Running. On abort, best-effort delete
-   * a late-created sandbox so it is not leaked (mirrors the daytona adapter's
-   * onLateResolve cleanup).
-   */
   private async createSandboxAndWait(
     body: Record<string, unknown>,
     signal: AbortSignal | undefined,
@@ -953,21 +859,6 @@ export class AzureClient implements ComputeProviderClient {
     }
   }
 
-  /**
-   * Add the requested ports (anonymous, Manual activation) and return
-   * deterministic per-port URLs. A 409 means the port already exists —
-   * and ports persist across stop/resume, so sandboxes created before
-   * Manual activation shipped would keep OnDemand forever if the conflict
-   * were silently accepted. Conflicts therefore go through a migration
-   * check: legacy (non-Manual) ports are removed and re-added.
-   *
-   * Activation is deliberately NOT OnDemand: OnDemand resumes a suspended
-   * sandbox on ANY inbound traffic (measured 2026-07-28), but Roomote
-   * finalizes standby runs at suspend time — an out-of-band wake resumes a
-   * worker whose run token is dead, the worker exits, and the sandbox idles
-   * Running, invisible to sleep-check (which excludes retained runs). Wake
-   * must stay deliberate (wake prompt / message send → resumeFromStandby).
-   */
   private async ensurePorts(
     sandboxId: string,
     ports: number[],
@@ -994,14 +885,6 @@ export class AzureClient implements ComputeProviderClient {
     return domains;
   }
 
-  /**
-   * Migrate an existing port to Manual activation. Triggered on a 409 from
-   * ports/add: ports persist across stop/resume, so legacy OnDemand ports
-   * keep waking the sandbox out-of-band on any inbound traffic unless they
-   * are recreated. Uses ports/remove + ports/add — the PUT /ports
-   * replace-all endpoint is unreliable (see service reference). A port
-   * already on Manual is left untouched.
-   */
   private async migrateLegacyPortActivation(
     sandboxId: string,
     port: number,
@@ -1030,10 +913,6 @@ export class AzureClient implements ComputeProviderClient {
     });
   }
 
-  /**
-   * Port URLs are deterministic: {sandboxId}--{port}.{region}.adcproxy.io
-   * (measured 2026-07-28).
-   */
   private computePortUrl(sandboxId: string, port: number): string {
     return `https://${sandboxId}--${port}.${this.config.region}.adcproxy.io`;
   }
@@ -1042,7 +921,6 @@ export class AzureClient implements ComputeProviderClient {
     sandboxId: string,
     commandId: string,
   ): Promise<number | null> {
-    // Missing sentinel (404 → '') means the command is still running.
     const text = await this.readFileText(
       sandboxId,
       detachedPaths(commandId).exit,
@@ -1085,7 +963,6 @@ export class AzureClient implements ComputeProviderClient {
       const txBytes = stats.network?.txBytes ?? 0;
       if (user + system + rxBytes + txBytes === 0) return undefined;
       return {
-        // cpu user/system are USER_HZ jiffies (100/s → ×10ms).
         activeCpuDurationMs: (user + system) * 10,
         networkTransfer: { ingress: rxBytes, egress: txBytes },
       };
@@ -1114,22 +991,12 @@ export class AzureClient implements ComputeProviderClient {
     return {
       instanceId: sandbox.id,
       status: this.mapState(sandbox.state),
-      // InstanceSummary requires a number; "no policy" reads as far-future.
       timeoutRemainingMs:
         this.timeoutRemainingMs(sandbox) ?? Number.MAX_SAFE_INTEGER,
       ...(sandbox.createdAt ? { createdAt: new Date(sandbox.createdAt) } : {}),
     };
   }
 
-  /**
-   * Remaining lifetime from the sandbox's own auto-delete lifecycle policy,
-   * or undefined when there is no provider-side deadline. Measured semantics
-   * (2026-07-30): auto-delete is suspension-anchored — it fires at
-   * `stoppedAt + deleteInterval` and NEVER on Running sandboxes, so a
-   * Running sandbox has no provider deadline to report (returning a
-   * createdAt-derived value would feed sleep-check's hard_limit backstop a
-   * phantom expiry once a retained sandbox ages past the backstop interval).
-   */
   private timeoutRemainingMs(sandbox: AzureSandbox): number | undefined {
     const autoDelete = sandbox.lifecycle?.autoDeletePolicy;
     if (!autoDelete?.enabled || !autoDelete.deleteIntervalInSeconds) {
@@ -1142,13 +1009,8 @@ export class AzureClient implements ComputeProviderClient {
     ) {
       return undefined;
     }
-    // stateDetails is only populated for stops recorded after the field
-    // shipped; legacy stopped documents have no trustworthy anchor, so omit
-    // rather than invent one from createdAt (suspension-anchored semantics).
     const anchor = sandbox.stateDetails?.stoppedAt;
     if (!anchor) return undefined;
-    // Guard against malformed timestamps: Math.max(0, NaN) is NaN, which
-    // would otherwise propagate into InstanceSummary as a bogus number.
     const anchorMs = Date.parse(anchor);
     if (Number.isNaN(anchorMs)) return undefined;
     const deadlineMs = anchorMs + autoDelete.deleteIntervalInSeconds * 1_000;
@@ -1175,10 +1037,6 @@ export class AzureClient implements ComputeProviderClient {
         return 'unknown';
     }
   }
-
-  // -------------------------------------------------------------------------
-  // HTTP transport
-  // -------------------------------------------------------------------------
 
   private async getToken(signal?: AbortSignal): Promise<string> {
     if (this.config.tokenProvider) {
@@ -1330,7 +1188,7 @@ export class AzureClient implements ComputeProviderClient {
       );
 
       const retriableStatus =
-        response.status === 403 || // RBAC propagation after role assignment
+        response.status === 403 ||
         response.status === 429 ||
         (response.status >= 500 && (method === 'GET' || method === 'DELETE'));
       if (retriableStatus && attempt < RETRY_MAX_ATTEMPTS) {
@@ -1350,10 +1208,6 @@ export class AzureClient implements ComputeProviderClient {
     }
   }
 }
-
-// -----------------------------------------------------------------------------
-// Helpers
-// -----------------------------------------------------------------------------
 
 function detachedPaths(commandId: string): {
   stdout: string;
@@ -1396,10 +1250,6 @@ function normalizeLabels(
   return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
-/**
- * Product task/env snapshot names must not collide with the worker base disk
- * image (`AZURE_SANDBOX_DISK_IMAGE`).
- */
 export function deriveAzureProductSnapshotName(instanceId: string): string {
   const sanitizedInstance = instanceId
     .toLowerCase()

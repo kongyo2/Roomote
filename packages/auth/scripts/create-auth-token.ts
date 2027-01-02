@@ -1,5 +1,3 @@
-// pnpm --silent --filter @roomote/auth development:create-auth-token <email> [timeoutMs]
-
 import { db, eq, users } from '@roomote/db/server';
 
 import { createAuthToken } from '../src';

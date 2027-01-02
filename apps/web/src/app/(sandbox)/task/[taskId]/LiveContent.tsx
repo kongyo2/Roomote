@@ -82,8 +82,6 @@ function LiveContentInner({
     isViewActive,
   } = useTaskSidePanel();
 
-  // Derive logfiles from the environment config and sync them into the task
-  // sandbox store so sidebar panels and actions can read them consistently.
   const logfiles = useLogFiles(payload?.environmentId);
 
   useEffect(() => {
@@ -113,8 +111,6 @@ function LiveContentInner({
   const messagesRef = useRef<MessagesHandle | null>(null);
   const fileInsertPositionRef = useRef<number | null>(null);
 
-  // Tracks the cursor position right after the "/" that triggered command
-  // search, so the selected command can be inserted at that position.
   const commandInsertPositionRef = useRef<number | null>(null);
   const setFileSearchOpen = useCallback(
     (open: boolean | ((prev: boolean) => boolean)) => {
@@ -289,7 +285,6 @@ function LiveContentInner({
                     </>
                   }
                 />
-                {/* The stack renders nothing while a task boots: no empty frame then. */}
                 <div className="composer-frame empty:hidden mx-auto mb-3 w-[calc(100%-1.5rem)] max-w-[58rem] shrink-0">
                   <PendingUserInputRequestStateProvider taskId={session.taskId}>
                     <TaskInputStack

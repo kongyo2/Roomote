@@ -2,17 +2,8 @@ import { buildSlackApiUrl } from './slack-api-base-url';
 
 const DEFAULT_SLACK_RATE_LIMIT_RETRY_AFTER_MS = 1_000;
 
-/**
- * Ceiling for every Slack Web API request. Slack calls sit on user-facing
- * request paths, so a hung socket must fail fast instead of stalling the
- * caller for the platform-default (unbounded) socket timeout.
- */
 export const SLACK_REQUEST_TIMEOUT_MS = 5_000;
 
-/**
- * File downloads stream real payloads, so they get a longer ceiling than the
- * JSON API calls while still staying bounded.
- */
 export const SLACK_DOWNLOAD_TIMEOUT_MS = 30_000;
 
 type SlackApiBaseResponse = {
@@ -20,11 +11,6 @@ type SlackApiBaseResponse = {
   error?: string;
 };
 
-/**
- * Wraps `fetch` with a Slack-specific timeout. Callers already treat a thrown
- * fetch as "unavailable", so an aborted request surfaces through their
- * existing catch blocks unchanged.
- */
 export function slackFetch(
   url: string,
   init: RequestInit = {},
@@ -64,7 +50,6 @@ export async function fetchSlackGetJson<
   query?: URLSearchParams;
   fetchImpl?: typeof fetch;
   maxRateLimitRetries?: number;
-  /** Caps each individual `Retry-After` wait so retries stay bounded. */
   maxRateLimitWaitMs?: number;
   sleepImpl?: (ms: number) => Promise<void>;
 }): Promise<TResponse | null> {

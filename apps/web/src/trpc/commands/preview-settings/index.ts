@@ -136,10 +136,6 @@ export function applyPreviewRuntimeUiMock(
   };
 }
 
-// The probe label must satisfy the Caddy on-demand TLS ask endpoint: a
-// 13-char base36 taskId prefix plus the configured subdomain suffix. The
-// fixed synthetic taskId keeps repeated probes on one hostname so on-demand
-// TLS does not mint a new certificate per probe.
 const PROBE_TASK_ID = '0000000000000';
 
 async function probePreviewHostname(
@@ -441,16 +437,6 @@ export interface TaskPreviewStatus {
     portNames: string[];
   } | null;
   runHasPreviewDomains: boolean;
-  /**
-   * In-environment preview setup/repair agent only. Initial environment
-   * creation/verification is intentionally omitted so those sessions cannot
-   * stall Live Preview on other tasks.
-   *
-   * `taskId` is null for non-admin viewers: these tasks embed the full
-   * environment YAML (including secret-capable fields) in their description,
-   * so linking members to them would bypass the admin-only environment
-   * settings boundary.
-   */
   setupTask: {
     taskId: string | null;
     status: RunStatus;
@@ -475,12 +461,6 @@ function getEnvironmentIdFromPayload(payload: unknown): string | null {
     : null;
 }
 
-/**
- * Preview pane + launch de-dupe only care about an in-environment preview
- * setup/repair agent that is still mid-turn. After the first turn, sandbox
- * runs stay Idle while `taskPhase` toggles between `running` and
- * `waiting_for_prompt`, so status alone is not enough.
- */
 function getInFlightPreviewSetupAgent(
   activeAgentTask: Awaited<ReturnType<typeof getActiveEnvironmentAgentTask>>,
 ): NonNullable<
@@ -496,11 +476,6 @@ function getInFlightPreviewSetupAgent(
   return activeAgentTask;
 }
 
-/**
- * Whether preview infrastructure is ready, matching the controller-side gate
- * that decides if environment ports publish preview domains. Deliberately skips
- * the DNS probe so this stays cheap enough to poll from the task page.
- */
 async function isPreviewRuntimeReady(): Promise<boolean> {
   if (isPreviewRuntimeUiMockActive()) {
     return true;
@@ -531,15 +506,6 @@ async function loadDeploymentEnvironment(environmentId: string) {
     : null;
 }
 
-/**
- * Preview availability for a task, safe for non-admin viewers: exposes only
- * the environment id/name, port names, and readiness booleans. Admin-only
- * infrastructure details stay behind `getPreviewSettingsCommand`.
- *
- * `setupTask` only surfaces in-environment preview setup/repair agents. The
- * initial environment creation/verification task is a separate repo-only
- * workflow and must not stall Live Preview on other tasks.
- */
 export async function getTaskPreviewStatusCommand(
   auth: UserAuthSuccess,
   input: { taskId: string },
@@ -595,19 +561,6 @@ export async function getTaskPreviewStatusCommand(
 
 type PreviewSetupTaskMode = 'configure' | 'repair';
 
-/**
- * Launch an environment-setup agent focused on getting live previews working
- * for the task's environment. Admin-only, matching the rest of environment
- * management. The environment id is derived server-side from the task run, so
- * callers cannot target arbitrary environments. If a preview setup/repair
- * agent is already mid-turn in this environment, returns that task instead of
- * launching a duplicate. Idle leftover sessions (between turns) and initial
- * environment creation/verification tasks are not de-duped here.
- *
- * Mode 'configure' (default) adds preview ports to an environment without
- * them; mode 'repair' diagnoses a configured preview that does not load or
- * work correctly behind the preview proxy.
- */
 export async function startPreviewSetupTaskCommand(
   auth: UserAuthSuccess,
   input: { taskId: string; mode?: PreviewSetupTaskMode },
@@ -635,12 +588,6 @@ export async function startPreviewSetupTaskCommand(
     (repository) => repository.repository,
   );
 
-  // Repair mode deliberately skips the $environment-setup skill: that
-  // workflow prohibits application source changes, and broken previews often
-  // need exactly those (framing headers, CORS, allowed hosts). The repair
-  // prompt is a standalone coding-task brief that can fix env config through
-  // the manage_environments MCP action, fix app code via a PR, and verify
-  // through the public preview origin.
   const prompt =
     mode === 'repair'
       ? buildEnvironmentPreviewRepairPrompt({
@@ -674,10 +621,6 @@ export async function startPreviewSetupTaskCommand(
           : `Set up live previews: ${environment.name}`,
       task: {
         type: TaskPayloadKind.StandardTask,
-        // Runs inside the environment (like verification tasks) so the agent
-        // validates the actually-running services, and so this task is
-        // distinguishable from the initial repo-only environment-creation
-        // task when reporting preview setup progress.
         payload: {
           repo: ALL_REPOSITORIES,
           environmentId: environment.id,

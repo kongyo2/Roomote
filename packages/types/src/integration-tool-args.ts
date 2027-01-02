@@ -6,16 +6,10 @@ const MASKED_VALUE = '[value omitted]';
 
 const READ_CONTENT_MAX_LENGTH = 4_000;
 
-/** Mask recognized credentials in free text, leaving the rest in place. */
 export function maskIntegrationToolText(text: string): string {
   return secretRedactor.maskText(text, { placeholder: MASKED_VALUE });
 }
 
-/**
- * Tool results the agent read, prepared for the judgment model: recognized
- * credentials are masked in place (the surrounding text is the evidence) and
- * only the most recent text is kept, since the paused call follows it.
- */
 export function boundIntegrationToolReadContent(text: string): string {
   const masked = maskIntegrationToolText(text);
   return masked.length > READ_CONTENT_MAX_LENGTH
@@ -23,7 +17,6 @@ export function boundIntegrationToolReadContent(text: string): string {
     : masked;
 }
 
-/** Scan argument values recursively; field names are deliberately ignored. */
 export function hasIntegrationToolSecret(value: unknown): boolean {
   const visited = new WeakSet<object>();
   const visit = (current: unknown): boolean => {
@@ -71,11 +64,6 @@ function redactValue(
   );
 }
 
-/**
- * Shared safe view of integration arguments for judgment, approval cards, and
- * audit summaries. Value-shaped credentials and secret-named fields use a
- * neutral placeholder; callers can choose their own bounded string preview.
- */
 export function redactIntegrationToolArgs(
   value: unknown,
   options: { maxStringLength?: number } = {},

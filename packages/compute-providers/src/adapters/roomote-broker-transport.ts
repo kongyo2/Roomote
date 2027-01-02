@@ -22,7 +22,6 @@ export type BrokerRequestInput = {
   headers?: Record<string, string>;
 };
 
-/** Owns broker URL construction, request signing, and error translation. */
 export class RoomoteBrokerTransport {
   private readonly fetchImpl: typeof fetch;
 

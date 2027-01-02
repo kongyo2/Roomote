@@ -44,9 +44,6 @@ export function ReleaseNoticeSideNavItem({
   );
 
   useEffect(() => {
-    // Browsers that stored an unorderable baseline (for example a channel
-    // build tag before the product version was baked into images) would
-    // otherwise never see a notice again; discard it so it gets re-seeded.
     const stored = readWhatsNewSeenVersion();
     setSeenVersion(stored && isParsableProductVersion(stored) ? stored : null);
     setHasHydratedStorage(true);

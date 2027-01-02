@@ -32,7 +32,6 @@ import {
 } from './setup-session';
 import { assertAdmin } from './shared';
 
-/** Followed by the request id and the starter task id. */
 const LAUNCH_KEY_PREFIX = 'setup-starter:';
 
 type StartedStarterTask = { starterTaskId: SetupStarterTaskId; taskId: string };
@@ -53,10 +52,6 @@ async function assertManualSetupInProgress(): Promise<void> {
   }
 }
 
-/**
- * The newest task of every starter task that the checklist has started,
- * except canceled and deleted ones, which may be started again.
- */
 export async function listStartedStarterTasksCommand(
   auth: UserAuthSuccess,
 ): Promise<StartedStarterTask[]> {
@@ -80,10 +75,6 @@ export async function listStartedStarterTasksCommand(
   });
 }
 
-/**
- * Remove started tasks from the selection that waits in guided setup, so that
- * returning there does not start them again.
- */
 async function removeFromGuidedSelection(
   startedIds: SetupStarterTaskId[],
 ): Promise<void> {
@@ -119,11 +110,6 @@ async function removeFromGuidedSelection(
   });
 }
 
-/**
- * Start the selected starter tasks directly, without a conversation that
- * would first use the inference provider to decide on them. Repeating a
- * request id returns the tasks it already started and starts the others.
- */
 export async function startManualStarterTasksCommand(
   auth: UserAuthSuccess,
   input: { requestId: string; taskIds: SetupStarterTaskId[] },
@@ -165,7 +151,6 @@ export async function startManualStarterTasksCommand(
     try {
       await removeFromGuidedSelection(startedIds);
     } catch (error) {
-      // The tasks are running, so the caller still has to learn about them.
       console.error(
         `[Setup] Failed to update the selected starter tasks: ${formatErrorForLog(error)}`,
       );

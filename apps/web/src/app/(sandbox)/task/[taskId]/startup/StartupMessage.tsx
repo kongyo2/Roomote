@@ -127,7 +127,6 @@ const StartupMessage = ({
 interface StartupErrorMessageProps {
   status: RunStatus;
   error?: string;
-  /** Machine-readable failure category persisted with the run. */
   errorCode?: string | null;
   newTaskHref?: string;
   onRetry?: () => void;
@@ -240,14 +239,9 @@ export function RetryFailedStartButton({
   );
 }
 
-// ---------------------------------------------------------------------------
-// StartupSequence — presentational composition of steps + error + logs
-// ---------------------------------------------------------------------------
-
 interface StartupSequenceProps {
   steps: StartupStep[];
   error?: string;
-  /** Machine-readable failure category persisted with the run. */
   errorCode?: string | null;
   logs?: SandboxLogEntry[];
   logsConnected?: boolean;

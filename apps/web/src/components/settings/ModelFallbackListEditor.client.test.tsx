@@ -35,10 +35,6 @@ function fallback(
   return { modelId: `openrouter/test/${letter}`, reasoningEffort };
 }
 
-/**
- * Keeps the list like the settings page does, and disables the controls until
- * `settle` is called when `holdSaves` is set.
- */
 function renderEditor(
   initialEntries: ModelFallbackEntry[],
   {
@@ -87,7 +83,6 @@ function renderEditor(
   return {
     onChange,
     settle: () => settle(),
-    /** Shows another stored list, like a refetch does. */
     replaceEntries: (next: ModelFallbackEntry[]) => replaceEntries(next),
   };
 }
@@ -350,7 +345,6 @@ describe('ModelFallbackListEditor', () => {
     settle();
     expect(button('Move Coding model fallback 2 up')).toHaveFocus();
 
-    // The first row cannot move further, so the opposite button takes over.
     fireEvent.click(button('Move Coding model fallback 2 up'));
     settle();
     expect(button('Move Coding model fallback 1 down')).toHaveFocus();
@@ -363,7 +357,6 @@ describe('ModelFallbackListEditor', () => {
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('option', { name: 'Model B' }));
     fireEvent.keyDown(document, { key: 'Enter' });
-    // The closed picker tries to focus its trigger in a timer.
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)));
     expect(trigger).not.toHaveFocus();
 
@@ -394,7 +387,6 @@ describe('ModelFallbackListEditor', () => {
       option.focus();
       fireEvent.click(option);
       expect(option).toBeDisabled();
-      // Browsers drop the focus of a disabled button, jsdom does not.
       option.blur();
       if (focusTarget === 'picker surface') screen.getByRole('dialog').focus();
       expect(option).not.toHaveFocus();

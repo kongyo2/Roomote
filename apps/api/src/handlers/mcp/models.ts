@@ -14,7 +14,6 @@ const cursorSchema = z
   })
   .strict();
 
-/** Account-authorized discovery of the enabled deployment catalog. */
 export async function listMemberModels(c: Context<{ Variables: Variables }>) {
   c.header('Cache-Control', 'no-store, private');
   try {

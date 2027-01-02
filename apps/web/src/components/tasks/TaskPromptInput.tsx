@@ -29,10 +29,6 @@ import { useGhostSuggestion } from '@/hooks/useGhostSuggestion';
 import { ROOMOTE_FILE_ATTACHMENT_ACCEPT } from '@/lib/prompt-attachments';
 import { cn } from '@/lib/utils';
 
-// ---------------------------------------------------------------------------
-// Sub-components
-// ---------------------------------------------------------------------------
-
 function SubmitButton({
   isBusy,
   isEmpty,
@@ -102,49 +98,29 @@ function AttachmentsDisplay() {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
-
 type TaskPromptInputProps = {
   isBusy: boolean;
   promptText: string;
   onPromptTextChange: (text: string) => void;
   onSubmit: (message: PromptInputMessage) => Promise<void> | void;
   placeholder: string;
-  /** Optional empty-composer suggestion accepted with Tab. */
   promptSuggestion?: string;
   onPromptFocusChange?: (focused: boolean) => void;
-  /** React key forwarded to the PromptInputRoot (useful for resetting state). */
   promptKey?: string;
   autoFocus?: boolean;
-  /** Dynamic max-height (in px) for the textarea. When omitted the textarea
-   *  falls back to a CSS-based max-height. */
   textareaMaxHeight?: number;
-  /** Controls the one-time enter animation on the outer prompt container. */
   animateContainer?: boolean;
-  /** Optional content rendered inside the prompt box, below the input. */
   suggestion?: ReactNode;
-  /** Optional controls rendered after the attachment action. */
   tools?: ReactNode;
-  /** Optional control rendered immediately before the submit button. */
   submitLeadingAction?: ReactNode;
-  /** Optional reason that disables the submit button and explains why. */
   submitDisabledReason?: string;
-  /** When true, submit on Cmd/Ctrl+Enter instead of plain Enter. */
   submitWithMetaKey?: boolean;
   submitIcon?: ReactNode;
   surface?: 'default' | 'embedded';
-  /**
-   * Live voice conversation toggle, shown only when the deployment has
-   * voice configured. Distinct from dictation: it opens a spoken
-   * conversation rather than filling the textarea.
-   */
   voice?: TaskPromptVoiceControls;
 };
 
 type TaskPromptVoiceControls = {
-  /** Whether a voice conversation is currently running or connecting. */
   active: boolean;
   onToggle: () => void;
 };
@@ -210,8 +186,6 @@ export function TaskPromptInput({
         accept={ROOMOTE_FILE_ATTACHMENT_ACCEPT}
         multiple
       >
-        {/* The form clips, so the default surface keeps 4px of its padding
-            inside it: room for the focus outline of the tools. */}
         <div className={surface === 'default' ? 'px-1 pt-1' : undefined}>
           <AttachmentsDisplay />
           <PromptInputBody>
@@ -298,7 +272,6 @@ export function TaskPromptInput({
             {submitLeadingAction}
             <SubmitButton
               isBusy={isBusy}
-              // A custom icon marks an action that works without text.
               isEmpty={!submitIcon && promptText.trim().length === 0}
               disabledReason={submitDisabledReason}
               icon={submitIcon}

@@ -12,7 +12,6 @@ export function EmphaticResult({ success }: { success: boolean }) {
     <div
       className={`relative flex items-center justify-center size-16 ${color}`}
     >
-      {/* Animated circle */}
       <svg
         className="absolute inset-0 size-full -rotate-90"
         viewBox="0 0 64 64"
@@ -31,7 +30,6 @@ export function EmphaticResult({ success }: { success: boolean }) {
         />
       </svg>
 
-      {/* Icon */}
       <div className="animate-pop-in">
         {success ? (
           <Check className="size-8" strokeWidth={2} />

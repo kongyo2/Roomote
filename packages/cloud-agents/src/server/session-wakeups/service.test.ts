@@ -56,7 +56,6 @@ describe('handleManageWakeupsToolCall relative reminders', () => {
       })
       .returning();
     actor = { conversationId: conversation!.id, userId: user.id };
-    // Freeze new Date() without replacing timers used by the database client.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(now);
   });

@@ -255,7 +255,6 @@ describe('on-demand integration tools', () => {
       concurrent,
     );
     await vi.waitFor(() => expect(concurrent).toHaveBeenCalledTimes(2));
-    // Both servers were asked before the slow one answered.
     expect(concurrent.mock.calls.map(([server]) => server.name)).toEqual([
       'github',
       'linear',

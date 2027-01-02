@@ -27,9 +27,6 @@ export function buildPersistedWorkerBootstrapRestartsQuery(
       ),
     );
 
-  // Use the core query builder here. The relational query builder aliases the
-  // outer task_runs table and remaps columns inside correlated raw SQL, which
-  // can incorrectly turn task_run_events.run_id into taskRuns.run_id.
   return database
     .select()
     .from(taskRuns)

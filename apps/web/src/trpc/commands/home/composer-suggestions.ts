@@ -7,7 +7,6 @@ function formatMetric(value: number | null): string {
   return value === null ? 'n/a' : String(Math.round(value * 10) / 10);
 }
 
-/** Build home placeholders from recent task memories, failing soft to none. */
 export async function getHomeComposerSuggestionsCommand(
   auth: UserAuthSuccess,
 ): Promise<{ suggestions: string[] }> {

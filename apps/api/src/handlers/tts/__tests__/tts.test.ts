@@ -162,7 +162,6 @@ describe('POST /tts/narration', () => {
     expect(
       Buffer.from(payload.clips[0]!.audioBase64, 'base64').toString(),
     ).toBe('mp3-bytes');
-    // Character alignment passes through for spoken-word caption highlighting.
     expect(payload.clips[0]!.alignment).toEqual(alignment);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -202,7 +201,6 @@ describe('POST /tts/narration', () => {
 
     const payload = (await response.json()) as { error: string };
 
-    // The upstream error body must not leak through.
     expect(payload.error).toBe('Narration synthesis failed');
   });
 });

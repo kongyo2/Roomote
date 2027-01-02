@@ -30,7 +30,6 @@ import {
   generateUploadUrl,
 } from '../src/handlers/artifacts/storage.js';
 
-// Sandbox-only: no Docker daemon, public listener, or production credentials.
 assert.equal(process.platform, 'linux');
 assert.equal(Env.APP_ENV, 'development');
 assert.equal(Env.S3_ENDPOINT, 'http://localhost:19000');
@@ -64,10 +63,6 @@ const checksum = async (path: string) =>
   createHash('sha256')
     .update(await readFile(path))
     .digest('hex');
-// The published roomote-minio image holds this exact binary (same pins, same
-// checksum), so a cold sandbox takes it from the registry instead of spending
-// most of a minute compiling it. The deployment catalog names the image; the
-// pinned SHA-256 above still decides whether the result is accepted.
 const publishedBinaryPath = 'usr/local/bin/minio';
 async function downloadPublishedBinary(destination: string): Promise<boolean> {
   const catalog = JSON.parse(
@@ -122,7 +117,6 @@ async function downloadPublishedBinary(destination: string): Promise<boolean> {
   }>(platform.digest);
   const workingDirectory = dirname(destination);
   const archive = join(workingDirectory, 'layer.tar.gz');
-  // The binaries are the bulk of the image, so their layer is the largest.
   for (const layer of [...layers].sort((a, b) => b.size - a.size)) {
     const blob = await request(`${registry}/blobs/${layer.digest}`, {
       Authorization: `Bearer ${token}`,
@@ -197,8 +191,6 @@ async function buildFromSource(temporary: string): Promise<void> {
     `go version go1.24.8 linux/${build.goarch}`,
     'MinIO build requires the repository-pinned Go toolchain',
   );
-  // Community MinIO is source-only; the Go checksum database authenticates
-  // the pinned upstream module before a reproducible, checksum-pinned build.
   const source = JSON.parse(
     execFileSync(
       go,
@@ -217,14 +209,6 @@ async function buildFromSource(temporary: string): Promise<void> {
     sourceGoModSum,
     'MinIO module checksum mismatch',
   );
-  // Same flags as .docker/minio (the published roomote-minio image):
-  // -buildid= drops the toolchain-derived build ID and -s -w the debug
-  // info, as upstream's release builds did. The pinned checksums are for
-  // NATIVE builds only: MinIO's compiled code still differs when the Go
-  // compiler runs on a different host architecture than it targets, so a
-  // cross-compile (for example arm64 from an amd64 host) will not match
-  // and must never be used to refresh these pins. This script only ever
-  // builds natively, so that constraint holds here by construction.
   execFileSync(
     go,
     ['build', '-trimpath', '-ldflags=-buildid= -s -w', '-o', temporary, '.'],
@@ -325,7 +309,6 @@ try {
   }
   await s3.send(new HeadBucketCommand({ Bucket }));
 
-  // Exercise the actual application's presigner as well as its server endpoint.
   const id = randomUUID();
   const path = 'sandbox-readiness.txt';
   const Key = getArtifactStorageKey({ taskId: id }, id, path, 1);
@@ -360,7 +343,6 @@ try {
     'Local MinIO ready; private artifacts bucket and application upload/read/delete verified.',
   );
 } catch (error) {
-  // Do not leave a newly created restart loop behind when setup fails.
   if (!existing || upgrading) pm2(['delete', processName]);
   throw error;
 } finally {

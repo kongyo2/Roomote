@@ -9,13 +9,6 @@ import {
   useResolvePendingGitHubInstallations,
 } from '@/hooks/github';
 
-/**
- * Shown while a GitHub App installation request awaits approval from an
- * organization owner. Polls for the webhook-driven completion (which deletes
- * the pending row) so the user continues automatically once it lands, and
- * offers a manual re-check that asks GitHub directly — covering the case where
- * the `installation.created` webhook never reached this deployment.
- */
 export function GitHubInstallRequestPending({
   onApproved,
   footer,

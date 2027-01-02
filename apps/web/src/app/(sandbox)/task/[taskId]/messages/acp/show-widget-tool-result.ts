@@ -140,11 +140,6 @@ function isSettledToolResult(
   );
 }
 
-/**
- * Extract a first-party `show_widget` payload from a successful settled tool
- * result. Only rendered HTML that passed server-side sanitization is shown;
- * in-progress or failed calls should not partial-render unsanitized rawInput.
- */
 export function resolveShowWidgetForToolMessage(
   msg: AcpToolCallUiMessage | AcpToolResultUiMessage,
 ): ShowWidgetPayload | null {
@@ -191,16 +186,12 @@ export function buildShowWidgetSrcDoc(
     .join('\n\n');
 
   const styleTag = `<style>${styles}</style>`;
-  // Block all network access from the widget document: no remote images,
-  // stylesheets, fonts, XHR, or framing. Only inline styles and empty defaults.
   const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none';">`;
   const title = payload.title
     ? `<title>${escapeHtmlText(payload.title)}</title>`
     : '';
   const headBits = `${csp}${title}${styleTag}`;
 
-  // Always wrap as a full document we fully control. Do not inject into
-  // attacker-supplied <html>/<head> shells that could reintroduce remote loads.
   return `<!DOCTYPE html><html data-theme="${theme.colorScheme}"><head><meta charset="utf-8">${headBits}</head><body>${payload.html}</body></html>`;
 }
 

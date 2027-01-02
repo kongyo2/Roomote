@@ -19,13 +19,6 @@ export type RootSummarySuggestion = {
   targetRepositoryFullName: string | null;
 };
 
-/**
- * The Suggested Tasks (suggester) parent note must always be composed
- * deterministically from the structured suggestions payload.
- * Routing the parent note through a free-text model call lets raw model
- * narration (including harness output such as CLI run headers) become the
- * channel parent message, so the suggester never uses the generated summary.
- */
 export function usesDeterministicScheduledSuggestionRootSummary(
   slackConfig: ScheduledSuggestionSlackConfig,
 ): boolean {

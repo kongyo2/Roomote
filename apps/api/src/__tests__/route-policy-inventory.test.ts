@@ -1,14 +1,6 @@
 import { createApiApp } from '../server';
 import { findRoutePolicyRule, ROUTE_POLICY_RULES } from '../route-policies';
 
-/**
- * Wildcard middleware registrations that are infrastructure rather than
- * endpoints: request observability, CORS, token auth, and the route policy
- * gate itself. They cannot serve a response on their own — a request still
- * has to reach a policy-classified endpoint — so they are exempt from route
- * policy classification. Keep this list tight: adding an entry here must
- * never be the fix for an unclassified endpoint.
- */
 const INFRASTRUCTURE_MIDDLEWARE_PATHS = new Set(['/*', '/api/*']);
 
 type RegisteredRoute = {
@@ -25,11 +17,6 @@ function listRegisteredRoutes(): RegisteredRoute[] {
   }));
 }
 
-/**
- * Resolve the path a route entry exposes for policy matching. Wildcard
- * suffixes (`/foo/*`) cover requests under `/foo/`, so the static base path
- * is what must be classified.
- */
 function policyLookupPath(path: string): string {
   if (path.endsWith('/*')) {
     return path.slice(0, -'/*'.length) || '/';
@@ -42,9 +29,6 @@ describe('route policy inventory', () => {
   it('declares a policy for every registered route', () => {
     const routes = listRegisteredRoutes();
 
-    // Guard against the enumeration silently going stale: the API registers
-    // a substantial route surface, so a near-empty listing means the
-    // inventory is no longer seeing real routes.
     expect(routes.length).toBeGreaterThan(50);
 
     const unclassified = routes.filter((route) => {

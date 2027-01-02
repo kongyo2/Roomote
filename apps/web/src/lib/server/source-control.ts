@@ -140,11 +140,6 @@ export async function getRepositories(
   }));
 }
 
-/**
- * Check whether the deployment has access to a repository by its full name
- * (owner/repo). GitHub repositories require a non-suspended installation;
- * token-backed providers only require an active repository row.
- */
 export async function checkRepoAccess(repoFullName: string): Promise<boolean> {
   const match = await db
     .select({ id: repositories.id })

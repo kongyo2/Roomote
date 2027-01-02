@@ -30,7 +30,6 @@ export async function GET(request: NextRequest) {
   try {
     const caller = await createServerCaller();
 
-    // User-level profile linking (OIDC flow)
     if (decodedState.mode === 'link_account') {
       const result = await caller.slack.finishAuthenticateAccount({
         code,
@@ -47,7 +46,6 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
 
-    // Deployment-level Slack app installation (admin-only)
     const result = await caller.slack.exchangeOAuthCode({ code, state });
     const redirectUrl = new URL(redirectPath, callbackHost);
 

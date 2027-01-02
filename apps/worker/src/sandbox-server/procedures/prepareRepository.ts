@@ -46,22 +46,11 @@ interface RepositoryScope {
   repositoryProviders?: Record<string, SourceControlProvider>;
 }
 
-// One clone per repository at a time: a duplicate call while the first clone
-// is still running would `rm -rf` the half-written checkout underneath it.
 const inFlightPreparations = new Map<
   string,
   Promise<PrepareRepositoryResult>
 >();
 
-/**
- * The run's source-control scope as stamped at launch. Credentials were
- * minted from the same stamp, so a repository outside it (or under a
- * different provider) would fail authentication rather than clone.
- *
- * The MCP tool is hidden when no checkout scope was stamped, but any holder of
- * the run token can call this mutation directly. The persisted provider map
- * remains the authorization gate for every workspace type.
- */
 export async function loadRepositoryScope(
   runId: number,
 ): Promise<RepositoryScope> {
@@ -101,12 +90,6 @@ export async function loadRepositoryScope(
   };
 }
 
-/**
- * Resolve which provider a requested repository belongs to. With a stamped
- * provider map the name must be in it (matched case-insensitively, since
- * hosts treat owner/repo that way); without one, the run's primary provider
- * applies.
- */
 function resolveRequestedRepositoryProvider(
   repositoryFullName: string,
   scope: RepositoryScope,
@@ -189,8 +172,6 @@ async function prepareOnDemandRepository({
     });
   }
 
-  // Never re-run preparation on an existing checkout: it would fetch and
-  // reset the working tree, discarding whatever the agent changed there.
   if (existsSync(join(repositoryPath, '.git'))) {
     await installRepositoryJudgement(repositoryPath);
     return {
@@ -240,10 +221,6 @@ async function prepareOnDemandRepository({
   };
 }
 
-/**
- * Check out an authorized active deployment repository into the shared
- * workspace root without running environment setup or touching existing work.
- */
 export const prepareRepository = publicProcedure
   .input(prepareRepositoryInputSchema)
   .mutation(async ({ ctx, input }): Promise<PrepareRepositoryResult> => {
@@ -254,8 +231,6 @@ export const prepareRepository = publicProcedure
       });
     }
 
-    // The pre-snapshot scrub removes every source-control credential from
-    // the sandbox, so a clone started in that window can only fail.
     if (isCredentialWriteBarrierEngaged()) {
       throw new TRPCError({
         code: 'PRECONDITION_FAILED',
@@ -276,7 +251,6 @@ export const prepareRepository = publicProcedure
       repositoryFullName: input.repositoryFullName,
       branch: input.branch,
       envVars:
-        // Not getRuntimeEnv(): it has no PATH, so `mise install` exits 127.
         ctx.workerEnv?.buildUserFacingEnv() ??
         ctx.taskRuntime?.runtimeEnv ??
         process.env,
@@ -293,8 +267,6 @@ export const prepareRepository = publicProcedure
           MISE_IGNORED_CONFIG_PATHS: guardedEnv.MISE_IGNORED_CONFIG_PATHS,
           MISE_AUTO_INSTALL: guardedEnv.MISE_AUTO_INSTALL,
         });
-        // env.sh must not change between the pre-snapshot scrub and the
-        // provider snapshot.
         const wroteShellGuard = await runUnlessCredentialWriteBarrier(
           async () => {
             writeToolConfigShellGuard({

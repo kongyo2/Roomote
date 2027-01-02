@@ -1,10 +1,3 @@
-/**
- * Telegram Bot API text formatting helpers.
- *
- * Plans Telegram Rich Markdown payloads and splits them at Telegram's rich
- * message limit.
- */
-
 export const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
 export const TELEGRAM_MAX_RICH_MESSAGE_LENGTH = 32768;
 
@@ -39,10 +32,6 @@ function safeCodePointBoundary(text: string, boundary: number): number {
   return (text.codePointAt(0) ?? 0) > 0xffff ? 2 : 1;
 }
 
-/**
- * Split plain Telegram text without dropping separators or cutting a Unicode
- * code point. Prefer paragraph, line, then word boundaries before hard splits.
- */
 export function chunkTelegramText(
   text: string,
   maxLength: number = TELEGRAM_MAX_MESSAGE_LENGTH,
@@ -85,11 +74,6 @@ export function chunkTelegramText(
   return chunks;
 }
 
-/**
- * Split markdown into chunks that each convert to a Telegram-safe message.
- * Splits at line boundaries and never inside a fenced code block: a fence
- * that would overflow is closed and reopened in the next chunk.
- */
 export function chunkTelegramMarkdown(
   markdown: string,
   maxLength: number = MARKDOWN_CHUNK_TARGET_LENGTH,
@@ -104,9 +88,6 @@ export function chunkTelegramMarkdown(
   let startsAtLineBoundary = true;
 
   while (remaining) {
-    // The preceding chunk already supplied its own closing fence. If the
-    // original closes here too, consume that delimiter instead of reopening
-    // an empty code block before the following prose.
     if (openFence && (startsAtLineBoundary || /^\r?\n/u.test(remaining))) {
       const closingLine = /^(?:\r?\n)?([^\n]*)(?:\n|$)/u.exec(remaining);
       if (

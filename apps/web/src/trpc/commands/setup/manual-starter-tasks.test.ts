@@ -86,8 +86,6 @@ describe('startManualStarterTasksCommand', () => {
     const original = await vi.importActual<{
       enqueueTask: typeof enqueueTask;
     }>('@roomote/cloud-agents/server');
-    // Real persistence and idempotency, without a queue or model requests.
-    // The launch fills in its payload, so it gets a copy of the recorded one.
     mocks.enqueueTask.mockImplementation(
       (input: Parameters<typeof enqueueTask>[0]) => {
         const { task, ...launch } = structuredClone(input);

@@ -1,12 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { relative, resolve, sep } from 'node:path';
 
-/**
- * Keeps the visual refresh in place across syncs with upstream: it fails when
- * patterns of the old lime accent return, when an icon bypasses the icon set,
- * or when a theme colour changes without its contrast being checked again.
- */
-
 const SRC_ROOT = resolve(__dirname, '../..');
 
 const sourceFiles = readdirSync(SRC_ROOT, {
@@ -33,7 +27,6 @@ function lineOf(source: string, index: number) {
   return source.slice(0, index).split('\n').length;
 }
 
-/** Runs a pattern over every source file and lists the accepted matches. */
 function findViolations(
   pattern: RegExp,
   isViolation: (match: RegExpMatchArray) => boolean = () => true,
@@ -45,10 +38,8 @@ function findViolations(
   );
 }
 
-/** One string literal. Plain strings do not span lines; templates may. */
 const STRING_LITERAL = /'(?:[^'\\\n]|\\.)*'|"[^"\n]*"|`(?:[^`\\]|\\.)*`/g;
 
-/** A utility class with any variants, `!` and opacity, but no longer name. */
 function hasUtility(classes: string, names: string) {
   return new RegExp(
     `(?<![\\w-])(?:${names})(?:/[\\w.[\\]%-]+)?(?![\\w-])`,
@@ -83,11 +74,6 @@ function importsValue(clause: string) {
     .some((specifier) => specifier !== '' && !/^type\s/.test(specifier));
 }
 
-/**
- * The colours whose contrast was checked, as [light, dark]. Check every pair a
- * colour takes part in again (4.5:1 for text, 3:1 for control edges, focus and
- * chart series) before changing a value here.
- */
 const CHECKED_COLORS: Record<string, [light: string, dark: string]> = {
   background: ['#f8f3ea', '#201e1b'],
   foreground: ['#2a2724', '#f6eee1'],
@@ -143,7 +129,6 @@ const CHECKED_COLORS: Record<string, [light: string, dark: string]> = {
   'shiki-dark-bg': ['#282623', '#282623'],
 };
 
-/** The declarations of one theme block, without the nested `@supports`. */
 function readTheme(pattern: RegExp) {
   const block = globalsCss.match(pattern)?.[1];
 

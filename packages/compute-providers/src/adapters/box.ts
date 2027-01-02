@@ -38,13 +38,6 @@ import type {
 } from '../types';
 
 export const DEFAULT_BOX_API_BASE_URL = 'https://ascii.dev/api/box/v1';
-/**
- * Default box TTL when BOX_TIMEOUT_MS is not configured. Free-trial Box
- * accounts reject creates with ttlSeconds above 2 hours
- * (`trial_auto_stop_required`), so default to the largest value that works
- * everywhere; paid accounts can raise it via BOX_TIMEOUT_MS. The worker
- * snapshots to standby just before this deadline, so tasks resume cleanly.
- */
 export const DEFAULT_BOX_TIMEOUT_MS = 2 * 60 * 60 * 1_000;
 export const BOX_CREATE_METADATA_KEYS = {
   ttlSeconds: 'box.ttlSeconds',
@@ -54,11 +47,6 @@ export const BOX_CREATE_METADATA_KEYS = {
 
 const BOXES_PATH = '/boxes';
 const NAMED_SNAPSHOTS_PATH = '/named-snapshots';
-/**
- * Prefix for Box named snapshots (templates) Roomote creates. Spawn code
- * relies on it to tell a template name apart from a `bx_` box id when a
- * SnapshotResume payload carries either.
- */
 export const BOX_SNAPSHOT_NAME_PREFIX = 'roomote-snap-';
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
 const DEFAULT_READINESS_TIMEOUT_MS = 5 * 60_000;
@@ -72,10 +60,6 @@ const PENDING_MACHINE_STATES = new Set([
   'box_starting',
   'machine_not_running',
 ]);
-// Refused-without-effect errors that resolve on their own: commands sent
-// while a box is provisioning (surfaced as 409, or 400 for
-// machine_not_running early in provisioning, per the Box platform guide),
-// and forks requested while the source named snapshot is still saving.
 const VALID_MACHINE_TYPES = new Set(['small', 'default', 'large']);
 
 type BoxMachineType = NonNullable<BoxConfig['machineType']>;
@@ -189,14 +173,9 @@ export class BoxClient implements ComputeProviderClient {
     const lifecycle = resolveLifecycleOptions(this.config, input.metadata);
     const body = {
       ...buildLifecycleBody(lifecycle),
-      // Deploy from a named snapshot (template). The fork does not inherit
-      // the source's lifetime, so the explicit ttlSeconds above still rules.
       ...(fromSnapshotName ? { from: fromSnapshotName } : {}),
     };
 
-    // Public API v1 has no create idempotency primitive. Never retry this POST:
-    // an abort can leave an unknown server-side result. Deterministic renaming
-    // below improves reconciliation after a known response; it is not atomic.
     const response = await this.request<
       BoxApiMachine | { box?: BoxApiMachine }
     >('POST', BOXES_PATH, { body, signal: input.signal });
@@ -231,8 +210,6 @@ export class BoxClient implements ComputeProviderClient {
         ...(domains ? { domains } : {}),
       };
     } catch (error) {
-      // Once create returns an ID, every later failure has a known cleanup
-      // target, including failures after deterministic rename.
       await this.stopAndWaitForArchive(knownInstanceId, {
         force: true,
       }).catch(() => {});
@@ -243,8 +220,6 @@ export class BoxClient implements ComputeProviderClient {
   public async destroyInstance(
     input: DestroyInstanceInput,
   ): Promise<DestroyInstanceResult> {
-    // Public API v1 currently exposes stop, not hard delete. Stop archives the
-    // box and pauses billing, but does not permanently erase retained state.
     await this.stopAndWaitForArchive(input.instanceId, {
       signal: input.signal,
       force: true,
@@ -382,12 +357,8 @@ export class BoxClient implements ComputeProviderClient {
     });
     await this.waitForNamedSnapshot(snapshotId, input.signal);
 
-    // Persist before stopping the source: the template name is the only
-    // handle to the snapshot once the box is archived.
     await input.onSnapshotCreated?.(snapshotId);
 
-    // Match the shared snapshot-destroys-sandbox contract. The named
-    // snapshot is the durable artifact, so discard the box's own tail state.
     await this.stopAndWaitForArchive(input.instanceId, {
       signal: input.signal,
       force: true,
@@ -425,7 +396,6 @@ export class BoxClient implements ComputeProviderClient {
           `Box named snapshot ${name} entered ${status} while waiting for completion`,
         );
       }
-      // Listed without an in-progress status means the template is usable.
       if (snapshot && (!status || !SNAPSHOT_PENDING_STATES.has(status))) {
         return;
       }
@@ -490,11 +460,6 @@ export class BoxClient implements ComputeProviderClient {
   ): Promise<Record<string, string>> {
     const domains: Record<string, string> = {};
     for (const port of ports) {
-      // The private-hosting gate rejects credential-less CORS preflights, so
-      // browsers can never reach a private port cross-origin. The sandbox
-      // server enforces its own bearer auth (same trust model as the other
-      // providers' publicly reachable domains), so host it ungated. User app
-      // ports stay behind the token gate.
       const isSandboxServer = port === SANDBOX_SERVER_PORT;
       const result = await this.runCommand({
         instanceId,
@@ -518,9 +483,6 @@ export class BoxClient implements ComputeProviderClient {
   ): Promise<void> {
     const { signal, force } = options;
     try {
-      // Stop refuses when the pre-stop snapshot fails; `force` stops anyway
-      // and discards writes since the last snapshot. Only discard paths
-      // (destroy) pass it — standby needs the snapshot to resume from.
       await this.request('POST', `${boxPath(instanceId)}/stop`, {
         signal,
         ...(force ? { body: { force: true } } : {}),
@@ -813,8 +775,6 @@ function parseHostedUrl(output: string): string {
   if (url.protocol !== 'https:') {
     throw new Error('Box hosting command returned a non-HTTPS URL');
   }
-  // Downstream consumers append paths (`${domain}/trpc`), so a bare-origin
-  // URL must not keep the trailing slash URL normalization adds.
   const pathname = url.pathname === '/' ? '' : url.pathname;
   return `${url.origin}${pathname}${url.search}`;
 }
@@ -828,8 +788,6 @@ export function deriveBoxMachineName(idempotencyKey: string): string {
   return `roomote-${digest.slice(0, 32)}`;
 }
 
-// Named-snapshot names are account-global, so make every capture unique; the
-// name doubles as the Roomote snapshot id.
 function deriveBoxSnapshotName(instanceId: string): string {
   const digest = createHash('sha256')
     .update(`${instanceId}:${Date.now()}:${randomUUID()}`)

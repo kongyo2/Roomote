@@ -282,7 +282,6 @@ describe('linearAgentCallbacks', () => {
       context,
     );
 
-    // Placeholder OpenCode shells are skipped; only the richer question posts.
     expect(setPendingLinearRequestUserInputMock).toHaveBeenCalledTimes(1);
     expect(setPendingLinearRequestUserInputMock).toHaveBeenLastCalledWith({
       runId: 123,

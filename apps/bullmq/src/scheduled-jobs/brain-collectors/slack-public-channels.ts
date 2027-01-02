@@ -33,24 +33,10 @@ import {
 
 const LOG_PREFIX = '[brainCollectors]';
 
-/**
- * Slack: public channels the bot is a member of
- * ---------------------------------------------
- *
- * Deployment visibility by construction: adding the Roomote bot to a PUBLIC
- * channel is the designation act. Private channels and DMs are excluded
- * (`is_private` must be false), and only `is_member` channels are read.
- *
- * v1 reads top-level channel history only; per-thread `conversations.replies`
- * fan-out is deliberately skipped (one extra API call per threaded parent).
- * Thread parents and broadcast replies still appear via history.
- */
-
 export type SlackChannelMessage = {
   teamId: string;
   channelId: string;
   channelName: string;
-  /** Slack message ts, e.g. "1723500000.123456". */
   ts: string;
   userId: string | null;
   userLabel?: string;
@@ -59,33 +45,15 @@ export type SlackChannelMessage = {
 };
 
 const SLACK_HISTORY_LIMIT_PER_CHANNEL = 200;
-/**
- * How far forward one incremental pass advances. Slack returns history
- * newest-first, so reading an unbounded window and stopping at a page limit
- * collects the newest slice and leaves a hole behind it. Bounding the window
- * by time instead means a pass either finishes what it asked for or asks for
- * less, and the watermark advances by at most this much per tick. Being behind
- * costs extra ticks, never lost messages.
- */
 const SLACK_INCREMENTAL_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/**
- * Pages read per channel within that window. A day of one channel exceeding
- * this is pathological rather than busy, and reaching it is reported rather
- * than absorbed, because past this point the choice is between dropping
- * messages and never advancing.
- */
 const SLACK_INCREMENTAL_MAX_PAGES = 50;
 
-/** Smallest incremental slice. A source that still exceeds the request cap
- * holds only its own watermark; unrelated channels continue independently. */
 const SLACK_MIN_WINDOW_MS = 1000;
-/** How far back the very first incremental pass reads, before a watermark exists. */
 const SLACK_FIRST_PASS_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SLACK_CHANNEL_LIST_PAGE_LIMIT = 999;
 const SLACK_CHANNEL_LIST_MAX_PAGES = 10;
 
-/** Membership-churn and housekeeping subtypes that carry no memory value. */
 const SLACK_SKIPPED_SUBTYPES = new Set([
   'channel_join',
   'channel_leave',
@@ -105,8 +73,6 @@ function slackTsToDate(ts: string): Date | null {
     return null;
   }
 
-  // Truncate toward zero so the watermark never skips past a message whose
-  // microsecond tail was lost; the worst case is one re-upserted page.
   return new Date(Math.floor(seconds * 1000));
 }
 
@@ -118,11 +84,6 @@ function formatUtcTime(date: Date): string {
   return date.toISOString().slice(11, 16);
 }
 
-/**
- * Group one fetched Slack batch into immutable channel/day chunks. Timestamp
- * bounds are part of the slug, so a later tick cannot replace an earlier
- * partial day. Replaying the same upstream batch remains idempotent.
- */
 export function groupSlackMessagesIntoDayPages(
   messages: SlackChannelMessage[],
 ): CollectorPage[] {
@@ -193,13 +154,6 @@ export function groupSlackMessagesIntoDayPages(
         });
         const firstTs = chunk[0]!.ts.replace('.', '-');
         const lastTs = chunk.at(-1)!.ts.replace('.', '-');
-        // Lowercased to gbrain's canonical form: put_page lowercases slugs
-        // before the row is written, so tracking the raw mixed-case string
-        // would inventory pages under names the corpus never stores — and
-        // retirement would never find them. (Slack team/channel ids are
-        // uppercase.) Timeline `source` keys below stay as-is: they are
-        // dedupe keys, not slugs, and changing their case would duplicate
-        // append-only timeline rows.
         const slug =
           `${brainNamespacePrefix('slack')}${group.teamId}/${group.channelId}/${group.day}/${firstTs}-${lastTs}`.toLowerCase();
         const people = new Set<string>();
@@ -219,20 +173,12 @@ export function groupSlackMessagesIntoDayPages(
               fields: [`date: ${group.day}`],
             }),
             '',
-            // put_page has no title parameter: gbrain derives a page's title
-            // from the first markdown heading, and without one it falls back
-            // to the slug tail — a raw timestamp range on these pages. Every
-            // sibling collector leads with its title as a heading.
             `# #${group.channelName} — ${group.day}`,
             '',
             `Slack public channel #${group.channelName} (${group.channelId}), messages on ${group.day} (times UTC).`,
             '',
             ...lines,
           ].join('\n'),
-          // Timeline rows are append-only. Keep their identity and payload
-          // stable across collector windows, edits, channel renames, and
-          // historical reprojections so one person's day cannot accumulate a
-          // wall of stale per-batch activity atoms.
           timelineEvidence: [...people].map((personSlug) => ({
             slug: personSlug,
             date: group.day,
@@ -382,10 +328,6 @@ async function collectSlackPublicChannelMessages(input: {
   limit: number;
 }): Promise<CollectorResult> {
   if (!(await isSlackDayPageCensusComplete())) {
-    // Emitting a day before its legacy slugs are in the inventory would let
-    // those pages dodge retirement forever, because nothing revisits a day
-    // once its watermark passes. Watermarks have not started, so holding
-    // costs ticks, never messages.
     return { pages: [], nextSince: null };
   }
 
@@ -443,11 +385,6 @@ async function collectSlackPublicChannelMessages(input: {
   );
 
   const stateUpdates: CollectorStateUpdate[] = [];
-  // A completed deep backfill stays honest only while it covers every channel
-  // the bot is in. Membership is re-discovered every pass, so a channel the
-  // finished walk never read (the bot was added after completion) re-arms the
-  // backfill; the preserved completed-set cursor makes the resumed walk read
-  // just that channel's history.
   const backfillState = await getBrainSyncState(
     db,
     slackPublicChannelsCollector.id,
@@ -467,8 +404,6 @@ async function collectSlackPublicChannelMessages(input: {
     }
   }
 
-  // Oldest partitions go first so a continuously busy channel cannot starve
-  // another channel when the shared per-pass page budget is exhausted.
   entriesWithState.sort(
     (a, b) =>
       (a.state?.watermark?.getTime() ?? 0) -
@@ -533,14 +468,9 @@ async function collectSlackPublicChannelMessages(input: {
         }
 
         if (effectiveWindowMs <= SLACK_MIN_WINDOW_MS) {
-          // This partition alone holds position. Other channels have their
-          // own watermarks and continue; immutable chunk slugs make retrying
-          // the fetched subset harmless until cursor persistence is added.
           console.warn(
             `${LOG_PREFIX} slack channel ${entry.channel.id} exceeded ${SLACK_INCREMENTAL_MAX_PAGES} pages within ${SLACK_MIN_WINDOW_MS / 1000} second; holding this channel's watermark`,
           );
-          // Do not spend the page budget on a partial prefix that cannot move
-          // its checkpoint and would be re-written on every tick.
           messages = [];
           break;
         }
@@ -583,8 +513,6 @@ async function collectSlackPublicChannelMessages(input: {
     );
 
     if (pages.length + channelPages.length > input.limit) {
-      // This partition could not fit, but smaller partitions may still use
-      // the remaining budget. Its watermark stays behind for the next pass.
       continue;
     }
 
@@ -608,28 +536,12 @@ async function collectSlackPublicChannelMessages(input: {
   return { pages, nextSince: null, stateUpdates, itemUpdates, pageRetirements };
 }
 
-/** Deep backfill reaches back this far through channel history. */
 const SLACK_BACKFILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
 
-/**
- * Durable backfill position, JSON-encoded into the single backfillCursor
- * string.
- *
- * `completed` is the set of channels whose history has been read, rather than
- * a high-water mark over a sorted walk. That distinction is the point: a bot
- * added to a channel next month is a channel that has never been backfilled,
- * and a positional cursor that had already walked past its name would never
- * come back for it. Membership is re-discovered every pass, so a new channel
- * simply shows up missing from this set and gets its history.
- *
- * `key` is `${teamId}/${channelId}`; `slackCursor` is Slack's own
- * response_metadata.next_cursor part-way through one channel's history.
- */
 type SlackBackfillCursorState = {
   completed: string[];
   key: string | null;
   slackCursor: string | null;
-  /** Stable upper bound for the current channel, excluding incremental data. */
   latest: string | null;
 };
 
@@ -663,12 +575,6 @@ function parseSlackBackfillCursor(
   return null;
 }
 
-/**
- * One backfill step: one `conversations.history` page of one channel, paged
- * backwards with Slack's cursor and floored at now minus 90 days. Channel
- * membership is re-discovered every pass; a channel that vanished mid-backfill
- * is skipped by resuming at the next sorted key.
- */
 async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
   pages: CollectorPage[];
   nextCursor: string | null;
@@ -679,9 +585,6 @@ async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
   const noProgress = { pages: [], nextCursor: rawCursor, done: false };
 
   if (!(await isSlackDayPageCensusComplete())) {
-    // Same hold as the incremental path: the deep backfill is the replay
-    // that heals old pages, and it must not re-emit a day while that day's
-    // legacy slugs are still invisible to retirement.
     return noProgress;
   }
 
@@ -727,9 +630,6 @@ async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
   }
 
   if (entries.length === 0) {
-    // No member channels yet, which is a state to sit in rather than a
-    // finished backfill: the bot being added to its first channel tomorrow
-    // has to be noticed. Holding position costs one listing per pass.
     return noProgress;
   }
 
@@ -738,8 +638,6 @@ async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
   const state = parseSlackBackfillCursor(rawCursor);
   const completed = new Set(state?.completed ?? []);
 
-  // Resume the channel that was part-way done, otherwise take the first that
-  // has never been read. Both cases fall out of the completed set.
   let entry = state?.key
     ? entries.find((candidate) => candidate.key === state.key)
     : undefined;
@@ -749,13 +647,6 @@ async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
   }
 
   if (!entry) {
-    // Every known channel has been read: the deep backfill is genuinely
-    // complete, and reporting it records that honestly (the settings page
-    // reads backfillCompletedAt as "history read"). Completion is not
-    // permanent: the incremental pass re-discovers membership every tick
-    // and re-arms the backfill when a channel this walk never read appears,
-    // and the engine preserves this cursor on completion so the resumed
-    // walk reads only the new channel.
     return {
       pages: [],
       nextCursor: JSON.stringify({
@@ -812,9 +703,6 @@ async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
       userLabels,
     ),
   );
-  // One Slack history page is a contiguous time slice of the channel, which
-  // is exactly what the range-coverage retirement rule needs: a day chunk
-  // spanning two cursor pages stays until a pass covers its whole range.
   const { itemUpdates, pageRetirements } = await reconcileSlackDayPages({
     pages,
     now: new Date(),
@@ -835,9 +723,6 @@ async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
     };
   }
 
-  // This channel is fully read. Recording it is what lets the next pass move
-  // on, and what keeps a channel joined later distinguishable from one already
-  // done.
   completed.add(entry.key);
 
   return {
@@ -854,16 +739,7 @@ async function backfillSlackHistoryStep(rawCursor: string | null): Promise<{
   };
 }
 
-/** Exported for the fake-Slack integration test, which drives it directly. */
 export const slackPublicChannelsCollector: BrainCollector = {
-  // v3 is the healing replay the title-heading change (#1486) could not have:
-  // back then a replay would have minted different slugs (batch boundaries
-  // depend on when past reads ran) and left the old timestamp-titled pages
-  // standing next to duplicates. With the day-page inventory, the census,
-  // and range-coverage retirement in place, the replay's re-emissions now
-  // retire the pages they supersede. Pages older than the 90-day backfill
-  // window are never re-read and deliberately stay: they may hold history
-  // Slack no longer serves.
   id: BRAIN_COLLECTOR_IDS.slackPublicChannels,
   displayName: 'Slack public channels',
   async isEnabled() {

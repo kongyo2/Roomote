@@ -131,8 +131,6 @@ describe('normalizeDeploymentModelConfig', () => {
   });
 
   it('migrates persisted Kimi for Coding role models to the documented id', () => {
-    // Kimi renamed `k2p7` to `kimi-for-coding` and rejects the old id, so a
-    // deployment that saved it must keep working without being reconfigured.
     expect(
       normalizeDeploymentModelConfig({
         roomoteModel: 'kimi-for-coding/k3',
@@ -447,8 +445,6 @@ describe('SETUP_MODEL_PROVIDER_CATALOG', () => {
         expect(provider.suggestedTaskModels).toEqual([]);
         continue;
       }
-      // ChatGPT serves openai/ models; SuperGrok serves xai/; Bedrock uses
-      // the worker's custom bedrock-mantle/ OpenCode provider.
       const expectedPrefix =
         provider.id === 'chatgpt'
           ? 'openai/'
@@ -960,7 +956,6 @@ describe('SETUP_MODEL_PROVIDER_CATALOG', () => {
     );
 
     expect(modelIds).not.toHaveLength(0);
-    // OpenCode rejects its free-tier models outside the OpenCode client.
     expect(
       modelIds.filter(
         (modelId) =>
@@ -1152,7 +1147,6 @@ describe('SETUP_MODEL_PROVIDER_CATALOG', () => {
         chatgptConnected: true,
       }),
     ).toBe('anthropic');
-    // Subscription-only callers (omit openaiConnected) still group under ChatGPT.
     expect(
       getDisplayModelProviderId('openai/gpt-5.6-terra', {
         chatgptConnected: true,
@@ -1902,9 +1896,6 @@ describe('getModelProviderEnvKeyCandidates', () => {
       'ZAI_REGION',
     );
     expect(DEFAULT_MODEL_PROVIDER_ENV_KEYS).not.toContain('GITHUB_TOKEN');
-    // Ambient AWS access keys are intentionally NOT forwarded by default so a
-    // controller's own infrastructure credentials never leak into sandboxes;
-    // operators opt in with R_MODEL_ENV_KEYS.
     expect(DEFAULT_MODEL_PROVIDER_ENV_KEYS).not.toContain('AWS_ACCESS_KEY_ID');
     expect(DEFAULT_MODEL_PROVIDER_ENV_KEYS).not.toContain(
       'AWS_SECRET_ACCESS_KEY',
@@ -1959,8 +1950,6 @@ describe('buildSetupModelStatus', () => {
       runtimeEnv: { R_TRIAL_OPENROUTER_API_KEY: 'sk-trial' },
       persistedEnvVarNames: [],
     });
-    // Hidden and unconnected: the env value alone must not surface the
-    // provider, or deleting the stored key could not disable the trial.
     expect(
       envOnly.providers.find((provider) => provider.id === 'roomote'),
     ).toBeUndefined();

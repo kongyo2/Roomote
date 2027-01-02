@@ -12,8 +12,6 @@ import { SANDBOX_SERVER_RPC_TIMEOUT_MS } from '../auth/sandbox-server-rpc';
 export const ACTIVE_PR_REVIEW_FOLLOW_UP_QUEUE_NAME =
   'active-pr-review-follow-up-jobs';
 export const ACTIVE_PR_REVIEW_FOLLOW_UP_DEBOUNCE_MS = 5_000;
-// Cover stale-heartbeat detection, the scheduled recovery pass, and enough
-// margin for run finalization before falling through to resume or relaunch.
 export const ACTIVE_PR_REVIEW_FOLLOW_UP_ATTEMPTS = 20;
 export const ACTIVE_PR_REVIEW_FOLLOW_UP_RETRY_DELAY_MS = 15_000;
 export const ACTIVE_PR_REVIEW_FOLLOW_UP_RETRY_WINDOW_MS =
@@ -88,11 +86,6 @@ function getActivePrReviewFollowUpQueue(): Queue<ActivePrReviewFollowUpRequest> 
   return activePrReviewFollowUpQueue;
 }
 
-/**
- * Debounces synchronize events for one active review run. BullMQ replaces the
- * delayed job and extends its delay, so a burst of commits becomes one
- * follow-up containing the newest observed head.
- */
 export async function enqueueActivePrReviewFollowUp(
   input: ActivePrReviewFollowUpRequest,
 ): Promise<void> {

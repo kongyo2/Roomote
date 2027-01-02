@@ -1,9 +1,3 @@
-/**
- * Models routinely fill every optional tool argument, sending "", null, or a
- * literal "none" for the ones they do not mean to use. Dropping those before
- * validation keeps the contract honest instead of failing on placeholders
- * and burning a retry.
- */
 export function normalizeManageWakeupsArgs(
   args: Record<string, unknown>,
 ): Record<string, unknown> {

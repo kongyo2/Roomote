@@ -105,7 +105,6 @@ describe('diagnostic acceptance differential against immutable518f4f30', () => {
       expect(currentOutput.includes('status: online')).toBe(true);
     }
     expect(generated.length).toBe(4320);
-    // Only labels and counts appear on failure, never fixture values/output.
     expect(failures).toEqual({});
   });
   it('preserves generated nearby contracts without inheriting the legacy PM2 array leak', () => {
@@ -113,7 +112,6 @@ describe('diagnostic acceptance differential against immutable518f4f30', () => {
     const failures: Record<string, number> = {};
     for (const { category, input, secretValues } of generated) {
       const current = JSON.stringify(redactToolData(input, secretValues));
-      // These four inherited legacy cases must prove safety, not leak parity.
       if (category === 'pm2-array') {
         if (
           diagnosticProbes.some((probe) => current.includes(probe)) ||

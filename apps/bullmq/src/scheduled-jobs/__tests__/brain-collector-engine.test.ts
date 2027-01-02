@@ -224,8 +224,6 @@ describe('runBrainCollectors', () => {
     });
     expect(first.historicalPendingCollectorIds).toEqual([scanning.id]);
 
-    // Continuation pass: only the mid-scan collector's collect phase reruns;
-    // the idle collector is not re-polled in the fast loop.
     const second = await runBrainCollectors(connection, {
       sink,
       collectors: [scanning, idle],
@@ -235,7 +233,6 @@ describe('runBrainCollectors', () => {
 
     expect(collect).toHaveBeenCalledTimes(2);
     expect(idleCollect).toHaveBeenCalledTimes(1);
-    // The scan settled, so nothing holds the loop open.
     expect(second.historicalPendingCollectorIds).toEqual([]);
   });
 
@@ -341,8 +338,6 @@ describe('runBrainCollectors', () => {
       collectors: [collector],
     });
 
-    // The superseding page lands before the superseded one goes, and only a
-    // successful retirement drops the inventory row.
     expect(order).toEqual([
       'write:page/0',
       'retire:slack/T1/C1/2026-08-13/1-0-2-0',
@@ -377,8 +372,6 @@ describe('runBrainCollectors', () => {
   });
 
   it('holds retirements when the collector overshoots the page cap', async () => {
-    // On overshoot part of the emission never landed, so pages the dropped
-    // remainder would have superseded must stay until it does.
     const retireSink: BrainRetireSink = vi.fn(async () => {});
     const collector = makeCollector({
       collect: async () => ({
@@ -414,8 +407,6 @@ describe('runBrainCollectors', () => {
       collectors: [collector],
     });
 
-    // The failed retirement is retried next pass: its row survives and the
-    // watermark stays behind so the same window is recomputed.
     expect(mockedDeleteCollectorItems).not.toHaveBeenCalled();
     expect(syncStateStore.get(collector.id)).toBeUndefined();
   });
@@ -590,7 +581,6 @@ describe('runBrainCollectors', () => {
       collectors: [firstCollector, secondCollector],
     });
 
-    // A plain failure is one collector's problem, not a reason to stop.
     expect(secondCollect).toHaveBeenCalledTimes(1);
   });
 
@@ -717,7 +707,6 @@ describe('runBrainCollectors deep backfill', () => {
       collectors: [collector],
     });
 
-    // 2 steps of 50 pages exhaust the ~100-page budget.
     expect(backfill).toHaveBeenCalledTimes(2);
     expect(sink).toHaveBeenCalledTimes(100);
     expect(backfill.mock.calls[0]?.[0].cursor).toBeNull();
@@ -797,7 +786,6 @@ describe('runBrainCollectors deep backfill', () => {
       historicalPendingCollectorIds: [],
     });
 
-    // The first step's cursor landed; the failed second step's did not.
     expect(syncStateStore.get(collector.id)?.backfillCursor).toBe('c1');
     expect(syncStateStore.get(collector.id)?.backfillCompletedAt).toBeNull();
   });
@@ -832,7 +820,6 @@ describe('runBrainCollectors deep backfill', () => {
       collectors: [collector],
     });
 
-    // The failed retirement held the cursor, so the same step re-runs.
     expect(syncStateStore.get(collector.id)?.backfillCursor).toBeUndefined();
 
     await runBrainCollectors(connection, {
@@ -851,8 +838,6 @@ describe('runBrainCollectors deep backfill', () => {
   });
 
   it("preserves a done step's cursor for later re-arming", async () => {
-    // Fan-out collectors keep their completed-partition set in the cursor;
-    // nulling it on completion would make a re-arm re-read every partition.
     const finalCursor = '{"completed":["T1/C1","T1/C2"]}';
     const backfill = vi
       .fn<NonNullable<BrainCollector['backfill']>>()
@@ -1000,11 +985,8 @@ describe('backfill reaches channels joined later', () => {
   }) => JSON.stringify({ key: null, slackCursor: null, ...state });
 
   it('keeps asking after every known channel is done, so a new one is picked up', async () => {
-    // Reporting done would be permanent, and a bot added to a channel next
-    // month would never have its history read.
     const backfill = vi
       .fn<NonNullable<BrainCollector['backfill']>>()
-      // Everything known is already read: no pages, cursor unchanged.
       .mockResolvedValue({
         pages: [],
         nextCursor: cursorOf({ completed: ['T1/C1'] }),
@@ -1020,7 +1002,6 @@ describe('backfill reaches channels joined later', () => {
       collectors: [collector],
     });
 
-    // Never marked complete, so the next pass still runs.
     expect(mockedUpsertSyncState).not.toHaveBeenCalledWith(
       expect.anything(),
       collector.id,
@@ -1049,8 +1030,6 @@ describe('backfill reaches channels joined later', () => {
 
     await runBrainCollectors(connection, { sink, collectors: [collector] });
 
-    // The new channel's history landed, and the pass stopped once the cursor
-    // stopped moving rather than spinning on it.
     expect(sink).toHaveBeenCalledTimes(1);
     expect(backfill).toHaveBeenCalledTimes(2);
   });

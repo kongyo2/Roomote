@@ -187,9 +187,6 @@ async function fetchOpenRouterUsageLimit(
 
   const credentialFingerprint = details.credentialFingerprint;
   const credentialLabel = sanitizeCredentialLabel(details.label);
-  // OpenRouter's `usage` field is all-time. `limit_remaining` is scoped to the
-  // configured key cap and its `limit_reset` cadence, so this subtraction is
-  // the authoritative daily/weekly/monthly usage for threshold warnings.
   const used = Math.max(0, details.limit - details.limitRemaining);
 
   return [
@@ -235,7 +232,6 @@ async function fetchApiKeySubscriptionUsage(
     : [];
 }
 
-/** Fetch every configured API-key provider with a queryable usage endpoint. */
 export async function getProviderUsageLimitSnapshots(
   options: UsageLimitFetchOptions = {},
 ): Promise<ProviderUsageLimitSnapshot[]> {

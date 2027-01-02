@@ -217,8 +217,6 @@ describe('createWorkerHeartbeatInterval', () => {
         '[workerHeartbeat] Task run 200 is finalized server-side; terminating this worker.',
       );
       expect(exitSpy).toHaveBeenCalledWith(0);
-      // No failure-streak bookkeeping or Sentry noise for an authoritative
-      // terminal signal.
       expect(captureWorkerMessageMock).not.toHaveBeenCalled();
     } finally {
       clearInterval(interval);

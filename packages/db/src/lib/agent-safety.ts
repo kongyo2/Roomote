@@ -68,7 +68,6 @@ async function stopInTransaction(
     payload: { text, safetyStop: { reason } },
   });
   const parent = getFastAgentParentFromPayload(run.payload);
-  // A deleted parent must not prevent the task latch/notice from committing.
   const [parentConversation] = parent
     ? await tx
         .select({ id: fastAgentConversations.id })
@@ -81,7 +80,6 @@ async function stopInTransaction(
       .insert(fastAgentMessages)
       .values({
         conversationId: parentConversation.id,
-        // Per run: a resume can release the latch and a later run stop again.
         eventId: `agent-safety:${taskId}:${run.id}`,
         turnId: `agent-safety:${taskId}:${run.id}`,
         turnSeq: 0,
@@ -97,7 +95,6 @@ async function stopInTransaction(
   }
 }
 
-/** Latch and notices commit together, without a model call or volatile queue. */
 export async function stopTaskForAgentSafety(input: {
   taskId: string;
   reason: AgentSafetyReason;
@@ -115,7 +112,6 @@ export async function stopTaskForAgentSafety(input: {
   );
 }
 
-/** Serialize all providers/children/runs on the same task row. Never refund. */
 export async function admitTaskInferenceRequest(
   taskId: string,
   runId?: number,
@@ -144,11 +140,6 @@ export async function admitTaskInferenceRequest(
   });
 }
 
-/**
- * A new resume run is an explicit continuation, so it releases a pass-level
- * safety stop (for example an identical-tool loop). The lifetime request
- * counter is never reset, and a `task_request_limit` stop stays latched.
- */
 export async function releaseAgentSafetyStopForResume(
   tx: Transaction,
   taskId: string,

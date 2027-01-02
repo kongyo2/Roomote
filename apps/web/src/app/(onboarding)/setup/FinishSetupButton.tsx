@@ -16,10 +16,6 @@ import {
   DialogTitle,
 } from '@/components/system';
 
-/**
- * Completes first-run setup with whatever is configured. It asks first when
- * source control or a sandbox is missing, or when that is not known.
- */
 export function FinishSetupButton({
   variant,
   size,
@@ -35,8 +31,6 @@ export function FinishSetupButton({
   const finishSetup = useMutation(
     trpc.setup.complete.mutationOptions({
       onSuccess: async () => {
-        // The layouts route by these queries, so they have to know that setup
-        // is complete before Home opens.
         await Promise.all(
           [
             trpc.setup.status.queryKey(),
@@ -51,10 +45,8 @@ export function FinishSetupButton({
       onError: (error) => toast.error(error.message),
     }),
   );
-  // Stay busy after success, until Home replaces this page.
   const finishing = finishSetup.isPending || finishSetup.isSuccess;
 
-  // Null while the status is loading or could not be loaded.
   const missing = status.isSuccess
     ? [
         ...(status.data.sourceControlSetup.providers.some(
@@ -66,7 +58,6 @@ export function FinishSetupButton({
         ...(status.data.computeSetup.setupSatisfied ? [] : ['a sandbox']),
       ]
     : null;
-  // Selected starter tasks wait for a sandbox, and only setup starts them.
   const dropsStarterTasks =
     status.isSuccess &&
     !status.data.computeSetup.setupSatisfied &&

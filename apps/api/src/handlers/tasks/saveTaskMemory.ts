@@ -14,7 +14,6 @@ import type { McpAuth } from '../mcp/middleware';
 import { isRunTokenContext } from '../mcp/proxy-utils';
 import { logHandlerError } from '../utils';
 
-/** One line per violation, naming the field, so the agent can fix its call. */
 function describeTaskMemoryIssues(
   issues: z.ZodIssue[],
   input: unknown,
@@ -43,14 +42,6 @@ function describeTaskMemoryIssues(
     .join('; ');
 }
 
-/**
- * Agent-authored task memory. The agent supplies the narrative it is uniquely
- * positioned to write (what it decided and why); the server owns placement:
- * the text is parked on this run's outbox row and the ingestion drainer
- * writes it into the Brain under a server-chosen slug, after deterministic
- * redaction. An agent therefore cannot write to any page but its own task's,
- * and never reaches the Brain directly.
- */
 export async function saveTaskMemory(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

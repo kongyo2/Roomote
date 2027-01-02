@@ -98,8 +98,6 @@ describe('OpenCode plugin seed', () => {
         [OPENCODE_PLUGIN_SEED_DIR_ENV]: seedDir,
       }),
     ).toBe('copied');
-    // The ESM tool files depend on `type: "module"` surviving the seed; only
-    // the dependency declarations come from the baked package.json.
     expect(
       JSON.parse(readFileSync(path.join(configDir, 'package.json'), 'utf8')),
     ).toEqual({

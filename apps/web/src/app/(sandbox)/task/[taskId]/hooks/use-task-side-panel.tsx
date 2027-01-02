@@ -31,12 +31,9 @@ interface TaskSidePanelContextType {
   selectedArtifactVersion?: number;
   canGoToPreviousArtifact: boolean;
   canGoToNextArtifact: boolean;
-  /** The service name currently shown in the preview panel (from URL or last opened). */
   previewServiceName: string | null;
-  /** The iframe path currently shown in the preview panel (from URL or last opened). */
   previewPath: string | null;
   openPreviewView: (url: string, runId: number, serviceName?: string) => void;
-  /** Open the preview pane without a running preview (shows the setup state). */
   openPreviewSetupView: () => void;
   openArtifactsBrowser: () => void;
   openDiffView: () => void;
@@ -49,7 +46,6 @@ interface TaskSidePanelContextType {
   goToPreviousArtifact: () => void;
   goToNextArtifact: () => void;
   setArtifactVersion: (version: number) => void;
-  /** Update the preview path in the URL (replaceState) without changing view. */
   updatePreviewPath: (iframePath: string) => void;
   isViewActive: (view: TaskSidePanelView) => boolean;
 }
@@ -90,11 +86,6 @@ export function useTaskSidePanel() {
   return useContext(TaskSidePanelContext);
 }
 
-// ---------------------------------------------------------------------------
-// URL helpers
-// ---------------------------------------------------------------------------
-
-/** Strip any panel sub-path to get the bare `/task/[id]` base path. */
 function computeBasePath(pathname: string): string {
   return pathname.replace(
     /\/(artifacts|previews|info|diff|terminal|logs)(\/.*)?$/,
@@ -112,10 +103,6 @@ function buildArtifactDetailPath(
   return `${basePath}/artifacts?${search}`;
 }
 
-/**
- * Parse the current pathname to determine which panel (if any) should be
- * active and extract its parameters.
- */
 function parseViewFromPathname(
   pathname: string,
   search: URLSearchParams,
@@ -127,7 +114,6 @@ function parseViewFromPathname(
   previewServiceName: string | null;
   previewPath: string | null;
 } {
-  // /task/[id]/artifacts/[...path]?v=N
   const artifactMatch = pathname.match(/\/artifacts(?:\/(.+))?$/);
   if (artifactMatch) {
     const routePath = artifactMatch[1];
@@ -146,7 +132,6 @@ function parseViewFromPathname(
     };
   }
 
-  // /task/[id]/previews/[service]?path=[path]
   const previewMatch = pathname.match(/\/previews\/([^/]+)/);
   if (previewMatch) {
     const serviceName = decodeURIComponent(previewMatch[1]!);
@@ -161,7 +146,6 @@ function parseViewFromPathname(
     };
   }
 
-  // /task/[id]/previews — preview pane without a running preview (setup state)
   if (/\/previews\/?$/.test(pathname)) {
     return {
       view: 'preview',
@@ -173,7 +157,6 @@ function parseViewFromPathname(
     };
   }
 
-  // /task/[id]/info
   if (/\/info\/?$/.test(pathname)) {
     return {
       view: 'task-info',
@@ -185,7 +168,6 @@ function parseViewFromPathname(
     };
   }
 
-  // /task/[id]/diff
   if (/\/diff\/?$/.test(pathname)) {
     return {
       view: 'diff',
@@ -197,7 +179,6 @@ function parseViewFromPathname(
     };
   }
 
-  // /task/[id]/terminal
   if (/\/terminal\/?$/.test(pathname)) {
     return {
       view: 'terminal',
@@ -209,7 +190,6 @@ function parseViewFromPathname(
     };
   }
 
-  // /task/[id]/logs
   if (/\/logs\/?$/.test(pathname)) {
     return {
       view: 'logs',
@@ -229,10 +209,6 @@ function parseViewFromPathname(
     previewPath: null,
   };
 }
-
-// ---------------------------------------------------------------------------
-// Provider
-// ---------------------------------------------------------------------------
 
 interface TaskSidePanelProviderProps {
   taskId: string;
@@ -284,18 +260,12 @@ export function TaskSidePanelProvider({
     [basePath],
   );
 
-  // -------------------------------------------------------------------
-  // Navigate to the base task path (no panel open)
-  // -------------------------------------------------------------------
   const navigateToBase = useCallback(() => {
     if (window.location.pathname !== basePath) {
       window.history.replaceState(window.history.state, '', basePath);
     }
   }, [basePath]);
 
-  // -------------------------------------------------------------------
-  // Open preview view
-  // -------------------------------------------------------------------
   const openPreviewView = useCallback(
     (url: string, _runId: number, serviceName?: string) => {
       setActiveView('preview');
@@ -328,9 +298,6 @@ export function TaskSidePanelProvider({
     [buildPreviewPath, previewPath, previewServiceName],
   );
 
-  // -------------------------------------------------------------------
-  // Open preview pane without a running preview (setup state)
-  // -------------------------------------------------------------------
   const openPreviewSetupView = useCallback(() => {
     setActiveView('preview');
     window.history.replaceState(
@@ -340,9 +307,6 @@ export function TaskSidePanelProvider({
     );
   }, [basePath]);
 
-  // -------------------------------------------------------------------
-  // Open artifacts browser (list view)
-  // -------------------------------------------------------------------
   const openArtifactsBrowser = useCallback(() => {
     setActiveView('artifacts');
     setArtifactsMode('browser');
@@ -353,9 +317,6 @@ export function TaskSidePanelProvider({
     );
   }, [basePath]);
 
-  // -------------------------------------------------------------------
-  // Open artifact detail view
-  // -------------------------------------------------------------------
   const openArtifactDetail = useCallback(
     (path: string, version?: number) => {
       setActiveView('artifacts');
@@ -372,17 +333,11 @@ export function TaskSidePanelProvider({
     [basePath],
   );
 
-  // -------------------------------------------------------------------
-  // Open task info view
-  // -------------------------------------------------------------------
   const openTaskInfoView = useCallback(() => {
     setActiveView('task-info');
     window.history.replaceState(window.history.state, '', `${basePath}/info`);
   }, [basePath]);
 
-  // -------------------------------------------------------------------
-  // Open terminal view
-  // -------------------------------------------------------------------
   const openTerminalView = useCallback(() => {
     setActiveView('terminal');
     window.history.replaceState(
@@ -392,32 +347,21 @@ export function TaskSidePanelProvider({
     );
   }, [basePath]);
 
-  // -------------------------------------------------------------------
-  // Open logs view
-  // -------------------------------------------------------------------
   const openLogsView = useCallback(() => {
     setActiveView('logs');
     window.history.replaceState(window.history.state, '', `${basePath}/logs`);
   }, [basePath]);
 
-  // Open diff view
-  // -------------------------------------------------------------------
   const openDiffView = useCallback(() => {
     setActiveView('diff');
     window.history.replaceState(window.history.state, '', `${basePath}/diff`);
   }, [basePath]);
 
-  // -------------------------------------------------------------------
-  // Close side panel → navigate back to base task path
-  // -------------------------------------------------------------------
   const closeSidePanel = useCallback(() => {
     setActiveView(null);
     navigateToBase();
   }, [navigateToBase]);
 
-  // -------------------------------------------------------------------
-  // Go back to artifacts browser from detail view
-  // -------------------------------------------------------------------
   const goBackToArtifactsBrowser = useCallback(() => {
     setArtifactsMode('browser');
     window.history.replaceState(
@@ -427,9 +371,6 @@ export function TaskSidePanelProvider({
     );
   }, [basePath]);
 
-  // -------------------------------------------------------------------
-  // Set artifact version (replaceState to avoid history spam)
-  // -------------------------------------------------------------------
   const setArtifactVersion = useCallback(
     (version: number) => {
       setSelectedArtifactVersion(version);
@@ -445,9 +386,6 @@ export function TaskSidePanelProvider({
     [basePath, selectedArtifactPath],
   );
 
-  // -------------------------------------------------------------------
-  // Navigate between artifacts
-  // -------------------------------------------------------------------
   const goToRelativeArtifact = useCallback(
     (offset: -1 | 1) => {
       if (artifactGroups.length < 2 || selectedArtifactIndex < 0) {
@@ -474,10 +412,6 @@ export function TaskSidePanelProvider({
     goToRelativeArtifact(1);
   }, [goToRelativeArtifact]);
 
-  // -------------------------------------------------------------------
-  // Update preview path (replaceState — called by PreviewSidePanel on
-  // iframe navigation)
-  // -------------------------------------------------------------------
   const updatePreviewPath = useCallback(
     (iframePath: string) => {
       if (activeView === 'preview' && previewServiceName) {
@@ -498,14 +432,10 @@ export function TaskSidePanelProvider({
     [activeView],
   );
 
-  // -------------------------------------------------------------------
-  // Sync state from URL on initial load / URL changes
-  // -------------------------------------------------------------------
   useEffect(() => {
     const parsed = parseViewFromPathname(pathname, searchParams);
 
     if (parsed.view === null) {
-      // URL has no side-panel segment; keep UI in sync by ensuring panel is closed.
       setActiveView((current) => (current === null ? current : null));
       return;
     }

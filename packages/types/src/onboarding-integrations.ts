@@ -21,7 +21,6 @@ export const ADMIN_INTEGRATION_ORDER = [
   'asana',
 ] as const;
 
-// The homepage account-linking provider is named microsoft, while chat uses teams.
 export const COMMUNICATION_PROVIDER_ORDER = [
   'slack',
   'microsoft',
@@ -41,7 +40,6 @@ export const SETUP_INTEGRATION_EXCLUDED_PROVIDER_IDS: ReadonlySet<string> =
     ...sourceControlProviders,
     ...communicationProviders,
     ...computeProviders,
-    // Vercel's deployments connector is distinct from Vercel AI Gateway inference.
     ...SETUP_MODEL_PROVIDER_IDS.filter((id) => id !== 'vercel'),
   ]);
 
@@ -67,7 +65,6 @@ export const SETUP_INTEGRATIONS = [
       : [];
   });
 
-/** The compact, high-signal connector list offered during first-run setup. */
 export const SETUP_INTEGRATION_RECOMMENDATIONS = [
   'notion',
   'sentry',
@@ -148,7 +145,6 @@ export function getSetupIntegrationQuestionId(
   return `setup-tools-${categoryId}`;
 }
 
-/** Older sessions can still have an unanswered communication discovery question. */
 export function isSetupIntegrationDiscoveryQuestionId(
   questionId: string,
 ): boolean {
@@ -160,7 +156,6 @@ export function isSetupIntegrationDiscoveryQuestionId(
   );
 }
 
-/** Only whole catalog IDs/names match; unsupported tools never become a guessed connector. */
 export function matchSetupIntegrationAnswers(
   answers: AcpRequestUserInputAnswers,
 ) {

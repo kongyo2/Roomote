@@ -70,7 +70,6 @@ describe('partitionActiveRepositoriesByProvider', () => {
       'acme/api',
     ]);
 
-    // Provider enum order: github, gitlab, gitea, ado, bitbucket.
     expect(partitions).toEqual([
       {
         provider: 'github',

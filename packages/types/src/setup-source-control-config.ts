@@ -14,9 +14,7 @@ export type SetupSourceControlFieldDescriptor = {
   required?: boolean;
   secret?: boolean;
   settingsHidden?: boolean;
-  /** Hidden in onboarding until “Show advanced config” is opened. */
   advanced?: boolean;
-  /** Never shown in onboarding; remaining available in Settings/backend. */
   setupHidden?: boolean;
 };
 
@@ -31,7 +29,6 @@ export type SetupSourceControlFieldStatus =
   SetupSourceControlFieldDescriptor & {
     runtimeSatisfied: boolean;
     savedSatisfied: boolean;
-    /** Plain-text value for non-secret fields; secrets never round-trip here. */
     savedValue?: string | null;
     satisfiedByEnvVarName: string | null;
   };
@@ -44,18 +41,6 @@ export type SetupSourceControlProviderStatus = Omit<
   runtimeConfigSatisfied: boolean;
   savedConfigSatisfied: boolean;
   configSatisfied: boolean;
-  /**
-   * True once every value the source-control *config* step itself collects is
-   * satisfied, which is not the same as the provider being usable.
-   *
-   * Azure DevOps delegated mode is the one provider whose `configSatisfied`
-   * depends on a value acquired on a *later* step: `ADO_LINKED_ACCOUNT_ID` only
-   * exists after the Microsoft sign-in round trip on the connect step. Gating
-   * the config step on `configSatisfied` therefore deadlocks: returning from
-   * Microsoft bounces the user back to the config form, so a completed sign-in
-   * looks like it never registered. Step gating uses this flag; anything
-   * deciding whether the provider actually works keeps using `configSatisfied`.
-   */
   configStepSatisfied: boolean;
   configSatisfiedByRuntimeEnv: boolean;
   connected: boolean;
@@ -72,12 +57,6 @@ export type SetupSourceControlStatus = {
   providers: SetupSourceControlProviderStatus[];
   setupSatisfied: boolean;
   setupSatisfiedByRuntimeEnv: boolean;
-  /**
-   * Effective GitLab base URL resolved server-side (process env first, then
-   * encrypted deployment env vars). Non-secret; lets setup UI link to the
-   * correct self-managed GitLab host even when the saved value is not
-   * present in the form.
-   */
   gitlabBaseUrl?: string | null;
 };
 
@@ -87,10 +66,6 @@ export function isRequiredField(field: SetupSourceControlFieldDescriptor) {
   return field.required !== false;
 }
 
-/**
- * Fields shown during `/setup` source-control configuration.
- * Settings continues to use the full field list for every provider.
- */
 export function getSetupSourceControlVisibleFields<
   TField extends SetupSourceControlFieldDescriptor,
 >(
@@ -178,10 +153,6 @@ export const SETUP_SOURCE_CONTROL_PROVIDER_CATALOG = sourceControlProviders.map(
   },
 );
 
-/**
- * Non-secret source-control env var names (including accepted aliases) that
- * the Settings/setup UIs may surface as plain text via `savedValue`.
- */
 export const NON_SECRET_SOURCE_CONTROL_ENV_VAR_NAMES: readonly string[] = [
   ...new Set(
     SETUP_SOURCE_CONTROL_PROVIDER_CATALOG.flatMap((descriptor) =>

@@ -164,8 +164,6 @@ describe('syncActingUserForInboundMessage', () => {
   });
 
   it('is non-fatal: logs write failures instead of throwing', async () => {
-    // If this write fails the worker detects the mismatch at delivery time
-    // and skips the message — queueing the webhook itself must not break.
     mockSetTrustedRunActingUser.mockRejectedValueOnce(
       new Error('db unavailable'),
     );

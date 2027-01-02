@@ -51,7 +51,6 @@ afterEach(async () => {
   }
 });
 
-// The test database is shared, so every query is scoped by a unique marker.
 async function createFixtures() {
   const marker = `lr${randomUUID().replaceAll('-', '').slice(0, 12)}`;
   const user = await userFactory.create({

@@ -442,7 +442,6 @@ describe('useLiveVoice', () => {
     );
     const { result } = renderHook(() => useLiveVoice({ onUtterance: vi.fn() }));
 
-    // Ending while still connecting: nothing was announced, so no closing cue.
     let starting: Promise<void> = Promise.resolve();
     await act(async () => {
       starting = result.current.start();
@@ -455,7 +454,6 @@ describe('useLiveVoice', () => {
     });
     expect(playVoiceCue).not.toHaveBeenCalled();
 
-    // A handoff to a new Session ends silently.
     await act(async () => result.current.start());
     playVoiceCue.mockClear();
     act(() => result.current.stop({ silent: true }));
@@ -501,7 +499,6 @@ describe('useLiveVoice', () => {
     expect(onHeardTurn).toHaveBeenCalledWith('Thanks, that looks right');
     expect(onUtterance).not.toHaveBeenCalled();
 
-    // GPT-Live answers on its own; its words are recorded once it goes quiet.
     act(() => {
       FakePeer.instance.channel.emit({
         type: 'session.output_transcript.delta',
@@ -520,9 +517,6 @@ describe('useLiveVoice', () => {
       'Glad when R_CLOUD_ENABLED is true.',
     );
 
-    // A delegation made while the next request was being spoken, arriving
-    // before that request's transcript, is its delegation: the request must
-    // reach Fast.
     act(() => {
       FakePeer.instance.channel.emit({
         type: 'session.delegation.created',
@@ -555,7 +549,6 @@ describe('useLiveVoice', () => {
     );
 
     await act(async () => result.current.start());
-    // A late delegation for speech that was already flushed as small talk.
     act(() => {
       FakePeer.instance.channel.emit({
         type: 'session.delegation.created',
@@ -565,8 +558,6 @@ describe('useLiveVoice', () => {
       vi.advanceTimersByTime(3_000);
     });
 
-    // The next thing said is small talk again: it is recorded as heard, not
-    // sent to Fast under the stale delegation.
     act(() => {
       FakePeer.instance.channel.emit({
         type: 'session.input_transcript.delta',
@@ -600,8 +591,6 @@ describe('useLiveVoice', () => {
     });
     expect(onHeardTurn).toHaveBeenCalledWith('Thanks');
 
-    // GPT-Live's delegation for "Thanks" lands after the silence flush, and
-    // the person starts talking again well inside the expiry window.
     act(() => {
       FakePeer.instance.channel.emit({
         type: 'session.delegation.created',
@@ -739,7 +728,6 @@ describe('useLiveVoice', () => {
       text: 'Can you sing your updates',
     });
 
-    // Annotation-only speech is not a turn at all.
     act(() => {
       FakePeer.instance.channel.emit({
         type: 'session.input_transcript.delta',

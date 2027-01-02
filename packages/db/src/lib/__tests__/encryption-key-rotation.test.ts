@@ -124,12 +124,10 @@ describe('encryption key rotation', () => {
 
     useKeys({ ENCRYPTION_KEY: NEW_KEY, ENCRYPTION_KEY_PREVIOUS: OLD_KEY });
 
-    // Current-key ciphertext passes through untouched.
     expect(userApiKeys.apiKey.mapToDriverValue(currentCiphertext)).toBe(
       currentCiphertext,
     );
 
-    // Previous-key ciphertext is rewritten under the current key.
     const rewritten = userApiKeys.apiKey.mapToDriverValue(
       previousCiphertext,
     ) as string;

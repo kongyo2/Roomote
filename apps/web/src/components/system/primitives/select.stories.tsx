@@ -46,7 +46,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default select
 export const Default: Story = {
   render: () => (
     <Select>
@@ -64,7 +63,6 @@ export const Default: Story = {
   ),
 };
 
-// With groups
 export const WithGroups: Story = {
   render: () => (
     <Select>
@@ -102,7 +100,6 @@ export const WithGroups: Story = {
   ),
 };
 
-// Disabled states
 export const DisabledStates: Story = {
   render: () => (
     <div className="flex flex-col gap-4">
@@ -141,7 +138,6 @@ export const DisabledStates: Story = {
   ),
 };
 
-// Different placeholder texts
 export const PlaceholderVariations: Story = {
   render: () => (
     <div className="flex flex-col gap-4">
@@ -180,7 +176,6 @@ export const PlaceholderVariations: Story = {
   ),
 };
 
-// Controlled state
 export const ControlledState: Story = {
   render: () => {
     const ControlledExample = () => {
@@ -235,7 +230,6 @@ export const ControlledState: Story = {
   },
 };
 
-// Different sizes
 export const Sizes: Story = {
   render: () => (
     <div className="flex items-center gap-4">
@@ -264,7 +258,6 @@ export const Sizes: Story = {
   ),
 };
 
-// Form example
 export const InForm: Story = {
   render: () => (
     <div className="w-full max-w-md space-y-4">
@@ -315,7 +308,6 @@ export const InForm: Story = {
   ),
 };
 
-// With icons
 export const WithIcons: Story = {
   render: () => (
     <Select>
@@ -352,7 +344,6 @@ export const WithIcons: Story = {
   ),
 };
 
-// Long list with scroll
 export const LongList: Story = {
   render: () => (
     <Select>
@@ -370,7 +361,6 @@ export const LongList: Story = {
   ),
 };
 
-// Multiple selects
 export const MultipleSelects: Story = {
   render: () => {
     const MultiSelectExample = () => {
@@ -448,7 +438,6 @@ export const MultipleSelects: Story = {
   },
 };
 
-// Playground
 export const Playground: Story = {
   args: {
     defaultValue: undefined,

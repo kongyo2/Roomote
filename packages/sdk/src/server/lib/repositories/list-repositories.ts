@@ -9,8 +9,6 @@ export const listRepositories = (
   auth: AuthTokenContext | RunTokenContext,
   input?: { sourceControlProvider?: SourceControlProvider },
 ) => {
-  // Repositories are deployment-scoped: any authenticated principal may
-  // read them, including deployment-service-principal run tokens.
   return db.query.repositories.findMany({
     where: input?.sourceControlProvider
       ? and(

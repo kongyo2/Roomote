@@ -6,12 +6,6 @@ import { useTRPC } from '@/trpc/client';
 
 import { parseSleepDeadlineMs } from './sleep-deadline';
 
-/**
- * Watches the server-provided sleep expiry and triggers an immediate
- * invalidation of the `sandboxSession.byTaskId` query when that deadline is
- * reached. This closes the polling gap without requiring the server to stream
- * countdown ticks every second.
- */
 export function useSleepInvalidation(taskRun?: TaskRunDetail | null) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();

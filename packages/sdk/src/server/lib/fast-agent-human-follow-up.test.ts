@@ -107,7 +107,6 @@ describe('persistFastAgentInlineHumanTurn', () => {
       persistFastAgentInlineHumanTurn({ parent, event }),
     ).resolves.toEqual({ id: 'row-1', eventKey: 'stable-event-key' });
     expect(mocks.insertOnConflict).toHaveBeenCalledOnce();
-    // The supersede sweep runs once the row is known to be pending.
     expect(mocks.updateWhere).toHaveBeenCalledOnce();
   });
 
@@ -190,8 +189,6 @@ describe('persistFastAgentInlineHumanTurn', () => {
   });
 
   it('reports a still-pending inline row as a resumption and refreshes its claim', async () => {
-    // The insert hit the existing row: an earlier inline attempt admitted
-    // this same turn and never settled it.
     mocks.insertReturning.mockResolvedValue([]);
     mocks.findFirst.mockResolvedValue({
       id: 'row-1',
@@ -207,7 +204,6 @@ describe('persistFastAgentInlineHumanTurn', () => {
       eventKey: 'stable-event-key',
       resumed: true,
     });
-    // Claim refresh, then the supersede sweep.
     expect(mocks.updateWhere).toHaveBeenCalledTimes(2);
   });
 
@@ -259,8 +255,6 @@ describe('persistFastAgentInlineHumanTurn', () => {
         },
       }),
     ).resolves.toEqual({ id: 'row-1', eventKey: 'stable-event-key' });
-    // The reaction's own row is persisted, but the older pending inline row
-    // (a turn parked for a retry or waiting to resume) is left alone.
     expect(mocks.insertOnConflict).toHaveBeenCalledOnce();
     expect(mocks.updateWhere).not.toHaveBeenCalled();
   });

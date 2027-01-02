@@ -19,7 +19,6 @@ const ATTACHMENT_LIMIT_GUIDANCE =
   'Try a different file, or provide a URL and Roomote will download it.';
 
 export function ComposerErrorDialog(props: {
-  /** The raw caught error, or null when the dialog is closed. */
   error: unknown;
   onClose: () => void;
 }) {

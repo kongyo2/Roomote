@@ -89,10 +89,6 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-/**
- * Records component presence only. Prompt text, identifiers, names, and other
- * user or deployment content must never be added to this event.
- */
 export function captureFastAgentInferenceContext(
   input: CaptureFastAgentInferenceContextInput,
 ): void {
@@ -210,10 +206,6 @@ export function captureFastAgentInferenceAttemptOutcome(input: {
   });
 }
 
-/**
- * Records bounded turn timings only. Identifiers, prompts, replies, repository
- * context, URLs, and error details must never be added to this event.
- */
 export function captureFastAgentTurnSettled(input: {
   userId: string;
   surface: FastAgentSurface;

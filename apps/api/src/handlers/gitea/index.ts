@@ -71,9 +71,6 @@ gitea.post('/', async (c) => {
 
     if (eventName === 'pull_request_comment' || eventName === 'issue_comment') {
       const payload = giteaPullRequestCommentWebhookSchema.parse(parsedJson);
-      // pull_request_comment is always PR-scoped. issue_comment may be either a
-      // PR discussion (is_pull === true) or a plain issue (is_pull !== true).
-      // Plain-issue mentions are handled inside handleGiteaComment.
 
       await recordWebhook(
         deliveryId,

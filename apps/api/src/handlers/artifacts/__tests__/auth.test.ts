@@ -108,7 +108,6 @@ describe('verifyArtifactRouteTaskReadAccess', () => {
     const result = await verifyArtifactRouteTaskReadAccess('task-other', auth);
 
     expect(result).toEqual({ ok: true });
-    // isVisibleTask is now a zero-arg visibility predicate on tasks.
     expect(isVisibleTaskMock).toHaveBeenCalledWith();
   });
 

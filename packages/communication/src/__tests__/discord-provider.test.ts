@@ -91,8 +91,6 @@ describe('DiscordCommunicationProvider', () => {
       enforce_nonce: true,
       embeds: [{ description: 'Screenshot' }],
     });
-    // SUPPRESS_EMBEDS hides embeds the message carries itself, so a chunk
-    // sending images must not set it.
     expect(requests[0]?.body).not.toHaveProperty('flags');
     expect(requests[1]?.body).toMatchObject({
       content: 'b'.repeat(25),
@@ -349,8 +347,6 @@ describe('DiscordCommunicationProvider', () => {
   });
 
   it('suppresses link unfurls on messages that carry no embeds of their own', async () => {
-    // Discord unfurls any link into a preview card. Roomote posts task links
-    // constantly, and Slack has always sent `unfurl_links: false`.
     const { server, provider } = createHarness();
     const channelId = '400000000000000001';
 
@@ -434,10 +430,6 @@ describe('DiscordCommunicationProvider', () => {
   });
 
   it('never rewrites flags while editing a message', async () => {
-    // Editing `flags` replaces the whole bitfield. Discord retains embeds the
-    // original carried, so suppressing on an edit would hide images that were
-    // posted deliberately, and an interaction deferral's flags may carry
-    // EPHEMERAL — rewriting them could expose an ephemeral reply.
     const { server, provider } = createHarness();
     const channelId = '400000000000000001';
 
@@ -998,8 +990,6 @@ describe('DiscordCommunicationProvider', () => {
       messageId: posted.messageId,
     });
 
-    // A message can only have one thread; a duplicate creation (e.g. an
-    // ambiguous retry) recovers the existing thread instead of failing.
     const recovered = await provider.createThreadFromMessage({
       channelId,
       messageId: posted.messageId,

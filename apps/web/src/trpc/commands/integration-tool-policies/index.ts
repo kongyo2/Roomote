@@ -32,10 +32,6 @@ import type { UserAuthSuccess } from '@/types';
 
 import { assertAdmin } from '../setup/shared';
 
-/**
- * Per-tool approval policies. Deployment-scoped and admin-managed: every
- * session on the deployment runs under these modes.
- */
 export async function listIntegrationToolPoliciesCommand(
   auth: UserAuthSuccess,
 ) {
@@ -73,11 +69,6 @@ const autoApprovalsEnabled = (auth: UserAuthSuccess) =>
   auth.nightlyExperimentsEnabled === true &&
   isDeploymentExperimentEnabled('integrationToolAutoApprovals');
 
-/**
- * Keep pre-policy availability rows compatible while the policy surface rolls
- * them into the `reject`/Disable mode. The columns remain for N-1 rollback;
- * current policy edits are the only user-facing source of truth.
- */
 async function syncLegacyDisabledTool(input: {
   integrationId: string;
   toolName: string;
@@ -170,10 +161,6 @@ async function syncLegacyDisabledTools(input: {
     .where(eq(customMcpServers.id, server.id));
 }
 
-/**
- * The caller's personal policies for their own Sessions. They layer on the
- * deployment policies and only ever tighten them.
- */
 export async function listPersonalIntegrationToolPoliciesCommand(
   auth: UserAuthSuccess,
 ) {
@@ -206,11 +193,6 @@ export async function setPersonalIntegrationToolPoliciesCommand(
   return listIntegrationToolUserPolicies(auth.userId);
 }
 
-/**
- * Deployment-wide Auto mode, admin only. `model` names what Auto will
- * consult: Jev, or null when there is no Jev backend (the helper model and
- * the model Roomote trains are not used for Auto).
- */
 export async function getIntegrationToolAutoSettingsCommand(
   auth: UserAuthSuccess,
 ) {

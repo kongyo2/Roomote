@@ -318,7 +318,6 @@ async function upsertSlackUserMapping({
     throw new Error('Unable to connect Slack account');
   }
 
-  // A competing insert may belong to another user; never overwrite it.
   if (userMapping.userId !== userId) {
     throw new Error(
       'This Slack account is already linked to another Roomote user. Unlink it there before reconnecting.',
@@ -504,7 +503,6 @@ export async function exchangeSlackOAuthCodeCommand(
       };
     }
 
-    // Installation should not wait on a best-effort workspace-size snapshot.
     queueMicrotask(() => {
       void refreshSlackInstallationMemberSnapshot({
         botAccessToken,
@@ -831,9 +829,7 @@ export async function completePendingSlackAuthenticationCommand(
 
 const SLACK_USER_ID_PATTERN = /^[UW][A-Z0-9]+$/;
 const SLACK_CHANNEL_ID_PATTERN = /^[CDG][A-Z0-9]+$/;
-/** Parallel `conversations.info` calls per resolve request, kept well under Slack's per-method quota. */
 const SLACK_CHANNEL_LOOKUP_CONCURRENCY = 4;
-/** How long one in-process channel-info cache serves a workspace before a fresh instance replaces it. */
 const SLACK_CHANNEL_INFO_CACHE_WINDOW_MS = 60_000;
 
 const channelInfoCachesByTeam = new Map<
@@ -841,13 +837,6 @@ const channelInfoCachesByTeam = new Map<
   { cache: SlackChannelInfoCache; createdAt: number }
 >();
 
-/**
- * One `SlackChannelInfoCache` per workspace, shared across concurrent resolve
- * requests in this process so transcript messages that mount together
- * coalesce on a single in-flight `conversations.info` call per channel
- * instead of each racing the cold Redis layer. Instances are recycled on a
- * short window so the in-memory memo cannot serve a renamed channel forever.
- */
 function getSharedChannelInfoCache(teamId: string): SlackChannelInfoCache {
   const now = Date.now();
   const existing = channelInfoCachesByTeam.get(teamId);
@@ -862,11 +851,6 @@ function getSharedChannelInfoCache(teamId: string): SlackChannelInfoCache {
   return cache;
 }
 
-/**
- * Slack team a transcript belongs to, derived server-side from the task run
- * payload or the Fast conversation so the browser never chooses which
- * workspace's directory and bot token answer a lookup.
- */
 async function resolveSlackMentionScopeTeamId(
   auth: UserAuthSuccess,
   scope:
@@ -881,21 +865,12 @@ async function resolveSlackMentionScopeTeamId(
     return session?.surface === 'slack' ? (session.workspaceId ?? null) : null;
   }
 
-  // Same lookup the task page uses, so soft-deleted or otherwise
-  // inaccessible tasks never reveal which workspace they came from.
   const task = await getTaskByIdCommand(auth, { taskId: scope.taskId });
   return task?.taskRun
     ? getSlackTeamIdFromTaskPayload(task.taskRun.payload)
     : null;
 }
 
-/**
- * Resolves raw Slack user and channel IDs referenced by `<@U…>` and `<#C…>`
- * tokens in persisted message text to display names and links for the web
- * transcript. The Brain Slack directory answers users first; anything it does
- * not know goes through Slack lookup APIs with the installation's bot token.
- * Unresolvable IDs are omitted so the caller can fall back to the raw token.
- */
 export async function resolveSlackUsersCommand(
   auth: UserAuthSuccess,
   input: {
@@ -993,9 +968,6 @@ export async function resolveSlackUsersCommand(
   }
 
   const unresolved = userIds.filter((userId) => !users[userId]);
-  // The channel-info cache is Redis-backed and shared across requests in
-  // this process, so a channel name is fetched from Slack once per TTL and
-  // concurrent cold lookups for the same channel collapse into one call.
   const slack = installation?.botAccessToken
     ? new SlackNotifier(installation.botAccessToken, {
         botUserId: installation.botUserId,

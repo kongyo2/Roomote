@@ -82,7 +82,6 @@ export function createFastAgentTypingActivity({
       reassert();
       return inFlight ?? Promise.resolve();
     },
-    // Durable parking preserves processing state, not this owner's typing.
     settle: stop,
     dispose: stop,
   };

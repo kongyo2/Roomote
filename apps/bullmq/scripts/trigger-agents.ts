@@ -1,22 +1,4 @@
 #!/usr/bin/env tsx
-/**
- * Manually trigger background agent jobs.
- *
- * Usage (from repo root):
- *   pnpm exec dotenvx run -f .env.local -- pnpm --filter @roomote/bullmq exec tsx scripts/trigger-agents.ts [agent...]
- *
- * Examples:
- *   # Run all background agents
- *   pnpm exec dotenvx run -f .env.local -- pnpm --filter @roomote/bullmq exec tsx scripts/trigger-agents.ts
- *
- *   # Run only the conflict scanner
- *   pnpm exec dotenvx run -f .env.local -- pnpm --filter @roomote/bullmq exec tsx scripts/trigger-agents.ts conflict
- *
- *   # Run announcer + suggester
- *   pnpm exec dotenvx run -f .env.local -- pnpm --filter @roomote/bullmq exec tsx scripts/trigger-agents.ts announcer suggester
- *
- * Valid agent names: conflict, announcer, suggester, all (default)
- */
 
 import { conflictScanJob } from '../src/scheduled-jobs/conflict-scan';
 import { announcerJob } from '../src/scheduled-jobs/announcer';

@@ -110,11 +110,6 @@ async function syncTelegramThreadTitles(
   );
 }
 
-/**
- * Keep task-owned provider thread titles aligned with Roomote's canonical task
- * title. Provider failures are deliberately non-fatal: the database title is
- * authoritative and a later title refresh or manual edit can retry the sync.
- */
 export async function syncTaskCommunicationThreadTitleBestEffort(input: {
   taskId: string;
 }): Promise<void> {
@@ -147,9 +142,6 @@ export async function syncTaskCommunicationThreadTitleBestEffort(input: {
 
     let canonicalTitle = task.title;
 
-    // A generated refresh and a manual edit can overlap in separate services.
-    // Re-read after the provider call so the older request cannot win merely
-    // because it completed last.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const title = buildCommunicationTaskThreadName(canonicalTitle);
       const results = await Promise.allSettled([

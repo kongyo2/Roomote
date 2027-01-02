@@ -47,28 +47,24 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default unchecked checkbox
 export const Default: Story = {
   args: {
     checked: false,
   },
 };
 
-// Checked checkbox
 export const Checked: Story = {
   args: {
     checked: true,
   },
 };
 
-// Indeterminate checkbox
 export const Indeterminate: Story = {
   args: {
     checked: 'indeterminate',
   },
 };
 
-// All states
 export const States: Story = {
   render: () => (
     <div className="flex items-center gap-8">
@@ -88,7 +84,6 @@ export const States: Story = {
   ),
 };
 
-// Disabled states
 export const Disabled: Story = {
   render: () => (
     <div className="flex items-center gap-8">
@@ -110,7 +105,6 @@ export const Disabled: Story = {
   ),
 };
 
-// With labels
 export const WithLabel: Story = {
   render: () => (
     <div className="space-y-4">
@@ -145,7 +139,6 @@ export const WithLabel: Story = {
   ),
 };
 
-// Interactive example
 export const Interactive: Story = {
   render: function CheckboxWithHooks() {
     const [checked, setChecked] = useState<boolean | 'indeterminate'>(false);
@@ -195,7 +188,6 @@ export const Interactive: Story = {
   },
 };
 
-// Form example with multiple checkboxes
 export const FormExample: Story = {
   render: function CheckboxForm() {
     const [selectedItems, setSelectedItems] = useState<string[]>([]);
@@ -251,7 +243,6 @@ export const FormExample: Story = {
   },
 };
 
-// Select all example with indeterminate state
 export const SelectAllExample: Story = {
   render: function SelectAllCheckbox() {
     const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set());
@@ -325,7 +316,6 @@ export const SelectAllExample: Story = {
   },
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     checked: false,

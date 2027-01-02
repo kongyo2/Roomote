@@ -34,8 +34,6 @@ export function SandboxSidePanelHeader({
 
   return (
     <div className="flex min-h-16.75 min-w-0 shrink-0 items-center gap-2 border-b border-border px-4 pt-3 pb-2.5">
-      {/* The box clips long titles; its padding leaves room for focus outlines
-          and for triggers that are shifted 8px to the left. */}
       <div className="-my-1 -mr-1 -ml-3 flex min-w-0 flex-1 items-center gap-2 overflow-hidden py-1 pr-1 pl-3">
         {onBack ? (
           <BasicTooltip content={backLabel}>

@@ -71,11 +71,6 @@ export function getRequestUserInputPromptSignature(
   });
 }
 
-/**
- * OpenCode often emits the question tool first without full input, using this
- * placeholder before structured choices arrive. Surfaces should wait for the
- * richer update instead of posting this empty shell.
- */
 export function isOpenCodeQuestionPlaceholderRequest(
   request: Pick<AcpRequestUserInputPayload, 'questions'>,
 ): boolean {

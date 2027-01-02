@@ -7,9 +7,6 @@ import type { ResolvedTaskCommitAuthor } from '../commit-author';
 
 import { standardTask } from './standardTask';
 
-/**
- * Format Linear issue and comments into context string
- */
 export function formatLinearIssueContext({
   issueDescription,
   commentBody,
@@ -27,12 +24,10 @@ export function formatLinearIssueContext({
 }): string {
   let context = '';
 
-  // Add issue description if present
   if (issueDescription) {
     context += `\n\n## Issue Description\n\n${issueDescription}`;
   }
 
-  // Add previous comments for context
   const humanComments = previousComments?.filter(
     (comment) => !comment.userId?.startsWith('bot:'),
   );
@@ -49,7 +44,6 @@ export function formatLinearIssueContext({
     }
   }
 
-  // Add the triggering comment if present
   if (commentBody) {
     context += '\n\n## Current Request\n\n' + commentBody;
   }
@@ -57,12 +51,6 @@ export function formatLinearIssueContext({
   return context;
 }
 
-/**
- * Generates a prompt for Linear agent sessions.
- *
- * Generates a prompt for Linear agent sessions using the StandardTask
- * workflow with Linear-specific issue context prepended to the request.
- */
 export async function linearAgentSession({
   taskSpec,
   repoFullNames,
@@ -99,14 +87,12 @@ export async function linearAgentSession({
     repo,
   } = taskSpec.payload;
 
-  // Build task description from issue title and additional context
   const issueContext = formatLinearIssueContext({
     issueDescription,
     commentBody,
     previousComments,
   });
 
-  // Add guidance if provided
   let description = `# ${issueIdentifier}: ${issueTitle}`;
 
   if (guidance?.instructions) {
@@ -115,7 +101,6 @@ export async function linearAgentSession({
 
   description += issueContext;
 
-  // Add link to original issue
   description += `\n\n---\n\n[View issue in Linear](${issueUrl})`;
   return standardTask({
     description,

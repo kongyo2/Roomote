@@ -116,7 +116,6 @@ describe('chat message copy builders', () => {
       }),
     ).toBe('Checking login redirects in App with Anthropic Claude Fable 5.');
 
-    // Empty free-form falls back to the static template.
     expect(
       buildTaskStartingText({
         workspaceDisplayName: 'App',

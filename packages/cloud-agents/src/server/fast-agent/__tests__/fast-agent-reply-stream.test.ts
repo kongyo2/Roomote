@@ -21,7 +21,6 @@ describe('createFastAgentReplyTextTracker', () => {
     expect(tracker.unconsumedText()).toBe('Hello');
     expect(tracker.hasIncompleteUnconsumed()).toBe(true);
 
-    // The completing update carries the authoritative full text.
     tracker.apply({
       messageId: 'm1',
       partId: 'p1',

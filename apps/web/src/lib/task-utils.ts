@@ -15,8 +15,6 @@ export function stripMarkdown(md: string): string {
 }
 
 export function humanizeFilename(filePath: string): string {
-  // Use path.parse to extract the filename without extension.
   const { name } = path.parse(filePath);
-  // Convert to title case using change-case library.
   return capitalCase(name);
 }

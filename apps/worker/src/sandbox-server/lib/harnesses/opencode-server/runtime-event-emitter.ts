@@ -231,9 +231,6 @@ export class OpenCodeRuntimeEventEmitter extends RuntimeEnvelopeBuilder {
       return;
     }
 
-    // Consolidated reasoning for the turn (persisted), mirroring the Codex
-    // path's `AssistantThought`. The streaming `assistantThoughtChunk` events
-    // are live-only; this is the single block the transcript renders.
     const envelope = this.withLogicalEventId(
       {
         ts: this.nextTs(),
@@ -254,10 +251,6 @@ export class OpenCodeRuntimeEventEmitter extends RuntimeEnvelopeBuilder {
       { sessionId: options.sessionId, messageId: options.messageId },
     );
 
-    // When the reasoning already streamed as live `assistantThoughtChunk`
-    // events, the transcript is showing the chunk-built block. Re-emitting the
-    // consolidated thought on the live socket would render a duplicate
-    // "Thought" block, so persist it without a live re-emit.
     if (options.hadDelta) {
       this.persist(envelope);
     } else {
@@ -389,9 +382,6 @@ export class OpenCodeRuntimeEventEmitter extends RuntimeEnvelopeBuilder {
             ...(options.source ? { source: options.source } : {}),
           },
         },
-        // Each marker is its own logical transcript item; keying by the
-        // envelope's own ts keeps repeated cancels in one session distinct
-        // while the live emit and the persisted envelope still reconcile.
         { sessionId: options.sessionId, messageId: `cancel-${ts}` },
       ),
     );

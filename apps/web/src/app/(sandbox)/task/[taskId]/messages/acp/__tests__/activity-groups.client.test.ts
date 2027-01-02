@@ -615,8 +615,6 @@ describe('buildAcpActivityRenderBlocks', () => {
       liveRetry,
     ]);
 
-    // Without a following narrative text turn, activity stays expanded so the
-    // live retry status remains visible.
     expect(entries.map((entry) => entry.kind)).toEqual([
       'message',
       'message',

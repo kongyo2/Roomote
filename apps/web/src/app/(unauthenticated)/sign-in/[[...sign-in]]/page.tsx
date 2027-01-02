@@ -39,12 +39,7 @@ export async function generateMetadata(props: {
 export default async function Page(props: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // Resolving the provider config first also bootstraps the web runtime env,
-  // which canVisitorSignUp() needs before it can query the database.
   const enabledProviders = await getConfiguredAuthProviders();
-  // Whether the visitor arrived with a usable invite (the /invite/<token>
-  // route stores it in the invite cookie) or bootstrap rights; without one,
-  // the form offers sign-in only and account creation stays hidden.
   const [
     canSignUp,
     invite,

@@ -28,11 +28,6 @@ const MAX_REPOSITORIES_PER_RUN = 8;
 const MERGED_PULL_REQUEST_LIST_LIMIT = 200;
 const RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
 
-/**
- * Providers covered by the merged-PR facts sync. GitHub is excluded: its
- * facts are written by the GitHub analytics sync
- * (github-pull-request-facts.ts), which also captures open/closed PRs.
- */
 const FACTS_SYNC_PROVIDERS = [
   'gitlab',
   'gitea',
@@ -50,18 +45,6 @@ function isFactsSyncProvider(
   );
 }
 
-/**
- * Map a merged-state list summary to the shared facts snapshot.
- *
- * Field gaps by provider, resolved here so the row shape stays uniform:
- * - Bitbucket exposes no merge timestamp; `updatedAt` (the merge activity
- *   time on a MERGED PR) stands in for `mergedAt`/`closedAt`.
- * - Azure DevOps lists carry no last-updated timestamp; `closedDate`
- *   (surfaced as the summary's `mergedAt`) stands in for `updatedAt`.
- * - `externalId` falls back to the per-repository number for providers
- *   without a separate global id (Bitbucket, ADO); uniqueness is enforced
- *   on (repositoryId, prNumber) so this only affects cursor tie-breaks.
- */
 function toMergedPullRequestFactSnapshot(
   summary: SourceControlPullRequestSummary,
   now: Date,
@@ -77,8 +60,6 @@ function toMergedPullRequestFactSnapshot(
   return {
     authorLogin: summary.author?.login ?? null,
     body: summary.body ?? null,
-    // Null (the provider omitted labels) stays null so the upsert's COALESCE
-    // preserves whatever is stored; only an explicit [] clears them.
     labels: summary.labels ?? null,
     closedAt: summary.closedAt ?? mergedAt,
     createdAt,
@@ -92,12 +73,6 @@ function toMergedPullRequestFactSnapshot(
   };
 }
 
-/**
- * The provider read helpers surface HTTP failures as
- * `Source control API request failed: <status> ...` errors without response
- * headers, so rate limiting maps to a fixed cooldown rather than the
- * retry-after-driven one the GitHub sync computes.
- */
 function getRateLimitCooldownUntil(error: unknown, now: Date): Date | null {
   if (!(error instanceof Error)) {
     return null;
@@ -120,8 +95,6 @@ async function syncRepositoryMergedPullRequestFacts(params: {
   const { repository, now } = params;
 
   try {
-    // Backfill and incremental passes share the same bounded merged-PR list;
-    // the incremental pass narrows it to PRs updated after the cursor.
     const listResult = await listMergedSourceControlPullRequestsForRepository({
       repository,
       provider: repository.sourceControlProvider,
@@ -182,13 +155,6 @@ async function syncRepositoryMergedPullRequestFacts(params: {
   }
 }
 
-/**
- * Sync merged-PR facts for every active non-GitHub repository, mirroring the
- * GitHub analytics sync's per-repository budget, cooldowns, and
- * least-recently-synced ordering. Only merged PRs are ingested: the
- * merged-PR audit automations are the consumer, and they filter on
- * state='merged' with a mergedAtRemote cursor.
- */
 export async function syncSourceControlPullRequestFacts(params?: {
   now?: Date;
 }) {
@@ -292,26 +258,9 @@ export async function syncSourceControlPullRequestFacts(params?: {
   };
 }
 
-/**
- * Upsert one PR fact from a provider webhook so merges are visible to the
- * merged-PR audit automations without waiting for the next sync pass.
- * Mirrors upsertGitHubPullRequestFactFromWebhook, keyed by
- * (provider, host, repository full name) since non-GitHub webhooks carry no
- * installation-scoped repo id. Without the host, a terminal event for
- * group/repo on one self-managed instance would write facts and sync cursors
- * to every active same-name repository on other instances.
- */
 export async function upsertSourceControlPullRequestFactFromWebhook(params: {
   provider: SourceControlProvider;
   repositoryFullName: string;
-  /**
-   * Source-control instance host the webhook came from (for example
-   * `gitlab.example.com`), matching `repositories.host` as written by the
-   * provider repository sync (`new URL(baseUrl).host`). Rows with a NULL
-   * host (not yet backfilled) still match so legacy repositories keep
-   * receiving webhook facts. When omitted, matching falls back to
-   * (provider, full name) alone.
-   */
   host?: string | null;
   pullRequest: PullRequestFactSnapshot;
   now?: Date;

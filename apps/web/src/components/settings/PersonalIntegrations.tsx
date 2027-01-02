@@ -18,20 +18,10 @@ import { IntegrationListRow } from './integration-card';
 import { Section } from './Section';
 import { useYourIntegrations } from './YourIntegrations';
 
-/**
- * Everything a member connected for themselves, in one list.
- *
- * This mirrors the deployment Integrations page, where custom MCP servers and
- * API-key integrations are rows in the same table behind a single Add action,
- * so the same two kinds of thing are not split across two sections here.
- */
 export function PersonalIntegrations() {
   const keys = useYourIntegrations('personal');
   const mcp = useCustomMcpServers('owner');
 
-  // An operator can turn custom MCP servers off; the section is still the
-  // member's API-key integrations, with the picker collapsed back to one
-  // action rather than a menu of one.
   const mcpEnabled = mcp.isEnabled;
   const items = mcpEnabled ? [...mcp.items, ...keys.items] : keys.items;
   const isLoading = keys.isLoading || (mcpEnabled && mcp.isLoading);

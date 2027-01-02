@@ -1343,8 +1343,6 @@ export function Integrations({
   );
   const isVoiceConnected =
     voiceConnectionSummary?.authStatus === 'authenticated';
-  // Always read for admins: it also reports a key provided by the environment,
-  // which has no connection row but should show the card as connected.
   const voiceConnection = useVoiceConnection(isAdmin);
   const voiceConfiguredByEnvironment =
     voiceConnection.data?.source === 'environment';
@@ -1783,12 +1781,6 @@ export function Integrations({
 
           if (integration.id === 'voice') {
             if (voiceConfiguredByEnvironment) {
-              // The key comes from the environment (an operator's or a
-              // fleet-wide key), so there is nothing to configure or
-              // disconnect; the deployment's admins still decide whether
-              // Voice is on. The server reports that state (no enablement
-              // row means on), unlike the effective-integrations list, which
-              // treats a missing row as off.
               const voiceEnabled = voiceConnection.data?.enabled ?? true;
               const item = buildAdminConfiguredIntegrationItem({
                 integration,
@@ -1848,7 +1840,6 @@ export function Integrations({
               dialogOpen: isVoiceDialogOpen,
               connectionPending: voiceConnection.isPending,
               canConfigure: isAdmin,
-              // Credential-only: no agent tools to manage.
               canManageTools: false,
               openDialog: () => setIsVoiceDialogOpen(true),
               openToolDialog: () => openMcpToolDialog(integration),
@@ -1869,7 +1860,6 @@ export function Integrations({
               dialogOpen: isElevenLabsDialogOpen,
               connectionPending: elevenLabsConnection.isPending,
               canConfigure: isAdmin,
-              // Credential-only: no agent tools to manage.
               canManageTools: false,
               openDialog: () => setIsElevenLabsDialogOpen(true),
               openToolDialog: () => openMcpToolDialog(integration),
@@ -2743,8 +2733,6 @@ export function Integrations({
         open={isLinearOauthSetupOpen}
         onOpenChange={setIsLinearOauthSetupOpen}
         setup={linearOauthSetup.data}
-        // Saving credentials alone leaves Linear unconnected; carry on into
-        // OAuth so a first-time setup finishes in one pass.
         connectAfterSave={!linearInstallation.data}
         onSaved={
           linearInstallation.data

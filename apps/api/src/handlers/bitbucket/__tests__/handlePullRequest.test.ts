@@ -141,8 +141,6 @@ describe('handleBitbucketPullRequest', () => {
       }),
       expect.objectContaining({ launchClass: 'automation' }),
     );
-    // A repository row without a recorded host omits the payload host field
-    // entirely so resolution falls back to (provider, fullName).
     const [{ task }] = mockEnqueueTask.mock.calls[0]! as unknown as [
       { task: { payload: Record<string, unknown> } },
     ];
@@ -190,7 +188,6 @@ describe('handleBitbucketPullRequest', () => {
   });
 
   it('selects and stamps the webhook host among same-name repositories on multiple hosts', async () => {
-    // Two active rows share the repository identity; only the host differs.
     const rows = [
       { id: 'repo-host-a', host: 'bitbucket.host-a.example' },
       { id: 'repo-host-b', host: 'bitbucket.host-b.example' },
@@ -227,11 +224,9 @@ describe('handleBitbucketPullRequest', () => {
       'pullrequest:created',
     );
 
-    // The handler derives the instance host from the webhook URL...
     expect(mockGetBitbucketAutomationTargets).toHaveBeenCalledWith(
       expect.objectContaining({ webhookHost: 'bitbucket.host-a.example' }),
     );
-    // ...and the launched payload pins the matching row's host.
     expect(mockEnqueueTask).toHaveBeenCalledWith(
       expect.objectContaining({
         task: expect.objectContaining({
@@ -268,7 +263,6 @@ describe('handleBitbucketPullRequest', () => {
         task: expect.objectContaining({
           payload: expect.objectContaining({
             sourceControlProvider: 'bitbucket',
-            // Pins repository resolution to the webhook repository's host.
             sourceControlHost: 'bitbucket.example.com',
           }),
         }),

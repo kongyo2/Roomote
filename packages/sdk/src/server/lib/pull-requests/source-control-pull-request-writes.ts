@@ -53,16 +53,8 @@ import { getTerminalReviewSummaryResult } from '../task-runs/github-pr-review-ch
 import { enqueuePrReviewNotification } from '../task-runs/pr-review-notification';
 
 const ADO_API_VERSION = '7.1';
-// `/_apis/connectionData` is a preview-only resource: Azure DevOps answers
-// plain `7.1` (and `7.0`) with a 400 demanding the `-preview` suffix.
 const ADO_CONNECTION_DATA_API_VERSION = '7.1-preview';
 
-/**
- * Optional id fields from LLM/tool clients often arrive as `""` or whitespace
- * when the model "omits" them. Coerce blank values to undefined so they do not
- * fail min-length validation or get mistreated as present (e.g. GitHub update
- * routes review-thread vs top-level issue comments based on threadId).
- */
 const optionalTrimmedNonEmptyStringSchema = z.preprocess((value) => {
   if (value === null || value === undefined) {
     return undefined;
@@ -90,66 +82,23 @@ export const sourceControlPullRequestWriteInputSchema = z.object({
   ]),
   repositoryFullName: z.string().trim().min(1),
   prNumber: z.number().int().positive(),
-  /**
-   * Required for reply/resolve actions (validated in code, not in the
-   * schema). Thread ids match what the read surface returns per provider:
-   * GitHub review thread GraphQL node ids, GitLab discussion ids, ADO
-   * String(thread.id), Gitea String(review.id).
-   *
-   * For update_pull_request_comment on GitHub it is only a hint: top-level
-   * issue comments and review-thread comments live on different endpoints,
-   * and the writer tries the other endpoint when the hinted one does not
-   * know the comment id.
-   */
   threadId: optionalTrimmedNonEmptyStringSchema,
-  /**
-   * Required for update_pull_request_comment: the comment id from
-   * list_pull_request_comments or a prior write result.
-   */
   commentId: optionalTrimmedNonEmptyStringSchema,
-  /** Required for dismissal; optional for submitting a specific pending GitHub review. */
   reviewId: optionalTrimmedNonEmptyStringSchema,
-  /** Optional new base branch for update_pull_request. */
   targetBranch: optionalTrimmedNonEmptyStringSchema,
-  /** Optional new title for update_pull_request. */
   title: optionalTrimmedNonEmptyStringSchema,
-  /** Required for reply, create_comment, and update_comment; optional for review. */
   body: z.string().optional(),
-  /** Explicit draft state for update_pull_request; true holds automatic clean-review promotion until a successful false update. */
   draft: z.boolean().optional(),
-  /** Pull request identity updates deliberately exclude delivery metadata. */
   labels: z.never().optional(),
   assignees: z.never().optional(),
-  /**
-   * Required for create_pull_request_review_comment: repository-relative
-   * POSIX path of the file the comment anchors to.
-   */
   path: optionalTrimmedNonEmptyStringSchema,
-  /**
-   * Required for create_pull_request_review_comment: 1-based line number in
-   * the file version named by side.
-   */
   line: z.number().int().positive().optional(),
-  /**
-   * Optional for create_pull_request_review_comment: RIGHT (default) anchors
-   * on the new/head version of the file, LEFT on the old/base version
-   * (deleted lines).
-   */
   side: z.enum(['LEFT', 'RIGHT']).optional(),
-  /**
-   * Optional multi-line range start for create_pull_request_review_comment.
-   * GitHub and Azure DevOps honor the range; the other providers anchor to
-   * `line` and report a warning.
-   */
   startLine: z.number().int().positive().optional(),
   startSide: z.enum(['LEFT', 'RIGHT']).optional(),
-  /** Required for resolve_pull_request_thread: true resolves, false reopens. */
   resolved: z.boolean().optional(),
-  /** Required for submit_pull_request_review. */
   reviewEvent: z.enum(['approve', 'request_changes', 'comment']).optional(),
-  /** GitHub user logins for request_pull_request_reviewers. */
   reviewers: z.array(z.string().trim().min(1)).optional(),
-  /** GitHub team slugs for request_pull_request_reviewers. */
   teamReviewers: z.array(z.string().trim().min(1)).optional(),
   sourceControlProvider: sourceControlProviderSchema.optional(),
 });
@@ -177,20 +126,10 @@ export type SourceControlPullRequestWriteResult = {
   threadId: string | null;
   commentId: string | null;
   url: string | null;
-  /**
-   * False when the provider cannot perform the requested operation (a
-   * capability gap, reported through warnings), never for real failures —
-   * those throw.
-   */
   applied: boolean;
   warnings: string[];
 };
 
-/**
- * Mirrors SourceControlReadError in source-control-pull-request-reads.ts so
- * write callers can map client-addressable failures to HTTP statuses the same
- * way the read and mutation surfaces do.
- */
 export class SourceControlWriteError extends Error {
   constructor(
     public readonly httpStatus: number,
@@ -336,8 +275,6 @@ export async function writeSourceControlPullRequestForTaskRun({
   input: SourceControlPullRequestWriteInput;
   fetchImpl?: FetchImpl;
 }): Promise<SourceControlPullRequestWriteResult> {
-  // Defense in depth: blank/whitespace optional ids must never look "present"
-  // even if a caller skips sourceControlPullRequestWriteInputSchema.
   const input = normalizeOptionalWriteIds(rawInput);
   assertWriteInputFields(input);
 
@@ -393,8 +330,6 @@ export async function writeSourceControlPullRequestForTaskRun({
   try {
     releaseDraftLock?.signal.throwIfAborted();
     if (explicitDraft === true) {
-      // Preserve intent even if an already-draft update is a provider no-op or
-      // the provider fails. A later successful explicit ready request releases it.
       await setPullRequestAutoReadyBlocked(repository, input.prNumber, true);
     }
     releaseDraftLock?.signal.throwIfAborted();
@@ -555,10 +490,6 @@ async function maybeMarkPullRequestReadyAfterReviewSummary({
   });
   if (terminalResult?.conclusion !== 'success') return;
 
-  // GitHub's issue-comment webhook owns durable summary persistence and then
-  // calls the same provider-neutral transition. Other providers do not expose
-  // an equivalent edited-summary webhook consistently, so the successful
-  // Roomote comment write is their authoritative persistence boundary.
   if (provider === 'github') return;
 
   const notificationResult = await enqueuePrReviewNotification({
@@ -767,11 +698,6 @@ function resolveSide(
   return input.side ?? 'RIGHT';
 }
 
-/**
- * The provider could not map the requested anchor onto the current PR diff.
- * Surfaced as a 422 error (not an applied:false capability gap) so the agent
- * can correct the anchor and retry, or fall back to the summary comment.
- */
 function anchorRejectionError(
   provider: SourceControlProvider,
   input: SourceControlPullRequestWriteInput,
@@ -783,7 +709,6 @@ function anchorRejectionError(
   );
 }
 
-/** Reads the HTTP status carried by errors such as octokit's RequestError. */
 function getHttpErrorStatus(error: unknown): number | undefined {
   if (
     typeof error === 'object' &&
@@ -797,12 +722,6 @@ function getHttpErrorStatus(error: unknown): number | undefined {
   return undefined;
 }
 
-/**
- * Octokit request failures carry the provider status but are not
- * SourceControlWriteErrors, so without this they surface to the agent as a
- * generic 500 that hides what GitHub actually said. Keep the real status and
- * name the action so the agent can correct the call instead of retrying it.
- */
 function toGitHubWriteError(
   input: SourceControlPullRequestWriteInput,
   error: unknown,
@@ -821,14 +740,6 @@ function toGitHubWriteError(
   );
 }
 
-/**
- * GitHub keeps top-level issue comments and review-thread comments on
- * different endpoints, but their ids share one id space and the writer can
- * tell them apart itself. The caller's threadId only picks which endpoint to
- * try first; a 404 there means the id belongs to the other kind, so the edit
- * is retried on the other endpoint. A stale, filler, or missing threadId
- * therefore never fails an edit of a comment that exists.
- */
 async function updateGitHubPullRequestComment({
   octokit,
   owner,
@@ -1032,7 +943,6 @@ async function writeGitHubPullRequest({
           `GitHub review thread ${threadId} has no root comment available to reply to.`,
         );
       }
-      // REST publishes the reply immediately without creating or submitting a pending review.
       const { data: comment } =
         await octokit.rest.pulls.createReplyForReviewComment({
           owner,
@@ -1072,9 +982,6 @@ async function writeGitHubPullRequest({
       const line = requireLine(input);
       const side = resolveSide(input);
       const body = requireBody(input);
-      // Anchor against the head SHA resolved at call time: a caller-supplied
-      // SHA that has since moved would only produce an "outdated" comment or
-      // a hard 422 with no useful recovery.
       const { data: pullRequest } = await octokit.rest.pulls.get({
         owner,
         repo,
@@ -1180,8 +1087,6 @@ async function writeGitHubPullRequest({
     }
     case 'submit_pull_request_review': {
       const reviewEvent = requireReviewEvent(input);
-      // GitHub requires a body string for COMMENT reviews; approvals and
-      // change requests may omit it entirely.
       const body = reviewEvent === 'comment' ? (input.body ?? '') : input.body;
       const request = {
         owner,
@@ -1261,7 +1166,6 @@ async function writeGitHubPullRequest({
   }
 }
 
-// Mirrors createGitHubReadClient in source-control-pull-request-reads.ts.
 async function createGitHubWriteClient(
   repository: RepositoryRow,
   provider: 'github',
@@ -1381,7 +1285,6 @@ async function writeGitLabMergeRequest({
       const line = requireLine(input);
       const side = resolveSide(input);
       const body = requireBody(input);
-      // Diff positions must carry the merge request's diff_refs SHA triple.
       const mergeRequest = await requestJson({
         fetchImpl,
         url: buildApiUrl(apiBaseUrl, mergeRequestPath, {}),
@@ -1425,9 +1328,6 @@ async function writeGitLabMergeRequest({
         },
       });
 
-      // GitLab answers 400 for positions it cannot map onto the current diff
-      // (including unchanged context lines, which need both old and new line
-      // numbers to anchor).
       if (response.status === 400) {
         throw anchorRejectionError(
           provider,
@@ -1462,7 +1362,6 @@ async function writeGitLabMergeRequest({
       });
     }
     case 'update_pull_request_comment': {
-      // The notes endpoint updates both plain notes and discussion notes.
       const commentId = requireCommentId(input);
       const note = await requestJson({
         fetchImpl,
@@ -1504,9 +1403,6 @@ async function writeGitLabMergeRequest({
         return buildWriteResult({ input, provider, repository, threadId });
       }
 
-      // GitLab answers 400 when the discussion is not resolvable (for
-      // example a plain note discussion); report that as a capability gap
-      // instead of failing the write.
       if (response.status === 400) {
         return buildWriteResult({
           input,
@@ -1626,7 +1522,6 @@ async function submitGitLabReview({
     });
   }
 
-  // approve
   const response = await performRequest({
     fetchImpl,
     method: 'POST',
@@ -1634,8 +1529,6 @@ async function submitGitLabReview({
     tokenHeader,
   });
 
-  // GitLab rejects approvals with 401/403/405 when the token user is not
-  // allowed to approve; report that as a capability gap instead of failing.
   const approveRejected = [401, 403, 405].includes(response.status);
 
   if (!approveRejected && ![200, 201].includes(response.status)) {
@@ -1674,14 +1567,6 @@ async function submitGitLabReview({
   });
 }
 
-/**
- * GitLab positions must carry the file's real old_path and new_path; for
- * renamed files they differ and a same-path position is rejected. Scan the
- * merge request diff list for the entry matching the requested path by either
- * name, falling back to the same-path pair when the file cannot be found.
- * When the runaway backstop ends the scan before the listing does, the
- * fallback is surfaced explicitly through `warnings`.
- */
 async function resolveGitLabPositionPaths({
   fetchImpl,
   apiBaseUrl,
@@ -1695,10 +1580,6 @@ async function resolveGitLabPositionPaths({
   mergeRequestPath: string;
   path: string;
 }): Promise<{ oldPath: string; newPath: string; warnings: string[] }> {
-  // Scan the complete diff listing (a page shorter than per_page ends it).
-  // GitLab's own diff rendering hard-caps merge requests around 3,000
-  // changed files, so this backstop is unreachable in practice and exists
-  // only as a runaway guard against a misbehaving server.
   const maxPages = 50;
   const perPage = 100;
 
@@ -1833,8 +1714,6 @@ async function writeGiteaPullRequest({
       return buildWriteResult({ input, provider, repository });
     }
     case 'reply_to_pull_request_comment': {
-      // Gitea has no API for replying inside a review thread; fall back to an
-      // issue comment that references the thread.
       const threadId = requireThreadId(input);
       const comment = await requestJson({
         fetchImpl,
@@ -1882,9 +1761,6 @@ async function writeGiteaPullRequest({
       const line = requireLine(input);
       const side = resolveSide(input);
       const body = requireBody(input);
-      // Gitea's review API is GitHub-shaped: one review with a single
-      // positioned comment. commit_id is omitted so Gitea anchors against
-      // the latest diff.
       const response = await performRequest({
         fetchImpl,
         method: 'POST',
@@ -2132,9 +2008,6 @@ async function writeBitbucketPullRequest({
       const path = requirePath(input);
       const line = requireLine(input);
       const side = resolveSide(input);
-      // Bitbucket anchors inline comments by destination (`to`) or source
-      // (`from`) line and does not validate the anchor against the diff;
-      // out-of-diff anchors render under "Other comments" instead of erroring.
       const comment = await requestJson({
         fetchImpl,
         method: 'POST',
@@ -2158,7 +2031,6 @@ async function writeBitbucketPullRequest({
         input,
         provider,
         repository,
-        // The read surface keys Bitbucket threads by the top comment id.
         threadId: commentId,
         commentId,
         url: comment.links?.html?.href ?? null,
@@ -2437,8 +2309,6 @@ async function writeAdoPullRequest({
       const startLine = input.startLine ?? line;
       const start = { line: startLine, offset: 1 };
       const end = { line, offset: 1 };
-      // ADO does not validate threadContext against the diff; anchors outside
-      // the diff render as file-level comments instead of erroring.
       const thread = await createAdoCommentThread({
         fetchImpl,
         tokenHeader,
@@ -2464,8 +2334,6 @@ async function writeAdoPullRequest({
     case 'update_pull_request_comment': {
       const commentId = requireCommentId(input);
 
-      // All ADO comments live inside a thread, so the thread id is part of
-      // the comment resource path.
       if (!input.threadId) {
         throw new SourceControlWriteError(
           400,
@@ -2544,9 +2412,6 @@ async function writeAdoPullRequest({
         });
       }
 
-      // Reviewer votes are cast against the authenticated identity, which is
-      // resolved through connectionData at the ORGANIZATION api root (not the
-      // project-scoped repository api).
       const connectionData = await requestJson({
         fetchImpl,
         url: buildApiUrl(organizationApiBaseUrl, '/_apis/connectionData', {
@@ -2628,7 +2493,6 @@ async function createAdoCommentThread({
   organizationApiBaseUrl: string;
   threadsPath: string;
   content: string;
-  /** File/line anchor for inline review comments; omit for PR-level threads. */
   threadContext?: Record<string, unknown>;
 }): Promise<z.infer<typeof adoThreadSchema>> {
   return requestJson({

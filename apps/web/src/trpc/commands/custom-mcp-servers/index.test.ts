@@ -284,7 +284,6 @@ describe('custom-mcp-servers commands', () => {
         }),
       ).toMatchObject({ userId: null, authStatus: 'authenticated' });
 
-      // An administrator may take it private again, to the member who added it.
       await setCustomMcpServerVisibilityCommand(adminAuth, {
         id,
         visibility: 'owner',
@@ -560,7 +559,6 @@ describe('custom-mcp-servers commands', () => {
 
     safeFetchMock.mockReset();
     safeFetchMock
-      // Session-less tools/list refused by a strict server.
       .mockResolvedValueOnce(new Response('session required', { status: 400 }))
       .mockResolvedValueOnce(
         new Response(
@@ -578,7 +576,6 @@ describe('custom-mcp-servers commands', () => {
           },
         ),
       )
-      // notifications/initialized is accepted without a body.
       .mockResolvedValueOnce(new Response(null, { status: 202 }))
       .mockResolvedValueOnce(
         new Response(
@@ -693,7 +690,6 @@ describe('custom-mcp-servers commands', () => {
           },
         }),
       )
-      // A lenient server that rejects the notification outright.
       .mockRejectedValueOnce(new Error('unexpected notification'))
       .mockResolvedValueOnce(
         new Response(

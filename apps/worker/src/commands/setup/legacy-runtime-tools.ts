@@ -32,9 +32,6 @@ const SANDBOX_FILES_DIR = '/sandbox';
 
 const FFMPEG_INSTALLER_VERSION = '1.1.0';
 
-// @ffprobe-installer, not ffprobe-static: the latter ships no linux/arm64
-// binary yet still reports a path for it. Keep in sync with the worker
-// Dockerfile's FFPROBE_INSTALLER_VERSION so the marker values match.
 const FFPROBE_INSTALLER_VERSION = '2.1.2';
 
 const MEDIA_INSTALL_ROOT = '/opt/ffmpeg';
@@ -150,8 +147,6 @@ export async function installPython(logger: StartupLogger): Promise<void> {
     }
   }
 
-  // Safety net: guarantee python is available after installPython returns,
-  // regardless of what the shim logic above decided.
   if (!(await isCommandAvailable('python'))) {
     logger.debug.warn(
       'python is not available after installPython completed; creating emergency fallback shim',

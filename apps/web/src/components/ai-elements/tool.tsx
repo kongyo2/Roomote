@@ -44,7 +44,6 @@ export const Tool = ({ className, ...props }: ToolProps) => (
 type ToolHeaderProps = {
   action: string;
   object?: string;
-  /** Formatted secondary label rendered after the configured connector. */
   suffix?: string;
   suffixPrefix?: string;
   icon: LucideIcon;
@@ -218,10 +217,6 @@ export const ToolContent = ({ className, ...props }: ToolContentProps) => (
     {...props}
   />
 );
-
-// ---------------------------------------------------------------------------
-// ToolInput – recursive key-value display
-// ---------------------------------------------------------------------------
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -244,11 +244,6 @@ export async function sendFastAgentTaskMessageOnce(
   });
 }
 
-/**
- * Launches the structured review pipeline on a pull request through the task
- * API, attaching the review to the calling Session so its outcome reports
- * back there.
- */
 export async function launchFastAgentPrReview(
   context: FastAgentTaskApiContext,
   params: {
@@ -264,8 +259,6 @@ export async function launchFastAgentPrReview(
     taskUrl?: string;
     prUrl?: string;
     prTitle?: string;
-    /** True when an already-active review was reused: that run keeps its
-     * original Session binding, so this Session gets no settle event. */
     alreadyRunning?: boolean;
   }
 > {

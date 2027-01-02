@@ -256,7 +256,6 @@ describe('SessionBoard drag interaction', () => {
     const link = screen.getByRole('link', { name: 'Build the board' });
     fireEvent.mouseDown(link);
     expect(testState.dragListener).toHaveBeenCalledOnce();
-    // false: the default action, dragging the link itself, was prevented.
     expect(fireEvent.dragStart(link)).toBe(false);
   });
 
@@ -330,13 +329,11 @@ describe('SessionBoard drag interaction', () => {
       expect(clickIsPrevented()).toBe(true);
       expect(clickIsPrevented()).toBe(false);
 
-      // Released outside the card: no click follows, and the next one works.
       startAndCancel();
       fireEvent.mouseUp(document.body);
       vi.advanceTimersByTime(50);
       expect(clickIsPrevented()).toBe(false);
 
-      // The release was never seen: the next press ends the guard.
       startAndCancel();
       fireEvent.pointerDown(link);
       fireEvent.mouseUp(link);

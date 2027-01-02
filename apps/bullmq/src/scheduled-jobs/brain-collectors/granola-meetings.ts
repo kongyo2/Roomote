@@ -24,22 +24,10 @@ import { asString, formatUtcDay, parseDate, slugifySegment } from './shared';
 const LOG_PREFIX = '[brainCollectors]';
 const GRANOLA_MEETINGS_COLLECTOR_ID = BRAIN_COLLECTOR_IDS.granolaMeetings;
 
-/**
- * Granola: meeting notes
- * ----------------------
- *
- * Minimal REST client against Granola's public API using the admin-configured
- * deployment credential (same connection the Granola MCP handler resolves).
- * Bounded: first pass takes the most recent ~50 notes; later passes filter
- * with `updated_after` from the watermark.
- */
-
 const GRANOLA_API_BASE_URL = 'https://public-api.granola.ai';
-const GRANOLA_PAGE_SIZE = 30; // Granola's documented per-page maximum.
+const GRANOLA_PAGE_SIZE = 30;
 const GRANOLA_MAX_NOTES_PER_TICK = 50;
-/** Enough to page to the note ceiling, with headroom for short pages. */
 const GRANOLA_MAX_REQUESTS_PER_TICK = 10;
-/** Granola allows five sustained requests per second. */
 const GRANOLA_REQUEST_INTERVAL_MS = 210;
 
 type GranolaAttendee = { display: string; identityCandidates: string[] };
@@ -81,11 +69,6 @@ function extractAttendees(note: Record<string, unknown>): GranolaAttendee[] {
 
 const GRANOLA_NOTE_EXCERPT_MAX_CHARS = 3000;
 
-/**
- * Map one Granola note object to a memory page. Defensive by design: the
- * exact response shape is not contract-pinned, so unknown shapes produce
- * `null` (zero pages) instead of throwing. Pure function, exported for tests.
- */
 export function buildGranolaMeetingPage(
   note: unknown,
   identities: ReadonlyMap<string, PersonIdentityReference> = new Map(),
@@ -139,8 +122,6 @@ export function buildGranolaMeetingPage(
     ...renderBrainFrontmatter({
       type: BRAIN_PAGE_TYPES.meeting,
       title,
-      // `day` is the literal "undated" when Granola omits the timestamp;
-      // only a real date may stand as `created`.
       created: createdAt ? day : null,
       fields: [
         id && `granola_note_id: ${id}`,
@@ -214,8 +195,6 @@ export async function fetchGranolaNoteDetail(
     },
   });
 
-  // A note can disappear between the list and detail requests. Skipping that
-  // one note lets the remaining accessible history continue rebuilding.
   if (response.status === 404) {
     console.warn(
       `${LOG_PREFIX} granola note ${id} disappeared before its details were fetched`,
@@ -245,8 +224,6 @@ async function hydrateGranolaNotes(
   const details: unknown[] = [];
 
   for (const note of notes) {
-    // List calls count against the same workspace limit, so leave a full
-    // request interval before every detail request rather than bursting.
     await new Promise((resolve) =>
       setTimeout(resolve, GRANOLA_REQUEST_INTERVAL_MS),
     );
@@ -283,8 +260,6 @@ async function collectGranolaMeetings(input: {
   let cursor: string | null = null;
   let requests = 0;
 
-  // Bounded by requests as well as notes: an upstream that keeps answering
-  // "more pages" while returning none would otherwise spin here forever.
   while (
     notes.length < GRANOLA_MAX_NOTES_PER_TICK &&
     requests < GRANOLA_MAX_REQUESTS_PER_TICK
@@ -371,11 +346,6 @@ async function collectGranolaMeetings(input: {
   return { pages: pages.slice(0, input.limit), nextSince };
 }
 
-/**
- * One backfill step: one API page of the full note history (no
- * `updated_after` filter). The durable backfillCursor is Granola's own
- * pagination cursor; done when the API stops returning one.
- */
 async function backfillGranolaNotesStep(cursor: string | null): Promise<{
   pages: CollectorPage[];
   nextCursor: string | null;

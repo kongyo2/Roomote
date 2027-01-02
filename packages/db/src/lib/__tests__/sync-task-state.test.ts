@@ -74,7 +74,6 @@ async function readTask(taskId: string) {
 afterEach(async () => {
   while (createdTaskIds.length > 0) {
     const taskId = createdTaskIds.pop()!;
-    // task_runs.task_id cascades on task delete.
     await db
       .delete(tasks)
       .where(eq(tasks.id, taskId))
@@ -114,7 +113,6 @@ describe('deriveTaskStateFromRuns', () => {
     expect(
       deriveTaskStateFromRuns([
         { id: 1, status: RunStatus.Completed, startedAt: new Date() },
-        // Higher id but never started (bootstrap-failed resume) -> deprioritized.
         { id: 2, status: RunStatus.Canceled, startedAt: null },
       ]),
     ).toBe('completed');
@@ -294,7 +292,6 @@ describe('syncTaskStateFromRuns', () => {
       status: RunStatus.Completed,
       startedAt: new Date(),
     });
-    // The resume never started (canceled at/before dequeue on bootstrap fail).
     await insertRun({
       taskId: task.id,
       status: RunStatus.Canceled,

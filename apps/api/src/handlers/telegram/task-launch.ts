@@ -80,12 +80,6 @@ export function shouldCreateTelegramTaskTopic(input: {
   return supportsTopics && (!input.threadId || input.forceNewTopic === true);
 }
 
-/**
- * Enqueue a standard task for a Telegram request into a workspace that is
- * already decided, and post the task-started message (with follow/cancel
- * buttons) back to the chat. Used by pinned suggestion launches that run
- * inside a session.
- */
 export async function launchTelegramTask(input: {
   launchOwnerUserId: string;
   queuedMessage: QueuedTelegramCommunicationMessage;
@@ -93,9 +87,7 @@ export async function launchTelegramTask(input: {
   workspace: TelegramWorkspaceSelection;
   visibleInTranscript?: boolean;
   createTopicForTask?: boolean;
-  /** The session that owns this task; its transcript gets the kickoff. */
   fastAgentParent?: FastAgentParent;
-  /** Runs inside the launch gate before the child becomes runnable. */
   beforeEnqueue?: (taskRun: { id: number; taskId: string }) => Promise<void>;
 }) {
   const topicName = buildTelegramTaskTopicName(input.queuedMessage.text);
@@ -184,8 +176,6 @@ export async function launchTelegramTask(input: {
                     threadId: titleThreadId,
                   });
                 }
-                // Keep checkpoint 0 open so topic rename can retry on the
-                // first-message title refresh path.
                 throw new Error(
                   `Failed to rename Telegram topic ${titleThreadId} with generated title`,
                 );
@@ -204,8 +194,6 @@ export async function launchTelegramTask(input: {
   const taskAcknowledgement = await postTelegramMessageBestEffort({
     chatId: metadata.communicationChannelId,
     threadId: metadata.communicationThreadId,
-    // The source message is in the previous topic (usually General), so only
-    // the mirrored request can be used as a reply anchor in the new topic.
     replyToMessageId: createdTopic
       ? topicRootMessage?.messageId
       : metadata.communicationMessageId,

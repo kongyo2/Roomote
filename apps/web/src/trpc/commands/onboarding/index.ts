@@ -61,9 +61,6 @@ export async function getOnboardingStatusCommand(auth: UserAuthSuccess) {
     microsoftTeamsAccount,
     telegramAccount,
     discordAccount,
-    // The GitHub step renders the deployment's bot handle; resolve it through
-    // the deployment env layer so a slug configured only in the database (the
-    // /setup manifest flow) is shown instead of the hosted-product default.
     githubAppSlug,
   ] = await Promise.all([
     db

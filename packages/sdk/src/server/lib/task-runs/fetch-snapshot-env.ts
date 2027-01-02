@@ -11,11 +11,6 @@ import {
   resolveTaskRunSourceControlProviders,
 } from './dequeue-helpers';
 
-/**
- * Fetches environment variables and a source-control token for a snapshot job.
- * Used by the worker snapshot command to self-bootstrap its env, matching
- * the pattern used by dequeue and resume flows.
- */
 export async function fetchSnapshotEnv(
   _auth: AuthTokenContext | RunTokenContext,
   input: { runId: number },
@@ -36,10 +31,6 @@ export async function fetchSnapshotEnv(
     throw new Error(`${tag} Task run not found: ${runId}`);
   }
 
-  // Resolve the snapshot env through the same gateway-aware path as task
-  // dequeue so gateway-covered provider keys are withheld here too; otherwise
-  // a snapshot taken with the flag on would bake raw provider keys into the
-  // snapshot's shell env and the persisted image.
   const sourceControlProviders =
     await resolveTaskRunSourceControlProviders(taskRun);
   const deploymentEnvVars = await fetchResolvedRuntimeEnvVars(undefined, {

@@ -24,14 +24,6 @@ import type {
   PreparedAutomationWorkItem,
 } from './types.js';
 
-/**
- * Loads fingerprint-duplicate work items that are still waiting for a launch:
- * `open` (or `launching`, whose staleness the launch claim CAS arbitrates)
- * with no linked task. A transient launch failure reopens its work item, and
- * the reopened row blocks re-insertion as an active fingerprint duplicate —
- * so the scan that reported the same finding must relaunch it, or the item
- * strands indefinitely.
- */
 export async function loadRelaunchableDuplicateWorkItems(
   ids: string[],
 ): Promise<PersistedAutomationWorkItemsResult['workItems']> {
@@ -125,8 +117,6 @@ export async function persistAutomationWorkItems(params: {
     >();
 
     for (const workItemRef of unorderedDuplicateWorkItemRefs) {
-      // The WHERE clause filters on a non-null fingerprint set, so matched
-      // rows always carry a fingerprint despite the column being nullable.
       if (workItemRef.fingerprint === null) {
         continue;
       }

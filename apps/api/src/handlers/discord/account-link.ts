@@ -52,29 +52,16 @@ export async function buildDiscordChannelAutoStartLinkMessage(
   );
 }
 
-// One link DM per user per day across every entry path (mentions, slash
-// commands, channel auto-start): repeated pings acknowledge the existing DM
-// instead of sending another one, and a Gateway retry after a partial
-// failure cannot double-send the DM.
 const ACCOUNT_LINK_DM_DEDUPE_PREFIX = 'discord:account-link-dm:';
 const ACCOUNT_LINK_DM_DEDUPE_TTL_SECONDS = 24 * 60 * 60;
-// "pending" is held while a claimant is still trying to deliver the DM.
-// Only "sent" means a concurrent path may safely acknowledge delivery.
-// A pending claim expires on its own short TTL: a claimant that crashes
-// between claim and mark/release must not wedge the slot for the full
-// dedupe window, or every later ping would wait out the in-flight window
-// and bounce back to the Gateway for a day.
 const ACCOUNT_LINK_DM_SLOT_PENDING = 'pending';
 const ACCOUNT_LINK_DM_PENDING_TTL_SECONDS = 120;
 const ACCOUNT_LINK_DM_SLOT_SENT = 'sent';
-// Written by earlier builds of this PR before pending/sent were split. Treat
-// as delivered so a rolling deploy does not re-DM or falsely take over.
 const ACCOUNT_LINK_DM_SLOT_LEGACY = '1';
 
 const ACCOUNT_LINK_DM_IN_FLIGHT_WAIT_MS = 2_500;
 const ACCOUNT_LINK_DM_IN_FLIGHT_POLL_MS = 50;
 
-/** Test-only knobs for the in-flight DM waiter. */
 export const accountLinkDmInFlightWait = {
   timeoutMs: ACCOUNT_LINK_DM_IN_FLIGHT_WAIT_MS,
   intervalMs: ACCOUNT_LINK_DM_IN_FLIGHT_POLL_MS,
@@ -91,10 +78,6 @@ type AccountLinkDmSlotResult =
   | 'unavailable';
 
 export function isDiscordDmBlockedError(error: unknown): boolean {
-  // Discord API error 50007 is the only code that means "Cannot send messages
-  // to this user" (recipient blocked DMs). A bare 403 also covers unrelated
-  // auth failures such as Missing Access (50001), which must not trigger the
-  // public account-link fallback.
   return (
     error instanceof DiscordApiError &&
     (error.code === 50007 || error.code === '50007')
@@ -120,14 +103,6 @@ function classifyAccountLinkDmSlotValue(
   return null;
 }
 
-/**
- * NX-claim the per-user link-DM slot as `pending` until delivery finishes.
- * `sent_recently` means a link DM was confirmed delivered within the TTL.
- * `in_flight` means another path claimed the slot but has not marked delivery
- * yet — callers must not acknowledge "I sent you a DM" until that settles.
- * `unavailable` means Redis could not answer and the caller decides whether
- * to fail open or closed.
- */
 export async function claimAccountLinkDmSlot(
   discordUserId: string,
 ): Promise<AccountLinkDmSlotResult> {
@@ -153,7 +128,6 @@ export async function claimAccountLinkDmSlot(
   }
 }
 
-/** Promote a claimed pending slot to confirmed delivery for the TTL window. */
 export async function markAccountLinkDmSent(
   discordUserId: string,
 ): Promise<void> {
@@ -171,7 +145,6 @@ export async function markAccountLinkDmSent(
   }
 }
 
-/** Free the slot after a failed DM so the next attempt can retry. */
 export async function releaseAccountLinkDmSlot(
   discordUserId: string,
 ): Promise<void> {
@@ -225,12 +198,6 @@ async function waitForAccountLinkDmSettlement(
   return 'timeout';
 }
 
-/**
- * Prefer a DM for the full link prompt (same as channel auto-start and Slack/
- * Teams): public channels only get a short ack so we do not clutter them with
- * setup instructions. When DMs are blocked, the short public reply carries the
- * full instruction instead.
- */
 export async function promptDiscordAccountLink(input: {
   provider: DiscordCommunicationProvider;
   applicationId: string;
@@ -262,8 +229,6 @@ export async function promptDiscordAccountLink(input: {
   if (slot === 'sent_recently') {
     dmPromptSent = true;
   } else if (slot === 'in_flight') {
-    // Another path owns the pending claim. Wait for delivery confirmation or
-    // release so we never say "I sent you a DM" about a DM that failed.
     const settlement = await waitForAccountLinkDmSettlement(
       input.discordUserId,
     );
@@ -292,9 +257,6 @@ export async function promptDiscordAccountLink(input: {
   }
 
   if (!dmPromptSent) {
-    // On `unavailable` (Redis down) fail open: the user explicitly asked the
-    // bot for something, so a possible duplicate DM beats silence.
-    // On `claimed`, we own the pending slot until mark/release below.
     try {
       const dmChannel = await input.provider.createDirectMessage(
         input.discordUserId,
@@ -309,17 +271,8 @@ export async function promptDiscordAccountLink(input: {
       }
     } catch (error) {
       if (slot === 'claimed') {
-        // Let the next attempt retry instead of burning the daily slot on a
-        // failed delivery.
         await releaseAccountLinkDmSlot(input.discordUserId);
       }
-      // Only treat confirmed recipient-side blocks as a soft failure that may
-      // fall back publicly. Network/429/5xx DM failures are retryable and must
-      // bubble so the Gateway retains the event instead of posting full setup
-      // instructions in the channel on a transient outage. Permanent non-50007
-      // failures (for example Missing Access) complete the event upstream with
-      // no user-visible reply at all; that silence is intentional, because the
-      // alternative is dumping setup copy into the channel on auth failures.
       if (!isDiscordDmBlockedError(error)) {
         throw error;
       }

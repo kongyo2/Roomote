@@ -86,10 +86,6 @@ export const dependabotTriageJob = createScheduledTriageJob({
       return { kind: 'skip', reason: 'GitHub is not configured' };
     }
 
-    // Dependabot alerts only exist on GitHub, so the scan scope must never
-    // include repositories from other providers: a mixed-provider scope
-    // leaves the run's source-control provider ambiguous and GitHub token
-    // minting then fails on the non-GitHub repository names.
     const selectedRepositories = await getActiveGitHubRepositoryFullNames();
     if (selectedRepositories.length === 0) {
       return {

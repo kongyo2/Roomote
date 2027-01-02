@@ -25,12 +25,6 @@ export const persistedAutomationWorkItemProjection = {
   launchError: workItems.launchError,
 };
 
-/**
- * Raw shape returned by selecting `persistedAutomationWorkItemProjection` from
- * the merged `work_items` table. Several columns (brief, actionKind,
- * disposition, fingerprint) are schema-nullable because other work-item kinds
- * do not populate them, but auto_fix rows always set them on insert.
- */
 type ProjectedAutomationWorkItemRow = {
   id: string;
   sourceTaskId: string | null;
@@ -54,12 +48,6 @@ type ProjectedAutomationWorkItemRow = {
   launchError: string | null;
 };
 
-/**
- * Normalize a projected `work_items` row into a `PersistedAutomationWorkItem`.
- * auto_fix rows always carry brief/actionKind/disposition/fingerprint, so the
- * fallbacks below never fire in practice; they only reconcile the merged
- * table's nullable column types with the non-null auto_fix contract.
- */
 export function toPersistedAutomationWorkItem(
   row: ProjectedAutomationWorkItemRow,
 ): PersistedAutomationWorkItem {

@@ -69,11 +69,6 @@ function getEnvironmentSnapshot(
   return environment.snapshots[provider];
 }
 
-/**
- * Secondary configuration details for a recipe environment: the resolved
- * runtime and lockfile state alongside the direct package request. The
- * human-readable name and description carry the intent.
- */
 function EnvironmentRecipeDetails({ env }: { env: EnvironmentWithMeta }) {
   const recipe = env.config?.environment_recipe;
   if (!recipe) {
@@ -193,8 +188,6 @@ export function Environments() {
         ) : (
           <div className="space-y-4 divide-y -mb-2">
             {environments.data.map((env) => {
-              // Keep an existing snapshot visible so it can still be cleared
-              // after that provider is removed from the deployment.
               const visibleSnapshotProviders = [
                 ...configuredSnapshotProviders,
                 ...snapshotCapableComputeProviders.filter((provider) => {

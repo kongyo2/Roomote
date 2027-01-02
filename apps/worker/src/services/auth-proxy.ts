@@ -14,27 +14,12 @@ const DEFAULT_COOKIE_NAME = 'preview_auth';
 
 export const PROXY_ACCESS_LOG_PATH = '/tmp/proxy-access.log';
 
-/**
- * Loopback addresses to try when connecting to local services.
- * Services may bind to IPv4 (127.0.0.1) or IPv6 (::1) depending on their
- * configuration. We try IPv4 first for backward compatibility, then IPv6.
- */
 const LOOPBACK_ADDRESSES = ['127.0.0.1', '[::1]'] as const;
 
-/**
- * Cache of resolved loopback addresses per port.
- * Once we discover which address a port is reachable on, we cache it
- * to avoid probing on every request.
- */
 export const loopbackCache = new Map<number, string>();
 
-/**
- * Test if a TCP connection can be established to a given host:port.
- * Returns true if the connection succeeds, false otherwise.
- */
 export function testConnection(host: string, port: number): Promise<boolean> {
   return new Promise((resolve) => {
-    // Strip brackets from IPv6 for net.connect (it needs raw address)
     const cleanHost = host.replace(/^\[|\]$/g, '');
 
     const sock = net.connect({ host: cleanHost, port }, () => {
@@ -54,11 +39,6 @@ export function testConnection(host: string, port: number): Promise<boolean> {
   });
 }
 
-/**
- * Resolve which loopback address a port is reachable on.
- * Tries each address in order, caches the result.
- * Returns the address in URL-safe format (e.g., '[::1]' for IPv6).
- */
 export async function resolveLoopback(port: number): Promise<string> {
   const cached = loopbackCache.get(port);
 
@@ -74,14 +54,9 @@ export async function resolveLoopback(port: number): Promise<string> {
     }
   }
 
-  // Default to IPv4 if nothing responds (service may not be up yet)
   return LOOPBACK_ADDRESSES[0];
 }
 
-/**
- * Clear cached loopback address for a port (used on connection errors
- * to force re-probing on next request).
- */
 export function clearLoopbackCache(port: number): void {
   loopbackCache.delete(port);
 }
@@ -279,22 +254,9 @@ function emitWsAccessLog(
   });
 }
 
-// Generated taskId format: fixed 13-char lowercase base36
 const TASK_ID_REGEX = /^[0-9a-z]{13}$/;
 
-/**
- * Extracts port name from x-roomote-forwarded-host header.
- * Format: {taskId}-{portSlug}.domain
- *
- * The port slug is everything after the task ID (13-char base36).
- * Port slugs in URLs use lowercase with hyphens (e.g., "my-app"),
- * which are then converted to uppercase with underscores for storage keys (e.g., "MY_APP").
- *
- * @example extractPortNameFromHost('20imtw24sm6hv-web.preview.roomote.run') => 'WEB'
- * @example extractPortNameFromHost('20imtw24sm6hv-my-app.preview.roomote.run') => 'MY_APP'
- */
 export function extractPortNameFromHost(host: string): string | null {
-  // Extract subdomain (everything before the first dot)
   const dotIndex = host.indexOf('.');
   if (dotIndex === -1) {
     return null;
@@ -379,10 +341,6 @@ function hasAuthBypassCredential(params: {
   );
 }
 
-/**
- * Return a 401 response for HTTP requests.
- * Navigation requests get an HTML page; API requests get JSON.
- */
 function send401(req: http.IncomingMessage, res: http.ServerResponse): void {
   const accept = req.headers.accept || '';
   const secFetchMode = req.headers['sec-fetch-mode'];
@@ -413,42 +371,15 @@ function send401(req: http.IncomingMessage, res: http.ServerResponse): void {
   }
 }
 
-/**
- * Start the auth proxy server (validate-only mode).
- * Validates the preview_auth cookie but never redirects.
- * Returns 401 on auth failure for both HTTP and WebSocket.
- *
- * Returns a promise that resolves when the server is listening.
- */
 export function startAuthProxy(config: {
-  /** Port to listen on - externally exposed */
   listenPort: number;
-  /** Port the internal target service is running on */
   targetPort: number;
-  /** ES256 public key for JWT validation - base64 encoded */
   publicKey: string;
-  /** Task ID for this worker - used for logging/diagnostics */
   taskId: string;
-  /** Cookie max age in seconds */
   cookieMaxAge?: number;
-  /**
-   * Skip authentication and proxy directly.
-   * Used for port-proxy-service where preview-proxy has already validated auth.
-   */
   skipAuth?: boolean;
-  /**
-   * Trusted bypass value forwarded by preview-proxy after it already validated
-   * browser access for this task run.
-   */
   authBypassHeaderValue?: string;
-  /**
-   * Custom header name for the trusted auth bypass channel.
-   */
   authBypassHeaderName?: string;
-  /**
-   * Name of the auth cookie. Defaults to 'preview_auth'.
-   * Configurable for nested proxy support where inner proxies use a different cookie name.
-   */
   authCookieName?: string;
 }): Promise<http.Server> {
   const {
@@ -523,8 +454,6 @@ export function startAuthProxy(config: {
   proxy.on(
     'proxyReq',
     (proxyReq: http.ClientRequest, req: http.IncomingMessage) => {
-      // When skipAuth is true, forward all cookies (already validated by preview-proxy)
-      // When skipAuth is false, filter out auth cookie
       if (!skipAuth) {
         const filtered = filterAuthCookie(req.headers.cookie, authCookieName);
         const withoutBypass = filterAuthCookie(filtered, authBypassHeaderName);
@@ -537,9 +466,6 @@ export function startAuthProxy(config: {
         proxyReq.removeHeader(authBypassHeaderName);
       }
 
-      // Normalize x-forwarded-* headers by preferring x-roomote-forwarded-* values from preview-proxy.
-      // This ensures the target service sees the real external host/protocol,
-      // not Vercel sandbox internal values that may be in x-forwarded-* headers.
       const roomoteHost = req.headers['x-roomote-forwarded-host'] as
         | string
         | undefined;
@@ -554,7 +480,6 @@ export function startAuthProxy(config: {
         proxyReq.setHeader('x-forwarded-proto', roomoteProto);
       }
 
-      // Remove x-roomote-* headers - they were only for this proxy layer
       proxyReq.removeHeader('x-roomote-forwarded-host');
       proxyReq.removeHeader('x-roomote-forwarded-proto');
     },
@@ -594,7 +519,6 @@ export function startAuthProxy(config: {
     });
     accessLogs.set(req, accessLog);
 
-    // When skipAuth is true, proxy all requests directly without auth check
     if (skipAuth) {
       accessLog.outcome = 'proxied';
       proxy.web(req, res);
@@ -622,12 +546,10 @@ export function startAuthProxy(config: {
       return;
     }
 
-    // No valid token - return 401
     accessLog.outcome = 'auth_required';
     send401(req, res);
   });
 
-  // Handle WebSocket upgrade
   server.on('upgrade', (req, socket, head) => {
     const wsAccessLog = createWsAccessLog(req, {
       proxy: 'auth-proxy',
@@ -636,7 +558,6 @@ export function startAuthProxy(config: {
       skipAuth,
     });
 
-    // When skipAuth is true, proxy WebSocket directly without auth check
     if (skipAuth) {
       wsAccessLog.upstreamTarget = `http://127.0.0.1:${targetPort}`;
       wsAccessLogs.set(req, wsAccessLog);
@@ -672,7 +593,6 @@ export function startAuthProxy(config: {
     const token = cookies[authCookieName];
 
     if (!token || !validateToken(token, decodedPublicKey)) {
-      // WebSockets can't redirect - return 401
       emitWsAccessLog(wsAccessLog, {
         outcome: 'auth_required',
         statusCode: 401,
@@ -701,69 +621,18 @@ export function startAuthProxy(config: {
   });
 }
 
-/**
- * Start a multiplexing auth proxy server that routes to different target ports
- * based on the x-roomote-forwarded-host header.
- *
- * Operates in validate-only mode: validates the preview_auth cookie but never
- * redirects. Returns 401 on auth failure for both HTTP and WebSocket.
- *
- * All proxied application ports share this single exposed port, with routing
- * determined by the port name extracted from the original host header.
- * This allows unlimited proxied ports while only consuming one sandbox port slot.
- *
- * Returns a promise that resolves when the server is listening.
- */
 export function startMultiplexAuthProxy(config: {
-  /** Port to listen on - externally exposed */
   listenPort: number;
-  /** Map of port names (uppercase) to target ports */
   portMapping: Record<string, number>;
-  /** ES256 public key for JWT validation - base64 encoded */
   publicKey: string;
-  /** Task ID for this worker - used for logging/diagnostics */
   taskId: string;
-  /** Cookie max age in seconds */
   cookieMaxAge?: number;
-  /**
-   * Set of port names that should skip authentication.
-   * Ports in this set will be publicly accessible without a preview_auth cookie.
-   */
   unauthenticatedPorts?: Set<string>;
-  /**
-   * Subdomain mapping for named ports.
-   * Maps port name (e.g., 'WEB') to subdomain (e.g., 'admin').
-   * When set, the proxy rewrites the Host header to `{subdomain}.localhost:{appPort}`
-   * so frameworks like Rails see the correct subdomain for routing.
-   */
   subdomains?: Record<string, string>;
-  /**
-   * Set of port names that accept wildcard subdomain prefixes.
-   * When the extracted port name doesn't match any known port, check if it
-   * ends with a port slug from this set. Used for nested preview-proxy routing.
-   */
   wildcardPrefixPorts?: Set<string>;
-  /**
-   * Name of the auth cookie. Defaults to 'preview_auth'.
-   * Configurable for nested proxy support where inner proxies use a different cookie name.
-   */
   authCookieName?: string;
-  /**
-   * Per-port path prefixes that bypass authentication.
-   * Maps port name (uppercase) to an array of path prefixes.
-   * Requests whose pathname starts with any listed prefix skip auth.
-   * @example { "API": ["/webhooks", "/health"] }
-   */
   authBypassPaths?: Record<string, string[]>;
-  /**
-   * Value that must appear in the bypass header to skip authentication.
-   * When set, requests with the correct header value bypass auth entirely.
-   */
   authBypassHeaderValue?: string;
-  /**
-   * Name of the bypass header. Defaults to 'x-bypass-roomote-auth'.
-   * Configurable for nested Roomote stacks where each layer uses a different header name.
-   */
   authBypassHeaderName?: string;
 }): Promise<http.Server> {
   const {
@@ -783,7 +652,6 @@ export function startMultiplexAuthProxy(config: {
 
   const decodedPublicKey = Buffer.from(publicKey, 'base64').toString('utf-8');
 
-  // Per-request metadata, avoids monkey-patching properties onto IncomingMessage.
   interface RequestMetadata {
     isWildcardRoute?: boolean;
     originalOrigin?: string;
@@ -793,7 +661,6 @@ export function startMultiplexAuthProxy(config: {
   const accessLogs = new WeakMap<http.IncomingMessage, AccessLogContext>();
   const wsAccessLogs = new WeakMap<http.IncomingMessage, WsAccessLogContext>();
 
-  // Create a single proxy instance - target will be set per-request
   const proxy = httpProxy.createProxyServer({ ws: true });
 
   proxy.on(
@@ -824,8 +691,6 @@ export function startMultiplexAuthProxy(config: {
         });
       }
 
-      // On ECONNREFUSED, clear the loopback cache so next request re-probes.
-      // The service may have restarted on a different address (IPv4 vs IPv6).
       if (
         'code' in err &&
         (err as NodeJS.ErrnoException).code === 'ECONNREFUSED'
@@ -849,16 +714,12 @@ export function startMultiplexAuthProxy(config: {
   proxy.on(
     'proxyReq',
     (proxyReq: http.ClientRequest, req: http.IncomingMessage) => {
-      // For non-wildcard routes, strip the auth cookie before forwarding.
-      // For wildcard nested routes, preserve it so the inner preview-proxy
-      // can validate auth for the inner target.
       const meta = reqMeta.get(req);
       let filtered = req.headers.cookie;
       if (!meta?.isWildcardRoute) {
         filtered = filterAuthCookie(filtered, authCookieName);
       }
 
-      // Always strip the bypass cookie before forwarding to upstream apps.
       filtered = filterAuthCookie(filtered, authBypassHeaderName);
       if (filtered) {
         proxyReq.setHeader('cookie', filtered);
@@ -866,9 +727,6 @@ export function startMultiplexAuthProxy(config: {
         proxyReq.removeHeader('cookie');
       }
 
-      // Normalize x-forwarded-* headers by preferring x-roomote-forwarded-* values.
-      // Subdomain rewriting (if configured) has already modified req.headers.host
-      // and req.headers['x-forwarded-host'] before proxy.web() was called.
       const roomoteHost = req.headers['x-roomote-forwarded-host'] as
         | string
         | undefined;
@@ -879,12 +737,8 @@ export function startMultiplexAuthProxy(config: {
         | string
         | undefined;
 
-      // Prefer the original public host when provided by preview-proxy.
-      // This keeps canonical redirect URLs stable in nested preview topologies.
       const forwardedHost = roomotePublicHost || roomoteHost;
       if (forwardedHost) {
-        // Only set x-forwarded-host here if subdomain rewriting hasn't
-        // already set it (indicated by the presence of x-roomote-subdomain-rewritten).
         if (!req.headers['x-roomote-subdomain-rewritten']) {
           proxyReq.setHeader('x-forwarded-host', forwardedHost);
         }
@@ -893,14 +747,8 @@ export function startMultiplexAuthProxy(config: {
         proxyReq.setHeader('x-forwarded-proto', roomoteProto);
       }
 
-      // Strip the auth bypass header before forwarding to the app.
-      // Each proxy layer strips only its own configured header name.
       proxyReq.removeHeader(authBypassHeaderName);
 
-      // Remove x-roomote-* headers - they were only for this proxy layer.
-      // Exception: wildcard_prefix routes (inner preview-proxy) need
-      // x-roomote-forwarded-host to read the original public hostname.
-      // Reuse request metadata for x-roomote-* header stripping policy.
       if (!meta?.isWildcardRoute) {
         proxyReq.removeHeader('x-roomote-forwarded-host');
         proxyReq.removeHeader('x-roomote-forwarded-proto');
@@ -926,9 +774,6 @@ export function startMultiplexAuthProxy(config: {
     },
   );
 
-  // Rewrite Location headers in redirect responses when subdomain rewriting is active.
-  // The app builds redirect URLs using the rewritten Host (e.g., admin.localhost:3000),
-  // but the browser needs the original preview URL to follow the redirect.
   proxy.on(
     'proxyRes',
     (proxyRes: http.IncomingMessage, req: http.IncomingMessage) => {
@@ -959,10 +804,6 @@ export function startMultiplexAuthProxy(config: {
     },
   );
 
-  /**
-   * Resolve target port from x-roomote-forwarded-host header.
-   * Returns the target port number or null if routing fails.
-   */
   function resolveTargetPort(req: http.IncomingMessage): {
     port: number;
     portName: string;
@@ -994,15 +835,8 @@ export function startMultiplexAuthProxy(config: {
     let resolvedPortName = portName;
     let targetPort = portMapping[portName];
 
-    // If exact match fails, try wildcard prefix matching.
-    // For nested URLs, the extracted port name will be a compound like
-    // "WEB-R4NJE6W8AB-PREVIEW" — check if it ends with any wildcard port slug.
-    // Note: the exact-match check above runs first, so `endsWith` below cannot
-    // produce a false positive for ports that exist directly in portMapping.
     if (targetPort === undefined && wildcardPrefixPorts) {
       for (const wcPort of wildcardPrefixPorts) {
-        // Port slug in the URL is lowercase with hyphens, but portMapping keys
-        // are uppercase with underscores. The extracted portName is already uppercase.
         if (portName.endsWith(`_${wcPort}`) || portName === wcPort) {
           targetPort = portMapping[wcPort];
 
@@ -1041,7 +875,6 @@ export function startMultiplexAuthProxy(config: {
 
     accessLogs.set(req, accessLog);
 
-    // Resolve target port from forwarded host first
     const target = resolveTargetPort(req);
 
     if (!target) {
@@ -1055,7 +888,6 @@ export function startMultiplexAuthProxy(config: {
     accessLog.portName = target.portName;
     accessLog.skipAuth = target.skipAuth;
 
-    // Check path-prefix bypass
     if (!target.skipAuth && authBypassPaths) {
       const bypassPaths = authBypassPaths[target.portName];
 
@@ -1069,7 +901,6 @@ export function startMultiplexAuthProxy(config: {
       }
     }
 
-    // Check header or cookie bypass
     if (!target.skipAuth && authBypassHeaderValue) {
       const headerVal = req.headers[authBypassHeaderName];
       const bypassCookies = parseCookies(req.headers.cookie);
@@ -1084,33 +915,23 @@ export function startMultiplexAuthProxy(config: {
       }
     }
 
-    // Check if this port requires auth (validate-only, no redirects)
     if (!target.skipAuth) {
       const cookies = parseCookies(req.headers.cookie);
       const token = cookies[authCookieName];
 
       if (!token || !validateToken(token, decodedPublicKey)) {
-        // No valid token - return 401 (no redirect)
         accessLog.outcome = 'auth_required';
         send401(req, res);
         return;
       }
     }
 
-    // For wildcard_prefix routes, preserve x-roomote-forwarded-host so the inner
-    // preview-proxy can read the original hostname (it needs this to parse the
-    // nested URL correctly, since http-proxy rewrites the host header to a
-    // loopback address).
     if (target.isWildcardRoute) {
       const meta = reqMeta.get(req) ?? {};
       meta.isWildcardRoute = true;
       reqMeta.set(req, meta);
     }
 
-    // Rewrite Host and X-Forwarded-Host for subdomain-based routing.
-    // Must be done BEFORE proxy.web() so http-proxy picks up the modified headers.
-    // Frameworks like Rails check X-Forwarded-Host when behind a proxy to determine
-    // the request host for subdomain routing.
     if (subdomains) {
       const subdomain = subdomains[target.portName];
 
@@ -1126,7 +947,6 @@ export function startMultiplexAuthProxy(config: {
           `[multiplex-auth-proxy] Rewriting Host for ${target.portName}: ${req.headers.host} -> ${rewrittenHost}`,
         );
 
-        // Store original URL info for response Location rewriting
         const meta = reqMeta.get(req) ?? {};
         meta.originalOrigin = `${roomoteProto}://${roomoteHost}`;
         meta.rewrittenHost = rewrittenHost;
@@ -1134,18 +954,14 @@ export function startMultiplexAuthProxy(config: {
         req.headers.host = rewrittenHost;
         req.headers['x-forwarded-host'] = rewrittenHost;
 
-        // Rewrite Origin to match the rewritten host so frameworks like Rails
-        // don't reject the request due to CSRF origin mismatch.
         if (req.headers.origin) {
           req.headers.origin = `${roomoteProto}://${rewrittenHost}`;
         }
 
-        // Signal to proxyReq handler not to overwrite x-forwarded-host with roomoteHost
         req.headers['x-roomote-subdomain-rewritten'] = '1';
       }
     }
 
-    // Proxy to target port - resolve loopback address (IPv4 or IPv6)
     resolveLoopback(target.port)
       .then((addr) => {
         accessLog.upstreamTarget = `http://${addr}:${target.port}`;
@@ -1173,7 +989,6 @@ export function startMultiplexAuthProxy(config: {
       });
   });
 
-  // Handle WebSocket upgrade with same routing logic
   server.on('upgrade', (req, socket, head) => {
     const wsAccessLog = createWsAccessLog(req, {
       proxy: 'multiplex-auth-proxy',
@@ -1201,7 +1016,6 @@ export function startMultiplexAuthProxy(config: {
     wsAccessLog.skipAuth = target.skipAuth;
     wsAccessLog.routeKind = target.isWildcardRoute ? 'wildcard' : 'direct';
 
-    // Check path-prefix bypass (WebSocket)
     if (!target.skipAuth && authBypassPaths) {
       const bypassPaths = authBypassPaths[target.portName];
 
@@ -1215,7 +1029,6 @@ export function startMultiplexAuthProxy(config: {
       }
     }
 
-    // Check header or cookie bypass (WebSocket)
     if (!target.skipAuth && authBypassHeaderValue) {
       const headerVal = req.headers[authBypassHeaderName];
       const bypassCookies = parseCookies(req.headers.cookie);
@@ -1230,7 +1043,6 @@ export function startMultiplexAuthProxy(config: {
       }
     }
 
-    // Check auth unless port is unauthenticated (validate-only, no redirects)
     if (!target.skipAuth) {
       const cookies = parseCookies(req.headers.cookie);
       const token = cookies[authCookieName];
@@ -1250,10 +1062,6 @@ export function startMultiplexAuthProxy(config: {
       }
     }
 
-    // Strip bypass header and cookie from WebSocket requests (proxyReq doesn't fire for WS).
-    // Apply the same auth-cookie policy as HTTP:
-    // - wildcard nested route: preserve auth cookie
-    // - non-wildcard route: strip auth cookie
     delete req.headers[authBypassHeaderName];
     let filteredWsCookie = req.headers.cookie;
 
@@ -1269,10 +1077,6 @@ export function startMultiplexAuthProxy(config: {
       delete req.headers.cookie;
     }
 
-    // Mirror x-forwarded-host behavior for WS upgrades. For non-subdomain
-    // routes, this aligns strict upstream origin checks against the public host.
-    // Prefer the original public host when provided, otherwise use
-    // x-roomote-forwarded-host.
     const roomoteWsHost = req.headers['x-roomote-forwarded-host'] as
       | string
       | undefined;
@@ -1296,9 +1100,6 @@ export function startMultiplexAuthProxy(config: {
       req.headers.host = forwardedWsHost;
     }
 
-    // For non-wildcard WebSocket routes, remove x-roomote-* headers.
-    // proxyReq event doesn't fire for WS upgrades so we do it here.
-    // Wildcard routes preserve x-roomote-forwarded-host for the inner preview-proxy.
     if (!target.isWildcardRoute) {
       delete req.headers['x-roomote-forwarded-host'];
       delete req.headers['x-roomote-forwarded-proto'];
@@ -1306,8 +1107,6 @@ export function startMultiplexAuthProxy(config: {
 
     delete req.headers['x-roomote-public-host'];
 
-    // Rewrite Host header for WebSocket subdomain routing.
-    // proxyReq event doesn't fire for WebSocket upgrades, so set req.headers.host directly.
     if (subdomains) {
       const subdomain = subdomains[target.portName];
 

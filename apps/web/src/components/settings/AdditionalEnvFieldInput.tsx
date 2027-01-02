@@ -11,11 +11,6 @@ import {
   SelectValue,
 } from '@/components/system';
 
-/**
- * One additional provider env field on a connect surface: a select when the
- * field declares options, a text input otherwise. Shared by the settings
- * dialog and the onboarding step so both render a field the same way.
- */
 export function AdditionalEnvFieldInput({
   field,
   value,

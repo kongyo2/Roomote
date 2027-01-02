@@ -17,7 +17,6 @@ vi.mock('../../discord-communication', () => ({
     mockCreateDiscordProvider,
 }));
 
-// Keep selection and persistence real; only replace the Slack transport.
 vi.mock('@roomote/slack', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/slack')>();
 
@@ -341,7 +340,6 @@ describe('platform issue alert delivery', () => {
     expect(post.text).toContain('utm_source=discord');
     expect(post.text).toContain('Review and send it to Roomote');
 
-    // No Slack post: the Discord destination owns the alert.
     expect(mockSlackPostMessage).not.toHaveBeenCalled();
 
     const reportRow = await findReportRow(taskId);
@@ -776,8 +774,6 @@ describe('platform issue alert delivery', () => {
 
     await upsertAutomation(db, {
       key: 'platform_issue_alerts',
-      // Legacy rows used false to mean "no channel". Without an explicit
-      // opt-out setting, alerts remain enabled by default.
       enabled: false,
       settings: {},
       targets: [],

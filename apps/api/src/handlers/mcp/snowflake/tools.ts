@@ -244,8 +244,6 @@ function assertStatementAllowed(
     type.toUpperCase(),
   );
 
-  // TODO: Move this allowlist source to the admin-managed Snowflake
-  // integration settings once that configuration surface exists.
   if (!allowedStatementTypes?.length) {
     return;
   }

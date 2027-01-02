@@ -1,6 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
 
-/** Waits for server-authenticated, controller-verified admission, not a local flag. */
 export async function waitForCredentialEgressDelivery(
   read: () => Promise<{ environment: Record<string, string> | null }>,
   signal: AbortSignal,

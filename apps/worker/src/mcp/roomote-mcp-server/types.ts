@@ -102,7 +102,6 @@ export interface SourceControlPullRequestReadResponse {
   success: true;
   provider: SourceControlProvider;
   repositoryFullName: string;
-  /** Present for single-PR reads; list_pull_requests returns pullRequests instead. */
   number?: number;
   warnings: string[];
   [key: string]: unknown;
@@ -217,7 +216,6 @@ export interface CancelTaskResponse {
 
 export interface UpdateTaskModelSelectionResponse {
   success: boolean;
-  /** How the live sandbox took the change; absent on failure. */
   application?: 'restarted' | 'deferred' | 'unavailable' | 'offline';
   error?: string;
 }

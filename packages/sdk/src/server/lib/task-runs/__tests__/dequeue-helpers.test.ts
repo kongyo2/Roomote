@@ -68,12 +68,7 @@ vi.mock('@roomote/db/server', () => ({
     fullName: 'repositories.fullName',
     sourceControlProvider: 'repositories.sourceControlProvider',
   },
-  // Shared provider resolver: default to "unresolved" so unstamped payloads
-  // fall through to the GitHub default. Provider-stamped payloads never reach
-  // it. Individual tests override with mockResolvedValueOnce when needed.
   resolveWorkspaceSourceControlProvider: vi.fn(async () => undefined),
-  // Unresolvable initial workspace: every stamped provider stays required so
-  // existing mixed-provider failures keep failing the run.
   resolveWorkspaceRepositoryProviders: vi.fn(async () => ({})),
   workspaceRequiresSourceControlCredentials: vi.fn(
     async (_dbOrTx: unknown, workspace: { type: string }) =>
@@ -175,8 +170,6 @@ function makeTaskRun(payload: TaskRun['payload']): TaskRun {
 describe('createSourceControlTokenForTaskRun', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Default: provider unresolved -> unstamped payloads fall to the GitHub
-    // default. clearAllMocks keeps implementations, so reset it explicitly.
     vi.mocked(resolveWorkspaceSourceControlProvider).mockResolvedValue(
       undefined,
     );
@@ -584,11 +577,6 @@ describe('createSourceControlTokenForTaskRun', () => {
   });
 
   it('resolves the provider via the shared resolver when the payload is unstamped', async () => {
-    // Environment-workspace payload (no repo, no explicit provider): the shared
-    // resolver reports gitlab, so a GitLab token is minted instead of the
-    // GitHub default.
-    // resolveTaskRunSourceControlProvider runs twice per token creation (label +
-    // token mint), so use a persistent resolution rather than a one-shot.
     vi.mocked(resolveWorkspaceSourceControlProvider).mockResolvedValue(
       'gitlab',
     );
@@ -664,7 +652,6 @@ describe('createSourceControlTokenForTaskRun', () => {
       ],
       gitProxyCredentials: [],
       source: 'app',
-      // GitHub has null expiry; keep GitLab OAuth expiry for the refresh loop.
       expiresAt: gitlabExpiresAt,
       artifactsPatch: {
         gitlabScopedProjectTokens: [
@@ -777,7 +764,6 @@ describe('createSourceControlTokenForTaskRun', () => {
     });
     expect(mockCreateTaskRunWorkerGitHubTokenWithMetadata).toHaveBeenCalled();
     expect(mockCreateTaskRunScopedGitLabTokens).toHaveBeenCalled();
-    // The initial-workspace lookup is only needed to classify a failure.
     expect(resolveWorkspaceRepositoryProviders).not.toHaveBeenCalled();
   });
 
@@ -926,9 +912,6 @@ describe('createSourceControlTokenForTaskRun', () => {
       .mockImplementation(() => undefined);
 
     try {
-      // No sourceControlProvider stamp: the first repositoryProviders entry
-      // becomes the primary. It is an optional extra that gets skipped, and
-      // the next optional extra (Gitea) mints before the required GitLab.
       const result = await createSourceControlTokenForTaskRun(
         makeTaskRun({
           repo: '__all_repositories__',
@@ -1369,7 +1352,6 @@ describe('redactControlPlaneEnvVars', () => {
   it('strips control-plane and disabled-provider secrets but keeps enabled model keys', () => {
     expect(
       redactControlPlaneEnvVars({
-        // Control-plane secrets that must never reach the sandbox.
         ENCRYPTION_KEY: 'enc',
         R_GITHUB_APP_PRIVATE_KEY: 'app-key',
         JOB_AUTH_PRIVATE_KEY: 'job-key',
@@ -1384,22 +1366,16 @@ describe('redactControlPlaneEnvVars', () => {
         DATABASE_URL: 'postgres://x',
         S3_SECRET_ACCESS_KEY: 's3',
         SANDBOX_OPENROUTER_API_KEY: 'sandbox-openrouter-key',
-        // Derived from the source-control secret catalog.
         GITLAB_WEBHOOK_SECRET: 'gl-webhook',
         GITLAB_CLIENT_SECRET: 'gl-client',
-        // Derived from the sign-in auth catalog.
         R_MICROSOFT_CLIENT_SECRET: 'ms',
-        // Teams bot secret (hand-listed bot integration).
         R_TEAMS_BOT_APP_PASSWORD: 'teams',
         GOOGLE_APPLICATION_CREDENTIALS: '{"type":"service_account"}',
         MISTRAL_API_KEY: 'mistral-key',
-        // Legitimate task + model env that must be preserved.
         OPENAI_API_KEY: 'sk-test',
         ANTHROPIC_API_KEY: 'sk-ant',
         OPENROUTER_API_KEY: 'sk-or',
         MY_APP_CONFIG: 'value',
-        // Per-repo source-control access token: kept here (the matching
-        // provider's token is handled by redactSourceControlProviderEnvVars).
         GITLAB_TOKEN: 'glpat-scoped',
       }),
     ).toEqual({

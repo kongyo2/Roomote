@@ -7,11 +7,6 @@ interface HashScrollableMessage {
   ts: number;
 }
 
-/**
- * When the URL contains a hash fragment (e.g. #msg-1234567890), scrolls
- * the matching element into view once messages are loaded.
- * Calls `stopScroll` on StickToBottom to prevent it from overriding.
- */
 export function ScrollToHash({
   messages,
 }: {
@@ -72,8 +67,6 @@ export function ScrollToHash({
       rafRef.current = requestAnimationFrame(() => {
         anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-        // Delay highlight so the scroll has time to bring the element
-        // into the viewport before the visual cue fires.
         timeoutRef.current = setTimeout(() => {
           document
             .querySelector('.permalink-highlight')

@@ -11,7 +11,6 @@ import {
 } from '@roomote/db/server';
 import type { UserAuthSuccess } from '@/types';
 
-// createCaller supplies auth directly; keep the real protected procedure and DB.
 vi.mock('@/lib/server', () => ({ authorize: vi.fn() }));
 
 import { instanceSkillsRouter } from './instance-skills';
@@ -60,7 +59,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   for (const skillId of skillIds.splice(0)) {
-    // Successful deletion tests remove their IDs from this cleanup list.
     await caller(adminAuth).delete({ skillId });
   }
   if (environmentIds.length) {
@@ -113,7 +111,6 @@ describe('instanceSkills router with real database authorization', () => {
     'lets the %s update and delete a skill',
     async (actor) => {
       const { skillId, input } = await createSkill();
-      // DB role, not a stale auth flag, determines admin privileges.
       const auth =
         actor === 'creator' ? memberAuth : { ...adminAuth, isAdmin: false };
       const updated = {

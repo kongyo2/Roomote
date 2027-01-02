@@ -11,11 +11,6 @@ import {
 
 const MAX_GATE_MESSAGE_LENGTH = 4_000;
 
-/**
- * The judgment model only decides when its yes-probability is outside this
- * band; anything inside it goes to the helper model, which can also apply the
- * criteria's own guidance about uncertainty. Starting values, not tuned.
- */
 const JUDGMENT_CONFIDENT_NO_MAX = 0.2;
 const JUDGMENT_CONFIDENT_YES_MIN = 0.8;
 
@@ -79,10 +74,6 @@ function formatProbability(value: number): string {
   return value.toFixed(2);
 }
 
-/**
- * Fast path through the optional judgment model. Returns `undefined` when it
- * is not configured, fails, or is not confident, so the helper model decides.
- */
 async function evaluateWithJudgmentModel(params: {
   launchCriteria: string;
   channel: Record<string, unknown> & {

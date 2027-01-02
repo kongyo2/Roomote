@@ -201,8 +201,6 @@ describe('snapshotJob', () => {
     lockRunFn.mockResolvedValue([{ taskPhase: baseTaskRun.taskPhase }]);
     updateFn.mockReturnValue({ set: setFn });
     setFn.mockReturnValue({ where: updateWhereFn });
-    // The early snapshot-id persist chains `.returning()` off `.where()`,
-    // while every other update awaits `.where()` directly. Support both.
     updateWhereFn.mockImplementation(() =>
       Object.assign(Promise.resolve([]), {
         returning: () => Promise.resolve([{ id: baseTaskRun.id }]),
@@ -381,7 +379,6 @@ describe('snapshotJob', () => {
       mockCreateSnapshot.mock.invocationCallOrder[0] ?? 0;
     expect(scrubOrder).toBeLessThan(createSnapshotOrder);
 
-    // The RPC callback invokes the scrub mutation on the sandbox client.
     const scrubMutate = vi.fn().mockResolvedValue({ success: true });
     await mockWithSandboxServerRpcClient.mock.calls[0]?.[0].call({
       commands: { scrubSnapshotSecrets: { mutate: scrubMutate } },
@@ -482,8 +479,6 @@ describe('snapshotJob', () => {
       data: { runId: 123, sandboxId: 'sb-mark-done' },
     } as never);
 
-    // The task state is now derived by the shared helper (inside the same
-    // transaction) rather than stamped directly here.
     expect(mockSyncTaskStateFromRuns).toHaveBeenCalledWith(
       expect.anything(),
       'task_snapshot_events',
@@ -732,9 +727,6 @@ describe('snapshotJob', () => {
       machineId: 'sb-stopped',
     });
     mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
-    // The run advanced between the read and the claim (a redelivery recorded
-    // a snapshot, or a reconcile moved it to a replacement sandbox), so the
-    // fenced update matches no rows.
     updateWhereFn.mockImplementation(() =>
       Object.assign(Promise.resolve([]), {
         returning: () => Promise.resolve([]),
@@ -790,8 +782,6 @@ describe('snapshotJob', () => {
       } as never),
     ).rejects.toThrow('Instance is not running');
 
-    // The sandbox may still be alive and produce an image; sleep-check can
-    // re-attempt once the failure path clears the request stamps.
     expect(mockFinishRun).not.toHaveBeenCalled();
   });
 
@@ -869,8 +859,6 @@ describe('snapshotJob', () => {
     mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
     updateWhereFn.mockImplementationOnce(() =>
       Object.assign(Promise.resolve([]), {
-        // The terminal finalizer changed the status before the provider's
-        // onSnapshotCreated callback tried to persist its late snapshot.
         returning: () => Promise.resolve([]),
       }),
     );
@@ -1268,8 +1256,6 @@ describe('snapshotJob', () => {
       } as never),
     ).rejects.toMatchObject({ name: 'UnrecoverableError' });
 
-    // First RPC scrubs before the attempt, second restores after the
-    // terminal failure.
     expect(mockWithSandboxServerRpcClient).toHaveBeenCalledTimes(2);
     const restoreMutate = vi.fn().mockResolvedValue({ success: true });
     await mockWithSandboxServerRpcClient.mock.calls[1]?.[0].call({
@@ -1297,7 +1283,6 @@ describe('snapshotJob', () => {
     });
     mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
     mockCreateSnapshot.mockRejectedValue(new Error('permanent failure'));
-    // Scrub RPC succeeds, restore RPC fails.
     mockWithSandboxServerRpcClient
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('sandbox server unreachable'));
@@ -1675,8 +1660,6 @@ describe('snapshotJob', () => {
     mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
     mockCreateSnapshot.mockImplementation(async ({ onSnapshotCreated }) => {
       await onSnapshotCreated?.('snap_persisted_early');
-      // Stands in for the adapter's post-snapshot teardown, which is where the
-      // id used to be lost when the process died or the job was redelivered.
       persistOrder.push('teardown');
       return { snapshotId: 'snap_persisted_early' };
     });
@@ -1719,8 +1702,6 @@ describe('snapshotJob', () => {
       snapshotId: 'snap_persisted_early',
       snapshotCreatedAt,
     });
-    // The sandbox is stopped precisely because the first attempt snapshotted
-    // it successfully. Re-snapshotting is impossible, so the job must not ask.
     mockGetInstanceStatus.mockResolvedValue({ status: 'stopped' });
 
     await snapshotJob({
@@ -1740,8 +1721,6 @@ describe('snapshotJob', () => {
         }),
       }),
     );
-    // Completed, resumable, and still carrying its original creation time so
-    // the resume window is not silently extended.
     expect(setFn).toHaveBeenCalledWith(
       expect.objectContaining({
         snapshotId: 'snap_persisted_early',
@@ -1763,8 +1742,6 @@ describe('snapshotJob', () => {
   it('keeps an existing snapshot id when a losing attempt tries to persist', async () => {
     const winnerCreatedAt = new Date('2026-04-24T06:31:00.000Z');
     mockGetInstanceStatus.mockResolvedValue({ status: 'running' });
-    // No row returned: the guarded update matched nothing because another
-    // attempt already recorded a snapshot id.
     updateWhereFn.mockImplementationOnce(() =>
       Object.assign(Promise.resolve([]), {
         returning: () => Promise.resolve([]),
@@ -1792,7 +1769,6 @@ describe('snapshotJob', () => {
         }),
       }),
     );
-    // The winner's creation time drives expiry, not this attempt's clock.
     expect(mockAttachEnvironmentSnapshot).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ snapshotCreatedAt: winnerCreatedAt }),

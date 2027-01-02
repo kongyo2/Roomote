@@ -23,10 +23,6 @@ function normalizeSignature(signature: string): string {
     : trimmed;
 }
 
-/**
- * Bitbucket Cloud HMAC-SHA256 verification.
- * Prefer `x-hub-signature-256` (`sha256=<hex>`), then bare hex on `x-hub-signature`.
- */
 export function verifyBitbucketWebhook({
   body,
   headers,

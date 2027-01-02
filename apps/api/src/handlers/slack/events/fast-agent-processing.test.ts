@@ -26,7 +26,6 @@ vi.mock('@roomote/redis', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/redis')>();
   return {
     ...actual,
-    // Preserve lock ownership and footer state without a Redis server.
     getRedis: () => ({
       set: async (key: string, value: string, ...args: unknown[]) => {
         if (args.includes('NX') && mocks.redisState.has(key)) return null;
@@ -268,7 +267,6 @@ describe('processFastAgentMessage', () => {
       >('../helpers/thread-posting.js');
       let sourceDeleted = false;
       mocks.postThreadMessage.mockImplementationOnce((params) => {
-        // Deletion after adapter preflight but before the posting guard.
         sourceDeleted = !sourcePresent;
         return postSlackThreadMarkdownMessage(params);
       });
@@ -1712,7 +1710,6 @@ describe('processFastAgentMessage', () => {
         teamId: 'T123',
       }),
     ).resolves.toBeUndefined();
-    // The suppressed reply counts as handled: no fallback repost attempt.
     expect(mocks.postThreadMessage).toHaveBeenCalledOnce();
   });
 

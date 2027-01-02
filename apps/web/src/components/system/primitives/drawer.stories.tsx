@@ -24,7 +24,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default drawer (bottom)
 export const Default: Story = {
   render: () => (
     <Drawer>
@@ -50,7 +49,6 @@ export const Default: Story = {
   ),
 };
 
-// Drawer from different directions
 export const Directions: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -133,7 +131,6 @@ export const Directions: Story = {
   ),
 };
 
-// Drawer with scrollable content
 export const ScrollableContent: Story = {
   render: () => (
     <Drawer>
@@ -170,7 +167,6 @@ export const ScrollableContent: Story = {
   ),
 };
 
-// Drawer with form
 export const WithForm: Story = {
   render: () => (
     <Drawer>
@@ -219,7 +215,6 @@ export const WithForm: Story = {
   ),
 };
 
-// Controlled drawer
 export const Controlled: Story = {
   render: () => {
     const ControlledDrawer = () => {
@@ -268,7 +263,6 @@ export const Controlled: Story = {
   },
 };
 
-// Side navigation drawer
 export const SideNavigation: Story = {
   render: () => (
     <Drawer direction="left">
@@ -382,7 +376,6 @@ export const SideNavigation: Story = {
   ),
 };
 
-// Confirmation drawer
 export const Confirmation: Story = {
   render: () => (
     <Drawer>
@@ -431,7 +424,6 @@ export const Confirmation: Story = {
   ),
 };
 
-// Mobile-optimized drawer
 export const MobileOptimized: Story = {
   render: () => (
     <Drawer>
@@ -474,7 +466,6 @@ export const MobileOptimized: Story = {
   ),
 };
 
-// Nested content drawer
 export const NestedContent: Story = {
   render: () => (
     <Drawer>

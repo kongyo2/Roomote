@@ -43,7 +43,6 @@ const {
   automationThreadReceipts: [] as Record<string, unknown>[],
 }));
 
-// Mutable so a test can simulate "Slack installed but no channel resolves".
 let slackInstallationChannelRows: unknown[] = [{ channelId: 'C-FALLBACK' }];
 let transactionActive = false;
 let repositoryRows: Array<{
@@ -60,7 +59,6 @@ function makeSelectResult(name: string): unknown[] {
       return [{ id: 'inst-1', botAccessToken: 'xoxb-test', teamId: 'T1' }];
     case 'slackInstallationChannels':
       return slackInstallationChannelRows;
-    // Retain persisted suggestions and cards so repeated submissions dedupe.
     case 'workItems':
       return insertedWorkItemValues;
     case 'trackedMessages':
@@ -938,7 +936,6 @@ describe('submitTaskSuggestions', () => {
   });
 
   it('posts to Slack and stamps automationKey for an automation-initiated scan with no user', async () => {
-    // Automation service principal: null user everywhere.
     mockTaskFindFirst.mockResolvedValue({
       initiatorUserId: null,
       initiatorAutomation: 'suggest_ideas',
@@ -971,7 +968,6 @@ describe('submitTaskSuggestions', () => {
       suggestionCount: 1,
     });
 
-    // Regression 2: work_items stamped with the initiating automation.
     expect(insertedWorkItemValues).toHaveLength(1);
     expect(insertedWorkItemValues[0]).toMatchObject({
       kind: 'suggestion',
@@ -983,8 +979,6 @@ describe('submitTaskSuggestions', () => {
       workspaceReadiness: 'bare_repo',
     });
 
-    // Regression 1: a null poster does not suppress the Slack summary post
-    // (root message + one suggestion card).
     expect(mockPostMessage.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(insertedTrackedMessageValues).toHaveLength(1);
     expect(insertedTrackedMessageValues[0]).toMatchObject({
@@ -1301,13 +1295,10 @@ describe('submitTaskSuggestions', () => {
       initiatorAutomation: 'suggest_ideas',
     });
 
-    // Slack installation exists, but neither the automation runtime nor the
-    // installation channels resolve a destination -> Slack does not deliver.
     vi.mocked(getAutomationRuntime).mockResolvedValue({
       slackChannelId: undefined,
     } as unknown as Awaited<ReturnType<typeof getAutomationRuntime>>);
     slackInstallationChannelRows = [];
-    // Telegram delivers, so Teams must NOT fire.
     vi.mocked(postScheduledSuggestionsToTelegram).mockResolvedValue(true);
 
     const authContext: RunTokenContext = {
@@ -1322,12 +1313,9 @@ describe('submitTaskSuggestions', () => {
     const response = await requestSuggestions(app);
 
     expect(response.status).toBe(200);
-    // Slack never posted a root message (no channel).
     expect(mockPostMessage).not.toHaveBeenCalled();
     expect(postScheduledSuggestionsToDiscord).toHaveBeenCalledTimes(1);
-    // Telegram fallback fired despite the active Slack installation.
     expect(postScheduledSuggestionsToTelegram).toHaveBeenCalledTimes(1);
-    // Telegram delivered, so Teams is suppressed.
     expect(postScheduledSuggestionsToTeams).not.toHaveBeenCalled();
   });
 
@@ -1362,8 +1350,6 @@ describe('submitTaskSuggestions', () => {
       initiatorUserId: null,
       initiatorAutomation: 'suggest_ideas',
     });
-    // Slack could deliver (its channel resolves), but the automation's own
-    // destination target is a Discord channel, so the summary belongs there.
     vi.mocked(getAutomationRuntime).mockResolvedValue({
       slackChannelId: 'C-AUTO',
       destination: {

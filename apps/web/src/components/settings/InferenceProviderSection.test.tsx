@@ -243,8 +243,6 @@ function buildProviderSetup(
                 authKind: 'api-key' as const,
                 suggestedTaskModels: [],
                 hidden: true,
-                // The imported Settings row, not the hosting-injected env
-                // variable, is what connects the provider.
                 runtimeApiKeySatisfied: false,
                 savedApiKeySatisfied: true,
                 additionalEnvValues: {} satisfies Record<string, string>,
@@ -442,8 +440,6 @@ describe('InferenceProviderSection', () => {
   });
 
   it('offers ChatGPT in the add-provider form with a Connect button instead of a key field', () => {
-    // All API-key providers are connected, so the add form preselects the
-    // only remaining option: the ChatGPT subscription provider.
     providerSetupData.current = buildProviderSetup({
       openrouterSavedKey: true,
       openaiSavedKey: true,
@@ -469,7 +465,6 @@ describe('InferenceProviderSection', () => {
   });
 
   it('offers xAI Grok subscription with a Connect Grok button, not Connect ChatGPT', () => {
-    // Leave only the SuperGrok OAuth provider addable so it is preselected.
     providerSetupData.current = buildProviderSetup({
       openrouterSavedKey: true,
       openaiSavedKey: true,
@@ -652,7 +647,6 @@ describe('InferenceProviderSection', () => {
 
     renderInferenceProviderSection();
 
-    // Locale-independent: currency separators and symbols vary by environment.
     expect(
       screen.getByText(/12[.,]50.*of.*50[.,]00.*left/i),
     ).toBeInTheDocument();
@@ -739,8 +733,6 @@ describe('InferenceProviderSection', () => {
 
     renderInferenceProviderSection();
 
-    // The errored ChatGPT row hides its stale usage; the Copilot row has no
-    // usage entry at all, so neither renders a usage line.
     expect(screen.queryByText(/Weekly limit/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Premium requests/)).not.toBeInTheDocument();
   });
@@ -765,7 +757,6 @@ describe('InferenceProviderSection', () => {
     expect(
       screen.getByRole('button', { name: /Disconnect/ }),
     ).toBeInTheDocument();
-    // OAuth-only: no masked API-key row for xAI.
     expect(screen.queryByLabelText('API key for xAI')).not.toBeInTheDocument();
   });
 
@@ -790,7 +781,6 @@ describe('InferenceProviderSection', () => {
     expect(
       screen.getByText(/subscription is preferred at runtime/i),
     ).toBeInTheDocument();
-    // Dual path counts as two credentials so the key can be deleted.
     expect(
       screen.getByRole('button', { name: /Delete xAI API key|Delete/i }),
     ).not.toBeDisabled();
@@ -850,7 +840,6 @@ describe('InferenceProviderSection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Add provider/ }));
 
-    // The picker preselects the first provider without a key alphabetically.
     expect(
       screen.getByRole('combobox', { name: 'Provider to add' }),
     ).toHaveTextContent('Anthropic');
@@ -1109,8 +1098,6 @@ describe('InferenceProviderSection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Add provider/ }));
 
-    // The picker preselects the first provider without a key (Amazon Bedrock)
-    // and renders its extra credential inputs.
     expect(
       screen.getByRole('combobox', { name: 'Provider to add' }),
     ).toHaveTextContent('Amazon Bedrock');
@@ -1175,9 +1162,6 @@ describe('InferenceProviderSection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Add provider/ }));
 
-    // A field with options renders as a select showing its first option, and
-    // saving must submit that value rather than the empty string the user
-    // never typed into.
     expect(
       screen.getByRole('combobox', { name: 'Region for Z.AI' }),
     ).toHaveTextContent('International');
@@ -1462,8 +1446,6 @@ describe('InferenceProviderSection', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Add' }));
       });
 
-      // Queried by text: Radix's aria-hidden bookkeeping from the previous
-      // test's dialog can hide this one from role queries in jsdom.
       expect(
         screen.getByText('TypeSafe rejected this API key.'),
       ).toHaveAttribute('role', 'alert');
@@ -1528,8 +1510,6 @@ describe('InferenceProviderSection', () => {
       renderInferenceProviderSection();
 
       expect(screen.getByText('TypeSafe')).toBeInTheDocument();
-      // TypeSafe cannot keep a deployment runnable, so Anthropic is still
-      // the last deletable inference provider.
       expect(
         screen.getByRole('button', { name: 'Delete Anthropic provider' }),
       ).toBeDisabled();

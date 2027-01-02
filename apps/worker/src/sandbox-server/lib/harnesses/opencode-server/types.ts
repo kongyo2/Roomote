@@ -25,9 +25,7 @@ export interface OpenCodeMessageInfo {
   parentID?: string;
   modelID?: string;
   providerID?: string;
-  /** Agent that produced the assistant message (`mode` in OpenCode's API). */
   mode?: string;
-  /** Newer OpenCode releases surface the agent name as `agent`. */
   agent?: string;
   time?: {
     created?: number;

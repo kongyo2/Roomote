@@ -7,9 +7,6 @@ import { canAccessTask } from '@/lib/server/custom-automation-task-access';
 
 export const runtime = 'nodejs';
 
-// Legacy worker-facing compatibility route. New worker and built-in MCP
-// upload-complete callbacks go through apps/api. Remove this once no worker
-// callers depend on the web origin for upload completion.
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -26,7 +23,6 @@ export async function POST(
     return NextResponse.json({ error: 'Missing artifact ID' }, { status: 400 });
   }
 
-  // Get taskId from query params for access verification
   const taskId = request.nextUrl.searchParams.get('taskId');
 
   if (!taskId) {
@@ -36,7 +32,6 @@ export async function POST(
     );
   }
 
-  // Upload completion requires write access, not the artifact helper's read access.
   if (!(await canAccessTask(authResult, taskId))) {
     return NextResponse.json(
       { error: 'Artifact not found or access denied' },
@@ -44,7 +39,6 @@ export async function POST(
     );
   }
 
-  // Verify artifact exists and user has access
   const artifact = await db.query.taskArtifacts.findFirst({
     where: and(eq(taskArtifacts.taskId, taskId), eq(taskArtifacts.id, id)),
   });
@@ -56,7 +50,6 @@ export async function POST(
     );
   }
 
-  // Update artifact to mark as uploaded
   await db
     .update(taskArtifacts)
     .set({

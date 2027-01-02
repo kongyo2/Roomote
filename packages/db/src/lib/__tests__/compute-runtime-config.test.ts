@@ -29,8 +29,6 @@ function makeExecutor(
     } | null;
   } = {},
 ): NonNullable<Executor> {
-  // `where` must satisfy both call shapes used by the module: the direct
-  // `inArray` read (awaited) and `resolveSavedWorkerImage`'s `.limit(1)` read.
   const whereResult = {
     limit: vi.fn(async () => rows),
     then: (resolve: (value: EnvVarRow[]) => unknown) => resolve(rows),
@@ -247,7 +245,6 @@ describe('listConfiguredComputeProviders', () => {
       executor: makeExecutor([]),
     });
 
-    // Catalog order is modal, e2b, daytona, docker — not SETUP_COMPUTE_PROVIDER_IDS.
     expect(providers).toEqual(['modal', 'e2b', 'docker']);
   });
 

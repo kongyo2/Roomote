@@ -44,27 +44,14 @@ export type SourceControlFastDiscussion = {
   repositoryFullName: string;
   kind: SourceControlDiscussionKind;
   number: number;
-  /** Review comment a reply threads under, when the mention came from one. */
   reviewCommentId?: string;
-  /**
-   * The comment a reply answers inside that thread, for providers that
-   * nest replies under a parent (Azure DevOps).
-   */
   replyCommentId?: string;
 };
 
-/**
- * A pull request or issue discussion is one Fast conversation per provider:
- * the repository (with its host) is the workspace and the discussion is the
- * conversation. The review thread a reply should land in is a mutable reply
- * target, not part of the identity.
- */
 export function buildSourceControlFastConversation(
   discussion: SourceControlFastDiscussion,
 ): FastAgentSourceControlConversation {
   const discussionId = `${discussion.kind}/${discussion.number}`;
-  // The reply thread is one target field; a nested parent comment rides
-  // along after a colon so both survive the reply target's single thread id.
   const threadId = discussion.reviewCommentId
     ? discussion.replyCommentId
       ? `${discussion.reviewCommentId}:${discussion.replyCommentId}`
@@ -104,7 +91,6 @@ export function parseSourceControlFastConversation(
   };
 }
 
-/** The pull request or issue a delegated task is bound to. */
 export type SourceControlFastLaunchTarget = {
   repositoryId?: string | null;
   branch?: string;
@@ -121,22 +107,9 @@ export type SourceControlFastLaunchTarget = {
   };
 };
 
-/**
- * Delegated work from a discussion is a standard task on that repository:
- * on an open pull request it checks out the head branch; after the PR is
- * terminal it starts from the base branch (or the repository default) and is
- * linked to the PR,
- * on an issue it links the issue. The Session owns every reply into the
- * discussion; the child only reports to its orchestrator.
- */
 export function createFastAgentSourceControlTaskLauncher(params: {
   userId: string;
   conversation: FastAgentSourceControlConversation;
-  /**
-   * The Session's home conversation when it differs from the discussion (a
-   * Slack Session answering a mention on the pull request its task opened).
-   * The child attaches to that home so its lifecycle events reach the Session.
-   */
   parentConversation?: FastAgentConversation;
   resolveTarget: () => Promise<SourceControlFastLaunchTarget>;
 }): LaunchFastAgentTask {
@@ -152,8 +125,6 @@ export function createFastAgentSourceControlTaskLauncher(params: {
       };
     }
     const target = await loadTarget();
-    // A pull request child must check out the resolved PR branch; without one
-    // it would edit the environment's default branch instead.
     if (target.pullRequest && !target.branch) {
       return {
         success: false,
@@ -161,7 +132,6 @@ export function createFastAgentSourceControlTaskLauncher(params: {
           'The pull request branch could not be resolved, so the task was not started.',
       };
     }
-    // Only providers whose issues can be linked as work items record one.
     const linkedProvider = linkedWorkItemProviderSchema.safeParse(
       discussion.provider,
     );
@@ -220,8 +190,6 @@ export function createFastAgentSourceControlTaskLauncher(params: {
             sessionId: parentSessionId,
             conversation: params.parentConversation ?? params.conversation,
           }),
-          // The child works on the discussion's own repository whatever
-          // target the Session named; a sentinel is never an environment.
           ...(environmentId && !isFastAgentLaunchTargetSentinel(environmentId)
             ? { environmentId }
             : {}),
@@ -236,19 +204,12 @@ export function createFastAgentSourceControlTaskLauncher(params: {
   };
 }
 
-/**
- * The comment a turn answers, quoted exactly the way GitHub's own
- * "Quote reply" does: every line of the original prefixed with "> ",
- * nothing added.
- */
 export function buildSourceControlReplyQuote(params: {
   text: string;
 }): string | null {
   if (!params.text.trim()) {
     return null;
   }
-  // Quote the text verbatim: indentation and blank lines are meaningful
-  // Markdown (code blocks, paragraph breaks) and GitHub preserves them.
   return params.text
     .replace(/\r\n/g, '\n')
     .split('\n')
@@ -258,11 +219,6 @@ export function buildSourceControlReplyQuote(params: {
 
 export type SourceControlPostedComment = {
   messageId: string;
-  /**
-   * Replaces the comment's whole body in place. A turn's later replies edit
-   * the comment it opened with instead of stacking new comments on the
-   * discussion.
-   */
   update?: (body: string) => Promise<void>;
 };
 
@@ -271,16 +227,8 @@ export type SourceControlFastReplyPoster = (input: {
   body: string;
 }) => Promise<SourceControlPostedComment>;
 
-/**
- * Delivery for one discussion: how replies post and how delegated tasks
- * find their target. Each provider supplies both from its own client.
- */
 export type SourceControlFastDelivery = {
   postComment: SourceControlFastReplyPoster;
-  /**
-   * Rebuilds an in-place editor from a previously posted comment's message
-   * id, for turns that resume in a fresh process and only carry the id.
-   */
   updateCommentById?: (input: {
     discussion: SourceControlFastDiscussion;
     messageId: string;
@@ -431,10 +379,6 @@ async function buildGitHubFastDelivery(
   };
 }
 
-/**
- * Resolves the provider client for a discussion. Null when the repository is
- * not connected on this deployment or the provider has no Fast delivery yet.
- */
 export async function buildSourceControlFastDelivery(
   conversation: FastAgentSourceControlConversation,
 ): Promise<SourceControlFastDelivery | null> {
@@ -481,9 +425,6 @@ function pullRequestPageUrl(discussion: SourceControlFastDiscussion): string {
     case 'bitbucket':
       return `${base}/pull-requests/${discussion.number}`;
     case 'ado': {
-      // Azure DevOps names repositories organization/project/repository; a
-      // pull request lives under the repository's _git area and a work item
-      // under the project.
       const [organization, project, repository, ...extra] =
         discussion.repositoryFullName.split('/');
       if (!organization || !project || !repository || extra.length > 0) {
@@ -510,7 +451,6 @@ function resolveFastPullRequestBranch(params: {
     : params.headBranch || undefined;
 }
 
-/** Public page of a discussion, derived from its identity when the provider's own URL is not at hand. */
 export const buildSourceControlDiscussionUrl = pullRequestPageUrl;
 
 async function buildGitLabFastDelivery(
@@ -774,8 +714,6 @@ async function buildAdoFastDelivery(
     updateAdoWorkItemComment,
   } = await import('@roomote/ado');
   const parsed = parseAdoRepositoryFullName(discussion.repositoryFullName);
-  // Azure DevOps addresses pull requests by repository GUID, which the
-  // repository row does not keep; resolve it once from the organization.
   let repositoryIdPromise: Promise<string | null> | undefined;
   const resolveAdoRepositoryId = () =>
     (repositoryIdPromise ??= listAdoRepositories({
@@ -945,13 +883,6 @@ async function buildAdoFastDelivery(
   };
 }
 
-/**
- * True when a provider rejected a comment edit because the comment is gone.
- * Every provider client (Octokit's RequestError and the GitLab, Bitbucket,
- * Gitea, and Azure DevOps API errors) carries the HTTP status on the error.
- * Anything else (a timeout, a 5xx) is indeterminate: the edit may have
- * landed, so it must not be answered with a second comment.
- */
 function isCommentGoneError(error: unknown): boolean {
   const status =
     error && typeof error === 'object' && 'status' in error
@@ -960,27 +891,10 @@ function isCommentGoneError(error: unknown): boolean {
   return status === 404 || status === 410;
 }
 
-/**
- * After a fenced pointer write loses its lease, put the carrier back the way
- * its current owner recorded it. The competitor may have relocated the footer
- * to another comment (then this comment keeps only its body) or rewritten
- * this same comment with newer content (then that content comes back).
- *
- * The restoration runs under the destination lock (the caller's lease when it
- * still holds it, otherwise a fresh one) and re-reads the record under it, so
- * a further owner cannot persist newer content between the read and the edit.
- * A provider edit can still outlive the lease, and only a lease still held
- * after the edit proves nothing newer landed meanwhile. When that proof is
- * missing, the recovery does not guess again: it marks the record's footer
- * as unknown under a fenced write and schedules a refresh, so the next pass
- * rewrites the comment from the record (the newest owner's body) with its own
- * fenced post-edit write. The record, not a stale response, always wins.
- */
 async function restoreCompetingCarrier(params: {
   channelId: string;
   threadId: string;
   mine: { messageId: string; body: string; footerText: string };
-  /** The caller's lease; used directly while it still holds the lock. */
   assertLock: () => Promise<void>;
   update: (body: string) => Promise<void>;
 }): Promise<void> {
@@ -1051,37 +965,13 @@ async function restoreCompetingCarrier(params: {
   }
 }
 
-/**
- * The reply surface a Session uses in a discussion: replies post as comments
- * with the Session footer, and tasks launch against the discussion's target.
- *
- * A turn owns one comment: the first reply opens it and later replies append
- * to it by editing in place, so a turn never stacks comments on the
- * discussion. The footer is rendered once, at the bottom, on every edit. A
- * review thread holds one Roomote comment per human message: a turn that
- * reports on delegated work (`continuesThreadComment`) extends the comment
- * the last human turn opened there instead of adding another.
- */
 export function buildSourceControlFastAdapter(params: {
   conversation: FastAgentSourceControlConversation;
   delivery: SourceControlFastDelivery;
   userId: string;
   sessionId: string;
-  /**
-   * The Session's home conversation when the discussion is not its own (see
-   * createFastAgentSourceControlTaskLauncher). Delegated children attach there.
-   */
   parentConversation?: FastAgentConversation;
-  /**
-   * Blockquote of the message this turn answers; opens the turn's comment on
-   * the discussion's main thread. Inside a review thread the reply already
-   * sits under the comment it answers, so the quote is dropped there.
-   */
   quote?: string | null;
-  /**
-   * True for a turn no human wrote (a delegated task reporting back). In a
-   * review thread it appends to the comment the last human turn opened.
-   */
   continuesThreadComment?: boolean;
   onReplyPosted?: () => void;
 }): {
@@ -1101,8 +991,6 @@ export function buildSourceControlFastAdapter(params: {
   const quote = threaded ? null : params.quote;
   let turnComment: SourceControlPostedComment | null = null;
   let turnBody = '';
-  // True while the turn is editing a comment it adopted from the thread's
-  // record rather than one it posted itself.
   let adoptedThreadComment = false;
   const renderBody = async () => {
     const current = await getSourceControlFooterRecord(
@@ -1133,8 +1021,6 @@ export function buildSourceControlFastAdapter(params: {
         }
       : {}),
   });
-  // The footer moved to a newer comment: the old carrier must not keep a
-  // status that will never update again. Best effort, like the chat surfaces.
   const stripPreviousFooter = async (
     previous: SourceControlFooterRecord,
     assertLock: () => Promise<void>,
@@ -1154,8 +1040,6 @@ export function buildSourceControlFastAdapter(params: {
       );
     }
   };
-  // The thread's comment record is a best-effort nicety: losing it costs one
-  // extra comment, never the reply.
   const rememberThreadComment = async (
     assertLock: () => Promise<void>,
     lock: ThreadReplyFooterLock | undefined,
@@ -1195,8 +1079,6 @@ export function buildSourceControlFastAdapter(params: {
         body,
       });
     } catch (error) {
-      // A successful provider write is not permission to mutate a pointer
-      // after losing its lease. Even persistence-failure cleanup is fenced.
       try {
         await assertLock();
         if (current)
@@ -1289,8 +1171,6 @@ export function buildSourceControlFastAdapter(params: {
             await adoptThreadComment();
           }
           if (turnComment?.update) {
-            // Another resumed turn may have appended to this same comment
-            // since this adapter last used it. The locked pointer owns the body.
             const current = await getSourceControlFooterRecord(
               target.channelId,
               target.threadId,
@@ -1304,11 +1184,6 @@ export function buildSourceControlFastAdapter(params: {
               await assertLock();
               await turnComment.update(body);
             } catch (error) {
-              // The remembered comment can be gone (deleted by its author or a
-              // maintainer). Treat that as a miss on the thread record and post
-              // this turn's own comment, which replaces the stale record so
-              // later turns stop adopting it. Any other failure rethrows so the
-              // normal retry path keeps one comment per human turn.
               if (!adoptedThreadComment || !isCommentGoneError(error)) {
                 turnBody = previousBody;
                 throw error;
@@ -1329,9 +1204,6 @@ export function buildSourceControlFastAdapter(params: {
       }),
     ...(params.delivery.updateCommentById && discussion
       ? {
-          // A resumed turn only carries the prior comment's id: rebuild the
-          // editor from it, replace the comment's body, and adopt it as the
-          // turn's comment so later replies keep appending in place.
           replaceReply: async ({ messageId }, { message }) =>
             withThreadReplyFooterLock({
               lockKey,
@@ -1352,11 +1224,6 @@ export function buildSourceControlFastAdapter(params: {
   };
 }
 
-/**
- * Refresh only the recorded carrier; missing comments never trigger a post.
- * Resolution happens outside the destination lock; the lock is held only for
- * the comment edit and the pointer write, so a reply is never starved.
- */
 export async function refreshSourceControlThreadFooter(target: {
   channelId: string;
   threadId: string;

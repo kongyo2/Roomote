@@ -134,8 +134,6 @@ async function launchSuggestedTasksTask(input: {
   const workspacePayload = buildEnvironmentDefinitionWorkspacePayload(
     input.repositoryFullNames,
   );
-  // Stamp the provider explicitly: dequeue defaults to GitHub when the
-  // payload omits it, which breaks non-GitHub deployments.
   const scanRepositoryProviders = await resolveWorkspaceRepositoryProviders(
     db,
     resolveTaskWorkspace(workspacePayload),
@@ -182,8 +180,6 @@ async function launchSuggestedTasksTask(input: {
       visibility: 'hidden',
     },
     {
-      // Keepalive parity: scans keep the automation runtime policy they had
-      // before the initiator model existed.
       launchClass: 'automation',
     },
   );

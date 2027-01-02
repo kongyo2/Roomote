@@ -126,7 +126,7 @@ export async function promptSlackAccountLink({
   resumeOriginalThread?: boolean;
 }): Promise<SlackAccountLinkPromptResult> {
   const authToken = randomUUID();
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15m
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
   const [slackAuthToken] = await db
     .insert(slackAuthTokens)
@@ -236,7 +236,5 @@ export async function showConnectAccount(
 }
 
 export async function handleConnectAccount(payload: SlackInteractivePayload) {
-  // Keep the connect prompt visible after click so users can retry if auth
-  // fails or if they abandon the browser flow before completion.
   void payload;
 }

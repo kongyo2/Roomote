@@ -233,9 +233,6 @@ export function TaskInfoPanel({
   onClose,
 }: TaskInfoPanelProps) {
   const trpc = useTRPC();
-  // Live usage events only carry context tokens. Refresh persisted cost when
-  // Info opens, even if the workspace's cached session is still fresh, and
-  // keep catching up with asynchronous usage writes while the panel is open.
   const { data: session } = useQuery(
     trpc.sandboxSession.byTaskId.queryOptions(
       { taskId: task.id },

@@ -34,11 +34,6 @@ import { handleThreadReplyDetailsToggle } from './thread-reply-details-toggle.js
 import { handleSlackToolApprovalAction } from './tool-approval-action.js';
 import { apiLogger } from '../../../logging.js';
 
-/**
- * Button action ids from pre-Fast-first Slack messages whose handlers were
- * removed. Old messages still carry these buttons, so clicks must be answered
- * with an ephemeral notice instead of silently falling through.
- */
 export const RETIRED_SLACK_ACTION_IDS: ReadonlySet<string> = new Set([
   'submit_task',
   'routing_confirm_ok',
@@ -62,9 +57,6 @@ async function handleRetiredAction(
   );
 
   try {
-    // This runs detached from the webhook response, so the request carries
-    // slackFetch's abort timeout; a stalled response_url connection fails
-    // into the warning path instead of pending indefinitely.
     const response = await slackFetch(payload.response_url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

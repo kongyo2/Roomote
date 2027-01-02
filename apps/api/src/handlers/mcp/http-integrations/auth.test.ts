@@ -245,7 +245,6 @@ it.each([
       },
     });
     expect(handleRequest).not.toHaveBeenCalled();
-    // Credential lookup and upstream access are downstream of this broker boundary.
     expect(integrationRequest).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
   },
@@ -577,7 +576,6 @@ it('filters discovery and rejects calls using the live actor, not the run token 
   expect(await list()).toEqual([]);
   expect((await call()).result.isError).toBe(true);
   expect(fetch).toHaveBeenCalledOnce();
-  // Manifest changes only take effect when the endpoint is recreated.
   delete config.integrations[0]!.allowedUserIds;
   expect(await list()).toEqual([]);
   expect((await call()).result.isError).toBe(true);
@@ -686,7 +684,6 @@ async function tool(
 it.each(['broker', 'run'] as const)(
   'lists and calls real integration keys through signed %s auth, middleware and MCP',
   async (kind) => {
-    // Neither a manifest nor per-service API environment credentials are required.
     enabled.value = false;
     vi.stubEnv('R_HTTP_INTEGRATIONS_CONFIG_PATH', undefined);
     vi.stubEnv('HTTP_TEST_AUTH_SECRET', undefined);
@@ -949,7 +946,6 @@ it.each(['broker', 'run'] as const)(
       const ids = JSON.parse(list.content[0].text).integrations.map(
         (entry: { id: string }) => entry.id,
       );
-      // An integration belongs to its owner, whichever Session approved it.
       expect(ids).toContain(`session:${current.grant.secretRef}`);
       expect(ids).toContain(`session:${other.grant.secretRef}`);
       expect(ids).not.toContain(`session:${stranger.grant.secretRef}`);
@@ -1023,8 +1019,6 @@ it.each(['before-call', 'in-flight'] as const)(
       'original-A-result-must-not-escape',
     );
     expect(fetch).toHaveBeenCalledTimes(stage === 'in-flight' ? 1 : 0);
-    // The run's actor no longer owns its Session: nothing is listed or usable,
-    // neither its own owner's integrations nor the new Session owner's.
     expect(await listIds()).toEqual(['example']);
     expect((await tool(a.runToken, 'list_integration_keys')).isError).toBe(
       true,

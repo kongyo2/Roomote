@@ -38,7 +38,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default badge
 export const Default: Story = {
   args: {
     children: 'Badge',
@@ -46,7 +45,6 @@ export const Default: Story = {
   },
 };
 
-// All variants
 export const Variants: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -62,7 +60,6 @@ export const Variants: Story = {
   ),
 };
 
-// With icons
 export const WithIcons: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -86,7 +83,6 @@ export const WithIcons: Story = {
   ),
 };
 
-// Status badges
 export const StatusBadges: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -98,7 +94,6 @@ export const StatusBadges: Story = {
   ),
 };
 
-// Notification badges
 export const NotificationBadges: Story = {
   render: () => (
     <div className="flex flex-wrap items-center gap-4">
@@ -110,7 +105,6 @@ export const NotificationBadges: Story = {
   ),
 };
 
-// Label badges
 export const LabelBadges: Story = {
   render: () => (
     <div className="flex flex-wrap gap-2">
@@ -123,7 +117,6 @@ export const LabelBadges: Story = {
   ),
 };
 
-// Category badges
 export const CategoryBadges: Story = {
   render: () => (
     <div className="flex flex-wrap gap-2">
@@ -135,7 +128,6 @@ export const CategoryBadges: Story = {
   ),
 };
 
-// As Child example (badge as a link)
 export const AsChild: Story = {
   render: () => (
     <div className="flex flex-wrap gap-4">
@@ -153,7 +145,6 @@ export const AsChild: Story = {
   ),
 };
 
-// Complex examples
 export const ComplexExamples: Story = {
   render: () => (
     <div className="space-y-4">
@@ -183,7 +174,6 @@ export const ComplexExamples: Story = {
   ),
 };
 
-// Size variations (using custom classes)
 export const SizeVariations: Story = {
   render: () => (
     <div className="flex flex-wrap items-center gap-4">
@@ -195,7 +185,6 @@ export const SizeVariations: Story = {
   ),
 };
 
-// Badge groups
 export const BadgeGroups: Story = {
   render: () => (
     <div className="space-y-4">
@@ -239,7 +228,6 @@ export const BadgeGroups: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     children: 'Playground Badge',

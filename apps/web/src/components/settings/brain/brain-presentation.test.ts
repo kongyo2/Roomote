@@ -35,8 +35,6 @@ describe('buildNamespaceSegments', () => {
 
     expect(slack!.color).not.toBe(tasks!.color);
     expect(other!.color).toBe('var(--color-muted-foreground)');
-    // Keyed off the registry, so a namespace keeps its hue when the
-    // size-sorted chart order changes between refetches.
     const reordered = buildNamespaceSegments([
       { id: 'tasks', label: 'Task memories', pages: 9 },
       { id: 'slack', label: 'Slack', pages: 1 },

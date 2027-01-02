@@ -126,10 +126,6 @@ export function getBitbucketPipelineWebUrl(params: {
   return `https://${host}/${params.repositoryFullName}/addon/pipelines/home#!/results/${stripUuidBraces(params.pipeline.uuid)}`;
 }
 
-/**
- * Newest pipeline for a branch tip. Does not filter by result so callers can
- * detect already-green tips before launching triage.
- */
 export async function getLatestBitbucketPipeline(params: {
   repositoryFullName: string;
   branch: string;
@@ -173,9 +169,6 @@ export async function getLatestBitbucketPipeline(params: {
     },
   );
 
-  // Bitbucket answers a missing `pipeline` OAuth scope with 401/403. Throw so
-  // callers surface a credential/scope problem instead of reading it as "no
-  // failed pipeline"; only an unknown repository/pipeline maps to null.
   if ([401, 403].includes(response.status)) {
     throw new Error(
       `Bitbucket rejected the Pipelines API request (status ${response.status}). Confirm the OAuth consumer has the pipeline scope and the connection has been re-authorized.`,
@@ -233,9 +226,6 @@ export async function getBitbucketPipeline(params: {
     },
   );
 
-  // Bitbucket answers a missing `pipeline` OAuth scope with 401/403. Throw so
-  // callers surface a credential/scope problem instead of reading it as "no
-  // failed pipeline"; only an unknown repository/pipeline maps to null.
   if ([401, 403].includes(response.status)) {
     throw new Error(
       `Bitbucket rejected the Pipelines API request (status ${response.status}). Confirm the OAuth consumer has the pipeline scope and the connection has been re-authorized.`,
@@ -253,12 +243,6 @@ export async function getBitbucketPipeline(params: {
   return bitbucketPipelineSchema.parse(await response.json());
 }
 
-/**
- * Resolve a pipeline by build number on a branch (status webhook URLs often
- * only include the numeric results id). Scans only the newest 20 pipelines on
- * the branch, so a long-delayed webhook on a busy repository can miss; the
- * webhook handler retries on the default branch and then skips.
- */
 export async function getBitbucketPipelineByBuildNumber(params: {
   repositoryFullName: string;
   branch: string;
@@ -303,9 +287,6 @@ export async function getBitbucketPipelineByBuildNumber(params: {
     },
   );
 
-  // Bitbucket answers a missing `pipeline` OAuth scope with 401/403. Throw so
-  // callers surface a credential/scope problem instead of reading it as "no
-  // failed pipeline"; only an unknown repository/pipeline maps to null.
   if ([401, 403].includes(response.status)) {
     throw new Error(
       `Bitbucket rejected the Pipelines API request (status ${response.status}). Confirm the OAuth consumer has the pipeline scope and the connection has been re-authorized.`,
@@ -387,9 +368,6 @@ function formatBitbucketPipelineStepEvidence(params: {
   }${params.logText}`;
 }
 
-/**
- * Bounded, prompt-ready snapshot of failed pipeline steps and log tails.
- */
 export async function getBitbucketPipelineFailureEvidence(params: {
   repositoryFullName: string;
   pipelineUuid: string;
@@ -474,8 +452,6 @@ export async function getBitbucketPipelineFailureEvidence(params: {
           {
             method: 'GET',
             headers: {
-              // The step log endpoint serves application/octet-stream and
-              // responds 406 to Accept: text/plain.
               Accept: 'application/octet-stream',
               Authorization:
                 auth.authScheme === 'bearer'

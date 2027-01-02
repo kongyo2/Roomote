@@ -22,7 +22,6 @@ export async function handleCreatePlan(
       content: contentBuffer,
     });
 
-    // Best-effort local write
     try {
       if (config.workspacePath) {
         const fullPath = resolve(config.workspacePath, path);

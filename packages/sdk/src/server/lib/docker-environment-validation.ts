@@ -4,10 +4,6 @@ import { getRedis } from '@roomote/redis';
 import { DOCKER_VALIDATION_QUEUE_NAME } from '@roomote/types';
 import type { DockerEnvironmentValidationResult } from '@roomote/compute-providers';
 
-/**
- * First-run pulls of the worker image can take a while; anything past this is
- * reported as a timeout rather than leaving the settings UI hanging.
- */
 const VALIDATION_TIMEOUT_MS = 120_000;
 
 interface DockerValidationRequest {
@@ -46,12 +42,6 @@ function getValidationQueueEvents(): QueueEvents {
   return validationQueueEvents;
 }
 
-/**
- * Request a Docker environment validation from the bullmq worker (the process
- * holding the Docker socket) and wait for its result. Throws on timeout or if
- * no worker consumes the queue — callers should surface that as "validation
- * service unavailable" rather than a failed environment.
- */
 export async function requestDockerEnvironmentValidation(params: {
   image?: string;
 }): Promise<DockerEnvironmentValidationResult> {

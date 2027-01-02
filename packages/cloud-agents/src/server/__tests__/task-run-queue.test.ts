@@ -1,4 +1,3 @@
-// pnpm --filter @roomote/cloud-agents test src/server/__tests__/task-run-queue.test.ts
 import Redis from 'ioredis-mock';
 
 import { TASK_TIMEOUT_MS } from '@roomote/types';
@@ -10,8 +9,6 @@ const SCOPES_KEY = 'queue:cloud-jobs:v2:scopes';
 const ENTRIES_KEY = 'queue:cloud-jobs:v2:entries';
 const ENTRY_SCOPES_KEY = 'queue:cloud-jobs:v2:entry-scopes';
 
-// Keep copies of the pre-change scripts here to prove a controller or producer
-// from the previous release honors delays created by the new implementation.
 const PREVIOUS_V2_ENQUEUE_SCRIPT = `
 local incomingId = ARGV[1]
 local incomingScope = ARGV[2]
@@ -233,7 +230,6 @@ describe('TaskRunQueue - Basic Operations', () => {
         redis.hget(ENTRIES_KEY, String(stale.id)),
       ).resolves.toBeNull();
 
-      // A first-wins enqueue on the cleared scope is queued, not handed back.
       const incoming = { ...createTestEntry(2, scope), preserveExisting: true };
       await expect(queue.enqueue(incoming)).resolves.toEqual([]);
       await expect(queue.dequeue(false)).resolves.toEqual(incoming);
@@ -253,7 +249,6 @@ describe('TaskRunQueue - Basic Operations', () => {
         { id: stale.id, scope },
       ]);
       await expect(queue.getScopeEntryId(scope)).resolves.toBe(incoming.id);
-      // The enqueue-time hint is not persisted with the queued entry.
       const queued = await queue.dequeue(false);
       expect(queued).toEqual({
         ...createTestEntry(3, scope),
@@ -293,17 +288,14 @@ describe('TaskRunQueue - Basic Operations', () => {
     });
 
     it('should handle multiple enqueue/dequeue cycles', async () => {
-      // Cycle 1
       await queue.enqueue(createTestEntry(1, 'scope-1'));
       const result1 = await queue.dequeue(false);
       expect(result1?.id).toBe(1);
 
-      // Cycle 2
       await queue.enqueue(createTestEntry(2, 'scope-2'));
       const result2 = await queue.dequeue(false);
       expect(result2?.id).toBe(2);
 
-      // Cycle 3
       await queue.enqueue(createTestEntry(3, 'scope-3'));
       const result3 = await queue.dequeue(false);
       expect(result3?.id).toBe(3);
@@ -407,7 +399,6 @@ describe('TaskRunQueue - Scope-Based Locking', () => {
       await queue.enqueue(createTestEntry(1, scope));
       await queue.dequeue(false);
 
-      // Verify lock exists in Redis
       const lockValue = await redis.get(scope);
       expect(lockValue).toBe('1');
     });
@@ -416,14 +407,12 @@ describe('TaskRunQueue - Scope-Based Locking', () => {
       const scope = 'repo:123';
 
       await queue.enqueue(createTestEntry(1, scope));
-      await queue.enqueue(createTestEntry(2, scope)); // Replaces id:1 due to deduplication
+      await queue.enqueue(createTestEntry(2, scope));
 
-      // First dequeue should succeed and acquire lock (gets id:2 since it replaced id:1)
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(2);
       expect(first?.scope).toBe(scope);
 
-      // Second dequeue should return null (no more entries)
       const second = await queue.dequeue(false);
       expect(second).toBeNull();
     });
@@ -434,17 +423,14 @@ describe('TaskRunQueue - Scope-Based Locking', () => {
       const scope = 'locked-scope';
 
       await queue.enqueue(createTestEntry(1, scope));
-      await queue.enqueue(createTestEntry(2, scope)); // Replaces id:1
+      await queue.enqueue(createTestEntry(2, scope));
 
-      // Dequeue first (acquires lock, gets id:2)
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(2);
 
-      // Queue should be empty now
       const queueLength = await redis.llen(QUEUE_KEY);
       expect(queueLength).toBe(0);
 
-      // Attempt to dequeue from empty queue
       const second = await queue.dequeue(false);
       expect(second).toBeNull();
     });
@@ -454,21 +440,16 @@ describe('TaskRunQueue - Scope-Based Locking', () => {
 
       await queue.enqueue(createTestEntry(1, scope));
 
-      // First dequeue should succeed
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(1);
 
-      // Enqueue new entry with same scope while lock is held
       await queue.enqueue(createTestEntry(2, scope));
 
-      // Second dequeue should timeout (lock collision) and re-enqueue
       const second = await queue.dequeue(false);
       expect(second).toBeNull();
 
-      // Release lock
       await queue.releaseLock(scope, 1);
 
-      // Now third dequeue should get the re-enqueued entry
       const third = await queue.dequeue(false);
       expect(third?.id).toBe(2);
     });
@@ -477,24 +458,19 @@ describe('TaskRunQueue - Scope-Based Locking', () => {
       const scope = 'same-scope';
 
       await queue.enqueue(createTestEntry(1, scope));
-      await queue.enqueue(createTestEntry(2, scope)); // Replaces id:1
-      await queue.enqueue(createTestEntry(3, scope)); // Replaces id:2
+      await queue.enqueue(createTestEntry(2, scope));
+      await queue.enqueue(createTestEntry(3, scope));
 
-      // Dequeue first (gets id:3, the only entry)
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(3);
 
-      // Next dequeue should return null (queue is empty)
       const second = await queue.dequeue(false);
       expect(second).toBeNull();
 
-      // Release lock
       await queue.releaseLock(scope, 3);
 
-      // Enqueue new entry
       await queue.enqueue(createTestEntry(4, scope));
 
-      // Should get the new entry
       const third = await queue.dequeue(false);
       expect(third?.id).toBe(4);
     });
@@ -506,7 +482,6 @@ describe('TaskRunQueue - Scope-Based Locking', () => {
       await queue.enqueue(createTestEntry(2, 'scope-2'));
       await queue.enqueue(createTestEntry(3, 'scope-3'));
 
-      // All three should be dequeueable immediately since scopes are different
       const first = await queue.dequeue(false);
       const second = await queue.dequeue(false);
       const third = await queue.dequeue(false);
@@ -521,18 +496,16 @@ describe('TaskRunQueue - Scope-Based Locking', () => {
 
     it('should handle mixed same and different scopes', async () => {
       await queue.enqueue(createTestEntry(1, 'scope-A'));
-      await queue.enqueue(createTestEntry(2, 'scope-A')); // Replaces id:1
+      await queue.enqueue(createTestEntry(2, 'scope-A'));
       await queue.enqueue(createTestEntry(3, 'scope-B'));
-      await queue.enqueue(createTestEntry(4, 'scope-B')); // Replaces id:3
+      await queue.enqueue(createTestEntry(4, 'scope-B'));
 
-      // Should get latest from each scope (id:2 for scope-A, id:4 for scope-B)
       const first = await queue.dequeue(false);
       const second = await queue.dequeue(false);
 
       expect(first?.id).toBe(2);
       expect(second?.id).toBe(4);
 
-      // Should return null (queue is empty)
       const third = await queue.dequeue(false);
       expect(third).toBeNull();
     });
@@ -559,7 +532,7 @@ describe('TaskRunQueue - Lock Management', () => {
       const entry = createTestEntry(1, scope);
 
       await queue.enqueue(entry);
-      await queue.dequeue(false); // Acquires lock
+      await queue.dequeue(false);
 
       const released = await queue.releaseLock(scope, entry.id);
       expect(released).toBe(true);
@@ -583,15 +556,12 @@ describe('TaskRunQueue - Lock Management', () => {
     it('should allow re-acquisition after release', async () => {
       const scope = 'reusable-scope';
 
-      // First acquisition
       await queue.enqueue(createTestEntry(1, scope));
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(1);
 
-      // Release
       await queue.releaseLock(scope, 1);
 
-      // Second acquisition should work
       await queue.enqueue(createTestEntry(2, scope));
       const second = await queue.dequeue(false);
       expect(second?.id).toBe(2);
@@ -603,11 +573,9 @@ describe('TaskRunQueue - Lock Management', () => {
       await queue.enqueue(createTestEntry(1, scope));
       await queue.dequeue(false);
 
-      // Check TTL (should be close to TASK_TIMEOUT_MS / 1000)
       const ttl = await redis.ttl(scope);
       const expectedTtl = Math.ceil(TASK_TIMEOUT_MS / 1000);
 
-      // TTL should be close to expected (allow some variance due to execution time)
       expect(ttl).toBeGreaterThan(expectedTtl - 5);
       expect(ttl).toBeLessThanOrEqual(expectedTtl);
     });
@@ -630,11 +598,9 @@ describe('TaskRunQueue - Edge Cases', () => {
 
   describe('invalid data handling', () => {
     it('should handle invalid JSON gracefully', async () => {
-      // Manually push invalid JSON to Redis
       await redis.rpush(QUEUE_KEY, 'invalid-json{');
       await queue.enqueue(createTestEntry(1, 'valid'));
 
-      // Should skip invalid and return valid
       const result = await queue.dequeue(false);
       expect(result?.id).toBe(1);
     });
@@ -675,14 +641,11 @@ describe('TaskRunQueue - Edge Cases', () => {
     it('should detect and skip duplicate entries', async () => {
       const entry = createTestEntry(1, 'scope-1');
       await queue.enqueue(entry);
-      // Duplicate the queue pointer while retaining the canonical hashes.
       await redis.rpush(QUEUE_KEY, entry.id.toString());
 
-      // First dequeue should get the entry and acquire lock
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(1);
 
-      // Second dequeue should see duplicate and return null
       const second = await queue.dequeue(false);
       expect(second).toBeNull();
     });
@@ -690,16 +653,13 @@ describe('TaskRunQueue - Edge Cases', () => {
     it('should return null on the second dequeue when all entries have the same locked scope', async () => {
       const scope = 'locked-scope';
 
-      // Create a bunch of entries with the same scope (each replaces the previous)
       for (let i = 0; i < 10; i++) {
         await queue.enqueue(createTestEntry(i, scope));
       }
 
-      // Dequeue first (acquires lock, gets id:9 - the last one enqueued)
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(9);
 
-      // Next dequeue should return null (queue is empty)
       const second = await queue.dequeue(false);
       expect(second).toBeNull();
     });
@@ -769,25 +729,19 @@ describe('TaskRunQueue - Re-enqueue Behavior', () => {
   it('should re-enqueue entry when lock acquisition fails', async () => {
     const scope = 'retry-scope';
 
-    // Enqueue entry
     await queue.enqueue(createTestEntry(1, scope));
 
-    // Dequeue first (acquires lock)
     const first = await queue.dequeue(false);
     expect(first?.id).toBe(1);
 
-    // Enqueue new entry with same scope while lock is held
     await queue.enqueue(createTestEntry(2, scope));
 
-    // Second dequeue should fail (lock held) and re-enqueue the entry
     const second = await queue.dequeue(false);
     expect(second).toBeNull();
 
-    // Verify entry is still in queue
     const queueLength = await redis.llen(QUEUE_KEY);
     expect(queueLength).toBe(1);
 
-    // Release lock and verify we can get the re-enqueued entry
     await queue.releaseLock(scope, 1);
     const third = await queue.dequeue(false);
     expect(third?.id).toBe(2);
@@ -812,20 +766,16 @@ describe('TaskRunQueue - Scope Deduplication', () => {
     it('should replace existing entry with same scope when enqueueing', async () => {
       const scope = 'same-scope';
 
-      // Enqueue first entry
       await queue.enqueue(createTestEntry(1, scope));
 
-      // Enqueue second entry with same scope
       const evicted = await queue.enqueue(createTestEntry(2, scope));
 
       expect(evicted).toEqual([createTestEntry(1, scope)]);
 
-      // Should only get the latest entry (id: 2)
       const result = await queue.dequeue(false);
       expect(result?.id).toBe(2);
       expect(result?.scope).toBe(scope);
 
-      // Queue should be empty
       const nextResult = await queue.dequeue(false);
       expect(nextResult).toBeNull();
     });
@@ -833,16 +783,13 @@ describe('TaskRunQueue - Scope Deduplication', () => {
     it('should keep only the latest entry when multiple entries with same scope are enqueued', async () => {
       const scope = 'duplicate-scope';
 
-      // Enqueue multiple entries with the same scope
       await queue.enqueue(createTestEntry(1, scope));
       await queue.enqueue(createTestEntry(2, scope));
       await queue.enqueue(createTestEntry(3, scope));
 
-      // Should only have one entry (the latest one)
       const queueLength = await redis.llen(QUEUE_KEY);
       expect(queueLength).toBe(1);
 
-      // Should get the latest entry
       const result = await queue.dequeue(false);
       expect(result?.id).toBe(3);
     });
@@ -862,16 +809,13 @@ describe('TaskRunQueue - Scope Deduplication', () => {
     });
 
     it('should preserve entries with different scopes', async () => {
-      // Enqueue entries with different scopes
       await queue.enqueue(createTestEntry(1, 'scope-A'));
       await queue.enqueue(createTestEntry(2, 'scope-B'));
       await queue.enqueue(createTestEntry(3, 'scope-C'));
 
-      // All three should be preserved
       const queueLength = await redis.llen(QUEUE_KEY);
       expect(queueLength).toBe(3);
 
-      // Should dequeue in FIFO order
       const first = await queue.dequeue(false);
       const second = await queue.dequeue(false);
       const third = await queue.dequeue(false);
@@ -886,15 +830,13 @@ describe('TaskRunQueue - Scope Deduplication', () => {
     it('should handle mix of duplicate and unique scopes', async () => {
       await queue.enqueue(createTestEntry(1, 'scope-A'));
       await queue.enqueue(createTestEntry(2, 'scope-B'));
-      await queue.enqueue(createTestEntry(3, 'scope-A')); // Replaces id: 1
+      await queue.enqueue(createTestEntry(3, 'scope-A'));
       await queue.enqueue(createTestEntry(4, 'scope-C'));
-      await queue.enqueue(createTestEntry(5, 'scope-B')); // Replaces id: 2
+      await queue.enqueue(createTestEntry(5, 'scope-B'));
 
-      // Should have 3 entries (scope-A: 3, scope-C: 4, scope-B: 5)
       const queueLength = await redis.llen(QUEUE_KEY);
       expect(queueLength).toBe(3);
 
-      // Dequeue all and verify we get the latest for each scope
       const results = [];
       for (let i = 0; i < 3; i++) {
         const result = await queue.dequeue(false);
@@ -903,7 +845,6 @@ describe('TaskRunQueue - Scope Deduplication', () => {
         }
       }
 
-      // Should have entries with ids 3, 4, 5
       const ids = results.map((r) => r.id).sort();
       expect(ids).toEqual([3, 4, 5]);
     });
@@ -912,9 +853,8 @@ describe('TaskRunQueue - Scope Deduplication', () => {
       await queue.enqueue(createTestEntry(1, 'scope-A'));
       await queue.enqueue(createTestEntry(2, 'scope-B'));
       await queue.enqueue(createTestEntry(3, 'scope-C'));
-      await queue.enqueue(createTestEntry(4, 'scope-B')); // Replaces scope-B
+      await queue.enqueue(createTestEntry(4, 'scope-B'));
 
-      // Should dequeue in order: scope-A (1), scope-C (3), scope-B (4)
       const first = await queue.dequeue(false);
       const second = await queue.dequeue(false);
       const third = await queue.dequeue(false);
@@ -932,22 +872,17 @@ describe('TaskRunQueue - Scope Deduplication', () => {
     it('should deduplicate even when lock is held', async () => {
       const scope = 'locked-scope';
 
-      // Enqueue and dequeue to acquire lock
       await queue.enqueue(createTestEntry(1, scope));
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(1);
 
-      // Enqueue new entry with same scope (should replace any existing)
       await queue.enqueue(createTestEntry(2, scope));
 
-      // Verify only one entry in queue
       const queueLength = await redis.llen(QUEUE_KEY);
       expect(queueLength).toBe(1);
 
-      // Release lock
       await queue.releaseLock(scope, 1);
 
-      // Should get the new entry
       const result = await queue.dequeue(false);
       expect(result?.id).toBe(2);
     });
@@ -955,25 +890,19 @@ describe('TaskRunQueue - Scope Deduplication', () => {
     it('should handle deduplication during re-enqueue', async () => {
       const scope = 'test-scope';
 
-      // Enqueue two entries with same scope
       await queue.enqueue(createTestEntry(1, scope));
-      await queue.enqueue(createTestEntry(2, scope)); // Only id:2 should remain
+      await queue.enqueue(createTestEntry(2, scope));
 
-      // Dequeue first (gets lock)
       const first = await queue.dequeue(false);
       expect(first?.id).toBe(2);
 
-      // Try to dequeue again (will fail and re-enqueue)
       const second = await queue.dequeue(false);
       expect(second).toBeNull();
 
-      // Enqueue a newer entry with same scope
-      await queue.enqueue(createTestEntry(3, scope)); // Should replace re-enqueued entry
+      await queue.enqueue(createTestEntry(3, scope));
 
-      // Release lock
       await queue.releaseLock(scope, 2);
 
-      // Should get the newest entry (id: 3)
       const third = await queue.dequeue(false);
       expect(third?.id).toBe(3);
     });
@@ -983,26 +912,20 @@ describe('TaskRunQueue - Scope Deduplication', () => {
     it('should handle deduplication with invalid entries in queue', async () => {
       const scope = 'valid-scope';
 
-      // Add invalid entry
       await redis.rpush(QUEUE_KEY, 'invalid-json');
 
-      // Add valid entry
       await queue.enqueue(createTestEntry(1, scope));
 
-      // Add another valid entry with same scope
       await queue.enqueue(createTestEntry(2, scope));
 
-      // Invalid entry should be preserved, only id:2 should remain for the scope
       const queueLength = await redis.llen(QUEUE_KEY);
       expect(queueLength).toBe(2);
 
-      // Dequeue should skip invalid and get valid entry
       const result = await queue.dequeue(false);
       expect(result?.id).toBe(2);
     });
 
     it('should handle empty queue deduplication', async () => {
-      // Enqueue into empty queue
       await queue.enqueue(createTestEntry(1, 'scope-1'));
 
       const queueLength = await redis.llen(QUEUE_KEY);

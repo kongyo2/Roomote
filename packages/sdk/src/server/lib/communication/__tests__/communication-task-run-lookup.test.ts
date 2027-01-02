@@ -155,8 +155,6 @@ describe('findTaskBackedAutomationReportRun', () => {
       }),
     ).resolves.toMatchObject({ id: 11, taskId: 'report-task-one' });
 
-    // The tracked-thread fallback must not filter on a specific automation
-    // key either, or non-announcer reports lose their late-bound roots.
     expect(whereConditions()).not.toContainEqual({
       left: 'trackedMessages.automationKey',
       right: 'announcer',

@@ -85,7 +85,6 @@ function buildPlatformIssueSubmissionUrl(reportId: string): string {
   return new URL(`/platform-issues/${reportId}/submit`, getAppUrl()).toString();
 }
 
-/** Offer submission only where the Ping sender would accept the report. */
 export function canSubmitPlatformIssueReports(): boolean {
   return canSubmitPlatformIssuesToPing();
 }
@@ -147,7 +146,6 @@ function buildPlatformIssueSlackAlertMessage(params: {
   );
 }
 
-// slackPostedAt predates Discord delivery and now means posted to any alert destination.
 async function markPlatformIssueReportPosted(reportRowId: string) {
   await db
     .update(taskPlatformIssueReports)

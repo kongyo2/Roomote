@@ -231,8 +231,6 @@ export class FastAgentSpillStore {
         ),
       );
       chmodSync(this.rootDirectory, 0o700);
-      // A hard crash cannot run process-exit cleanup. The next process removes
-      // directories whose recorded pid no longer exists before accepting data.
       this.ready = cleanupOrphanedProcessDirectories(
         parentDirectory,
         this.rootDirectory,

@@ -9,8 +9,6 @@ import {
 describe('Encryption utilities', () => {
   describe('derived key caching', () => {
     it('reuses the derived key when decrypting the same ciphertext', () => {
-      // Every request re-reads the same stored rows; without caching each
-      // read pays a fresh scrypt derivation, synchronously.
       const encrypted = encrypt('cached-secret');
 
       expect(decrypt(encrypted)).toBe('cached-secret');
@@ -21,9 +19,6 @@ describe('Encryption utilities', () => {
         expect(decrypt(encrypted)).toBe('cached-secret');
       }
 
-      // 20 uncached scrypt derivations take hundreds of milliseconds; cached
-      // reads are microseconds. The bound is loose so the assertion is about
-      // the cache existing, not about machine speed.
       expect(performance.now() - started).toBeLessThan(150);
     });
 
@@ -42,13 +37,10 @@ describe('Encryption utilities', () => {
       const originalText = 'This is a secret message';
       const encrypted = encrypt(originalText);
 
-      // Encrypted text should be different from original.
       expect(encrypted).not.toBe(originalText);
 
-      // Should be base64 encoded.
       expect(() => Buffer.from(encrypted, 'base64')).not.toThrow();
 
-      // Should decrypt back to original.
       const decrypted = decrypt(encrypted);
       expect(decrypted).toBe(originalText);
     });
@@ -58,10 +50,8 @@ describe('Encryption utilities', () => {
       const encrypted1 = encrypt(originalText);
       const encrypted2 = encrypt(originalText);
 
-      // Due to random salt and IV, encrypted values should be different.
       expect(encrypted1).not.toBe(encrypted2);
 
-      // But both should decrypt to the same value.
       expect(decrypt(encrypted1)).toBe(originalText);
       expect(decrypt(encrypted2)).toBe(originalText);
     });
@@ -82,7 +72,7 @@ describe('Encryption utilities', () => {
 
     it('should throw error for invalid encrypted data', () => {
       expect(() => decrypt('invalid-base64')).toThrow();
-      expect(() => decrypt('dGVzdA==')).toThrow(); // Valid base64 but not encrypted data.
+      expect(() => decrypt('dGVzdA==')).toThrow();
     });
   });
 
@@ -98,10 +88,8 @@ describe('Encryption utilities', () => {
 
       const encrypted = encryptJSON(originalData);
 
-      // Should be a string.
       expect(typeof encrypted).toBe('string');
 
-      // Should decrypt back to original object.
       const decrypted = decryptJSON(encrypted);
       expect(decrypted).toEqual(originalData);
     });

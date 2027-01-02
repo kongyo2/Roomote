@@ -199,7 +199,6 @@ describe('controller-owned Credential egress lifecycle', () => {
         ROOMOTE_CREDENTIAL_EGRESS_BOOTSTRAP_NONCE:
           expect.stringMatching(/^[0-9a-f-]{36}$/),
       });
-      // Planning mints nothing; only admission registers the run.
       expect(admitApiProxy).not.toHaveBeenCalled();
       expect(deps.client!.register).not.toHaveBeenCalled();
 

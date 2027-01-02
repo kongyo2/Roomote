@@ -8,11 +8,6 @@ import { evaluateTypeSafeJudgments } from '@roomote/cloud-agents/server/typesafe
 
 const MAX_JUDGED_BODY_LENGTH = 4_000;
 
-/**
- * A confident yes drops the email without a reply, so a false positive loses
- * a person's message silently; everything below this goes through as before.
- * Starting value, not tuned.
- */
 const AUTO_REPLY_CONFIDENT_YES_MIN = 0.9;
 
 function formatFrom(from: AgentMailMessage['from']): string | undefined {
@@ -38,13 +33,6 @@ function formatFrom(from: AgentMailMessage['from']): string | undefined {
   return name || address || undefined;
 }
 
-/**
- * Content-based loop protection for auto-responders that do not set the
- * standard auto-generated headers. Asks the optional judgment model and
- * returns its probability only when it is confident the email is an automatic
- * reply; returns `undefined` when it is not configured, fails, or is not
- * confident, so the email is handled as before.
- */
 export async function judgeAgentMailAutoReply(
   message: AgentMailMessage,
 ): Promise<number | undefined> {

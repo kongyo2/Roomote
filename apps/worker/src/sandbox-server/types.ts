@@ -22,10 +22,6 @@ export interface StreamChunk {
   timestamp: Date;
 }
 
-/**
- * A StreamChunk tagged with the originating file path, used by the
- * multiplexed tail subscription to identify which file produced the data.
- */
 export interface TaggedStreamChunk extends StreamChunk {
   filePath: string;
 }

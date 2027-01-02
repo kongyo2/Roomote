@@ -23,7 +23,6 @@ const ALLOWED_PUBLIC_CONTENT_TYPES = new Set([
   'video/webm',
 ]);
 
-/** Never cache longer than this, and never past remaining signature / TTL. */
 const RAW_RESPONSE_CACHE_MAX_AGE_SECONDS = 3600;
 
 export async function GET(
@@ -36,7 +35,6 @@ export async function GET(
     return NextResponse.json({ error: 'Missing artifact ID' }, { status: 400 });
   }
 
-  // Verify HMAC signature (requires both sig and ts params)
   const sig = request.nextUrl.searchParams.get('sig');
   const tsParam = request.nextUrl.searchParams.get('ts');
 
@@ -63,7 +61,6 @@ export async function GET(
     );
   }
 
-  // Look up artifact -- only uploaded artifacts are returned
   const artifact = await getUploadedArtifactById(id);
 
   if (!artifact) {
@@ -84,8 +81,6 @@ export async function GET(
   }
 
   const download = request.nextUrl.searchParams.get('download') === '1';
-  // Inline public responses stay limited to browser-safe media. Authenticated
-  // private downloads may serve the owner's other artifact types as files.
   if (!download && !ALLOWED_PUBLIC_CONTENT_TYPES.has(artifact.contentType)) {
     return NextResponse.json(
       { error: 'Only allowlisted artifact types can be served publicly' },
@@ -93,7 +88,6 @@ export async function GET(
     );
   }
 
-  // Fetch the object from S3
   let s3Response;
   try {
     s3Response = await getOwnedArtifactObject(
@@ -118,7 +112,6 @@ export async function GET(
     );
   }
 
-  // Convert the S3 readable stream to a Web ReadableStream
   const webStream = s3Response.Body.transformToWebStream();
   const remainingTtlSeconds = Math.max(
     0,

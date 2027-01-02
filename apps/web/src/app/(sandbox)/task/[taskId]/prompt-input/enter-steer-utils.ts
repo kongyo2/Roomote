@@ -14,10 +14,6 @@ interface ShouldSteerQueuedMessageOnEnterParams {
   steeringInFlight: boolean;
 }
 
-/**
- * Determines whether pressing Enter in the prompt textarea should steer the
- * oldest queued message instead of submitting the current prompt.
- */
 export function shouldSteerQueuedMessageOnEnter({
   key,
   shiftKey,

@@ -101,7 +101,6 @@ function createFetchMock(options: {
       if (method === 'DELETE') {
         return new Response(null, { status: 204 });
       }
-      // ports/add, stop, resume, lifecycle, etc.
       return jsonResponse({});
     },
   );
@@ -155,8 +154,6 @@ describe('azure adapter contract', () => {
       resources: { cpu: '1000m', memory: '2048Mi' },
       lifecycle: {
         autoSuspendPolicy: { enabled: true, interval: 3600, mode: 'Memory' },
-        // Backstop floors to 30d (suspension-anchored TTL); the 3600s
-        // task timeout stays Roomote-side.
         autoDeletePolicy: { enabled: true, deleteIntervalInSeconds: 2592000 },
       },
       egressPolicy: { defaultAction: 'Allow', trafficInspection: 'Partial' },
@@ -167,8 +164,6 @@ describe('azure adapter contract', () => {
     expect(portAdd?.body).toMatchObject({
       port: 3000,
       auth: { anonymous: true },
-      // Manual activation: wake stays deliberate; OnDemand wakes orphaned
-      // standby sandboxes on any inbound traffic.
       activationMode: 'Manual',
     });
   });
@@ -314,7 +309,6 @@ describe('azure adapter contract', () => {
       onRequest: (request) => {
         if (request.url.includes('/ports/add')) {
           addAttempts += 1;
-          // The legacy add conflicts; the post-remove re-add succeeds.
           if (addAttempts === 1) {
             return jsonResponse({ title: 'PortAlreadyExists' }, 409);
           }
@@ -524,8 +518,6 @@ describe('azure adapter contract', () => {
 
     const status = await client.getInstanceStatus({ instanceId: SANDBOX_ID });
     expect(status.status).toBe('running');
-    // Auto-delete never fires on Running sandboxes (suspension-anchored),
-    // so no deadline is reported — even with an auto-delete policy present.
     expect(status.timeoutRemainingMs).toBeUndefined();
   });
 
@@ -552,7 +544,6 @@ describe('azure adapter contract', () => {
 
     const status = await client.getInstanceStatus({ instanceId: SANDBOX_ID });
     expect(status.status).toBe('stopped');
-    // remaining = stoppedAt + 30d - now ≈ 30d - 60s
     expect(status.timeoutRemainingMs).toBeGreaterThan(
       2_592_000_000 - 5 * 60_000,
     );
@@ -608,8 +599,6 @@ describe('azure adapter contract', () => {
 
     const status = await client.getInstanceStatus({ instanceId: SANDBOX_ID });
     expect(status.status).toBe('stopped');
-    // Legacy stopped documents have no trustworthy suspension anchor —
-    // omit rather than derive a phantom expiry from createdAt.
     expect(status.timeoutRemainingMs).toBeUndefined();
   });
 
@@ -639,8 +628,6 @@ describe('azure adapter contract', () => {
       egress: 2000,
     });
 
-    // Closed detached commands' logs are purged before the snapshot so they
-    // don't ride into restored sandboxes (in-flight command's files stay).
     const execIndex = requests.findIndex((r) =>
       r.url.includes('/executeShellCommand'),
     );
@@ -748,7 +735,6 @@ describe('azure adapter contract', () => {
 
   it('enters standby via stop and resumes via resume', async () => {
     const { fetchImpl, requests } = createFetchMock({
-      // stop-poll, resume pre-check, post-resume poll
       states: ['Stopped', 'Stopped', 'Running'],
     });
     const client = createClient(fetchImpl);

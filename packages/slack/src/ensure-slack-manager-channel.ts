@@ -26,7 +26,6 @@ function isSafeChannel(channel: Channel | undefined): channel is Channel & {
   );
 }
 
-/** Best effort using the installation's bot token; never falls back to private channels. */
 export async function ensureSlackManagerChannel(
   botAccessToken: string,
 ): Promise<string | null> {

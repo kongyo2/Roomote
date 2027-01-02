@@ -13,7 +13,6 @@ export interface PendingCommunicationRequestUserInput {
   runId: number;
   taskId: string;
   provider: CommunicationProvider;
-  /** Conversation key used for pending lookup (Discord thread/DM channel id). */
   conversationId: string;
   questions: AcpRequestUserInputQuestion[];
   status: 'pending' | 'submitted';
@@ -30,21 +29,6 @@ export interface QueuedCommunicationRequestUserInputAnswer {
   timestamp: number;
 }
 
-/**
- * Atomically claim a pending request_user_input as submitted and optionally
- * enqueue the winning answer. Mirrors Slack's claim Lua so concurrent replies
- * cannot both mark-submit and double-enqueue.
- *
- * KEYS[1] = pending request key
- * KEYS[2] = answer queue key
- * ARGV[1] = expected requestId
- * ARGV[2] = expected runId
- * ARGV[3] = expected currentQuestionIndex
- * ARGV[4] = next pending request JSON (status=submitted)
- * ARGV[5] = answer JSON or empty string
- * ARGV[6] = pending TTL seconds
- * ARGV[7] = answer queue TTL seconds
- */
 const CLAIM_PENDING_REQUEST_USER_INPUT_SCRIPT = `
 local rawRequest = redis.call('GET', KEYS[1])
 if not rawRequest then
@@ -292,7 +276,6 @@ export async function clearPendingCommunicationRequestUserInput(
   return result === 1;
 }
 
-/** Atomically move a pending prompt and any queued answers to a resumed run. */
 export async function rebindPendingCommunicationRequestUserInputRun(params: {
   provider: CommunicationProvider;
   conversationId: string;
@@ -346,10 +329,6 @@ export async function markPendingCommunicationRequestUserInputSubmitted(
   });
 }
 
-/**
- * Atomically mark the pending prompt submitted and enqueue the answer only for
- * the winning claim. Concurrent losers return false without enqueueing.
- */
 export async function submitPendingCommunicationRequestUserInputAnswer(
   provider: CommunicationProvider,
   conversationId: string,

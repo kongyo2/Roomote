@@ -34,36 +34,15 @@ export type ThreadFooterRefreshTarget = {
   threadId: string;
 };
 
-/**
- * What a refresh pass learned about a destination.
- *
- * - `active`: coding is running or a preview is live; check again soon.
- * - `idle`: nothing is running, but the Session was recently active, so a
- *   task may still start; check again on the slower cadence.
- * - `gone`: the destination unregistered itself (carrier missing, Session
- *   settled, or the footer can no longer be resolved). Nothing to reschedule.
- */
 export type ThreadFooterRefreshOutcome = 'active' | 'idle' | 'gone';
 
 const DUE_KEY = 'thread_footer_refresh:due';
 
 export const THREAD_FOOTER_REFRESH_ACTIVE_MS = 30_000;
 export const THREAD_FOOTER_REFRESH_IDLE_MS = 5 * 60_000;
-/**
- * A claimed target is leased to the running batch. A batch that crashes or
- * outlives the scheduler cadence must not have its targets re-claimed by the
- * next tick, so the lease is longer than any healthy batch.
- */
 export const THREAD_FOOTER_REFRESH_CLAIM_LEASE_MS = 5 * 60_000;
-/**
- * An idle footer stops refreshing once its Session has been quiet this long.
- * The next reply into the thread re-registers it, so a Session that resumes
- * through chat picks refresh back up; one that resumes only from the web app
- * shows its new activity on the next chat reply.
- */
 export const THREAD_FOOTER_SETTLED_AFTER_MS = 6 * 60 * 60_000;
 
-/** The index contains destinations, never historical message ids or bodies. */
 export async function scheduleThreadFooterRefresh(
   target: ThreadFooterRefreshTarget,
 ): Promise<void> {
@@ -74,7 +53,6 @@ export async function scheduleThreadFooterRefresh(
   );
 }
 
-/** Set the next check for a destination that stays registered. */
 export async function rescheduleThreadFooterRefresh(
   target: ThreadFooterRefreshTarget,
   outcome: Exclude<ThreadFooterRefreshOutcome, 'gone'>,
@@ -89,11 +67,6 @@ export async function rescheduleThreadFooterRefresh(
   );
 }
 
-/**
- * Atomically claim a bounded, fair batch. Claimed targets are leased to this
- * batch; the batch reschedules or forgets each one when it reports, and a
- * target whose refresh threw becomes due again when the lease lapses.
- */
 export async function claimThreadFooterRefreshTargets(
   limit = 100,
 ): Promise<ThreadFooterRefreshTarget[]> {
@@ -127,14 +100,12 @@ export async function claimThreadFooterRefreshTargets(
   return targets;
 }
 
-/** Call under the destination lock so a concurrent delivery cannot lose registration. */
 export async function forgetThreadFooterRefresh(
   target: ThreadFooterRefreshTarget,
 ): Promise<void> {
   await getRedis().zrem(DUE_KEY, JSON.stringify(target));
 }
 
-/** Only accept the navigation link in a product-generated footer, never body links. */
 export function getThreadFooterNavigationUrl(footerText: string): URL | null {
   const link =
     /<([^<>|]+)\|Open in Roomote>/.exec(footerText)?.[1] ??
@@ -148,7 +119,6 @@ export function getThreadFooterNavigationUrl(footerText: string): URL | null {
   }
 }
 
-/** PR links already shown by a footer, in display order. */
 export function getThreadFooterPullRequestLinks(
   footerText: string,
 ): ThreadReplyLinkedPr[] {
@@ -167,12 +137,6 @@ export function getThreadFooterPullRequestLinks(
 
 const TERMINAL_PULL_REQUEST_STATUSES = new Set(['closed', 'merged']);
 
-/**
- * A delivery can know about a pull request the database does not link to the
- * Session (an event on a pull request no linked task opened). A refresh only
- * sees database state, so it keeps such links until the database says the
- * pull request is closed or merged, and keeps the posted order stable.
- */
 async function mergeCarriedPullRequests(
   footerText: string,
   resolved: ThreadReplyLinkedPr[],
@@ -208,16 +172,13 @@ async function mergeCarriedPullRequests(
 }
 
 export type ThreadFooterActivity = {
-  /** Coding is running, so the footer can change any moment. */
   active: boolean;
-  /** Nothing is running and the Session has been quiet long enough to stop polling. */
   settled: boolean;
 };
 
 export function classifyThreadFooterActivity(context: {
   runningTasks?: ThreadReplyRunningTasks | null;
   livePreviewUrl?: string | null;
-  /** Session `activityAt` in epoch milliseconds; null when there is no Session. */
   sessionActivityAt?: number | null;
 }): ThreadFooterActivity {
   const active = (context.runningTasks?.count ?? 0) > 0;
@@ -230,7 +191,6 @@ export function classifyThreadFooterActivity(context: {
 
 export type CurrentThreadFooter = ThreadFooterActivity & { text: string };
 
-/** Re-resolve current state, keeping the carrier's navigation and presentation. */
 export async function resolveCurrentThreadFooter(
   provider: string,
   footerText: string,
@@ -248,7 +208,6 @@ export async function resolveCurrentThreadFooter(
   };
   let sessionActivityAt: number | null = null;
   if (match[1] === 'sessions') {
-    // Session links carry either the Session id or its Fast conversation id.
     const session = await db.query.sessions.findFirst({
       columns: { id: true, fastConversationId: true, activityAt: true },
       where: or(eq(sessions.id, id), eq(sessions.fastConversationId, id)),

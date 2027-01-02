@@ -122,17 +122,8 @@ export class BackgroundEnvironmentSetupController implements BackgroundEnvironme
     await this.observeOutcome();
   }
 
-  /**
-   * Runs as soon as the background setup promise settles (not at flush time):
-   * persists the terminal environment-setup state, records the runtime event,
-   * and notifies in-session listeners so a running agent hears about it while
-   * the information is still useful.
-   */
   private handleSettled(): void {
     const observed = this.observeOutcome();
-    // flush()/preflightTaskStart() re-await this same promise and propagate
-    // any rejection there; without this handler a rejection would surface as
-    // an unhandled rejection in the window before flush runs.
     void observed.catch(() => {});
 
     const outcome = this.buildSettledOutcome();

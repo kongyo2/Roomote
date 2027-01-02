@@ -55,9 +55,6 @@ describe('getSessionByIdCommand', () => {
   });
 
   it('marks session tasks accessible without per-task access queries', async () => {
-    // Session-level access is the gate (getSessionById's scope check);
-    // getSessionTasks only returns live linked tasks, so the old per-task
-    // access resolution was N+1 dead weight.
     getSessionByIdMock.mockResolvedValue({
       id: 'session-1',
       tasks: [

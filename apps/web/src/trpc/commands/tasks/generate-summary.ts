@@ -13,19 +13,14 @@ import { getUserDisplayName } from '@/lib/user-display-name';
 import { getTaskMessageEnvelopes } from '@/lib/server';
 import { requireTaskAccess } from '@/lib/server/custom-automation-task-access';
 
-// Maximum number of messages to include in the summary prompt.
 const MAX_MESSAGES = 100;
 
-// Maximum character count for the conversation text (approximately 50k tokens worth).
 const MAX_CONVERSATION_CHARS = 200_000;
 
-// Minimum number of messages required to generate a summary.
 const MIN_MESSAGES_FOR_SUMMARY = 10;
 
-// Minimum number of new messages before regenerating the summary.
 const REGENERATION_THRESHOLD = 10;
 
-// Cache TTL: 7 days in seconds.
 const CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 const TASK_SUMMARY_GENERATION_FAILED = 'summary_generation_failed';
@@ -90,10 +85,6 @@ function getSummarizableMessages(
     .slice(-MAX_MESSAGES);
 }
 
-/**
- * Bucket the message count so the cache key only changes after a meaningful
- * number of new messages, avoiding unnecessary regeneration.
- */
 function bucketMessageCount(count: number): number {
   return Math.floor(count / REGENERATION_THRESHOLD) * REGENERATION_THRESHOLD;
 }
@@ -308,8 +299,6 @@ export async function generateTaskSummaryCommand(
       };
     }
 
-    // Look up the task initiator's name from the DB so the summary references
-    // the person who created the task, not whoever is currently viewing it.
     const [taskRow] = await db
       .select({
         taskUserId: tasks.initiatorUserId,

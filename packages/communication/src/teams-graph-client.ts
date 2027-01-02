@@ -1,21 +1,13 @@
 import type { FetchLike } from './teams-bot-framework-client';
 
 export type TeamsGraphClientOptions = {
-  /**
-   * Returns a Microsoft Graph access token for each request. The default
-   * product path exchanges the linked user's Entra refresh token for a
-   * delegated Graph token, so history reads run as that user and require no
-   * Microsoft protected-API approval.
-   */
   getAccessToken: () => Promise<string>;
   baseUrl?: string;
   fetch?: FetchLike;
 };
 
 export type TeamsGraphMessageMention = {
-  /** AAD object id when the mention targets a user. */
   userId?: string;
-  /** Application (bot) id when the mention targets an application. */
   applicationId?: string;
   name?: string;
 };
@@ -23,9 +15,7 @@ export type TeamsGraphMessageMention = {
 export type TeamsGraphMessage = {
   id: string;
   author: string;
-  /** AAD object id of the human author, when Graph reports one. */
   authorUserId?: string;
-  /** Application (bot) id of the author for application-authored messages. */
   authorApplicationId?: string;
   text: string;
   createdDateTime?: string;
@@ -80,11 +70,6 @@ async function readResponseText(response: Response): Promise<string> {
   }
 }
 
-/**
- * Converts Graph chatMessage HTML bodies into readable plain text. Graph
- * returns rich HTML for Teams messages; this keeps mentions and line breaks
- * legible without pulling in a full HTML parser.
- */
 function stripHtmlTagsRepeatedly(value: string): string {
   let result = value;
   let previous: string;
@@ -427,10 +412,6 @@ export class TeamsGraphClient {
       .filter((message): message is TeamsGraphMessage => message !== null);
   }
 
-  /**
-   * Follows `@odata.nextLink` paging up to a bounded number of pages so long
-   * threads are not silently capped at one page of history.
-   */
   private async collectPagedMessages(
     raw: unknown,
   ): Promise<TeamsGraphMessage[]> {
@@ -509,12 +490,6 @@ export class TeamsGraphClient {
   }
 }
 
-/**
- * Exchanges a linked Microsoft user's Entra refresh token for a delegated
- * Microsoft Graph access token. Delegated Graph message reads only require
- * admin-consented delegated permissions on the app registration; they do not
- * require Microsoft's protected-API approval that app-only reads need.
- */
 export async function exchangeMicrosoftDelegatedGraphToken(input: {
   clientId: string;
   clientSecret: string;

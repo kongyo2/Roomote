@@ -59,7 +59,6 @@ export async function resolveSessionRunningTasks(
         )
     ).map(({ taskId }) => taskId);
   if (taskIds.length === 0) return null;
-  // One query for every task's latest run; this runs on each reply and refresh.
   const latestRuns = await db
     .selectDistinctOn([taskRuns.taskId], {
       taskId: taskRuns.taskId,
@@ -74,7 +73,6 @@ export async function resolveSessionRunningTasks(
     const run = latestRunByTaskId.get(taskId);
     return isTaskExecutingTurn(run?.status, run?.taskPhase);
   });
-  // Session's task-list panel has no URL state; /tasks is the supported list route.
   const url = new URL(`${Env.R_APP_URL}/tasks`);
   if (runningTaskIds.length === 1) {
     url.pathname = `/sessions/${sessionId}`;
@@ -179,13 +177,6 @@ export async function resolveThreadReplyLinkedPrs(params: {
   return fallbackPr ? [fallbackPr] : [];
 }
 
-/**
- * Resolves the shareable live-preview URL for an environment-backed task.
- *
- * Returns the preview-proxy URL for the environment's primary named port, or
- * `null` for repo-only tasks, environments without configured ports, or
- * deployments without a resolvable preview-proxy base URL.
- */
 export async function resolveThreadReplyLivePreviewUrl(
   taskId: string | null | undefined,
 ): Promise<string | null> {
@@ -283,7 +274,6 @@ export async function resolveThreadReplyFooterContext(params: {
   taskId: string | null | undefined;
   prRepo: string | null | undefined;
   prNumber: number | null | undefined;
-  /** Fast resolves status once for the entire Session, not once per task. */
   includeRunningTasks?: boolean;
 }): Promise<ThreadReplyFooterContext> {
   const [linkedPrs, livePreviewUrl] = await Promise.all([

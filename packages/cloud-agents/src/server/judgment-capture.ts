@@ -6,22 +6,6 @@ import { Env } from '@roomote/env';
 import { scrubForMemoryCheck } from './memory-check-scrub';
 import type { TypeSafeQuestion } from './typesafe-judgment';
 
-/**
- * Records typed decisions for building a training set, when a deployment
- * opts in with `R_JUDGMENT_CAPTURE=on`. Each decision that a judgment or
- * helper model answered is written as one JSON object to the deployment's
- * own artifact bucket under `judgment-capture/`, with the state, the
- * questions, and the answer the caller acted on. Nothing leaves the
- * deployment; an operator collects the objects from the bucket.
- *
- * The write runs detached after the caller has its answer, swallows its own
- * failures, and is bounded per process so a busy deployment cannot fill its
- * bucket: at most `MAX_CAPTURES_PER_HOUR` objects, none over `MAX_BYTES`.
- * Every string in the state is scrubbed the way the memory checks scrub
- * their input, so credential shapes and structured personal data never land
- * in an object. Free-form names and details can still be present, which is
- * why this is off by default and meant for deployments the operator owns.
- */
 const CAPTURE_PREFIX = 'judgment-capture';
 const MAX_BYTES = 256 * 1024;
 const MAX_CAPTURES_PER_HOUR = 600;
@@ -29,7 +13,6 @@ const MAX_CAPTURES_PER_HOUR = 600;
 type JudgmentCaptureRecord = {
   version: 1;
   capturedAt: string;
-  /** Which model answered, so records can be filtered by label source. */
   answeredBy: 'roomote' | 'typesafe' | 'openrouter' | 'vercel' | 'helper';
   state: unknown;
   questions: Record<string, TypeSafeQuestion>;
@@ -51,7 +34,6 @@ function getS3Client(): S3Client {
   return s3Client;
 }
 
-/** Fixed-window count of captures this process wrote in the current hour. */
 let windowStart = 0;
 let windowCount = 0;
 
@@ -65,7 +47,6 @@ function admit(now: number): boolean {
   return true;
 }
 
-/** Scrub every string leaf; leave structure and other scalars alone. */
 export function scrubJudgmentState(value: unknown): unknown {
   if (typeof value === 'string') return scrubForMemoryCheck(value);
   if (Array.isArray(value)) return value.map(scrubJudgmentState);
@@ -84,16 +65,11 @@ export function isJudgmentCaptureEnabled(): boolean {
   return Env.R_JUDGMENT_CAPTURE === 'on';
 }
 
-/**
- * Write one decision to the capture prefix. Never throws and never delays
- * the caller: call it with `void` after the answer is in hand.
- */
 export async function captureJudgment(params: {
   answeredBy: JudgmentCaptureRecord['answeredBy'];
   state: unknown;
   questions: Record<string, TypeSafeQuestion>;
   answers: Record<string, unknown>;
-  /** Test seam. */
   send?: (command: PutObjectCommand) => Promise<unknown>;
   now?: () => number;
 }): Promise<void> {
@@ -129,7 +105,6 @@ export async function captureJudgment(params: {
   }
 }
 
-/** Test seam: forget the hourly window. */
 export function resetJudgmentCaptureWindow(): void {
   windowStart = 0;
   windowCount = 0;

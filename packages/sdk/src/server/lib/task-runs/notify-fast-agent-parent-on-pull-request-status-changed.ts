@@ -27,7 +27,6 @@ function buildNotifiedResultKey(params: {
   return `fastAgentParentPrStatus:${digest}`;
 }
 
-/** Pass a terminal task PR status to the Fast conversation that delegated it. */
 export async function notifyFastAgentParentOnPullRequestStatusChanged(params: {
   run: Pick<TaskRun, 'id' | 'taskId' | 'payload' | 'payloadKind'>;
   pullRequest: {
@@ -47,9 +46,6 @@ export async function notifyFastAgentParentOnPullRequestStatusChanged(params: {
     return;
   }
 
-  // Review-pipeline runs never forward PR events to their parent session:
-  // the PR's implementation task already delivers them, and a duplicate from
-  // the attached review task would double-announce in the same session.
   if (isPrReviewRun(params.run)) {
     return;
   }

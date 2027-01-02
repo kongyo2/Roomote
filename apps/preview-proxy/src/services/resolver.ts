@@ -19,10 +19,6 @@ import { logger, escapeForLog } from '../lib/logger';
 
 export type ResolverIdentifier = { taskId: string };
 
-/**
- * Combined result from resolveRequest - includes both resolution status
- * and auth/context information needed for request handling.
- */
 export interface ResolvedRequest {
   status:
     | 'active'
@@ -34,52 +30,17 @@ export interface ResolvedRequest {
     | 'resumable';
   sandboxUrl?: string;
   redirectUrl?: string;
-  /**
-   * Direct sandbox URL for unproxied ports.
-   * Used with 'redirect_to_direct' status after auth validation.
-   */
   directUrl?: string;
   taskRun: TaskRun | null;
   requiresAuth: boolean;
-  /**
-   * Whether this specific port has an auth-proxy instance in front of it.
-   * True for EDITOR port (always) or ports listed in taskRun.proxyPorts.
-   * When true, preview_auth cookie is forwarded for defense-in-depth validation.
-   * When false, preview_auth cookie is stripped to prevent leakage to app backends.
-   */
   hasAuthProxy: boolean;
   taskId?: string;
   error?: string;
-  /**
-   * Snapshot ID for auto-resume. Only present when status is 'resumable'.
-   */
   snapshotId?: string;
-  /**
-   * When the snapshot was created. Used to check if snapshot is still valid.
-   */
   snapshotCreatedAt?: Date;
-  /**
-   * Whether this port has wildcard_prefix enabled.
-   * When true, the port accepts arbitrary prefixes in the subdomain
-   * for nested preview-proxy routing.
-   */
   wildcardPrefix?: boolean;
-  /**
-   * Path prefixes that bypass authentication for this port.
-   * Populated from the environment config's `auth_bypass_paths` per-port setting.
-   */
   authBypassPaths?: string[];
-  /**
-   * Value for the auth bypass header. When a request includes
-   * the bypass header with this value, auth is skipped.
-   * Populated from `taskRun.authBypassValue`.
-   */
   authBypassHeaderValue?: string;
-  /**
-   * Custom header name for the auth bypass mechanism.
-   * Defaults to `x-bypass-roomote-auth` when not set.
-   * Populated from `taskRun.authBypassHeaderName`.
-   */
   authBypassHeaderName?: string;
   requestedPortKey?: string;
 }
@@ -104,16 +65,6 @@ function resolveRuntimeEnvironmentConfig(
   return undefined;
 }
 
-/**
- * Resolves a request completely in a single call - combining sandbox URL resolution
- * with auth context resolution to minimize DB queries.
- *
- * Resolution logic:
- * 1. Active task run - Returns sandbox URL with auth requirements
- * 2. Completed task run with taskId - Redirects to task ID URL (stable URL across resumes)
- * 3. Completed task run without taskId - Finds most recent resumed run, redirects there
- * 4. Nothing found - Returns 'gone' status
- */
 export async function resolveRequest(
   identifier: ResolverIdentifier,
   portName: string,
@@ -153,12 +104,9 @@ export async function resolveRequest(
 
     const taskId = taskRun.taskId ?? undefined;
 
-    // Check port configuration for auth requirements and proxied status
     const portConfig = await checkPortConfig(taskRun, portName);
 
-    // Handle unproxied ports: require auth, then redirect to direct sandbox URL
     if (!portConfig.isProxied) {
-      // Only redirect if sandbox is active
       if (
         taskRun.status === RunStatus.Running ||
         taskRun.status === RunStatus.Idle
@@ -205,7 +153,6 @@ export async function resolveRequest(
         };
       }
 
-      // Sandbox not active - return not_found with helpful message
       logger.info(
         {
           ...identifierLog,
@@ -226,7 +173,6 @@ export async function resolveRequest(
       };
     }
 
-    // If run is active, return the sandbox URL with auth context
     if (
       taskRun.status === RunStatus.Running ||
       taskRun.status === RunStatus.Idle
@@ -255,9 +201,6 @@ export async function resolveRequest(
         };
       }
 
-      // Determine if this specific port has an auth-proxy instance.
-      // Per-port membership check: EDITOR always has auth-proxy, and
-      // any port explicitly listed in proxyPorts has one.
       const portKey = slugToPortKey(portName);
       const proxyPorts = taskRun.proxyPorts as Record<string, unknown> | null;
       const hasAuthProxy =
@@ -278,7 +221,6 @@ export async function resolveRequest(
       };
     }
 
-    // Run is completed/canceled - handle redirect logic
     if (
       taskRun.status === RunStatus.Completed ||
       taskRun.status === RunStatus.Canceled
@@ -288,9 +230,6 @@ export async function resolveRequest(
         'Run completed or canceled',
       );
 
-      // taskId persists across run resumes, so no redirect is needed.
-
-      // No active task run found - check if this run can be auto-resumed
       const canAutoResume =
         taskRun.snapshotId != null &&
         isSnapshotResumable(taskRun.snapshotCreatedAt, taskRun.vendor);
@@ -317,7 +256,6 @@ export async function resolveRequest(
         };
       }
 
-      // No snapshot available - run is gone
       return {
         status: 'gone',
         taskRun,
@@ -328,7 +266,6 @@ export async function resolveRequest(
       };
     }
 
-    // Run is in a non-active state (queued, processing, etc.)
     logger.info(
       { ...identifierLog, status: taskRun.status },
       'Sandbox unavailable',
@@ -359,9 +296,6 @@ export async function resolveRequest(
   }
 }
 
-/**
- * Result of checking port authentication requirements.
- */
 interface PortAuthResult {
   requiresAuth: boolean;
   isProxied: boolean;
@@ -373,10 +307,6 @@ function uniqueNonEmptyPaths(paths: Array<string | undefined>): string[] {
   return [...new Set(paths.filter((path): path is string => Boolean(path)))];
 }
 
-/**
- * Check if a port requires authentication for a task run.
- * Also returns whether the port is proxied (for cookie forwarding decision).
- */
 async function checkPortConfig(
   taskRun: TaskRun,
   portName: string,
@@ -429,9 +359,6 @@ async function checkPortConfig(
   };
 }
 
-/**
- * Extracts the sandbox URL for a specific port from the task run.
- */
 function getSandboxUrl(
   taskRun: {
     machineDomains: Record<string, string> | null;
@@ -439,8 +366,6 @@ function getSandboxUrl(
   },
   portName: string,
 ): string | null {
-  // Convert URL slug back to port key for lookup
-  // URL slugs are lowercase with hyphens; storage keys are uppercase with underscores
   const portKey = slugToPortKey(portName);
 
   if (taskRun.machineDomains && typeof taskRun.machineDomains === 'object') {

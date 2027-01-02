@@ -60,11 +60,6 @@ const recentUserTaskMemorySelection = {
   memoryRevision: brainMemoryEvents.revision,
 };
 
-/**
- * Recent task-memory pages known to have landed for one user-initiated task.
- * Selecting ownership and origin here avoids reading another member's or a
- * system-launched task's Brain page merely to inspect its metadata.
- */
 export async function listRecentUserTaskMemoryRuns(
   database: DatabaseOrTransaction,
   input: { userId: string; limit: number },
@@ -84,7 +79,6 @@ export async function listRecentUserTaskMemoryRuns(
     .limit(input.limit);
 }
 
-/** Revalidate exact cached sources before showing their derived suggestions. */
 export async function listEligibleUserTaskMemoryRuns(
   database: DatabaseOrTransaction,
   input: { userId: string; runIds: number[] },
@@ -107,7 +101,6 @@ export async function listEligibleUserTaskMemoryRuns(
     );
 }
 
-/** Resolve a successfully ingested eligible run to its opted-in owner. */
 export async function findHomeComposerPrecomputeUserForRun(
   database: DatabaseOrTransaction,
   runId: number,
@@ -146,14 +139,6 @@ export async function upsertBrainCollectorItems(
     });
 }
 
-/**
- * Rewrite a slug-keyed collector's inventory rows to their lowercase form,
- * merging case-duplicates by keeping the freshest lastSeenAt. gbrain
- * canonicalizes slugs to lowercase before a page row is written, so an
- * inventory row tracked under a mixed-case slug names a page the corpus
- * never stores. Returns how many mixed-case rows were rewritten (0 when the
- * inventory is already canonical, which makes this cheap to run every pass).
- */
 export async function canonicalizeBrainCollectorItemSlugs(
   database: DatabaseOrTransaction,
   collectorId: string,
@@ -172,8 +157,6 @@ export async function canonicalizeBrainCollectorItemSlugs(
     return 0;
   }
 
-  // Insert the canonical rows first, then drop the originals: a crash in
-  // between leaves both forms present and the next pass finishes the job.
   await database.execute(sql`
     INSERT INTO ${brainCollectorItems} (collector_id, item_id, slug, last_seen_at)
     SELECT collector_id, lower(item_id), lower(item_id), max(last_seen_at)
@@ -189,11 +172,6 @@ export async function canonicalizeBrainCollectorItemSlugs(
   return mixed;
 }
 
-/**
- * Canonicalize a slug inventory and, when rows changed, reset the replay that
- * must revisit it. Both mutations commit together so a process exit cannot
- * leave canonical rows behind with the old replay cursor still completed.
- */
 export async function canonicalizeBrainCollectorItemSlugsAndResetSyncState(
   database: DatabaseOrTransaction,
   collectorId: string,
@@ -216,12 +194,6 @@ export async function canonicalizeBrainCollectorItemSlugsAndResetSyncState(
   });
 }
 
-/**
- * Delete one collector's sync-state row together with every `:`-suffixed
- * child row (per-channel or per-repository partitions). Used to drop the
- * rows a collector version bump superseded, which otherwise linger forever
- * and pollute anything that aggregates a source's partitions.
- */
 export async function deleteBrainSyncStateFamily(
   database: DatabaseOrTransaction,
   collectorId: string,
@@ -233,13 +205,6 @@ export async function deleteBrainSyncStateFamily(
     );
 }
 
-/**
- * Move one collector family's sync-state rows under a new id prefix,
- * preserving watermarks and cursors. Used when a per-partition id drifted
- * from its collector id (a hardcoded superseded version): renaming keeps the
- * partitions' positions instead of forcing a re-read. Rows whose new id
- * already exists are dropped in favor of the newer writer's row.
- */
 export async function renameBrainSyncStateFamilyPrefix(
   database: DatabaseOrTransaction,
   fromCollectorId: string,
@@ -247,8 +212,6 @@ export async function renameBrainSyncStateFamilyPrefix(
 ): Promise<void> {
   const likePrefix = `${fromCollectorId.replace(/[\\%_]/g, (ch) => `\\${ch}`)}:%`;
 
-  // Insert-then-delete, like canonicalizeBrainCollectorItemSlugs: a crash in
-  // between leaves both rows and the next pass finishes the job.
   await database.execute(sql`
     INSERT INTO ${brainSyncState} (collector_id, watermark, backfill_cursor, backfill_completed_at)
     SELECT ${toCollectorId} || substr(collector_id, ${fromCollectorId.length + 1}),
@@ -262,12 +225,6 @@ export async function renameBrainSyncStateFamilyPrefix(
     .where(like(brainSyncState.collectorId, likePrefix));
 }
 
-/**
- * Record inventory rows without touching ones that already exist. This is the
- * census path: a one-time walk over the Brain's listing seeds pages emitted
- * before item tracking existed, and must never overwrite the fresher
- * lastSeenAt a live collector wrote for the same slug.
- */
 export async function seedBrainCollectorItems(
   database: DatabaseOrTransaction,
   collectorId: string,
@@ -285,12 +242,6 @@ export async function seedBrainCollectorItems(
     });
 }
 
-/**
- * Inventory rows whose itemId starts with a literal prefix. gbrain's
- * list_pages has no slug-prefix filter, so collectors that key items by slug
- * (itemId = slug) use this local inventory to find the pages they previously
- * emitted under a namespace, e.g. one Slack channel-day.
- */
 export async function listBrainCollectorItemsBySlugPrefix(
   database: DatabaseOrTransaction,
   collectorId: string,
@@ -382,11 +333,6 @@ export async function deleteBrainCollectorItems(
     );
 }
 
-/**
- * Durable per-collector sync state: steady-state watermark plus deep-backfill
- * cursor/completion. Collectors read this at the start of a pass and persist
- * progress after pages land, so restarts and deploys never lose position.
- */
 export async function getBrainSyncState(
   database: DatabaseOrTransaction,
   collectorId: string,
@@ -418,17 +364,6 @@ export async function upsertBrainSyncState(
     });
 }
 
-/**
- * Reset every durable ingestion checkpoint after the Brain corpus is
- * recreated. Collector cursors live in Roomote's database, not gbrain's, so
- * leaving them intact would make a fresh corpus look fully backfilled. Task
- * events need resetting in the same statement: their unique run ids prevent
- * the one-time history enqueue from creating replacement rows.
- *
- * Client provisioning is the reset boundary. A fresh gbrain database no
- * longer recognizes Roomote's stored OAuth clients, so successful
- * re-provisioning calls this before ingestion resumes.
- */
 export async function resetBrainIngestionState(
   database: DatabaseOrTransaction,
 ): Promise<void> {
@@ -493,15 +428,6 @@ export async function isTaskRunSharedBrainEligible(
   return (await getTaskRunBrainIneligibilityReason(database, runId)) === null;
 }
 
-/**
- * Transactional-outbox insert for a completed run's memory candidate. Called
- * inside the same transaction that marks the run Completed so the event and
- * the completion commit or roll back together. The unique(runId) constraint
- * plus onConflictDoNothing make replays (snapshot-resume re-finalization)
- * idempotent. Connection/credential resolution deliberately does NOT live
- * here: the drainer owns it, so the completion transaction stays a
- * single-row read plus a single-row insert.
- */
 export async function maybeEnqueueBrainMemoryEvent(
   tx: DatabaseOrTransaction,
   runId: number,
@@ -537,22 +463,6 @@ export async function maybeEnqueueBrainMemoryEvent(
     .onConflictDoNothing({ target: brainMemoryEvents.runId });
 }
 
-/**
- * Record the narrative an agent wrote about its own work. The agent authors;
- * the server places: this only parks text on the run's outbox row, so the
- * drainer stays the single writer to the brain and the per-run slug,
- * redaction, and provenance remain server-controlled.
- *
- * Every save bumps `revision`, which the drainer fences its completion on.
- * A settled row ('done'/'skipped'/'failed') returns to 'pending' with a fresh
- * retry budget so the richer content re-ingests at the same run-specific
- * slug, and the row is created if the run has not finished yet — the
- * completion path's onConflictDoNothing then leaves this summary intact. A
- * row the drainer currently holds ('processing') keeps its status and budget:
- * leaving it claimed guarantees a single in-flight page writer per run, and
- * the drainer's revision fence hands the row back when its snapshot went
- * stale mid-write.
- */
 export async function saveBrainAgentSummary(
   database: DatabaseOrTransaction,
   runId: number,
@@ -578,7 +488,6 @@ export async function saveBrainAgentSummary(
     });
 }
 
-/** The summary currently parked for a run, agent-authored or distilled. */
 export async function getBrainMemorySummary(
   database: DatabaseOrTransaction,
   runId: number,
@@ -591,16 +500,6 @@ export async function getBrainMemorySummary(
   return row?.agentSummary ?? null;
 }
 
-/**
- * Park a summary Roomote distilled for a run. It is a compare-and-set against
- * the summary the distillation started from (`previous`, null for none), so a
- * memory the agent records meanwhile, or a concurrent distillation, is never
- * overwritten. Returns whether the summary was stored.
- *
- * `requeue` follows saveBrainAgentSummary: bump `revision` and hand a settled
- * row back so the new text is ingested. The drainer passes false for the row
- * it already holds, because it writes the same text in the same pass.
- */
 export async function saveBrainDistilledSummary(
   database: DatabaseOrTransaction,
   runId: number,
@@ -640,7 +539,6 @@ export async function saveBrainDistilledSummary(
     return updated.length > 0;
   }
 
-  // No row yet: the run is still in flight, exactly like an early agent save.
   const inserted = await database
     .insert(brainMemoryEvents)
     .values({ runId, agentSummary: summary })
@@ -649,17 +547,6 @@ export async function saveBrainDistilledSummary(
   return inserted.length > 0;
 }
 
-/**
- * Re-ingest every completed run of a task after something the task produced
- * reached an outcome the memory should carry (a linked pull request merged or
- * was closed unmerged). The page content is rebuilt from live rows by the
- * drainer, so this only needs to hand the rows back: a settled row returns to
- * 'pending' with a fresh retry budget and a bumped revision (same fencing as
- * saveBrainAgentSummary, so an in-flight writer re-puts rather than strands
- * the stale snapshot), a claimed row keeps its single writer, and a completed
- * run that never got a row (Memory enabled after the fact) gets one now.
- * Returns how many rows were touched; zero when the task has no completed run.
- */
 export async function requeueBrainMemoryEventsForTasks(
   database: DatabaseOrTransaction,
   taskIds: string[],
@@ -703,20 +590,6 @@ export async function requeueBrainMemoryEventsForTasks(
   return rows.length;
 }
 
-/**
- * Backfill: enqueue outbox events for every already-completed run, so
- * connecting the brain sucks in the deployment's task history rather than
- * only learning from tasks completed after enablement. Idempotent via the
- * unique(runId) constraint; the drainer distills the backlog batch by batch.
- *
- * `requeueLinkable` re-puts memories already in the Brain so a page-shape
- * change reaches them. It is deliberately narrow: only standard-workflow
- * tasks a linked Roomote member started, completed after the given time.
- * Reviews, conflict resolution, scans, and automation-started work gain
- * nothing from the replay, and a deployment's whole history re-embedded at
- * once is a burst every managed tenant would land on the shared embedder
- * together.
- */
 export async function backfillBrainMemoryEvents(
   database: DatabaseOrTransaction,
   options: { requeueLinkable?: { completedAfter: Date } } = {},
@@ -752,28 +625,8 @@ export async function backfillBrainMemoryEvents(
   return requeued.length + rows.length;
 }
 
-/**
- * A claim that never gets marked is stranded: 'processing' rows are invisible
- * to later claims, so without this they would sit forever. Reclaim after this
- * long, which must stay comfortably above the drainer's worst-case tick.
- */
 const PROCESSING_RECLAIM_INTERVAL = '15 minutes';
 
-/**
- * Claim up to `limit` outbox events for processing. Uses FOR UPDATE SKIP
- * LOCKED so concurrent drainers never double-claim, and flips claimed rows to
- * 'processing' in the same statement.
- *
- * Stale 'processing' rows are claimed alongside pending ones: a drainer that
- * dies mid-batch (crash, deploy, or the rate-limit path returning before the
- * batch is done) leaves rows it claimed but never marked, and those must come
- * back rather than silently drop the memory. Their attempts counter keeps
- * climbing across reclaims, so a row that poisons the drainer still reaches
- * MAX_ATTEMPTS instead of cycling forever.
- *
- * Newer completed runs are claimed first so a large historical backfill makes
- * the Brain useful for recent work immediately. Run ID breaks timestamp ties.
- */
 export async function claimPendingBrainMemoryEvents(
   database: DatabaseOrTransaction,
   limit: number,
@@ -796,11 +649,6 @@ export async function claimPendingBrainMemoryEvents(
   );
 }
 
-/**
- * Hand back events claimed but not processed, so the next tick picks them up
- * immediately instead of waiting out the reclaim interval. The attempt is
- * refunded because it never happened: backpressure is not a failed try.
- */
 export async function releaseBrainMemoryEvents(
   database: DatabaseOrTransaction,
   ids: string[],
@@ -812,17 +660,9 @@ export type BrainMemoryEventStatus = BrainMemoryEventRow['status'];
 
 export type BrainMemoryEventSummary = {
   byStatus: Record<BrainMemoryEventStatus, number>;
-  /** Most recent successful (or deliberately skipped) ingestion. */
   lastProcessedAt: Date | null;
-  /** Error text from the most recently updated terminal failure, if any. */
   lastError: string | null;
-  /**
-   * Completed runs that never got an outbox row. Non-zero means task history
-   * predates the Brain (or a backfill has not been run), which is a state an
-   * admin can act on rather than a fault.
-   */
   historicalCompletedRunsWithoutEvent: number;
-  /** Completed after the one-time backfill but missing their automatic row. */
   recentCompletedRunsWithoutEvent: number;
 };
 
@@ -835,11 +675,6 @@ const EMPTY_MEMORY_EVENT_STATUS_COUNTS: Record<BrainMemoryEventStatus, number> =
     failed: 0,
   };
 
-/**
- * Read-only rollup of the task-memory outbox for the Brain settings page.
- * Kept as one function so the page renders a single consistent picture rather
- * than a set of counts read at drifting moments.
- */
 export async function getBrainMemoryEventSummary(
   database: DatabaseOrTransaction,
 ): Promise<BrainMemoryEventSummary> {
@@ -881,8 +716,6 @@ export async function getBrainMemoryEventSummary(
       .where(eq(brainMemoryEvents.status, 'failed'))
       .orderBy(desc(brainMemoryEvents.updatedAt))
       .limit(1),
-    // Before the first backfill checkpoint, every missing row is history. Once
-    // it exists, only runs completed on or before it belong in that banner.
     database
       .select({ id: taskRuns.id })
       .from(taskRuns)
@@ -931,12 +764,6 @@ export async function getBrainMemoryEventSummary(
   };
 }
 
-/**
- * Hand exhausted memories back to the drainer. Attempts reset to zero on
- * purpose: a retry an admin asked for is a fresh budget, not a continuation of
- * the one that ran out, and the usual cause is an outage that has since been
- * fixed rather than a poison row.
- */
 export async function requeueFailedBrainMemoryEvents(
   database: DatabaseOrTransaction,
 ): Promise<number> {
@@ -955,7 +782,6 @@ export async function requeueFailedBrainMemoryEvents(
   return rows.length;
 }
 
-/** Every durable collector checkpoint, including per-partition rows. */
 export async function listBrainSyncStates(
   database: DatabaseOrTransaction,
 ): Promise<BrainSyncStateRow[]> {
@@ -965,7 +791,6 @@ export async function listBrainSyncStates(
     .orderBy(brainSyncState.collectorId);
 }
 
-/** Tracked upstream objects per collector, for reporting inventory size. */
 export async function countBrainCollectorItemsByCollector(
   database: DatabaseOrTransaction,
 ): Promise<Array<{ collectorId: string; items: number }>> {
@@ -978,12 +803,6 @@ export async function countBrainCollectorItemsByCollector(
     .groupBy(brainCollectorItems.collectorId);
 }
 
-/**
- * Non-terminal transitions. 'pending' hands a claimed row back unguarded;
- * 'skipped' (the run no longer exists or settled without completing) applies
- * only while the row is still 'processing', so a concurrent reclaim is not
- * clobbered.
- */
 export async function markBrainMemoryEvent(
   database: DatabaseOrTransaction,
   id: string,
@@ -993,20 +812,6 @@ export async function markBrainMemoryEvent(
   await brainMemoryOutboxLifecycle.mark(database, id, status, lastError);
 }
 
-/**
- * Settle a claimed event after the page write, fenced on the revision the
- * drainer claimed. The fence is what makes overlapping writers safe: gbrain
- * page writes carry no timeout, so an older in-flight `put_page` can land
- * after a newer one. A writer whose fence misses forces the row back to
- * 'pending' UNCONDITIONALLY — even over a 'done' another claim settled in
- * the meantime — because its own external write just landed with unknown
- * ordering relative to the newer one, and the only safe response is a fresh
- * re-put of the latest content at the same idempotent slug. This is what
- * heals the stale-reclaim ordering: A claims and hangs past the reclaim
- * window, B claims the newer revision, writes it, and settles 'done'; when
- * A's older write finally lands, A's fence miss re-queues the row and the
- * next tick re-puts the newest content over A's stale snapshot.
- */
 export async function settleBrainMemoryEvent(
   database: DatabaseOrTransaction,
   id: string,

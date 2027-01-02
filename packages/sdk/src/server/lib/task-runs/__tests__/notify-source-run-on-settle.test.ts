@@ -64,7 +64,6 @@ const activeParent = {
 
 describe('notifySourceRunOnSettle', () => {
   beforeEach(() => {
-    // Default: claim succeeds (marker was absent).
     mockClaimReturning.mockResolvedValue([{ id: 200 }]);
   });
 

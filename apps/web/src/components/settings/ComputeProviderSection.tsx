@@ -103,7 +103,6 @@ function getCreateAccountHeading(provider: ComputeProviderStatus) {
 type ComputeProviderSectionProps = {
   provider: ComputeProviderStatus;
   isDefault: boolean;
-  /** Worker base-image provisioning progress (provisionable providers only). */
   provisioning?: SetupNewComputeProvisioningState | null;
   onSave: (provider: ComputeProvider, values: Record<string, string>) => void;
   onClear: (provider: ComputeProvider) => void;
@@ -129,10 +128,6 @@ export function ComputeProviderSection({
   const isLocalDocker = provider.provider === 'docker';
   const credentialFields = provider.fields.filter(isComputeCredentialField);
   const inputFields = credentialFields.filter((field) => !field.advanced);
-  // Optional authentication, routing, endpoint, resource, and retention
-  // settings. Managed worker artifacts are never form inputs. Runtime
-  // overrides remain visible here but locked so operators can see where the
-  // effective policy comes from.
   const advancedFields = provider.fields.filter(
     (field) =>
       isComputeOperatorEditableField(field) &&
@@ -159,9 +154,6 @@ export function ComputeProviderSection({
   const [expanded, setExpanded] = useState(
     () => hasNoInputFields || hasConfiguredValues,
   );
-  // Key off field content, not array identity — query/refetch creates a new
-  // fields array each time and must not wipe in-progress edits (including
-  // clearing a saved optional non-secret value, which enables Save).
   const nonSecretInitialValuesKey = provider.fields
     .filter((field) => !isSecretComputeField(field))
     .map(
@@ -171,7 +163,6 @@ export function ComputeProviderSection({
     .join('|');
   const nonSecretInitialValues = useMemo(
     () => getNonSecretFieldInitialValues(provider.fields),
-    // provider.fields is intentionally omitted; content key drives updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content-keyed
     [nonSecretInitialValuesKey],
   );
@@ -200,8 +191,6 @@ export function ComputeProviderSection({
 
   const credentialsHint = getComputeCredentialsHint(provider.provider);
 
-  // Env-only fields the deployment provisions itself once credentials are
-  // saved (E2B template build, Daytona snapshot registration, or Blaxel image build).
   const provisionableEnvOnlyFields = provider.fields.filter(
     (field) =>
       isAutoProvisionedComputeArtifactField(field) &&
@@ -218,9 +207,6 @@ export function ComputeProviderSection({
   const provisioningRunning = provisioning?.status === 'building';
   const provisioningRefresh = provisioningRunning && provider.configSatisfied;
   const provisioningFailed = provisioning?.status === 'failed';
-  // Credentials are already satisfied when a save can still start or retry
-  // auto-provisioning without retyping values (existing installs that later
-  // gain a registry-qualified worker image).
   const credentialsSatisfiedForProvisioning = credentialFields.every(
     (field) => {
       const nextValue = values[field.envVarName]?.trim() ?? '';
@@ -232,14 +218,10 @@ export function ComputeProviderSection({
       );
     },
   );
-  // A failed run is retried by saving again — even with no new values, as
-  // long as the required credentials are already satisfied.
   const canRetryProvisioning =
     provisioning?.status === 'failed' &&
     retryableProvisionableFields.length > 0 &&
     credentialsSatisfiedForProvisioning;
-  // First-time (or re-)provisioning with already-saved credentials and no
-  // field edits must still be actionable from Settings.
   const canStartProvisioning =
     provisionableEnvOnlyFields.length > 0 &&
     credentialsSatisfiedForProvisioning &&
@@ -253,13 +235,10 @@ export function ComputeProviderSection({
 
       const nextValue = values[field.envVarName]?.trim() ?? '';
 
-      // Non-secret fields are prefilled from savedValue, so both edits and
-      // clears of a previously saved value count as pending changes.
       if (!isSecretComputeField(field)) {
         return nextValue !== (field.savedValue?.trim() ?? '');
       }
 
-      // Secrets are never prefilled; any non-empty entry is a pending update.
       return nextValue.length > 0;
     },
   );
@@ -319,8 +298,6 @@ export function ComputeProviderSection({
         <div className="flex items-center gap-2">
           {field.input?.type === 'select' ? (
             <Select
-              // Mirror the text/number inputs: show the effective configured
-              // value even when the field is managed by environment variable.
               value={
                 field.runtimeSatisfied ? (field.savedValue ?? value) : value
               }

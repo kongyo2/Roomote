@@ -54,7 +54,6 @@ interface ServerFormValues {
   stdioCommand: string;
   stdioArgs: string;
   stdioEnv: { name: string; value: string }[];
-  /** Who can use it, mirroring integration keys. Remote servers only. */
   visibility: CustomMcpServerVisibility;
 }
 
@@ -92,11 +91,6 @@ function serverToFormValues(server: ListedServer): ServerFormValues {
   };
 }
 
-/**
- * Map a parsed JSON snippet onto the form. The import prefills fields rather
- * than saving directly, so the admin reviews (and can finish naming) before
- * submitting. A snippet without a usable name keeps whatever is typed.
- */
 function importToFormValues(
   parsed: CustomMcpJsonImport,
   currentName: string,
@@ -104,9 +98,6 @@ function importToFormValues(
 ): ServerFormValues {
   return {
     ...EMPTY_FORM,
-    // Importing only fills in transport details; who can use the server stays
-    // whatever the dialog was opened with (the personal dialog hides the
-    // selector, so a reset to the default would silently share the server).
     visibility: currentVisibility,
     name: parsed.name ?? currentName,
     transport: parsed.transport,
@@ -267,7 +258,6 @@ function ServerFormDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** `owner` adds a private server; `deployment` lets the member choose. */
   scope: CustomMcpServerVisibility;
   editingServer: ListedServer | null;
   disabledServers: ListedServer[];
@@ -761,9 +751,6 @@ function CustomToolManagementDialog({
     serverId: string;
     message: string;
   } | null>(null);
-  // A custom server mounts under its name. Shared servers take the
-  // deployment-wide, admin-managed approval policies; a personal server takes
-  // its owner's personal policies, which apply to their own Sessions only.
   const toolsQuery = useQuery(
     trpc.customMcpServers.listTools.queryOptions(
       { id: server?.id ?? '' },
@@ -863,18 +850,6 @@ function CustomToolManagementDialog({
   );
 }
 
-/**
- * Custom MCP servers rendered as regular integration cards.
- *
- * They live in the same Connected/Configured grids as the built-in catalog,
- * so this exposes items plus the dialogs they drive rather than owning a
- * section of its own.
- */
-/**
- * `deployment` (the default) lists the servers everyone shares, for the
- * Integrations page; `owner` lists the viewer's own private servers, for
- * Personal settings. Members see shared servers they did not add read-only.
- */
 export function useCustomMcpServers(
   scope: CustomMcpServerVisibility = 'deployment',
 ): {
@@ -977,8 +952,6 @@ export function useCustomMcpServers(
         icon: <Plug className="size-4" />,
         enabled: server.enabled,
         connected: server.enabled && !needsConnection,
-        // Custom servers are always deployment-defined, so a disabled one
-        // belongs with "Configured" rather than the catalog's "Available".
         configured: true,
         isMcpBased: true,
         isPending:

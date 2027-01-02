@@ -5,15 +5,6 @@ import {
   githubPendingInstallations,
 } from '@roomote/db/server';
 
-/**
- * A public GitHub App can be installed by any account, so a validly signed
- * webhook delivery is not proof of a relationship with this deployment.
- * Events must reference an installation this deployment has already synced
- * before they are recorded or handled. `installation` creation events are
- * instead matched against pending installations - the same check their
- * handler enforces - so installs nobody requested through this deployment
- * are dropped before they are persisted.
- */
 export async function isFromKnownInstallation(
   eventName: string,
   rawPayload: string,
@@ -44,7 +35,6 @@ export async function isFromKnownInstallation(
         ? payload.installation.account.id
         : undefined;
   } catch {
-    // Defer malformed payloads to verifyAndReceive's own error handling.
     return true;
   }
 
@@ -53,8 +43,6 @@ export async function isFromKnownInstallation(
       return false;
     }
 
-    // The pending row's appId column stores the account id of the requested
-    // installation target; see finishCreateGitHubInstallationCommand.
     const pendingInstallation =
       await db.query.githubPendingInstallations.findFirst({
         where: eq(githubPendingInstallations.appId, accountId),
@@ -65,8 +53,6 @@ export async function isFromKnownInstallation(
   }
 
   if (installationId === undefined) {
-    // Signed events without an installation reference (for example `ping`)
-    // come from GitHub for this app itself.
     return true;
   }
 

@@ -66,7 +66,6 @@ describe('findSessionPromptSenders', () => {
 
     await prompt({ turnSource: 'human', userId: owner.id });
     await prompt({ turnSource: 'human', userId: owner.id });
-    // Not a person's prompt, whoever it ran as.
     await prompt({ turnSource: 'platform_event', userId: 'somebody-else' });
     await expect(findSessionPromptSenders(conversationId)).resolves.toEqual({
       kind: 'one',
@@ -78,7 +77,6 @@ describe('findSessionPromptSenders', () => {
         ownerUserId: owner.id,
       }),
     ).resolves.toEqual({ name: 'Priya Raman', email: owner.email });
-    // The one sender is not this session's owner.
     await expect(
       resolveSessionIntegrationToolAutoOwner({
         conversationId,
@@ -86,7 +84,6 @@ describe('findSessionPromptSenders', () => {
       }),
     ).resolves.toBeUndefined();
 
-    // A reaction from somebody else is still somebody else in the session.
     await prompt({
       turnSource: 'human',
       inputKind: 'reaction',

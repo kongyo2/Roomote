@@ -85,7 +85,6 @@ export async function getUsersOnlyForFilterCommand(
   const whereConditions = [...getVisibleTaskHistoryConditions(auth)];
 
   if (!auth.isAdmin) {
-    // Custom automation creator ownership is enforced by the history conditions.
     const ownerCondition = or(
       and(
         eq(tasks.initiatorKind, 'user'),
@@ -110,7 +109,6 @@ export async function getUsersOnlyForFilterCommand(
     whereConditions.push(sql`${tasks.timestamp} >= ${cutoffTimestamp}`);
   }
 
-  // Distinct initiator identities straight off the tasks columns.
   const initiatorRows = await db
     .selectDistinct({
       initiatorKind: tasks.initiatorKind,

@@ -155,10 +155,6 @@ export class DiscordGatewayService {
       this.activeDeliveryAbort = delivery.abort;
     };
 
-    // The lease TTL (30s) leaves room for two renew intervals (10s), so a
-    // single transient Redis error must not tear down a healthy Gateway
-    // connection; only a definitive ownership loss or a second consecutive
-    // failure (past which the lease may genuinely have expired) does.
     let renewErrorStreak = 0;
     const abandonLeadership = () => {
       leaseValid = false;
@@ -195,11 +191,6 @@ export class DiscordGatewayService {
           this.status.update({
             queueDepth,
             deadLetterDepth,
-            // Surface capacity pressure before the approximate MAXLEN cap
-            // starts shedding the oldest undelivered events. This is a
-            // dedicated field with this timer as its only writer, so a
-            // successful delivery clearing lastError cannot erase it while
-            // the backlog is still high.
             capacityWarning:
               queueDepth >= queue.capacity * 0.9
                 ? `Inbound event stream is at ${queueDepth}/${queue.capacity} entries; oldest undelivered events will be shed at capacity.`
@@ -214,9 +205,6 @@ export class DiscordGatewayService {
     }, this.config.statusRefreshMs);
 
     const ensureDeliveryLoop = async (apiSecret: string | null) => {
-      // Leadership can be lost while we resolve secrets or wait for an old
-      // delivery worker to unwind. Never start a new forwarder unless we still
-      // own the lease.
       const canLead = () => leaseValid && !this.stopped;
 
       if (apiSecret && apiSecret === delivery.secret && delivery.promise) {
@@ -288,7 +276,6 @@ export class DiscordGatewayService {
           const apiSecret = await resolveDiscordGatewayApiSecret(
             this.config.processEnv,
           );
-          // Secret lookup is async; re-check leadership in ensureDeliveryLoop.
           if (leaseValid && !this.stopped) {
             await ensureDeliveryLoop(apiSecret);
           }

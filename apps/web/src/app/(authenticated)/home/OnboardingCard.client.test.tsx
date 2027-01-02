@@ -229,7 +229,6 @@ it('keeps the validation dialog visible after the onboarding card is dismissed',
 
   const { rerender } = render(<OnboardingCard />);
 
-  // Dismiss every card so the component hits the no-active-card branch.
   while (screen.queryAllByRole('button', { name: 'Dismiss' }).length > 0) {
     dismissCard();
   }
@@ -258,7 +257,6 @@ it('keeps the validation dialog visible after the onboarding card is dismissed',
   );
 
   fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
-  // Re-render the card; the dialog only renders again if clearError failed.
   rerender(<OnboardingCard />);
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

@@ -12,13 +12,6 @@ export type SessionModelSelection = {
   reasoningEffort: ReasoningEffort | null;
 };
 
-/**
- * The model settings the session stores. A choice made here is saved at once,
- * and the server can also move the session to another model, for example when
- * a provider fails. `refresh` reads the stored settings again; a result that
- * overlaps a save is discarded and read again once the save settles, so it
- * cannot replace the choice being saved.
- */
 export function useSessionModelSelection({
   sessionId,
   model,
@@ -33,7 +26,6 @@ export function useSessionModelSelection({
   const [refreshRequest, refresh] = useReducer((count: number) => count + 1, 0);
   const settledRefreshRequestRef = useRef(refreshRequest);
 
-  // The page can be rendered again with newer settings while it stays open.
   const [rendered, setRendered] = useState({ model, reasoningEffort });
   if (
     rendered.model !== model ||

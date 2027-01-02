@@ -28,7 +28,6 @@ describe('secret provider', () => {
   });
 
   it('defaults to the environment-backed provider', () => {
-    // The env test harness runs with the local development defaults in effect.
     expect(getEncryptionKey()).toBe('local-roomote-encryption-key-0001');
     expect(getDashboardPassword()).toBe('roomote-local-admin');
   });
@@ -98,8 +97,6 @@ describe('secret provider', () => {
   });
 
   it('keeps signing sessions with the old key while ENCRYPTION_KEY rotates', () => {
-    // Deployments without BETTER_AUTH_SECRET signed sessions with the old
-    // ENCRYPTION_KEY, so rotating the at-rest key must not log users out.
     setSecretProvider(
       fakeProvider({
         ENCRYPTION_KEY: 'new-enc-key',
@@ -121,11 +118,6 @@ describe('secret provider', () => {
   });
 
   it('keeps every named secret in the agent-sandbox denylist', () => {
-    // Every secret the secret provider can resolve must also be reserved from
-    // the generic environment-variables editor and stripped from the agent
-    // sandbox env (CONTROL_PLANE_ENV_VAR_NAMES). Adding a new SecretName without
-    // adding it to the denylist would let an operator store it as a generic
-    // deployment env var and forward it into task sandboxes.
     for (const name of SECRET_NAMES) {
       expect(CONTROL_PLANE_ENV_VAR_NAMES.has(name), name).toBe(true);
     }

@@ -339,10 +339,6 @@ export function isTeamsTaskEntryActivity(activity: TeamsActivity): boolean {
   );
 }
 
-/**
- * Mention entities on the activity: the tag as it appears in `activity.text`
- * (`<at>Name</at>`), the mentioned account id, and whether it is the bot.
- */
 export function getTeamsActivityMentions(
   activity: TeamsActivity,
 ): Array<{ text: string; mentionedId?: string; isRecipient: boolean }> {
@@ -359,12 +355,6 @@ export function getTeamsActivityMentions(
     }));
 }
 
-/**
- * True when the activity carries a mention entity that does not target the
- * bot (the activity recipient). When the recipient identity is missing every
- * mention counts as "somebody else" on purpose, so ambiguous mentions keep
- * the explicit-mention requirement.
- */
 export function teamsActivityMentionsUserOtherThanBot(
   activity: TeamsActivity,
 ): boolean {

@@ -85,8 +85,6 @@ function LivePreviewButtonBase({
     primaryPortName,
   });
 
-  // Repo-only tasks have no environment to preview, so the button is hidden
-  // entirely rather than opening a pane with nothing actionable in it.
   if (!taskRun?.payload?.environmentId) {
     return null;
   }
@@ -150,7 +148,6 @@ function LivePreviewButtonBase({
         resumePrompt: '',
       });
     } catch {
-      // The mutation hook already surfaces the error to the user.
       wakeRequestedRunIdRef.current = null;
       setWakeRequestedRunId(null);
     }

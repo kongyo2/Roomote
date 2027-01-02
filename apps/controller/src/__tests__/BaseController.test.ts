@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { RunStatus, TaskPayloadKind, TaskRunErrorCode } from '@roomote/types';
 import type { TaskRun } from '@roomote/db/server';
 
-// ── Mocks ────────────────────────────────────────────────────────────────────
-
 const {
   mockFinishRun,
   mockCaptureControllerException,
@@ -131,12 +129,9 @@ vi.mock('../monitoring/sentry', () => ({
     mockCaptureControllerMessage(...args),
 }));
 
-// ── Import after mocks ──────────────────────────────────────────────────────
-
 import { BaseController } from '../BaseController';
 import { DockerBootError } from '../compute-providers/docker-sandbox-security';
 
-// Create a concrete subclass for testing the abstract BaseController.
 class TestController extends BaseController {
   public onSpawnProvider = vi.fn();
   constructor() {
@@ -162,7 +157,6 @@ class TestController extends BaseController {
     }
   }
 
-  // Expose handleSpawnTaskRunError for direct testing.
   public async testHandleSpawnTaskRunError(
     taskRun: TaskRun,
     error: unknown,
@@ -357,8 +351,6 @@ describe('bounded controller shutdown', () => {
   });
 });
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
 function makeTaskRun(overrides: Partial<TaskRun> = {}): TaskRun {
   return {
     id: 42,
@@ -440,8 +432,6 @@ function resetControllerMocks() {
   });
 }
 
-// ── Tests ────────────────────────────────────────────────────────────────────
-
 describe('BaseController.handleSpawnTaskRunError', () => {
   let controller: TestController;
   const originalCwd = process.cwd();
@@ -512,8 +502,6 @@ describe('BaseController.handleSpawnTaskRunError', () => {
       error: 'Snapshot failed',
     });
 
-    // The environment_snapshots pending→failed transition lives inside
-    // finishRun (covered by finish-run.test.ts), not in the controller.
     expect(mockUpdatePendingEnvironmentSnapshot).not.toHaveBeenCalled();
   });
 
@@ -1078,7 +1066,6 @@ describe('BaseController.handleWorkerExitBeforeStart', () => {
       'Worker process exited before claiming task run (exit code 1); ' +
       'probe "worker --version" exited with code 1; probe stderr: Error: WORKER_API_URL is required';
 
-    // The diagnostics reach both the durable run write and finishRun.
     expect(mockDbUpdateSet).toHaveBeenCalledWith(
       expect.objectContaining({
         status: RunStatus.Failed,

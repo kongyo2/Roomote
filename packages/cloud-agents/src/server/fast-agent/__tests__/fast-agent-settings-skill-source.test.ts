@@ -583,7 +583,6 @@ describe('RemoteFastAgentSettingsSkillSource', () => {
         sources: ['anthropics/skills', 'dbt-labs/dbt-agent-skills'],
       },
     ]);
-    // The same ID resolves through `list`, so `load_skill` works on it.
     const listed = await source.list({});
     expect(listed.skills.map((skill) => skill.id)).toEqual(
       expect.arrayContaining(catalog.skills.map((skill) => skill.id)),
@@ -615,8 +614,6 @@ describe('RemoteFastAgentSettingsSkillSource', () => {
     });
     const { skills } = await promptSource.listPromptCatalog();
 
-    // The per-turn executor builds its own source; `load_skill` must resolve
-    // the prompt's ID through it without an intervening `list_skills` call.
     const executorSource = new RemoteFastAgentSettingsSkillSource({
       allowedEnvironmentIds: ['environment-1'],
       loadMarketplaceSnapshot: vi.fn(),

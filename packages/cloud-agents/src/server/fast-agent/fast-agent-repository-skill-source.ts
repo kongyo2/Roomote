@@ -594,10 +594,6 @@ export class RemoteFastAgentRepositorySkillSource implements FastAgentRepository
     resource = 'SKILL.md',
   ): Promise<FastAgentSkillDocument> {
     let record = this.records.get(id);
-    // Prompt discovery and the executor use separate source instances. A
-    // repository skill shown in the prompt must therefore be able to rebuild
-    // its repository-scoped catalog before the first explicit `list_skills`
-    // call, even when the unscoped repository cap would choose a different set.
     if (!record) {
       const reference = parseRepositorySkillId(id);
       await this.list(
@@ -654,9 +650,6 @@ const promptSnapshotCache =
   new FastAgentPromptSkillSnapshotCache<RepositorySkillSnapshot>({
     cleanup: (snapshot) =>
       rm(snapshot.directory, { recursive: true, force: true }),
-    // A record carries the Git environment its checkout was fetched with,
-    // the skill's full text, and its resource index, for `load_skill`. The
-    // prompt lists names and descriptions, so none of them outlive the load.
     retain: (snapshot) => ({
       ...snapshot,
       records: snapshot.records.map((record) => ({
@@ -668,12 +661,6 @@ const promptSnapshotCache =
     }),
   });
 
-/**
- * The repository source the system prompt lists from. It runs on every turn,
- * so its snapshots come from the process-wide prompt cache rather than a fresh
- * fetch. A snapshot's records carry the environments it was loaded for, so
- * those are part of the key and one turn's scope never reaches another's.
- */
 export function createFastAgentPromptRepositorySkillSource(
   allowedEnvironmentIds: string[],
 ): RemoteFastAgentRepositorySkillSource {

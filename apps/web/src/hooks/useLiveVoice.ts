@@ -13,20 +13,8 @@ import {
 } from '@/lib/voice-speech';
 
 const DELEGATION_TRANSCRIPT_SETTLE_MS = 250;
-/**
- * Speech GPT-Live answers itself never produces a delegation. After this much
- * silence with no delegation the utterance is recorded as a heard turn so the
- * Session transcript still has it.
- */
 const UTTERANCE_SILENCE_FLUSH_MS = 1_500;
-/**
- * A delegation that arrives with nothing transcribed belongs either to an
- * utterance already flushed as small talk or to a request whose transcript is
- * still on its way. Transcript arriving within this window settles it as the
- * latter; otherwise it is dropped so it cannot attach to a later request.
- */
 const UNSPOKEN_DELEGATION_EXPIRY_MS = 3_000;
-/** GPT-Live has finished a spoken turn once its transcript stops growing. */
 const SPOKEN_TURN_SETTLE_MS = 1_200;
 const SESSION_START_TIMEOUT_MS = 15_000;
 const PEER_DISCONNECT_GRACE_MS = 3_000;
@@ -40,26 +28,10 @@ export type LiveVoiceStatus =
   | 'error';
 
 interface UseLiveVoiceOptions {
-  /**
-   * Called with each finished utterance for the session. The delegation
-   * id is null when the utterance was flushed on silence rather than through
-   * a GPT-Live delegation; its reply is then spoken as session-wide commentary.
-   */
   onUtterance: (text: string, delegationId: string | null) => void;
-  /**
-   * Called with the transcript of each thing GPT-Live said, once it finishes
-   * speaking a turn. This is the spoken record the Session persists.
-   */
   onSpokenTurn?: (text: string) => void;
-  /**
-   * Called with the raw transcript of what the person said each time GPT-Live
-   * handles it without delegating (small talk), so the Session still records
-   * it. Delegated utterances reach the Session through `onUtterance`.
-   */
   onHeardTurn?: (text: string) => void;
-  /** Called with GPT-Live's words so far while it is speaking a turn. */
   onSpokenTurnDelta?: (text: string) => void;
-  /** Called with the person's words so far while they are speaking. */
   onHeardTurnDelta?: (text: string) => void;
   disabled?: boolean;
 }
@@ -68,37 +40,21 @@ interface UseLiveVoiceReturn {
   active: boolean;
   status: LiveVoiceStatus;
   start: () => Promise<void>;
-  /**
-   * End the conversation. `silent` skips the stop cue for handoffs where
-   * voice continues elsewhere (a new Session opening in voice mode).
-   */
   stop: (options?: { silent?: boolean }) => void;
-  /** Return verified Fast output to GPT-Live for natural spoken delivery. */
   speak: (markdown: string, delegationId: string | null) => void;
-  /** Microphone muted: GPT-Live hears nothing until unmuted. */
   micMuted: boolean;
   setMicMuted: (muted: boolean) => void;
-  /** Output muted: GPT-Live keeps talking, the speaker stays quiet. */
   outputMuted: boolean;
   setOutputMuted: (muted: boolean) => void;
-  /** Milliseconds since the conversation connected, 0 when idle. */
   startedAt: number | null;
-  /** Current microphone level from 0 to 1 for the in-call meter. */
   inputLevel: number;
-  /**
-   * Utterances that have ended but not yet reached `onUtterance` (transcript
-   * cleanup in flight). Callers use it to keep spoken replies ordered after
-   * the request they answer.
-   */
   deliveringUtterances: number;
 }
 
 type LiveServerEvent = {
   type?: string;
   delta?: string;
-  /** Session clock position at which GPT-Live emitted the event. */
   offset_ms?: number;
-  /** Session clock range of a transcript fragment. */
   start_ms?: number;
   end_ms?: number;
   delegation?: { id?: string; target?: string };
@@ -107,13 +63,7 @@ type LiveServerEvent = {
 
 interface PendingDelegation {
   id: string;
-  /** When GPT-Live delegated, on the same clock as transcript fragments. */
   offsetMs: number | undefined;
-  /**
-   * Set while nothing has been transcribed since the delegation arrived. It
-   * discards the delegation if speech never follows, so a late delegation for
-   * speech already flushed as small talk cannot attach to a later request.
-   */
   expiryTimer: number | null;
 }
 
@@ -137,11 +87,6 @@ async function waitForIceGathering(peer: RTCPeerConnection): Promise<void> {
   });
 }
 
-/**
- * One GPT-Live WebRTC conversation backed by the existing session. Live
- * owns microphone turn-taking, native audio, and interruption; client
- * delegation sends substantive work through the caller's normal Fast path.
- */
 export function useLiveVoice({
   onUtterance,
   onSpokenTurn,
@@ -168,13 +113,10 @@ export function useLiveVoice({
   onSpokenTurnDeltaRef.current = onSpokenTurnDelta;
   const onHeardTurnDeltaRef = useRef(onHeardTurnDelta);
   onHeardTurnDeltaRef.current = onHeardTurnDelta;
-  // GPT-Live's own words for the turn it is speaking now, flushed to the
-  // Session once it goes quiet or the person speaks again.
   const outputTranscriptRef = useRef('');
   const outputSettleTimerRef = useRef<number | null>(null);
   const peerDisconnectTimerRef = useRef<number | null>(null);
 
-  // The composer has no status strip, so failures surface as a toast.
   useEffect(() => {
     if (error) toast.error(error);
   }, [error]);
@@ -242,11 +184,6 @@ export function useLiveVoice({
   const speakingTimerRef = useRef<number | null>(null);
   const deliveryChainRef = useRef<Promise<void>>(Promise.resolve());
 
-  // Raw speech-to-text is full of disfluencies and misheard terms, so the
-  // utterance is cleaned before it enters the transcript. Delivery is
-  // chained so back-to-back requests keep their spoken order, and a
-  // conversation ended mid-cleanup drops its in-flight request like any
-  // other pending delegation.
   const deliverUtterance = useCallback(
     (rawUtterance: string, delegationId: string | null) => {
       const utterance = stripVoiceAnnotations(rawUtterance);
@@ -303,8 +240,6 @@ export function useLiveVoice({
     const delegation = pendingDelegationsRef.current[0];
     const utterance = inputTranscriptRef.current.trim();
 
-    // GPT-Live may delegate before the last transcript delta arrives. Retain
-    // the delegation and let the next delta schedule another flush.
     if (!delegation || !utterance) return;
 
     pendingDelegationsRef.current.shift();
@@ -326,14 +261,6 @@ export function useLiveVoice({
     [],
   );
 
-  /**
-   * Speech has started after delegations arrived with nothing transcribed.
-   * A delegation answers what GPT-Live was hearing when it delegated, so one
-   * made before this speech started belongs to earlier speech (already
-   * flushed as small talk) and must not carry this utterance to Fast. A
-   * delegation made while this speech was under way is this utterance's: its
-   * transcript merely lagged.
-   */
   const settleEarlyDelegations = useCallback(
     (speechStartMs: number | undefined) => {
       for (const delegation of [...pendingDelegationsRef.current]) {
@@ -366,9 +293,6 @@ export function useLiveVoice({
     );
   }, [flushDelegation]);
 
-  // Speech GPT-Live handles itself (small talk) never produces a delegation.
-  // Once the person has been quiet for a moment, record what they said so the
-  // Session transcript stays the complete record of the call.
   const scheduleSilenceFlush = useCallback(() => {
     clearSilenceTimer();
     silenceTimerRef.current = window.setTimeout(() => {
@@ -392,7 +316,6 @@ export function useLiveVoice({
       switch (event.type) {
         case 'session.input_transcript.delta':
           if (event.delta) {
-            // The person is talking again: whatever GPT-Live said is done.
             if (outputTranscriptRef.current) flushSpokenTurn();
             const speechStarting = !inputTranscriptRef.current.trim();
             inputTranscriptRef.current += event.delta;
@@ -438,10 +361,6 @@ export function useLiveVoice({
               expiryTimer: null,
             };
             if (!inputTranscriptRef.current.trim()) {
-              // Nothing transcribed yet: either a late delegation for speech
-              // already flushed as small talk, or one for a request whose
-              // transcript is still arriving. Speech starting decides by
-              // timestamp; silence for the whole window discards it.
               delegation.expiryTimer = window.setTimeout(() => {
                 delegation.expiryTimer = null;
                 removePendingDelegation(delegation);
@@ -489,8 +408,6 @@ export function useLiveVoice({
 
   const stop = useCallback(
     (options?: { silent?: boolean }) => {
-      // Only a conversation that was actually open gets a closing cue; an
-      // aborted handshake never announced itself.
       const wasActive = activeRef.current;
       startGenerationRef.current += 1;
       connectingRef.current = false;

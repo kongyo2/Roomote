@@ -22,7 +22,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Basic breadcrumb
 export const Default: Story = {
   render: () => (
     <Breadcrumb>
@@ -47,7 +46,6 @@ export const Default: Story = {
   ),
 };
 
-// With home icon
 export const WithHomeIcon: Story = {
   render: () => (
     <Breadcrumb>
@@ -79,7 +77,6 @@ export const WithHomeIcon: Story = {
   ),
 };
 
-// With ellipsis for long paths
 export const WithEllipsis: Story = {
   render: () => (
     <Breadcrumb>
@@ -114,7 +111,6 @@ export const WithEllipsis: Story = {
   ),
 };
 
-// Custom separator (slash)
 export const CustomSeparator: Story = {
   render: () => (
     <Breadcrumb>
@@ -151,7 +147,6 @@ export const CustomSeparator: Story = {
   ),
 };
 
-// Text separator
 export const TextSeparator: Story = {
   render: () => (
     <Breadcrumb>
@@ -180,7 +175,6 @@ export const TextSeparator: Story = {
   ),
 };
 
-// E-commerce example
 export const EcommerceExample: Story = {
   render: () => (
     <Breadcrumb>
@@ -217,7 +211,6 @@ export const EcommerceExample: Story = {
   ),
 };
 
-// File system example
 export const FileSystemExample: Story = {
   render: () => (
     <Breadcrumb>
@@ -254,7 +247,6 @@ export const FileSystemExample: Story = {
   ),
 };
 
-// Documentation example
 export const DocumentationExample: Story = {
   render: () => (
     <Breadcrumb>
@@ -285,7 +277,6 @@ export const DocumentationExample: Story = {
   ),
 };
 
-// Multiple breadcrumbs showcase
 export const MultipleBreadcrumbs: Story = {
   render: () => (
     <div className="space-y-4">
@@ -371,7 +362,6 @@ export const MultipleBreadcrumbs: Story = {
   ),
 };
 
-// Responsive breadcrumb (wraps on small screens)
 export const ResponsiveBreadcrumb: Story = {
   render: () => (
     <div className="max-w-xs">
@@ -404,7 +394,6 @@ export const ResponsiveBreadcrumb: Story = {
   ),
 };
 
-// With dropdown menu (using ellipsis as trigger - simulated)
 export const WithDropdownSimulation: Story = {
   render: () => (
     <Breadcrumb>

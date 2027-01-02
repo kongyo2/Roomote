@@ -98,12 +98,6 @@ function buildTaskRunLogResult(
   };
 }
 
-/**
- * GET /api/mcp/tasks/:taskId/compute_logs
- *
- * Get compute/runtime logs from each provider's declared output source:
- * centrally retained output or on-demand provider lookup.
- */
 export async function getTaskComputeLogs(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

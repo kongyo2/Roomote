@@ -25,8 +25,6 @@ import {
   substituteEnvVars,
 } from '../../env';
 
-// The Roomote MCP server is compiled into the worker's dist directory.
-// Resolve its path relative to the running worker script (process.argv[1]).
 const roomoteMcpPath = process.argv[1]
   ? path.join(
       path.dirname(path.resolve(process.argv[1])),
@@ -37,10 +35,6 @@ const roomoteMcpPath = process.argv[1]
       'worker/dist/mcp/roomote-mcp-server/index.js',
     );
 
-/**
- * Built-in MCP servers enabled for all cloud agents.
- * Add entries here to make them available to the active OpenCode runtime.
- */
 export const BUILT_IN_MCPS: Record<string, McpServerConfig> = {
   roomote: {
     type: 'stdio',
@@ -78,15 +72,6 @@ interface IntegrationProxyConfig {
   upstreamPath?: string;
 }
 
-/**
- * Build the ${...} substitution lookup for custom MCP config: the task env
- * minus reserved runtime names, overlaid with operator-defined deployment
- * vars. Operator values win on collision, so an operator var that happens to
- * share a generic reserved name (for example their own DATABASE_URL)
- * resolves to the operator's value — never to a Roomote-internal one.
- * Roomote-namespaced names are dropped even from the operator overlay as
- * defense in depth against runtime-injected entries.
- */
 function buildMcpSubstitutionLookup(
   taskEnv: Record<string, string> | undefined,
   operatorEnvVars: Record<string, string> | undefined,
@@ -105,11 +90,6 @@ function buildMcpSubstitutionLookup(
   };
 }
 
-/**
- * Warn about `${VAR}` references that will not be substituted, so a refused
- * or misspelled reference fails loudly instead of reaching the MCP server as
- * a literal `${VAR}` string with no trace anywhere.
- */
 function warnUnresolvableConfigReferences(options: {
   serverName: string;
   field: 'env' | 'headers';
@@ -162,12 +142,6 @@ function resolveConfigValues(
     lookup,
   });
 
-  // Neutralize refused references before substituting. A reserved name that
-  // is merely left unsubstituted survives as literal `${VAR}` text, which the
-  // OpenCode bootstrap then rewrites into a live `{env:VAR}` reference --
-  // turning this refusal back into a working read of the runtime env. Names
-  // the operator legitimately shadows are already in `lookup` and substitute
-  // normally, so they never reach the redaction below.
   const redacted = redactEnvVarReferences(
     values,
     (name) => !(name in lookup) && isReservedRuntimeMcpEnvVarName(name),
@@ -186,8 +160,6 @@ function buildIntegrationProxyMap(): Map<string, IntegrationProxyConfig> {
     },
   ];
 
-  // Credential-only integrations have no MCP server and are never delivered
-  // to sandboxes, so they get no proxy-path entry.
   for (const integration of MCP_INTEGRATIONS.filter(
     (candidate) => !isCredentialOnlyMcpIntegration(candidate),
   )) {
@@ -214,12 +186,7 @@ function buildIntegrationProxyMap(): Map<string, IntegrationProxyConfig> {
 
 const INTEGRATION_PROXY_MAP = buildIntegrationProxyMap();
 
-/**
- * Integration MCP toggles fetched at runtime from the org's connected services.
- * When enabled, a corresponding MCP server is added to the agent's config.
- */
 export interface IntegrationMcpOptions {
-  /** OAuth-backed integration MCP servers available to the current task actor. */
   userMcpServers?: Record<string, UserMcpServerConfig>;
 }
 
@@ -240,8 +207,6 @@ function normalizeApiBaseUrl(raw: string | undefined): string | undefined {
 function resolveApiBaseUrl(
   taskEnv: Record<string, string> | undefined,
 ): string | undefined {
-  // Prefer TRPC_URL (API origin) when available. R_APP_URL may point
-  // at the web app domain in some environments.
   return (
     normalizeApiBaseUrl(process.env.TRPC_URL) ??
     normalizeApiBaseUrl(taskEnv?.R_APP_URL)
@@ -256,10 +221,6 @@ function parseUrl(url: string): URL | null {
   }
 }
 
-/**
- * Returns the `/api/mcp/custom/<id>` path when the URL is a deployment
- * custom-server proxy entry (path-only or absolute), else null.
- */
 function parseCustomMcpProxyPath(url: string): string | null {
   if (url.startsWith(CUSTOM_MCP_PROXY_PATH_PREFIX)) {
     return url;
@@ -330,10 +291,6 @@ function withPreviewProxyBypassHeader(
   };
 }
 
-/**
- * Resolve the full MCP server map for the current task/setup context.
- * This applies stdio env injection and optional integration-provided MCPs.
- */
 export function resolveBuiltInMcpServers(
   taskEnv?: Record<string, string>,
   integrations?: IntegrationMcpOptions,
@@ -341,10 +298,6 @@ export function resolveBuiltInMcpServers(
   operatorEnvVars?: Record<string, string>,
   deploymentMcpServers?: EnvironmentMcpServers,
 ): Record<string, McpServerConfig> {
-  // The extension's StdioClientTransport only inherits a minimal set of
-  // env vars (HOME, PATH, SHELL, TERM, USER) via getDefaultEnvironment().
-  // Mise shims (npx, node) need MISE_DATA_DIR to locate runtimes, so we
-  // inject it into each stdio config's env field.
   const stdioEnvExtras: Record<string, string> = {};
 
   for (const key of ['MISE_DATA_DIR', 'MISE_CACHE_DIR']) {
@@ -353,8 +306,6 @@ export function resolveBuiltInMcpServers(
     }
   }
 
-  // Task-specific env vars for the Roomote MCP server.
-  // These are only available when called from runTask() with taskEnv.
   const roomoteEnvKeys = [
     'ROOMOTE_CLOUD_TOKEN',
     'R_APP_URL',
@@ -384,9 +335,6 @@ export function resolveBuiltInMcpServers(
 
   const resolvedMcps: Record<string, McpServerConfig> = {};
 
-  // The Brain is delivered only when the deployment has one, so its presence
-  // here is the signal that gates Brain-dependent Roomote tools (agents on
-  // deployments without a Brain never see a memory tool that cannot work).
   const brainAvailable = Boolean(
     integrations?.userMcpServers?.[BRAIN_MCP_ID]?.url,
   );
@@ -409,7 +357,6 @@ export function resolveBuiltInMcpServers(
     }
   }
 
-  // Add integration-provided MCP servers.
   if (integrations?.userMcpServers) {
     for (const [name, config] of Object.entries(integrations.userMcpServers)) {
       if (
@@ -427,10 +374,6 @@ export function resolveBuiltInMcpServers(
         continue;
       }
 
-      // The Brain arrives as the fixed /api/mcp/gbrain proxy URL; rewrite the
-      // origin to the API base and inject the run token, exactly like the
-      // curated integration proxies below. The Brain's own read-only
-      // credential stays server-side in the API proxy.
       if (
         name === BRAIN_MCP_ID &&
         isExpectedProxyUrl(config.url, BRAIN_PROXY_PATH)
@@ -505,10 +448,6 @@ export function resolveBuiltInMcpServers(
         continue;
       }
 
-      // Deployment custom servers arrive as Roomote proxy URLs; rewrite the
-      // origin to the API base and inject the run token, exactly like the
-      // curated integration proxies above. The real upstream credentials
-      // stay server-side.
       const customProxyPath = parseCustomMcpProxyPath(config.url);
 
       if (customProxyPath) {
@@ -541,9 +480,6 @@ export function resolveBuiltInMcpServers(
     }
   }
 
-  // GitHub is a built-in source-control surface, not a curated connection.
-  // The API requires an eligible deployment installation, including for public
-  // reads, and keeps run-token calls read-only. Credentials remain server-side.
   const apiUrl = resolveApiBaseUrl(taskEnv);
   const cloudToken = taskEnv?.ROOMOTE_CLOUD_TOKEN;
   if (apiUrl && cloudToken) {
@@ -604,8 +540,6 @@ export function resolveBuiltInMcpServers(
     }
   };
 
-  // Environment-specific servers first, then deployment-wide stdio servers:
-  // the more specific scope wins name collisions.
   mergeOperatorMcpServers(environmentMcpServers, 'environment');
   mergeOperatorMcpServers(deploymentMcpServers, 'deployment');
 

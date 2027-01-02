@@ -17,20 +17,6 @@ import {
   getSlackTrackedAliasTaskPredicate,
 } from './slack-task-run-workspace-scope';
 
-/**
- * Find an active run for a given Slack thread.
- *
- * Slack thread bindings live on tasks (tasks.slackThreadTs, 1:N by design),
- * so this joins task_runs to tasks and returns the most recent non-terminal
- * run across all tasks bound to the thread ("latest task run in thread" plurality
- * semantics -- no unique-thread assumption). Every lookup must include
- * workspace identity or an immutable task binding; a bare thread timestamp is
- * not globally unique across Slack workspaces.
- *
- * Slack follow-up delivery is keyed by run ID, so the webhook can queue
- * messages as soon as the run exists instead of waiting for the worker
- * machine to finish booting.
- */
 export type SlackTaskRunLookupScope =
   | {
       slackTeamId: string;
@@ -96,8 +82,6 @@ export async function findActiveSlackTaskRun(
       `[findActiveSlackTaskRun] No active task run found for thread ${slackThreadTs}`,
     );
 
-    // Diagnostic: query the latest run in this thread regardless of status
-    // so we can tell if the run exists but moved to a terminal state.
     const [latestRun] = await db
       .select({
         id: taskRuns.id,

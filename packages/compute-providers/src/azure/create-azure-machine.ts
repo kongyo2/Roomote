@@ -54,30 +54,15 @@ export interface CreateAzureMachineOptions {
   azureSandboxGroup: string;
   azureRegion: string;
   azureDiskImage: string;
-  /**
-   * Optional client ID of a user-assigned managed identity. When omitted,
-   * auth falls back to the ambient Azure credential chain.
-   */
   azureClientId?: string;
-  /** Service principal tenant ID (with `azureClientId` + `azureClientSecret`). */
   azureTenantId?: string;
-  /** Service principal client secret (with `azureTenantId` + `azureClientId`). */
   azureClientSecret?: string;
   ports?: number[];
   namedPorts?: NamedPort[];
-  /**
-   * Optional proxy port mapping override. When omitted, proxy ports are generated.
-   */
   proxyPorts?: Record<string, number>;
   timeoutMs?: number;
   localTarballPath?: string;
-  /**
-   * Timeout for sandbox creation (includes cold disk image pulls).
-   */
   createInstanceTimeoutMs?: number;
-  /**
-   * Timeout for file writes + install script after the instance is running.
-   */
   bootstrapTimeoutMs?: number;
   tags?: Record<string, string>;
   signal?: AbortSignal;
@@ -126,7 +111,6 @@ export async function createAzureMachine(
     onMutation,
   } = options;
 
-  // The task_standby variant carries resumeHandle instead of sourceSnapshotId.
   const sourceSnapshotId =
     'sourceSnapshotId' in options ? options.sourceSnapshotId : undefined;
 
@@ -140,9 +124,6 @@ export async function createAzureMachine(
   let tarball: Buffer | undefined;
   let version: string | undefined;
 
-  // A task snapshot owns repository and harness-session state, but its worker
-  // must speak the current API/runtime protocol (for example inference-gateway
-  // env markers). Refresh only the shipped worker directory after restore.
   if (localTarballPath) {
     const localRelease = loadLocalWorkerReleaseWithVersion(localTarballPath);
     tarball = localRelease.archive;
@@ -162,9 +143,6 @@ export async function createAzureMachine(
       ? getExposedPorts(namedPorts, proxyPorts)
       : ports;
 
-  // Standby resumes carry resumeHandle, not sourceSnapshotId — record
-  // whichever is present so mutation events keep the resume reference for
-  // debugging/audit.
   const resumeHandle =
     'resumeHandle' in options ? options.resumeHandle : undefined;
 
@@ -190,8 +168,6 @@ export async function createAzureMachine(
     })}`,
   );
 
-  // Service principal auth only kicks in with the full triple; a lone
-  // AZURE_CLIENT_ID means user-assigned managed identity.
   const azureServicePrincipal =
     azureTenantId && azureClientId && azureClientSecret
       ? {
@@ -392,8 +368,6 @@ export async function createAzureMachine(
       throw new Error('Failed to create Azure instance');
     }
 
-    // Start the bootstrap timeout only after instance creation succeeds, so cold
-    // disk image pulls don't eat into the bootstrap budget.
     const bootstrapSignal =
       bootstrapTimeoutMs != null
         ? AbortSignal.timeout(bootstrapTimeoutMs)
@@ -476,9 +450,6 @@ export async function createAzureMachine(
         ...(tarball
           ? {
               env: {
-                // Fresh Azure boots stage the worker release under the shared
-                // sandbox files directory so the install script can reuse the
-                // same default path as Vercel sandbox.
                 WORKER_RELEASE_ARCHIVE_PATH: WORKER_TARBALL_PATH,
               },
             }
@@ -544,9 +515,6 @@ export async function createAzureMachine(
         ...mutationContext,
       });
 
-      // A standby resume bootstraps the retained sandbox itself. Preserve it
-      // for explicit recovery rather than automatically resuming it again.
-      // Only launches that mint a fresh instance can start over.
       if (
         resumeHandle !== undefined ||
         isAbortError(error) ||
@@ -556,10 +524,6 @@ export async function createAzureMachine(
         throw error;
       }
 
-      // The failed instance is already destroyed. A transport failure between
-      // the controller and the provider (a cut exec stream, a reset socket, a
-      // proxy 502) says nothing about the next instance, so start over with a
-      // fresh one instead of failing the run.
       console.warn(
         `[createAzureMachine] Bootstrap attempt ${bootstrapAttempt}/${MAX_BOOTSTRAP_ATTEMPTS} failed in phase ${bootstrapPhase}; retrying with a fresh instance in ${BOOTSTRAP_RETRY_DELAY_MS}ms ${JSON.stringify(
           { error: error instanceof Error ? error.message : String(error) },

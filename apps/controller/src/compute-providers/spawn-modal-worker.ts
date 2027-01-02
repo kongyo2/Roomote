@@ -113,12 +113,6 @@ function truncateLaunchOutput(value: string | undefined): string | undefined {
     : trimmed;
 }
 
-/**
- * Everything captured about a dead launch — stderr, stdout, and any probe
- * output — as a single string, or undefined when nothing was captured. This
- * is what makes the failure actionable, so it travels both in the thrown
- * error and through onWorkerExit into the bootstrap-failure run error.
- */
 function buildLaunchOutputSummary(
   result: { stdout?: string; stderr?: string },
   probeDiagnostics?: string,
@@ -160,15 +154,6 @@ function buildDetachedWorkerExitError(
   });
 }
 
-/**
- * Modal regularly loses the output of a detached process that dies within the
- * launch grace window, leaving "exited immediately with code N" with no
- * stderr to act on. A non-detached `worker --version` in the same sandbox
- * reproduces any crash that happens before the CLI dispatches a command
- * (module-level env validation, a broken bundle, a missing runtime
- * dependency) and its output streams back reliably. The probe parses no
- * command, so it cannot claim the task run or mutate anything.
- */
 async function captureWorkerLaunchDiagnostics(
   computeClient: ComputeProviderClient,
   instanceId: string,
@@ -225,17 +210,7 @@ export async function spawnModalWorker(
   taskRun: TaskRun,
   authToken: string,
   config: {
-    /**
-     * Vendor persisted on the task run. `roomote` reuses this Modal
-     * spawn path with deployment-managed credentials. Defaults to `modal`.
-     */
     vendor?: 'modal' | 'roomote';
-    /**
-     * Engine backing a `roomote` spawn. With `broker`, modalTokenId /
-     * modalTokenSecret carry the tenant id + derived broker credential and
-     * all Modal operations go through the compute broker at `brokerUrl`;
-     * no Modal workspace credentials exist in this deployment.
-     */
     backend?: 'modal' | 'broker';
     brokerUrl?: string;
     modalTokenId: string;
@@ -248,27 +223,17 @@ export async function spawnModalWorker(
     modalRegistryPassword?: string;
     modalEcrOidcRoleArn?: string;
     modalEcrRegion?: string;
-    /** Comma-separated Modal placement region tokens (`MODAL_REGIONS`). */
     modalRegions?: string;
-    /** Memory allocation for VM sandboxes that run nested Docker workloads. */
     modalVmMemoryMiB: number;
     modalTimeoutMs: number;
     localTarballPath?: string;
     deploymentSlug?: string;
     modalTags?: Record<string, string>;
-    /**
-     * Classifies a post-launch exit so the provider can clean up before an
-     * optional fresh launch is scheduled. Grace-period exits pass everything
-     * captured about the dead launch (stderr/stdout/probe output) as
-     * `launchDiagnostics` so the bootstrap-failure finalization can persist
-     * it on the run instead of a bare exit code.
-     */
     onWorkerExit?: (event: {
       exitCode: number;
       launchDiagnostics?: string;
     }) => Promise<WorkerExitResult>;
     onWorkerRestart?: () => void;
-    /** Session-egress admission; omitted in unit paths that do not exercise it. */
     credentialEgress?: CredentialEgressLifecycle;
   },
 ): Promise<{
@@ -348,14 +313,8 @@ export async function spawnModalWorker(
       sourceSnapshotId: snapshotId,
     };
   } else if (taskRun.payloadKind === TaskPayloadKind.SnapshotEnvironment) {
-    // Environment snapshot refreshes must rebuild from the configured base
-    // image path instead of inheriting the previous environment snapshot.
     launchOptions = { launchMode: 'fresh' };
   } else {
-    // For all other task run kinds, any
-    // available snapshot—whether persisted on the task run or resolved from the
-    // environment—is treated as a cached base image. The latest shipped
-    // worker/runtime is reinstalled on top before work begins.
     const snapshotId =
       taskRun.sourceSnapshotId ?? environmentSnapshotId ?? undefined;
 
@@ -483,8 +442,6 @@ export async function spawnModalWorker(
           config: modalConfig,
         });
 
-  // Stamp provisionStartedAt + launchMode before the Modal API call. Only-if-
-  // null semantics preserve the earliest provision timestamp.
   await stampTaskRunMilestone({
     runId: taskRun.id,
     field: 'provisionStartedAt',
@@ -553,7 +510,6 @@ export async function spawnModalWorker(
       ...configuredResources,
     });
 
-    // Infrastructure is usable; worker.js hand-off follows.
     await stampTaskRunMilestone({
       runId: taskRun.id,
       field: 'provisionReadyAt',
@@ -568,9 +524,6 @@ export async function spawnModalWorker(
         taskId: taskRun.taskId,
         environmentId,
         environmentConfig,
-        // The persisted vendor, not the literal 'modal': OIDC priming builds
-        // its compute client from this provider, and a roomote launch must
-        // resolve ROOMOTE_CLOUD_* credentials rather than MODAL_TOKEN_*.
         computeProvider: vendor,
         computeProviderId: machine.machineId,
         runId: taskRun.id,
@@ -635,9 +588,6 @@ export async function spawnModalWorker(
             ? {
                 onExit: async ({ exitCode }: { exitCode: number }) => {
                   if (classifyWorkerExit) {
-                    // Publish ownership before aborting admission. The launch
-                    // promise may reject on that abort before this callback's
-                    // async classifier has finished its database claim.
                     workerExitClassification = (async () => {
                       const result = await classifyWorkerExit({ exitCode });
                       const { disposition } = result;
@@ -668,9 +618,6 @@ export async function spawnModalWorker(
                           error,
                         );
                       } finally {
-                        // The restart decision is already durable. Do not strand it if
-                        // provider cleanup fails; the new worker can still be launched
-                        // and the orphaned sandbox remains covered by orphan recovery.
                         if (disposition === 'restart') {
                           onWorkerRestart?.();
                         }
@@ -680,9 +627,6 @@ export async function spawnModalWorker(
                     })();
                   }
 
-                  // A dead detached worker cannot ever satisfy credential-egress
-                  // bootstrap. Release the admission wait before scheduling the
-                  // already-guarded replacement.
                   admissionAbortController.abort();
 
                   if (!classifyWorkerExit) {
@@ -696,12 +640,7 @@ export async function spawnModalWorker(
         });
         await computeLog?.flush();
 
-        // A detached worker must remain alive long enough to claim the run. Route
-        // grace-period exits through the same classifier as later exits so the
-        // first bootstrap failure gets its one durable replacement.
         if (launchResult.exitCode !== null) {
-          // Without any captured output the exit is undiagnosable from logs, so
-          // probe the still-alive sandbox before classification/cleanup.
           const probeDiagnostics =
             truncateLaunchOutput(launchResult.stdout) ||
             truncateLaunchOutput(launchResult.stderr)
@@ -721,9 +660,6 @@ export async function spawnModalWorker(
           );
 
           if (classifyWorkerExit) {
-            // The classifier finalizes the run itself on the 'failed' disposition
-            // (this spawn then returns without rethrowing), so the diagnostics
-            // must travel with the exit event to reach the run's error.
             const result = await classifyWorkerExit({
               exitCode: launchResult.exitCode,
               ...(launchDiagnostics ? { launchDiagnostics } : {}),
@@ -734,9 +670,6 @@ export async function spawnModalWorker(
               immediateExitDisposition = disposition;
               throw exitError;
             }
-
-            // The worker claimed the run before exiting, so its normal lifecycle
-            // owns terminal state and sandbox cleanup from this point onward.
           } else {
             await computeLog?.append(
               'command',
@@ -780,9 +713,6 @@ export async function spawnModalWorker(
       ...(result.commandId ? { sandboxCmdId: result.commandId } : {}),
     };
   } catch (error) {
-    // A detached worker exit already owns classification, cleanup, and any
-    // guarded restart. Its admission wait was aborted above, so do not turn
-    // that expected unwind into a second terminal failure.
     if (workerExitClassification) {
       await workerExitClassification;
       return {
@@ -832,9 +762,6 @@ export async function spawnModalWorker(
         }
       }
 
-      // The controller already committed either Pending for a retry or Failed
-      // for the exhausted retry budget. Avoid terminally failing it again in
-      // BaseController.handleSpawnTaskRunError.
       return { machineId: machine.machineId };
     }
 

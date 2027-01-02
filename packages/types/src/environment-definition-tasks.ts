@@ -44,11 +44,6 @@ export function getEnvironmentDefinitionIdFromPayload(
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/**
- * Return the environment linked to any task-run payload. Standard tasks use
- * `environmentId`; environment-definition workflows retain their historical
- * payload keys.
- */
 export function getLinkedEnvironmentIdFromPayload(
   payload: unknown,
 ): string | null {
@@ -88,9 +83,6 @@ export function buildCreateEnvironmentDefinitionPrompt(
     emptyRepositoryNames.has(fullName),
   );
 
-  // Restate the skill's empty-repository bootstrap rules inline so a worker
-  // whose packaged environment-setup skill predates the bootstrap section
-  // still degrades gracefully instead of failing on the empty checkout.
   const emptyRepositorySection =
     emptyRepositories.length > 0
       ? `\n\nThese repositories are brand new and have no commits yet:
@@ -116,14 +108,6 @@ Do not treat clearly pre-existing repository test failures as an automatic block
 Create the environment when validation is sufficient.`;
 }
 
-/**
- * Prompt for a standalone environment verification task launched by the
- * verification-retry or recipe-provisioning flow. The task runs inside the
- * target environment and must record its result through the
- * `record_verification` MCP action. Recipe verification instructions come from
- * the environment's control adapter; ordinary environments get the general
- * workflow guidance.
- */
 export function buildEnvironmentVerificationPrompt(input: {
   environmentId: string;
   environmentName: string;
@@ -146,11 +130,6 @@ Classify any test failures before deciding: failures that point to a setup or en
 When you have a clear outcome, record it by calling the ${PRODUCT_NAME} MCP tool \`manage_environments\` with \`action: "record_verification"\`, \`environmentId: "${input.environmentId}"\`, and \`success: true\` when the environment looks ready or \`success: false\` with a short, user-safe \`error\` describing what failed. Do not include secrets or the full environment YAML in the error text.`;
 }
 
-/**
- * Canned change request for the preview pane's "set up previews with an agent"
- * CTA. Appended to the update-environment prompt so the environment-setup
- * skill focuses on publishing live preview ports.
- */
 export const ENVIRONMENT_PREVIEW_SETUP_CHANGE_REQUEST = `Get live previews working for this environment. You are running inside the environment, so its commands and services have already started. Identify the human-facing web UI surface(s), validate that each one serves HTTP on localhost, and add a matching top-level \`ports\` entry for each: short uppercase \`name\`, the validated port, \`initial_path\` when a specific landing path is better than \`/\`, and \`primary: true\` on the main surface. If the config contains \`previews_enabled: false\`, remove it; that flag is deprecated and ignored. Keep every other environment setting unchanged unless it blocks the app from starting.`;
 
 export function appendEnvironmentDefinitionGuidance(

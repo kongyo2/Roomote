@@ -4,7 +4,6 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { DEFAULT_AUTH_BYPASS_HEADER_NAME } from '@roomote/types';
 
-/** A loopback capability for Jevgrep only; the run bearer stays in the worker. */
 export async function startJevgrepProxy(options: {
   endpoint: string;
   token: string;
@@ -42,7 +41,6 @@ export async function startJevgrepProxy(options: {
         ]),
       });
       if (response.status === 200) return c.json(await response.json());
-      // Do not expose upstream headers, diagnostics, or redirect destinations.
       const status = [400, 403, 413, 429, 502, 503].includes(response.status)
         ? response.status
         : 502;
@@ -59,7 +57,6 @@ export async function startJevgrepProxy(options: {
     overrideGlobalObjects: false,
   });
   const server = createServer((request, response) => {
-    // A cancelled CLI or rejected upload must not crash the worker on EPIPE.
     response.on('error', () => response.destroy());
     void listener(request, response);
   });

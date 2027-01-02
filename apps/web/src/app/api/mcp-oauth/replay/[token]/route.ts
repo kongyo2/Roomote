@@ -75,9 +75,6 @@ export async function GET(
         eq(mcpConnections.mcpId, replay.mcpId),
       ),
     });
-    // The connection must be the one that belongs to this server, and the
-    // member must be allowed to manage the server; anything else looks like
-    // an integration that does not exist.
     if (
       !connection ||
       !canAuthorizeCustomMcpConnection({

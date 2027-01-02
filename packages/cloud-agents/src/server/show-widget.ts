@@ -117,7 +117,6 @@ async function getPurifier(): Promise<DOMPurify> {
   return purifierPromise;
 }
 
-/** Sanitize model HTML with a parser-backed allowlist (DOMPurify + JSDOM). */
 export async function sanitizeWidgetHtml(html: string): Promise<string> {
   const purifier = await getPurifier();
 
@@ -160,7 +159,6 @@ export async function sanitizeWidgetHtml(html: string): Promise<string> {
   });
 }
 
-/** Allow only local stylesheet declarations and block network-capable CSS. */
 export function sanitizeWidgetCss(css: string): string {
   let sanitized = css;
 

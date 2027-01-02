@@ -11,9 +11,6 @@ import type {
   LinearViewer,
 } from './types';
 
-/**
- * Wrapper around the Linear SDK with agent-specific methods.
- */
 export class LinearClient {
   private client: LinearSDK;
   private accessToken: string;
@@ -23,9 +20,6 @@ export class LinearClient {
     this.client = new LinearSDK({ accessToken });
   }
 
-  /**
-   * Get the authenticated viewer (app user in a workspace).
-   */
   async getViewer(): Promise<LinearViewer> {
     const viewer = await this.client.viewer;
     return {
@@ -35,9 +29,6 @@ export class LinearClient {
     };
   }
 
-  /**
-   * Get the organization the app is installed in.
-   */
   async getOrganization(): Promise<LinearOrganization> {
     const org = await this.client.organization;
     return {
@@ -47,11 +38,6 @@ export class LinearClient {
     };
   }
 
-  /**
-   * Read one bounded issue page for durable Brain ingestion. Comments are
-   * fetched in the same GraphQL request so collection does not create an N+1
-   * request pattern.
-   */
   async listIssuesForBrain(input: {
     first: number;
     after?: string | null;
@@ -269,26 +255,14 @@ export class LinearClient {
     };
   }
 
-  /**
-   * Emit an agent activity for a session.
-   *
-   * Agent activities are used to communicate progress to Linear:
-   * - thought: Internal reasoning (shown as thinking indicator) - uses `body` field
-   * - action: Taking an action (e.g., running commands) - uses `action`, `parameter`, optional `result` fields
-   * - response: Final response to the user - uses `body` field
-   * - error: An error occurred - uses `body` field
-   * - elicitation: Requesting input from the user - uses `body` field
-   */
   async emitActivity(
     sessionId: string,
     activity: AgentActivity,
   ): Promise<AgentActivityResult> {
     try {
-      // Build content based on activity type - Linear has different field requirements
       let content: Record<string, unknown>;
 
       if (activity.type === 'action') {
-        // Action activities require 'action' and 'parameter' fields, optional 'result'
         content = {
           type: 'action',
           action: activity.action ?? 'Processing',
@@ -296,24 +270,20 @@ export class LinearClient {
           ...(activity.result !== undefined && { result: activity.result }),
         };
       } else {
-        // All other activity types use 'body' field
         content = {
           type: activity.type,
           body: activity.content,
         };
       }
 
-      // Add ephemeral flag if specified
       if (activity.ephemeral !== undefined) {
         content.ephemeral = activity.ephemeral;
       }
 
-      // Add any additional metadata fields
       if (activity.metadata) {
         Object.assign(content, activity.metadata);
       }
 
-      // Map signal string to SDK enum
       let signal: AgentActivitySignal | undefined;
       if (activity.signal === 'select') {
         signal = AgentActivitySignal.Select;
@@ -321,7 +291,6 @@ export class LinearClient {
         signal = AgentActivitySignal.Auth;
       }
 
-      // Use the SDK's built-in createAgentActivity method
       const result = await this.client.createAgentActivity({
         agentSessionId: sessionId,
         content,
@@ -331,7 +300,6 @@ export class LinearClient {
         }),
       });
 
-      // Just check success - don't fetch the activity details (causes extra query)
       if (result.success) {
         return { success: true };
       }
@@ -349,10 +317,6 @@ export class LinearClient {
     }
   }
 
-  /**
-   * Emit a "thought" activity - shows agent is thinking/processing.
-   * @param ephemeral - If true, the thought will be ephemeral (e.g., for reasoning)
-   */
   async emitThought(
     sessionId: string,
     content: string,
@@ -365,14 +329,6 @@ export class LinearClient {
     });
   }
 
-  /**
-   * Emit an "action" activity - shows agent is taking an action.
-   *
-   * Linear's action activities require:
-   * - action: verb describing what's happening (e.g., "Processing", "Searching")
-   * - parameter: what the action is targeting (e.g., "your request", "weather data")
-   * - result: (optional) outcome of the action
-   */
   async emitAction(
     sessionId: string,
     action: string,
@@ -381,16 +337,13 @@ export class LinearClient {
   ): Promise<AgentActivityResult> {
     return this.emitActivity(sessionId, {
       type: 'action',
-      content: '', // Not used for action type
+      content: '',
       action,
       parameter,
       result,
     });
   }
 
-  /**
-   * Emit a "response" activity - final response to the user.
-   */
   async emitResponse(
     sessionId: string,
     content: string,
@@ -398,9 +351,6 @@ export class LinearClient {
     return this.emitActivity(sessionId, { type: 'response', content });
   }
 
-  /**
-   * Emit an "error" activity - something went wrong.
-   */
   async emitError(
     sessionId: string,
     content: string,
@@ -409,18 +359,6 @@ export class LinearClient {
     return this.emitActivity(sessionId, { type: 'error', content, metadata });
   }
 
-  /**
-   * Emit an "elicitation" activity - request input from user.
-   *
-   * Supports signals:
-   * - 'select': Present a list of options for the user to choose from
-   * - 'auth': Request user to complete account linking before continuing
-   *
-   * For 'auth' signal, signalMetadata should include:
-   * - url: The authentication URL for account linking
-   * - userId: (optional) Linear user ID to restrict the auth prompt to
-   * - providerName: (optional) Name of the auth provider (e.g., "Roomote")
-   */
   async emitElicitation(
     sessionId: string,
     content: string,
@@ -439,17 +377,6 @@ export class LinearClient {
     });
   }
 
-  /**
-   * Update the external URL for an agent session.
-   * This displays an "Open" button in Linear that links to the dashboard.
-   * Pass null to remove the external URL.
-   *
-   * @deprecated Use updateSessionExternalUrls instead for multiple URLs with labels.
-   */
-  /**
-   * The issue an agent session belongs to, for binding delegated work to it
-   * after the webhook payload is gone. Null when Linear cannot resolve it.
-   */
   async getAgentSessionIssue(sessionId: string): Promise<{
     id: string;
     identifier: string;
@@ -498,22 +425,11 @@ export class LinearClient {
     }
   }
 
-  /**
-   * Update the external URLs for an agent session using the new externalUrls property.
-   * This displays multiple labeled links in Linear's agent session UI.
-   *
-   * Note: Uses a raw GraphQL mutation since the SDK types may not yet reflect this API.
-   *
-   * @param sessionId - The Linear agent session ID
-   * @param externalUrls - Array of external URL objects with label and url
-   */
   async updateSessionExternalUrls(
     sessionId: string,
     externalUrls: Array<{ label: string; url: string }>,
   ): Promise<AgentSessionUpdateResult> {
     try {
-      // Use the SDK's internal graphql client to make a raw mutation
-      // since the TypeScript types may not yet include externalUrls
       const result = await this.client.updateAgentSession(sessionId, {
         externalUrls,
       } as Parameters<typeof this.client.updateAgentSession>[1]);
@@ -528,12 +444,6 @@ export class LinearClient {
     }
   }
 
-  /**
-   * Update the plan (native todo list) for an agent session.
-   * This displays a checklist in Linear's agent session UI.
-   *
-   * Note: The entire plan must be replaced on each update.
-   */
   async updateSessionPlan(
     sessionId: string,
     plan: AgentSessionPlanStep[],
@@ -551,9 +461,6 @@ export class LinearClient {
     }
   }
 
-  /**
-   * Get a comment by ID including user information.
-   */
   async getComment(
     commentId: string,
   ): Promise<{ success: boolean; userId?: string; error?: string }> {
@@ -574,9 +481,6 @@ export class LinearClient {
     }
   }
 
-  /**
-   * Create a comment on an issue.
-   */
   async createIssueComment(
     issueId: string,
     body: string,
@@ -608,30 +512,17 @@ export class LinearClient {
     }
   }
 
-  /**
-   * Get the underlying Linear SDK client for advanced operations.
-   */
   get sdk(): LinearSDK {
     return this.client;
   }
 
-  /**
-   * Get all comments for an issue using Linear's GraphQL API.
-   *
-   * This fetches comments directly from the API rather than relying on
-   * the webhook payload's previousComments, which may not include
-   * external comments (e.g., from synced GitHub issues or Slack threads).
-   *
-   * @param issueId - The Linear issue ID
-   * @returns Array of LinearComment objects sorted chronologically
-   */
   async getIssueComments(issueId: string): Promise<{
     success: boolean;
     comments?: LinearComment[];
     error?: string;
   }> {
     try {
-      const MAX_PAGES = 50; // Safety limit: 50 pages * 100 comments = 5000 comments max
+      const MAX_PAGES = 50;
       const allComments: LinearComment[] = [];
       let hasNextPage = true;
       let afterCursor: string | undefined;
@@ -697,7 +588,6 @@ export class LinearClient {
         const nodes = data?.issue?.comments?.nodes ?? [];
 
         for (const node of nodes) {
-          // Build the user field - prefer the regular user, fall back to externalUser or botActor
           let user: LinearComment['user'];
 
           if (node.user) {
@@ -707,8 +597,6 @@ export class LinearClient {
               email: node.user.email,
             };
           } else if (node.externalUser) {
-            // External users (from synced GitHub issues, Slack threads, etc.)
-            // don't have a Linear user ID, so we use a synthetic one
             user = {
               id: `external:${node.id}`,
               name: node.externalUser.name,
@@ -743,15 +631,6 @@ export class LinearClient {
     }
   }
 
-  /**
-   * Get repository suggestions for an issue using Linear's GraphQL API.
-   * Linear's issueRepositorySuggestions provides AI-powered suggestions for
-   * which repositories might be relevant to an issue based on its content.
-   *
-   * @param issueId - The Linear issue ID
-   * @param candidateRepositories - Array of candidate repositories to rank
-   * @returns Array of repository suggestions with names and URLs
-   */
   async getIssueRepositorySuggestions(
     issueId: string,
     candidateRepositories: Array<{ name: string; url: string }>,
@@ -760,7 +639,6 @@ export class LinearClient {
     suggestions?: Array<{ name: string; url: string }>;
     error?: string;
   }> {
-    // If no candidate repositories provided, return early
     if (candidateRepositories.length === 0) {
       return {
         success: true,
@@ -769,8 +647,6 @@ export class LinearClient {
     }
 
     try {
-      // Use the GraphQL client directly for this query since the SDK
-      // may not have this method exposed
       const query = `
         query IssueRepositorySuggestions($issueId: String!, $candidateRepositories: [CandidateRepository!]!) {
           issueRepositorySuggestions(issueId: $issueId, candidateRepositories: $candidateRepositories) {
@@ -787,7 +663,6 @@ export class LinearClient {
         candidateRepositories,
       });
 
-      // Type assertion for the response
       const data = response.data as {
         issueRepositorySuggestions?: {
           suggestions?: Array<{ name: string; url: string }>;
@@ -813,9 +688,6 @@ export class LinearClient {
   }
 }
 
-/**
- * Create a new LinearClient instance.
- */
 export function createLinearClient(accessToken: string): LinearClient {
   return new LinearClient(accessToken);
 }

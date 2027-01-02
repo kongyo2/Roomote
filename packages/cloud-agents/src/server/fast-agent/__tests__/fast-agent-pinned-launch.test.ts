@@ -185,8 +185,6 @@ describe('launchPinnedFastSessionTask', () => {
         payload: { purpose: 'progress', kickoff: true },
       }),
     });
-    // The launch_task tool result is what the transcript renders as the
-    // delegated-task card.
     const launchWrite = mocks.upsertFastAgentMessage.mock.calls[2]?.[0] as {
       sessionId: string;
       message: { eventType: string; payload: Record<string, unknown> };
@@ -378,7 +376,6 @@ describe('launchPinnedFastSessionTask', () => {
 
     expect(result.fastConversationId).toBe('fast-parent');
     expect(mocks.getOrCreateFastAgentSession).not.toHaveBeenCalled();
-    // No user row for a blank workspace: only the kickoff and the task card.
     expect(mocks.upsertFastAgentMessage).toHaveBeenCalledTimes(2);
     expect(
       mocks.upsertFastAgentMessage.mock.calls.map(
@@ -478,8 +475,6 @@ describe('launchPinnedFastSessionTask', () => {
       { ttlSeconds: 60 },
     );
     expect(mocks.releaseLock).toHaveBeenCalledOnce();
-    // The queue lookup happens under the lock, so a concurrent retry that
-    // waited sees the first attempt's run before creating anything.
     expect(mocks.acquireRedisLock.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.taskRunsFindFirst.mock.invocationCallOrder[0]!,
     );

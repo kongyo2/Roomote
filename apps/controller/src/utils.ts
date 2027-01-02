@@ -25,9 +25,7 @@ import {
 
 interface NamedPortsResult {
   namedPorts: NamedPort[];
-  /** Snapshot ID from the environment (if ready and not expired). */
   environmentSnapshotId?: string;
-  /** The environment config, if an environment was found. */
   environmentConfig?: EnvironmentConfig;
 }
 
@@ -73,9 +71,6 @@ export function shouldEnableAuthBypassForTaskRun({
       continue;
     }
 
-    // Unproxied ports still enter through the authenticated preview URL before
-    // the preview proxy redirects to the direct machine domain. Agents need a
-    // task-scoped bypass credential for that entrypoint too.
     if (requiresPreviewAuth(configuredPort)) {
       return true;
     }
@@ -84,12 +79,6 @@ export function shouldEnableAuthBypassForTaskRun({
   return false;
 }
 
-/**
- * Builds the Roomote-managed surface list for a task run.
- * Always includes SANDBOX_SERVER for environment-backed task runs.
- * Also returns `environmentSnapshotId` when the environment has a valid,
- * non-expired snapshot.
- */
 export async function getNamedPortsForTaskRun(
   taskRun: TaskRun,
 ): Promise<NamedPortsResult> {
@@ -110,7 +99,6 @@ export async function getNamedPortsForTaskRun(
         ports: previewRuntimeReady ? environmentConfig.ports : undefined,
       });
 
-      // Check if environment has a ready snapshot we can use.
       const provider = resolveComputeProviderTarget(taskRun.vendor);
       const snapshot = await getEnvironmentSnapshot({
         environmentId: environment.id,
@@ -130,8 +118,6 @@ export async function getNamedPortsForTaskRun(
         ) {
           environmentSnapshotId = snapshot.snapshotId;
         } else {
-          // Booting a snapshot from another release fails worker install;
-          // start fresh until the rebuild job replaces it.
           console.log(
             `[getNamedPortsForTaskRun] Skipping environment snapshot from another release ${JSON.stringify(
               {
@@ -170,13 +156,11 @@ type UpdateTaskRunMachineInfoParams = {
 } & Partial<ComputeProviderConfiguredResources> &
   (
     | {
-        /** Pre-built domain map from provider-specific routing info. */
         machineDomains: Record<string, string>;
         namedPorts?: never;
         domainFn?: never;
       }
     | {
-        /** Build machineDomains from namedPorts + a domain resolver. */
         namedPorts: NamedPort[];
         domainFn: (port: number) => string;
         machineDomains?: never;
@@ -187,13 +171,6 @@ type UpdateTaskRunMachineOptions = {
   db?: DatabaseOrTransaction;
 };
 
-/**
- * Updates the task run record with machine ID, domain information, proxy
- * ports, and source snapshot.
- *
- * Accepts either a pre-built `machineDomains` map, or `namedPorts` + `domainFn`
- * to compute it.
- */
 export async function updateTaskRunMachine(
   params: UpdateTaskRunMachineInfoParams,
   options: UpdateTaskRunMachineOptions = {},
@@ -244,7 +221,7 @@ export async function updateTaskRunMachine(
           : undefined,
       ...(sourceSnapshotId === null
         ? { sourceSnapshotId: null }
-        : // Only set sourceSnapshotId if not already set (preserve explicit resume source).
+        :
           sourceSnapshotId && !taskRun.sourceSnapshotId
           ? { sourceSnapshotId }
           : {}),
@@ -257,10 +234,6 @@ export async function updateTaskRunMachine(
     .where(eq(taskRuns.id, taskRun.id));
 }
 
-/**
- * Clears persisted routing / machine fields after an aborted or failed spawn
- * removed the underlying sandbox. Terminal finalization does not clear these.
- */
 export async function clearTaskRunMachine(
   taskRunId: number,
   options: UpdateTaskRunMachineOptions = {},

@@ -16,7 +16,6 @@ export type ClaimedCurrentThreadSuggestion = {
   targetEnvironmentId?: string | null;
   usesRouterLaunch?: boolean;
   launchTarget?: string;
-  /** The scan or onboarding task that produced the suggestion. */
   sourceTaskId?: string | null;
   originSessionId?: unknown;
   launchClaimedAt: Date;
@@ -78,10 +77,6 @@ export async function claimCurrentThreadSuggestionByMessage(
     return { outcome: 'already_started' };
   }
 
-  // Cards marked launchRouting: 'router' are presentation-only chat-reply
-  // suggestions; drop their pinned launch metadata so the task router selects
-  // the workspace. Unmarked cards (scan and setup) keep their verified
-  // targets.
   const routed = trackedCard.metadata?.launchRouting === 'router';
 
   return {

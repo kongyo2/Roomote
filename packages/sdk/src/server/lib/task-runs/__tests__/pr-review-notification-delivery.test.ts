@@ -196,7 +196,6 @@ function mockGreenCiChecks() {
       ],
     },
   });
-  // GitHub returns pending with an empty statuses list for Actions-only repos.
   mockGetCombinedStatusForRef.mockResolvedValue({
     data: { state: 'pending', statuses: [], total_count: 0 },
   });

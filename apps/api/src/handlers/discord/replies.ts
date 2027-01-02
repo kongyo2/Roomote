@@ -10,7 +10,6 @@ import type { DiscordChannelContext } from './task-launch.js';
 
 type DiscordInteractionReplyContext = {
   interaction: DiscordInteraction;
-  /** The original response was deferred, or the Gateway ACK was ambiguous. */
   interactionDeferred: boolean;
 };
 
@@ -22,9 +21,7 @@ export async function replyToDiscordEvent(input: {
   text: string;
   buttons?: CommunicationMessageButton[][];
   images?: Array<{ url: string; altText: string; contentType?: string }>;
-  /** Must match the Gateway's initial defer choice; it cannot be changed later. */
   ephemeral?: boolean;
-  /** When posting a non-interaction channel message, nest under this message. */
   replyToMessageId?: string;
 }) {
   if (input.interaction?.interactionDeferred) {
@@ -44,11 +41,6 @@ export async function replyToDiscordEvent(input: {
           : {}),
       });
     } catch (error) {
-      // An ambiguous Gateway ACK is represented as deferred so a successful
-      // ACK is never abandoned. A definitive 404 here means the ACK did not
-      // create an original response (or its webhook expired), so a normal bot
-      // message is the only remaining way to answer. Other errors remain
-      // retryable; falling back on an ambiguous edit could duplicate a reply.
       if (!(error instanceof DiscordApiError) || error.status !== 404) {
         throw error;
       }

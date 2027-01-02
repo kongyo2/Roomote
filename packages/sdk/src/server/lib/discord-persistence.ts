@@ -164,15 +164,6 @@ export async function deactivateDiscordInstallation(
   return rows.length > 0;
 }
 
-/**
- * Reconcile the persisted installation catalog against Discord's live guild
- * list for the currently configured bot identity.
- *
- * Guilds that disappear are deactivated, and a later live observation
- * reactivates them. A bot/application rotation also invalidates every default
- * destination and cached channel snapshot owned by the previous identity so
- * proactive work cannot be delivered through stale configuration.
- */
 export async function reconcileDiscordInstallations(
   input: DiscordInstallationReconciliationInput,
 ): Promise<DiscordInstallationReconciliationResult> {
@@ -270,11 +261,6 @@ export async function reconcileDiscordInstallations(
   };
 }
 
-/**
- * Replace the visible-channel snapshot for a guild without deleting old rows.
- * Keeping unavailable rows makes a temporarily missing permission distinguishable
- * from a never-seen destination and preserves the selected channel metadata.
- */
 export async function syncDiscordInstallationChannels(input: {
   guildId: string;
   channels: DiscordInstallationChannelInput[];
@@ -355,7 +341,6 @@ export async function listDiscordInstallationChannels(input: {
   });
 }
 
-/** Record a selected destination and ensure it exists in the channel catalog. */
 export async function captureDiscordDefaultDestination(input: {
   guildId: string;
   channelId: string;
@@ -406,9 +391,6 @@ export async function captureDiscordDefaultDestination(input: {
       })
       .where(eq(discordInstallations.id, installation.id));
 
-    // The default destination is deployment-wide, like Slack's manager
-    // channel: picking one clears the previous selection so proactive posts
-    // never fall back to a stale guild's channel.
     await tx
       .update(discordInstallations)
       .set({
@@ -430,12 +412,6 @@ export async function captureDiscordDefaultDestination(input: {
   };
 }
 
-/**
- * Find a guild's selected destination, or — unscoped — THE deployment-wide
- * default (capturing a new default clears every other installation's, so at
- * most one active installation carries one; lastUsedAt only breaks ties in
- * legacy data).
- */
 export async function findDiscordDefaultDestination(
   guildId?: string,
 ): Promise<DiscordDefaultDestination | null> {
@@ -481,7 +457,6 @@ export async function findDiscordDefaultDestination(
   return destination;
 }
 
-/** Resolves a known, available installation channel into a destination. */
 export async function findDiscordDestinationByChannelId(
   channelId: string,
 ): Promise<DiscordDefaultDestination | null> {
@@ -512,12 +487,6 @@ export async function findDiscordDestinationByChannelId(
   return destination ?? null;
 }
 
-/**
- * Resolves an automation's own Discord channel target — the per-automation
- * destination configured in settings, mirroring Slack's per-automation
- * channel. Null when the automation's destination waterfall did not select
- * Discord, or when the targeted channel is no longer available.
- */
 export async function findDiscordAutomationDestination(
   automationKey: BackgroundAutomationKey,
 ): Promise<DiscordDefaultDestination | null> {

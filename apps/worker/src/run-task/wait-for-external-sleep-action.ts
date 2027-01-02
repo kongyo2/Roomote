@@ -14,10 +14,6 @@ import {
   SNAPSHOT_POLL_INTERVAL_MS,
 } from '../commands/snapshot';
 
-/**
- * Maximum time to wait for BullMQ to notice that the authoritative sleep
- * deadline has elapsed and claim the job's sleep action.
- */
 const EXTERNAL_SLEEP_ACTION_REQUEST_GRACE_MS = 60 * 1_000;
 
 interface WaitForExternalSleepActionOptions {
@@ -26,20 +22,10 @@ interface WaitForExternalSleepActionOptions {
 }
 
 interface SleepActionResult {
-  /** Whether BullMQ claimed the sleep action (set sleepRequestedAt). */
   claimed: boolean;
-  /** Whether the sleep action completed (snapshot created or job exited). */
   completed: boolean;
 }
 
-/**
- * Wait for BullMQ to pick up the due sleep action after the worker's local
- * sleep timer has expired.
- *
- * This helper never enqueues work itself. Its only job is to keep the sandbox
- * alive long enough for the external scheduler to observe the due `sleepAt`
- * deadline and either request a snapshot or destroy the sandbox.
- */
 export async function waitForExternalSleepAction({
   taskRun,
   logger,
@@ -56,8 +42,6 @@ export async function waitForExternalSleepAction({
     return { claimed: false, completed: false };
   }
 
-  // Resumable providers complete via either an immutable snapshot or a
-  // provider-native standby handle. Other providers exit via destroy.
   const isResumable =
     isResumableTaskPayloadKind(taskRun.payloadKind) &&
     isTaskResumeCapableComputeProvider(taskRun.vendor);

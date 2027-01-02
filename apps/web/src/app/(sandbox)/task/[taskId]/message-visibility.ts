@@ -16,11 +16,6 @@ const TOOL_CALLS_DENY_LIST_BY_SOURCE = new Map([
   ],
 ]);
 
-// Only tools whose effect is either internal or represented by dedicated UI
-// belong here. Outbound communication (`send_chat_reply`, `send_chat_message`,
-// `send_chat_reaction_emoji`) is a consequential receipt like
-// `send_task_message`: for a delegated task reporting to its orchestrator it
-// is the entire result, so hiding it left the task transcript blank.
 const INTERNAL_DEBUG_TOOL_CALLS_BY_SOURCE = new Map([
   ['roomote', new Set(['find_integration_tools', 'ignore_event'])],
 ]);
@@ -102,9 +97,6 @@ function isDeniedToolCallMessage(msg: AcpUiMessage): boolean {
   );
 }
 
-// Hide server-marked transcript messages and non-transcript runtime updates. The
-// "hide the duplicate first user prompt" rule is coordinated by the render
-// block builder so hidden bootstrap prompts do not consume that slot.
 export function shouldHideAcpMessage(msg: AcpUiMessage): boolean {
   return (
     msg.visibleInTranscript === false ||

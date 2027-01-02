@@ -26,7 +26,5 @@ export default function SetupPageClient({
 function SetupPageContent() {
   const { isSignedIn } = useUser();
 
-  // Each flow owns its own lifecycle so bootstrap-only state never leaks into
-  // the signed-in setup wizard.
   return isSignedIn ? <SetupSignedInFlow /> : <SetupBootstrapFlow />;
 }

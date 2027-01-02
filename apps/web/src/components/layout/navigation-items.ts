@@ -8,11 +8,6 @@ import {
   Zap,
 } from '@/components/system';
 
-/**
- * Groups items in the desktop side nav: `home` and `sessions` share the first
- * group around the New Session action, `manage` ends with Settings, and
- * `insights` renders as its own group when it has visible items.
- */
 type SideNavSection = 'home' | 'sessions' | 'manage' | 'insights';
 
 export interface PrimaryNavItem {

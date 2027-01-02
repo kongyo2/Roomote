@@ -18,11 +18,6 @@ import {
 
 const RATE_LIMIT_REDIS_TIMEOUT_MS = 500;
 
-/**
- * Atomically increments the window counter and arms its TTL in one round
- * trip, so a partial failure can never leave an orphaned counter without an
- * expiry.
- */
 const RATE_LIMIT_INCREMENT_LUA = `
 local current = redis.call('INCR', KEYS[1])
 if current == 1 then
@@ -48,11 +43,6 @@ function isMcpTokenContext(
   return auth?.tokenType === 'mcp';
 }
 
-/**
- * Pure policy evaluation: given a route's declared policy class and the
- * request's validated auth context, decide whether the request may proceed.
- * Returns undefined when the request satisfies the policy.
- */
 export function evaluateRoutePolicy(
   policy: RoutePolicyClass,
   authContext: Variables['authContext'],
@@ -60,13 +50,8 @@ export function evaluateRoutePolicy(
   switch (policy) {
     case 'public':
     case 'webhook':
-      // Public routes need no credentials. Webhook routes authenticate each
-      // delivery inside the handler (HMAC signature, shared secret, or Bot
-      // Framework JWT) rather than via bearer tokens.
       return undefined;
     case 'admin':
-      // Enforced by the HTTP basic-auth middleware registered on this mount
-      // in `server.ts` (outside development).
       return undefined;
     case 'authenticated':
       if (!authContext) {
@@ -118,9 +103,6 @@ function rejectionResponse(
   }
 
   if (rule.errorFormat === 'json-rpc') {
-    // Match the JSON-RPC error envelope the MCP handlers emit themselves
-    // (see `handlers/mcp/proxy-utils.ts`) so Streamable HTTP clients that
-    // parse the body see a consistent shape.
     return c.json(
       {
         jsonrpc: '2.0',
@@ -156,13 +138,6 @@ function resolvePrincipalKey(c: Context<{ Variables: Variables }>): string {
   return `user:${auth.userId}`;
 }
 
-/**
- * Derive the bucket key for a `state-token` limit from the `state` string
- * field of the JSON body. Hono caches the parsed body, so the handler can
- * still read it afterwards. Requests without a usable state token share a
- * fallback bucket; the handler rejects them as invalid anyway, and the
- * shared bucket keeps that garbage bounded.
- */
 async function resolveStateTokenKey(
   c: Context<{ Variables: Variables }>,
 ): Promise<string> {
@@ -182,7 +157,6 @@ async function resolveStateTokenKey(
     return 'missing-state';
   }
 
-  // Hash so the secret token never appears in Redis keys.
   return createHash('sha256').update(state.trim()).digest('hex');
 }
 
@@ -228,10 +202,6 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   });
 }
 
-/**
- * Fixed-window rate limit backed by Redis. Fails open on Redis errors or
- * slowness so a cache outage cannot take down webhook ingestion.
- */
 async function isRateLimited(
   c: Context<{ Variables: Variables }>,
   rule: RoutePolicyRule,
@@ -267,19 +237,12 @@ async function isRateLimited(
   }
 }
 
-/**
- * Central default-deny authorization gate. Every request must match a
- * declared route policy rule; requests whose path is not covered by any rule
- * are rejected before any handler can run, and requests that do not satisfy
- * their route's declared policy are rejected with 401/403.
- */
 export const routePolicyMiddleware = createMiddleware<{
   Variables: Variables;
 }>(async (c, next) => {
   const rule = findRoutePolicyRule(c.req.path);
 
   if (!rule) {
-    // Default-deny: the path is not covered by any declared route policy.
     return c.json({ error: 'not_found' }, 404);
   }
 

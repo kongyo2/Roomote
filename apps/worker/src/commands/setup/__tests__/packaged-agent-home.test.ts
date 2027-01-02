@@ -102,7 +102,6 @@ describe('syncPackagedAgentHome', () => {
       path.join(sourceSkillDir, resource),
       'utf8',
     );
-    // Reproduce the release archive's recursive packaged-skills layout.
     fs.cpSync(
       sourceSkillDir,
       path.join(workerDir, '.packaged-skills', 'standard', 'implement-changes'),

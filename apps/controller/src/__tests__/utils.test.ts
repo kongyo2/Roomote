@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/controller test src/__tests__/utils.test.ts
-
 import {
   type ComputeProvider,
   type EnvironmentConfig,
@@ -446,7 +444,6 @@ describe('getNamedPortsForTaskRun', () => {
 
       const result = await getNamedPortsForTaskRun(taskRun);
 
-      // Should still include base ports even if environment not found
       expect(result.namedPorts).toContainEqual(SANDBOX_SERVER_NAMED_PORT);
       expect(result.namedPorts).toHaveLength(1);
       expect(result.environmentSnapshotId).toBeUndefined();

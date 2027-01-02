@@ -63,7 +63,6 @@ export async function POST(request: NextRequest) {
       clientAddress: getClientAddress(request),
     });
     if (allowed) {
-      // Keep the public response independent of account lookup and mail latency.
       after(async () => {
         try {
           const outcome = await requestSelfServicePasswordReset(parsed.email);

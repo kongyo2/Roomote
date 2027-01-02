@@ -16,13 +16,6 @@ import {
 } from './conflict-resolution';
 import type { WebhookInstallation, WebhookRepository } from './types';
 
-/**
- * Webhook payload shape for `push` events.
- *
- * We only need a small subset of the full push event.
- * The `owner` field may be null in the webhook payload,
- * so we handle that defensively.
- */
 interface PushEventPayload {
   ref: string;
   repository: {
@@ -34,12 +27,6 @@ interface PushEventPayload {
   installation?: { id: number } | null;
 }
 
-/**
- * Handle a GitHub `push` event by checking whether the pushed branch is
- * the base branch of any labeled, open PRs that might now have conflicts.
- *
- * This is the event-driven trigger for proactive conflict resolution.
- */
 export async function handlePushConflictCheck(
   payload: PushEventPayload,
 ): Promise<WebhookResponse> {
@@ -49,7 +36,6 @@ export async function handlePushConflictCheck(
     return { status: 'ok', message: 'No installation — skipping' };
   }
 
-  // Extract the branch name from refs/heads/<branch>
   const refPrefix = 'refs/heads/';
 
   if (!payload.ref.startsWith(refPrefix)) {
@@ -72,7 +58,6 @@ export async function handlePushConflictCheck(
     return { status: 'error', message: `Invalid repo name: ${repoFullName}` };
   }
 
-  // Look up the repo in our database to confirm it is tracked.
   const repoRow = await db.query.repositories.findFirst({
     where: and(
       eq(repositories.githubRepoId, payload.repository.id),
@@ -104,7 +89,6 @@ export async function handlePushConflictCheck(
     const redis = getRedis();
     const octokit = await getInstallationOctokit({ installationId });
 
-    // Find candidate PRs targeting this branch as their base
     const candidates = await discoverCandidates(
       octokit,
       owner,

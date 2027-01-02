@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/github test src/__tests__/resolve-app-slug.test.ts
-
 const { mockResolveDeploymentEnvVar } = vi.hoisted(() => ({
   mockResolveDeploymentEnvVar: vi.fn(),
 }));

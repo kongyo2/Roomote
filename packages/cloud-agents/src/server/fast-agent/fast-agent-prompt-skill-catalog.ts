@@ -14,14 +14,8 @@ import {
   type FastAgentSkillSummary,
 } from './fast-agent-skill-store';
 
-/** Skills listed inline in the Fast system prompt so the model can recognize
- * a relevant playbook without first guessing that `list_skills` is worth a
- * call. The underlying sources remain bounded and authorized to the current
- * turn, so repository and marketplace skills can be shown with their scope
- * instead of requiring the model to guess one before discovery. */
 export type FastAgentPromptSkillCatalog = {
   marketplaceSources: FastAgentSettingsPromptCatalog['marketplaceSources'];
-  /** Skills omitted from the prompt after `FAST_AGENT_PROMPT_SKILL_LIMIT`. */
   omittedSkillCount: number;
   skills: FastAgentSkillSummary[];
   warnings: string[];
@@ -51,8 +45,6 @@ export function createFastAgentPromptSkillCatalogSources({
 }): PromptSkillCatalogSources {
   return {
     instanceSkills: new RemoteFastAgentInstanceSkillSource(userId),
-    // Both list Git-backed skills, and this runs on every turn, so they read
-    // cached snapshots instead of fetching (see the snapshot cache).
     settingsSkills: createFastAgentPromptSettingsSkillSource(
       allowedEnvironmentIds,
     ),
@@ -89,10 +81,6 @@ export async function loadFastAgentPromptSkillCatalog(
   ]);
 
   try {
-    // A partial failure degrades to a warning so the surviving source still
-    // reaches the prompt. When nothing loaded, throw instead of rendering an
-    // empty inventory: the prompt would tell the model no skills are configured
-    // and hide every skill behind a transient database or Git error.
     if (
       instance.status === 'rejected' &&
       settings.status === 'rejected' &&
@@ -124,11 +112,6 @@ export async function loadFastAgentPromptSkillCatalog(
           : [`Skipped repository skills: ${describeError(repository.reason)}`]
         : []),
     ];
-    // Same precedence as `list_skills`: a packaged skill shadows every custom
-    // skill with its name, and an instance skill shadows environment and
-    // repository skills. The prompt hands the model exact IDs to load
-    // directly, so collisions must be filtered here rather than left to the
-    // tool.
     const visibleInstanceSkills = instanceSkills.filter(
       (skill) => !PACKAGED_SKILL_NAMES.has(skill.name),
     );

@@ -1,16 +1,4 @@
 #!/usr/bin/env npx tsx
-/**
- * Unified worker CLI entry point.
- *
- * Usage:
- *   worker run <task-run-id>
- *   worker run-direct <task-run-id>
- *   worker resume <task-run-id>
- *   worker snapshot --task-run-id 123 --environment-id abc --sandbox-id xyz
- *   worker reset-repo [path]
- *   worker service <name> [--port <port>]
- *   worker repo <owner/repo> [--branch <branch>]
- */
 
 import { execFile } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
@@ -111,8 +99,6 @@ program
   )
   .requiredOption('--sandbox-id <id>', 'The current sandbox ID')
   .action(
-    // Commander derives option keys from the flag names: `--task-run-id`
-    // arrives as `taskRunId`, never `runId`.
     async (options: {
       taskRunId: number;
       environmentId: string;
@@ -288,10 +274,6 @@ function isIgnorableReadableStreamClosure(error: unknown): boolean {
   );
 }
 
-// Safety net: catch ReadableStream errors that slip through when a tRPC SSE
-// subscription stream is closed by the client while the server-side callback
-// still tries to push data. Without this, the entire worker process crashes
-// and the sandbox becomes unreachable. See CLO-957.
 process.on('uncaughtException', (err) => {
   if (isIgnorableReadableStreamClosure(err)) {
     console.warn(

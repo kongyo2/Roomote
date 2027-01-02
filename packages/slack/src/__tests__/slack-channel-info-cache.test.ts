@@ -95,7 +95,6 @@ describe('SlackChannelInfoCache', () => {
     await first.getChannelName('C123');
     expect(getGlobalWithFetch().fetch).toHaveBeenCalledTimes(1);
 
-    // A new cache instance stands in for the next request.
     const second = new SlackNotifier(token, {
       channelInfoCache: new SlackChannelInfoCache('T123'),
     });
@@ -146,8 +145,6 @@ describe('SlackChannelInfoCache', () => {
   });
 
   it('caches a channel the bot has not joined with the shorter TTL', async () => {
-    // Inviting the bot must take effect in seconds: an operator fixing this
-    // should not wait out the full positive TTL to clear the warning.
     getGlobalWithFetch().fetch = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({

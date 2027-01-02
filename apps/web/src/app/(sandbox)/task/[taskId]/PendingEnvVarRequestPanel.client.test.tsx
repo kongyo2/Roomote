@@ -473,8 +473,6 @@ describe('PendingEnvVarRequestPanel', () => {
         visibleInTranscript: false,
       }),
     );
-    // A durable fulfillment must be persisted server-side on the send-failure
-    // path so a reconnect does not resurface the already-handled request.
     expect(markFulfilledMock).toHaveBeenCalledWith(
       expect.objectContaining({
         taskId: 'task-1',

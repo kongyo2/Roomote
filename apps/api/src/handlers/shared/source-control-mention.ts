@@ -17,10 +17,6 @@ function formatQuotedText(text: string): string {
     .join('\n');
 }
 
-/**
- * What a Session reads with a pull request mention on a non-GitHub provider:
- * the pull request, the comment that mentioned Roomote, and where replies go.
- */
 export function buildSourceControlPullRequestMentionContext({
   providerLabel,
   pullRequestLabel,
@@ -64,7 +60,6 @@ export function buildSourceControlPullRequestMentionContext({
   ].join('\n');
 }
 
-/** The issue or work item counterpart of the pull request context. */
 export function buildSourceControlIssueMentionContext({
   providerLabel,
   issueLabel,
@@ -110,10 +105,6 @@ export function buildSourceControlIssueMentionContext({
   ].join('\n');
 }
 
-/**
- * Tasks the Session may steer on this turn: a task that already owns the
- * pull request, and an in-flight review of the current head.
- */
 export async function resolveSourceControlPullRequestActiveTasks({
   provider,
   repositoryFullName,
@@ -127,7 +118,6 @@ export async function resolveSourceControlPullRequestActiveTasks({
   prNumber: number;
   branchName: string;
   headSha: string;
-  /** The discussion's resolved host, which scopes the lookup to this instance. */
   host: string;
 }): Promise<FastAgentActiveTask[]> {
   const [owner, review] = await Promise.all([
@@ -167,7 +157,6 @@ export async function resolveSourceControlIssueActiveTasks({
   provider: SourceControlProvider;
   repositoryFullName: string;
   issueNumber: number;
-  /** The discussion's resolved host, which scopes the lookup to this instance. */
   host: string;
 }): Promise<FastAgentActiveTask[]> {
   const owner = await findReusableGitHubIssueTaskOwner({

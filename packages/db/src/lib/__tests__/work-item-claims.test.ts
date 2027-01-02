@@ -1,12 +1,3 @@
-// Real-DB coverage for the shared work_items launch claim helpers and the
-// (source_task_id, kind, sort_order) unique index.
-//
-// The launch state machine lives on work_items and is claimed/released/
-// finalized through one shared module so every surface (Slack reactions,
-// Telegram buttons, automation act items, web implement) behaves identically:
-// stale-`launching` claims are recoverable, a `launched` item is never
-// reclaimed or reverted, and `failed` stays terminal.
-
 import {
   db,
   eq,
@@ -105,7 +96,6 @@ describe('work_items launch claim helpers', () => {
       await db.delete(tasks).where(inArray(tasks.id, taskIds));
       taskIds.length = 0;
     }
-    // Environments FK the user that created them, so delete them first.
     if (environmentIds.length > 0) {
       await db
         .delete(environments)
@@ -146,7 +136,6 @@ describe('work_items launch claim helpers', () => {
     expect(claimed?.id).toBe(id);
     const row = await readStatus(id);
     expect(row?.status).toBe('launching');
-    // The claim timestamp was refreshed to now (later than the stale value).
     expect(row?.launchClaimedAt?.getTime()).toBeGreaterThan(
       staleClaimedAt.getTime(),
     );
@@ -195,11 +184,9 @@ describe('work_items launch claim helpers', () => {
       dismissedAt: new Date(),
     });
 
-    // Default claimable set excludes dismissed.
     expect(await claimWorkItem(db, { id })).toBeNull();
     expect((await readStatus(id))?.status).toBe('dismissed');
 
-    // The web surface opts dismissed into the claimable set.
     const claimed = await claimWorkItem(db, {
       id,
       additionalClaimableStatuses: ['dismissed'],
@@ -232,8 +219,6 @@ describe('work_items launch claim helpers', () => {
     expect(releasedLaunching).toBe(true);
     expect((await readStatus(launchingId))?.status).toBe('open');
 
-    // The status='launching' guard makes this a no-op on a launched item, so
-    // its task link is never dropped.
     expect(releasedLaunched).toBe(false);
     const launchedRow = await readStatus(launchedId);
     expect(launchedRow?.status).toBe('launched');
@@ -327,7 +312,6 @@ describe('work_items launch claim helpers', () => {
 
   it('finalize with a stale token fails after a reclaim (fencing)', async () => {
     const launchedTaskId = await seedLaunchedTaskId();
-    // Seed a stale launching claim so the second launcher can reclaim it.
     const staleClaimedAt = new Date(
       Date.now() - WORK_ITEM_LAUNCH_STALE_CLAIM_MS - 60_000,
     );
@@ -336,15 +320,12 @@ describe('work_items launch claim helpers', () => {
       launchClaimedAt: staleClaimedAt,
     });
 
-    // The second launcher reclaims, minting a fresh token.
     const reclaimed = await claimWorkItem(db, { id });
     expect(reclaimed).not.toBeNull();
     expect(reclaimed!.launchClaimedAt.getTime()).toBeGreaterThan(
       staleClaimedAt.getTime(),
     );
 
-    // The original (slow) launcher's stale token no longer matches, so its
-    // finalize is rejected and cannot stomp the new claimant's state.
     const staleFinalize = await finalizeWorkItemLaunched(db, {
       id,
       taskId: launchedTaskId,
@@ -353,7 +334,6 @@ describe('work_items launch claim helpers', () => {
     expect(staleFinalize).toBe(false);
     expect((await readStatus(id))?.status).toBe('launching');
 
-    // The new claimant's matching token still finalizes.
     const freshFinalize = await finalizeWorkItemLaunched(db, {
       id,
       taskId: launchedTaskId,
@@ -377,8 +357,6 @@ describe('work_items launch claim helpers', () => {
     const reclaimed = await claimWorkItem(db, { id });
     expect(reclaimed).not.toBeNull();
 
-    // The slow launcher's stale release must not revert the new claimant's
-    // launching state back to open.
     const staleRelease = await releaseWorkItemClaim(db, {
       id,
       claimedAt: staleClaimedAt,
@@ -386,7 +364,6 @@ describe('work_items launch claim helpers', () => {
     expect(staleRelease).toBe(false);
     expect((await readStatus(id))?.status).toBe('launching');
 
-    // The new claimant's matching token still releases.
     const freshRelease = await releaseWorkItemClaim(db, {
       id,
       claimedAt: reclaimed!.launchClaimedAt,
@@ -401,7 +378,6 @@ describe('work_items (source_task_id, kind, sort_order) unique index', () => {
 
   afterEach(async () => {
     if (taskIds.length > 0) {
-      // work_items cascade-delete with their source task.
       await db.delete(tasks).where(inArray(tasks.id, taskIds));
       taskIds.length = 0;
     }
@@ -411,7 +387,6 @@ describe('work_items (source_task_id, kind, sort_order) unique index', () => {
     const sourceTask = await taskFactory.create({});
     taskIds.push(sourceTask.id);
 
-    // Suggestion rows for the source task at sort orders 0 and 1.
     await db.insert(workItems).values([
       {
         kind: 'suggestion',
@@ -427,9 +402,6 @@ describe('work_items (source_task_id, kind, sort_order) unique index', () => {
       },
     ]);
 
-    // Onboarding rows queued against the SAME source task reuse sort orders 0
-    // and 1. Before `kind` joined the unique key this insert violated the
-    // (source_task_id, sort_order) unique and broke every onboarding queue.
     await expect(
       db.insert(workItems).values([
         {

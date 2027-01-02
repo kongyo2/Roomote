@@ -17,9 +17,6 @@ interface SleepWakeMessagesProps {
 }
 
 export const SleepWakeMessages = ({ taskRun }: SleepWakeMessagesProps) => {
-  // ConnectionStatusBanner suppresses its disconnect states exactly while
-  // this row is visible, so keep the two conditions in sync via the shared
-  // predicate.
   const isSnapshotting = isTaskRunSnapshotting(taskRun);
 
   const hasSnapshot = !!taskRun.snapshotId;
@@ -30,7 +27,6 @@ export const SleepWakeMessages = ({ taskRun }: SleepWakeMessagesProps) => {
 
   return (
     <>
-      {/* Fake "go_to_sleep" tool use */}
       <Message from="assistant" className="chat-tool-use-message">
         <MessageContent>
           <Tool defaultOpen={false}>

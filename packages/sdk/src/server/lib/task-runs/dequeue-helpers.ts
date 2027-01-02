@@ -62,9 +62,6 @@ import { notifyWebTaskInitiatorOnSettle } from './notify-web-task-initiator-on-s
 import { enqueueWebTaskInitiatorSettleNotification } from './enqueue-web-task-initiator-settle-notification';
 import { settleLiveTaskMessageOnExit } from './settle-live-task-message-on-exit';
 
-/**
- * Resolved git author identity for commits made by the worker.
- */
 export interface GitAuthor {
   name: string;
   email: string;
@@ -72,14 +69,6 @@ export interface GitAuthor {
 
 type DbTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-/**
- * Strips control-plane / provider / instance secrets from an agent-facing env
- * var map, even if an operator stored them in the `environment_variables`
- * table. The control plane reads these by name via `resolveDeploymentEnvVar`
- * (a separate path), so stripping them does not affect provisioning. Uses the
- * shared {@link CONTROL_PLANE_ENV_VAR_NAMES} set that also drives the
- * environment-variables editor's reservation, so the two cannot drift apart.
- */
 export function redactControlPlaneEnvVars(
   envVars: Record<string, string>,
 ): Record<string, string> {
@@ -103,9 +92,6 @@ export function redactSourceControlProviderEnvVars(
   envVars: Record<string, string>,
   sourceControlProvider?: SourceControlProvider | SourceControlProvider[],
 ): Record<string, string> {
-  // Provider credential builders have already converted deployment secrets
-  // into scoped or proxy-backed worker credentials. Never expose the broad
-  // deployment token itself inside the task sandbox, including Bitbucket.
   const providers = Array.isArray(sourceControlProvider)
     ? sourceControlProvider
     : sourceControlProvider
@@ -143,9 +129,6 @@ export function redactSourceControlProviderEnvVars(
   return nextEnvVars;
 }
 
-/**
- * Returns a SQL query to claim a specific task run by ID.
- */
 export function claimJobById(runId: number) {
   return sql`
     UPDATE task_runs SET status = ${RunStatus.Processing} WHERE id = (
@@ -157,9 +140,6 @@ export function claimJobById(runId: number) {
   `;
 }
 
-/**
- * Fetches and decrypts deployment environment variables.
- */
 export async function fetchEnvVars(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   options?: {
@@ -192,15 +172,6 @@ export async function fetchEnvVars(
   );
 }
 
-/**
- * Legacy aliases for workers frozen inside sandbox snapshots created before
- * the R_* env rename: those builds read the old ROOMOTE_* names from the
- * task env delivered at dequeue/resume. Applied only to worker-bound env.
- * Remove once pre-rename snapshots have aged out (see the matching
- * ROOMOTE_APP_URL alias in @roomote/compute-providers worker-env).
- * Mirror all sandbox roles to preserve the existing env contract; aliases for
- * newer roles (such as audio/video) are simply ignored by pre-rename workers.
- */
 const LEGACY_MODEL_RUNTIME_ENV_ALIASES: Record<string, string> =
   Object.fromEntries(
     [
@@ -215,8 +186,6 @@ const LEGACY_MODEL_RUNTIME_ENV_ALIASES: Record<string, string> =
 const MODEL_RUNTIME_ENV_VAR_NAMES: ReadonlySet<string> = new Set([
   ...Object.keys(LEGACY_MODEL_RUNTIME_ENV_ALIASES),
   ...Object.values(LEGACY_MODEL_RUNTIME_ENV_ALIASES),
-  // The resolver omits the chain for a single fallback, so a deployment
-  // variable with this name would otherwise replace the saved fallback.
   ...Object.values(TASK_MODEL_ROLE_DESCRIPTORS).map(
     (descriptor) => descriptor.fallbackChainEnvVar,
   ),
@@ -245,15 +214,6 @@ function withLegacySnapshotModelEnvAliases(
   return aliased;
 }
 
-/**
- * Removes model-runtime values from the generic deployment env stream. Model
- * configuration and provider credentials are reintroduced exclusively from
- * resolveSandboxModelRuntimeEnv below, making that resolver the allowlist
- * boundary while preserving unrelated task variables from the shared table.
- *
- * R_MODEL_ENV_KEYS may name a custom provider credential that is not in the
- * built-in provider catalog, so include configured names in the managed set.
- */
 function redactModelRuntimeManagedEnvVars(
   envVars: Record<string, string>,
   resolvedModelRuntimeEnv: Record<string, string>,
@@ -310,12 +270,6 @@ export async function fetchResolvedRuntimeEnvVars(
   return ordinaryTaskEnvVars;
 }
 
-/**
- * When the gateway is active the resolver emits R_INFERENCE_GATEWAY_KEYS
- * listing exactly the configured provider keys it is serving. Provider keys
- * are already admitted only through the resolver, but strip the advertised
- * set as defense in depth in case a future resolver accidentally returns one.
- */
 function redactInferenceGatewayProviderKeys(
   envVars: Record<string, string>,
 ): Record<string, string> {
@@ -359,9 +313,6 @@ async function loadPersistedDeploymentEnvVarsFromDb(): Promise<
     );
 }
 
-/**
- * Cancels a task run with an error message and releases its task lock.
- */
 export async function cancelAndReleaseTaskRun(
   taskRun: TaskRun,
   errorMessage: string,
@@ -379,10 +330,6 @@ export async function cancelAndReleaseTaskRun(
       })
       .where(eq(taskRuns.id, taskRun.id));
 
-    // Derive the owning task's state from all its runs. finishRun never
-    // runs for runs canceled before/at dequeue, so without this sync the task
-    // would stay 'active' forever. The shared helper deprioritizes this
-    // never-started cancel, so an earlier completed sibling still wins.
     await syncTaskStateFromRuns(tx, taskRun.taskId);
 
     await markTaskStartParallelCountEndedAt(tx, {
@@ -404,10 +351,6 @@ export async function cancelAndReleaseTaskRun(
   await notifyCanceledTaskRunOnSettle(taskRun, errorMessage);
 }
 
-/**
- * Dequeue/bootstrap cancellations bypass finishRun, so they must explicitly
- * deliver notify-on-settle feedback after their transaction commits.
- */
 export async function notifyCanceledTaskRunOnSettle(
   taskRun: TaskRun,
   errorMessage?: string,
@@ -443,8 +386,6 @@ export async function notifyCanceledTaskRunOnSettle(
         status: RunStatus.Canceled,
       });
     }
-    // Detached like the finishRun call site: never block the cancel path on
-    // the parent's turn lock plus an orchestrator turn.
     void notifyFastAgentParentOnSettle(
       {
         ...taskRun,
@@ -473,11 +414,6 @@ export type SourceControlRuntimeToken = SourceControlTokenMetadata & {
   artifactsPatch?: Record<string, unknown>;
 };
 
-/**
- * Resolve the ordered providers for a run's source-control tokens. A repository
- * map is authoritative and keeps the primary repository's provider first.
- * Legacy payloads retain the existing scalar, workspace, and default fallback.
- */
 export async function resolveTaskRunSourceControlProviders(
   taskRun: Pick<TaskRun, 'id' | 'payload'>,
   dbOrTx: Parameters<typeof resolveWorkspaceSourceControlProvider>[0] = db,
@@ -518,19 +454,10 @@ export async function resolveTaskRunSourceControlProviders(
     return [resolveSourceControlProviderFromPayload(payload)];
   }
 
-  // A Blank slate is stamped at launch only when the deployment has active
-  // repositories to check out on demand; without a stamp it needs no
-  // source-control credentials. Persisted environments with no configured
-  // repositories have the same requirement even though their workspace type
-  // remains `environment`, so never fall back to a provider default for either.
   if (!(await workspaceRequiresSourceControlCredentials(dbOrTx, workspace))) {
     return [];
   }
 
-  // No explicit stamp: resolve from the workspace's synced repositories via the
-  // shared resolver (covers every workspace shape). It returns undefined when
-  // the provider is ambiguous or unknown, in which case fall back to the
-  // GitHub default that resolveSourceControlProviderFromPayload applies.
   const resolvedProvider = await resolveWorkspaceSourceControlProvider(
     dbOrTx,
     workspace,
@@ -540,11 +467,6 @@ export async function resolveTaskRunSourceControlProviders(
     return [resolvedProvider];
   }
 
-  // The GitHub default is wrong whenever the workspace actually spans
-  // providers — token minting then fails on the non-GitHub repository names.
-  // Launch sites are expected to stamp the payload or split multi-provider
-  // scopes into per-provider runs; log loudly so the surface that forgot is
-  // diagnosable from the run's cancellation.
   console.warn(
     `[resolveTaskRunSourceControlProviders] Task run ${taskRun.id} has no sourceControlProvider stamp and its ${workspace.type} workspace resolves to no single provider; falling back to the GitHub default. The launch site should stamp the payload or split multi-provider scopes into per-provider runs.`,
   );
@@ -552,13 +474,6 @@ export async function resolveTaskRunSourceControlProviders(
   return [resolveSourceControlProviderFromPayload(taskRun.payload)];
 }
 
-/**
- * Providers the initial workspace must have credentials for. Launch stamps
- * every active deployment repository so extra checkouts can resolve provider
- * identity later; those extra providers are optional at dequeue. A Blank slate
- * checks out nothing up front, so it requires no provider at all. When the
- * initial workspace cannot be resolved, every stamped provider stays required.
- */
 async function resolveRequiredProvidersForMint(
   taskRun: Pick<TaskRun, 'id' | 'payload'>,
   providers: SourceControlProvider[],
@@ -586,11 +501,6 @@ async function resolveRequiredProvidersForMint(
   return initialProviders.size > 0 ? initialProviders : new Set(providers);
 }
 
-/**
- * Only deployment-configuration failures may leave a provider out of a run's
- * credentials. Transient failures still fail the mint, so a refresh never
- * strips credentials the sandbox already holds.
- */
 function isSourceControlTokenConfigurationError(error: unknown): boolean {
   return isGitHubInstallationSpanError(error);
 }
@@ -732,8 +642,6 @@ function mergeProviderTokens(
         ...(merged.artifactsPatch ?? {}),
         ...(token.artifactsPatch ?? {}),
       },
-      // Keep the soonest known expiry so multi-provider runs still refresh
-      // short-lived credentials (e.g. GitLab OAuth) on time.
       expiresAt: earliestExpiry(merged.expiresAt, token.expiresAt),
     }),
     primaryToken,
@@ -794,9 +702,6 @@ async function createProviderTokenWithRetry(
           continue;
         }
 
-        // A dequeue cannot safely hold a run claim for a provider-directed
-        // delay that may last minutes. Stop immediately instead of converting
-        // one rate-limited POST into two more premature retries.
         return { status: 'failed' };
       }
 
@@ -817,12 +722,6 @@ async function createProviderTokenWithRetry(
   return { status: 'failed' };
 }
 
-/**
- * Creates a source-control token for the task run with retry logic.
- * Retries up to {@link SOURCE_CONTROL_TOKEN_MAX_RETRIES} times with
- * exponential backoff (1s, 2s, 4s) to handle transient provider API failures.
- * Returns null if all attempts fail (caller should handle the error).
- */
 export async function createSourceControlTokenForTaskRun(
   taskRun: TaskRun,
   logPrefix: string,
@@ -837,9 +736,6 @@ export async function createSourceControlTokenForTaskRun(
     return buildEmptySourceControlToken();
   }
 
-  // Resolved only once a provider is unsupported by configuration, so the
-  // happy path (every dequeue, resume, and hourly refresh) pays no extra
-  // workspace lookup.
   let requiredProviders: Set<SourceControlProvider> | undefined;
   const resolveRequiredProviders = async () =>
     (requiredProviders ??= await resolveRequiredProvidersForMint(
@@ -847,8 +743,6 @@ export async function createSourceControlTokenForTaskRun(
       providers,
     ));
 
-  // GitLab scoped tokens create revocable remote resources. Mint them last so
-  // a later provider failure cannot orphan a successful GitLab token set.
   const mintOrder = [
     ...providers.filter((provider) => provider !== 'gitlab'),
     ...providers.filter((provider) => provider === 'gitlab'),
@@ -888,17 +782,11 @@ export async function createSourceControlTokenForTaskRun(
   const minted = providers.filter((provider) => tokensByProvider.has(provider));
 
   if (minted.length === 0) {
-    // Nothing was required (a Blank slate) and every stamped provider was
-    // unsupported by configuration: the run can still start without
-    // credentials, exactly as an unstamped Blank slate does.
     return requiredProviders?.size === 0
       ? buildEmptySourceControlToken()
       : null;
   }
 
-  // The merged token's identity (provider, token, envVar) comes from the first
-  // entry. Keep a provider the initial workspace requires in front so skipping
-  // an optional stamped primary cannot hand a secondary provider that role.
   const required = requiredProviders;
   const mintedProviders =
     required === undefined
@@ -913,9 +801,6 @@ export async function createSourceControlTokenForTaskRun(
   );
 }
 
-/**
- * Marks a task run as canceled with an error message.
- */
 export async function cancelTaskRun(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   runId: number,
@@ -943,10 +828,6 @@ export async function cancelTaskRun(
     })
     .where(eq(taskRuns.id, runId));
 
-  // Derive the owning task's state from all its runs. This runs on the dequeue
-  // path (invalid run, bootstrap failure) where finishRun never executes,
-  // so the task must be resolved here or it stays 'active' forever. The caller
-  // only has the run id, so resolve the task via the run row, then sync.
   const [runRow] = await tx
     .select({ taskId: taskRuns.taskId })
     .from(taskRuns)
@@ -962,10 +843,6 @@ export async function cancelTaskRun(
   });
 }
 
-/**
- * Reports an immediate dequeue bootstrap failure without letting the callback
- * break the dequeue transaction path.
- */
 export function reportBootstrapFailure({
   callback,
   error,

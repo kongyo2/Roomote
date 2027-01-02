@@ -7,27 +7,14 @@ import {
 } from '@roomote/types';
 import { z } from 'zod';
 
-/**
- * Represents a pull request parsed from command output.
- */
 export interface ParsedPR {
   url: string;
   repository: string;
   number: number;
 }
 
-/**
- * Tool result `title`/`toolName` values that authoritatively deliver a created
- * PR (the `create-pr` / `create-draft-pr` deliverables), as opposed to an
- * execute tool that merely ran a `gh` command.
- */
 const AUTHORITATIVE_PR_RESULT_NAMES = new Set(['create-draft-pr', 'create-pr']);
 
-/**
- * Deliberately unanchored: callers that need false-positive protection are
- * responsible for constraining when this parser runs, usually via command
- * guards like `gh pr create` / `gh pr list` detection.
- */
 const PR_URL_REGEX = /https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/;
 
 const GITHUB_URL_CANDIDATE_REGEX = /https:\/\/github\.com\/[^\s<>"']+/g;
@@ -83,12 +70,6 @@ function trimTrailingUrlPunctuation(url: string): string {
   return trimmed;
 }
 
-/**
- * Parses a GitHub PR URL from command output text.
- *
- * Returns a {@link ParsedPR} when the trimmed output contains a GitHub PR URL,
- * or `null` otherwise.
- */
 export function parsePRFromOutput(output: string): ParsedPR | null {
   const trimmed = stripAnsiSequences(output).trim();
   const match = trimmed.match(PR_URL_REGEX);
@@ -112,14 +93,6 @@ export function parsePRFromOutput(output: string): ParsedPR | null {
   };
 }
 
-/**
- * Parses PR URLs from an execute-tool result that ran `gh pr create`.
- *
- * This keeps the existing strict bare-URL behavior, then falls back to
- * extracting any PR URLs that appear on their own output line when the
- * command string shows that `gh pr create` ran somewhere in the shell
- * command.
- */
 export function parsePRsFromGhPrCreateToolResult({
   command,
   output,
@@ -155,13 +128,6 @@ export function parsePRsFromGhPrCreateToolResult({
   return prs;
 }
 
-/**
- * Parses PR identity from a successful `gh pr checkout` execute-tool result.
- *
- * The checkout command already carries both the repository and PR number, so we
- * only accept output that looks like a successful git branch checkout to avoid
- * linking failed or speculative checkout attempts.
- */
 export function parsePRsFromGhPrCheckoutToolResult({
   command,
   output,
@@ -207,13 +173,6 @@ export function parsePRsFromGhPrCheckoutToolResult({
   ];
 }
 
-/**
- * Parses authoritative PR metadata emitted by the PR-delivery flow itself.
- *
- * This intentionally requires the structured result shape returned by the
- * create/refresh PR path so arbitrary JSON blobs or assistant narration do not
- * create false task↔PR links.
- */
 export function parsePRsFromAuthoritativeToolResultOutput(
   output: string,
 ): ParsedPR[] {
@@ -312,14 +271,6 @@ function collectPRsFromJsonValue(
   }
 }
 
-/**
- * Parses PR URLs from branch-scoped `gh pr list --json ...` output.
- *
- * This is the existing-PR refresh path used before `gh pr edit`: the workflow
- * first discovers the open PR for the current branch, then edits it. We only
- * trust branch-scoped list calls with JSON output to avoid linking arbitrary PR
- * lookups.
- */
 export function parsePRsFromGhPrListToolResult({
   command,
   output,
@@ -376,13 +327,6 @@ export function parsePRsFromGhPrListToolResult({
   return prs;
 }
 
-/**
- * Parses one or more GitHub pull request URLs from arbitrary text.
- *
- * This supports assistant summaries that embed PR links in markdown (e.g.
- * backticks, inline prose, markdown links). Parsed URLs are normalized to the
- * canonical `https://github.com/owner/repo/pull/123` shape and deduplicated.
- */
 export function parsePRsFromText(text: string): ParsedPR[] {
   const matches = text.matchAll(GITHUB_URL_CANDIDATE_REGEX);
   const prs: ParsedPR[] = [];
@@ -412,19 +356,6 @@ export function parsePRsFromText(text: string): ParsedPR[] {
   return prs;
 }
 
-/**
- * Interprets a single tool-result envelope into the pull request(s) it links,
- * sequencing the leaf parsers above in one place so every caller agrees on what
- * counts as a PR link and in what order. Both the server (which persists the
- * link onto the task-run row) and the worker (which caches it) call this, so
- * the dispatch logic and the authoritative-result set never drift apart.
- *
- * The only environment-specific input is the fallback repository for a bare
- * `gh pr checkout <number>` with no `--repo` flag: the server reads it from the
- * task-run row (async), the worker passes its payload repo. The resolver is
- * invoked only when that exact case is reached, so callers pay nothing for it
- * on every other envelope.
- */
 export async function detectPullRequestsFromToolResultEnvelope(input: {
   envelope: AcpPersistedEnvelope;
   resolveCheckoutFallbackRepository?: () =>

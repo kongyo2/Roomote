@@ -78,16 +78,6 @@ export async function postCurrentThreadSuggestionsToTeams(params: {
   return true;
 }
 
-/**
- * Teams counterpart of the scheduled-automation Slack/Telegram summaries, and
- * the last fallback (Slack > Telegram > Teams). Posts one markdown message to
- * the primary Teams conversation. Teams has no inline start buttons yet, so
- * suggestions link back to the automations page instead.
- *
- * Surface precedence is owned by the caller in submitTaskSuggestions, which
- * only invokes this when neither Slack nor Telegram delivered — this function
- * no longer self-suppresses on Slack/Telegram destination existence.
- */
 export async function postScheduledSuggestionsToTeams(params: {
   sourceTaskId: string;
   createdByUserId: string | null;
@@ -98,9 +88,6 @@ export async function postScheduledSuggestionsToTeams(params: {
 }): Promise<void> {
   const { sourceTaskId, createdByUserId, suggestions } = params;
 
-  // Automation-initiated scans have no user, so createdByUserId is null. That
-  // must not suppress the fallback post; the tracked_messages column is
-  // nullable and no user attribution is rendered here.
   if (suggestions.length === 0 || !sourceTaskId.trim()) {
     return;
   }
@@ -219,8 +206,6 @@ export async function postScheduledSuggestionsToTeams(params: {
     .insert(trackedMessages)
     .values(
       limitedSuggestions.map((suggestion) => {
-        // (kind, dedupeKey) is unique; suffix the suggestion id on messageTs
-        // so every tracked row survives the batch insert for a single message.
         const messageTs = `${posted.messageId}:${suggestion.id}`;
         return {
           surface: 'teams' as const,

@@ -24,7 +24,6 @@ vi.mock('@roomote/cloud-agents/server', () => ({
   getTaskUrl: () => 'https://app.example.com/task/ci-routing-integration',
 }));
 
-// Ownership, destination/payload resolution, and notifier token SQL stay real.
 vi.mock('@roomote/slack', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/slack')>();
   return {
@@ -141,7 +140,6 @@ describe('CI triage Slack ownership through the webhook launch path', () => {
     });
     mockRedisSet.mockResolvedValue('OK');
     mockClaim.mockResolvedValue(true);
-    // This suite is serialized in sdk-global-db-state, after parallel SDK tests.
     await db.delete(slackInstallations);
     await db.delete(deploymentSettings);
     userId = (await userFactory.create()).id;

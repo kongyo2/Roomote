@@ -318,9 +318,6 @@ describe('lookupModelMetadataFromCatalog', () => {
       },
     });
 
-    // Reasoning happens internally but is not configurable: providers reject
-    // effort/budget parameters, so the configurable-effort surface must stay
-    // off.
     expect(
       lookupModelMetadataFromCatalog(catalog, 'github-copilot/kimi-k2.7-code')
         .metadata.supportsReasoning,
@@ -333,7 +330,6 @@ describe('lookupModelMetadataFromCatalog', () => {
       lookupModelMetadataFromCatalog(catalog, 'github-copilot/gpt-5.6-luna')
         .metadata.supportedReasoningEfforts,
     ).toEqual(['low', 'medium', 'high']);
-    // Entries predating reasoning_options keep the bare flag's meaning.
     expect(
       lookupModelMetadataFromCatalog(catalog, 'github-copilot/claude-haiku-4.5')
         .metadata.supportsReasoning,
@@ -588,8 +584,6 @@ describe('fetchModelsDevCatalog', () => {
     vi.useFakeTimers();
 
     try {
-      // A caller-side timeout abort (the sync's short fetch budget) must not
-      // arm the failure TTL...
       fetchMock.mockRejectedValueOnce(
         new DOMException('aborted', 'TimeoutError'),
       );
@@ -597,21 +591,17 @@ describe('fetchModelsDevCatalog', () => {
         fetchModelsDevCatalog(undefined, { forceRefresh: true }),
       ).resolves.toBeNull();
 
-      // ...so the very next plain call still fetches and succeeds.
       fetchMock.mockResolvedValueOnce(okResponse());
       await expect(fetchModelsDevCatalog()).resolves.not.toBeNull();
 
-      // Expire the success cache; a real network failure arms the TTL.
       vi.setSystemTime(Date.now() + 6 * 60 * 1_000);
       fetchMock.mockRejectedValueOnce(new TypeError('fetch failed'));
       await expect(fetchModelsDevCatalog()).resolves.toBeNull();
 
-      // While armed, plain calls short-circuit without fetching.
       fetchMock.mockClear();
       await expect(fetchModelsDevCatalog()).resolves.toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
 
-      // forceRefresh bypasses the TTL, and a success clears it.
       fetchMock.mockResolvedValue(okResponse());
       await expect(
         fetchModelsDevCatalog(undefined, { forceRefresh: true }),

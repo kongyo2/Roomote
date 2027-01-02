@@ -50,11 +50,6 @@ function getResumePromptFallbackTask(
   return fallbackTask as SnapshotResumePromptFallbackTask;
 }
 
-/**
- * The fallback launch is a human PR-mention follow-up. Prefer the linked user
- * when the fallback task captured one; otherwise carry the raw GitHub actor
- * identity as an external user initiator.
- */
 function resolveFallbackInitiator(
   fallbackTask: SnapshotResumePromptFallbackTask,
 ): TaskInitiator | null {

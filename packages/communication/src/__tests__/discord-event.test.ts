@@ -427,8 +427,6 @@ describe('component interaction envelopes', () => {
         guild_id: 'guild-1',
         channel_id: 'channel-1',
         member: { user: { id: 'user-1', username: 'dan' } },
-        // Real component interactions carry the numeric layout id of the
-        // pressed component, not a snowflake string.
         data: {
           id: 2,
           custom_id: 'discord:route:abcdefghijkl:0',

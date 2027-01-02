@@ -104,9 +104,6 @@ describe('DiscordGatewayResumeStore', () => {
       sequence: 10,
       shardCount: 1,
     });
-    // @discordjs/ws may ask to resume while the handler for sequence 11 is
-    // still waiting on Redis. Never expose the socket's observed sequence in
-    // that window or Discord would skip the unqueued dispatch.
     await expect(store.retrieve(0)).resolves.toMatchObject({ sequence: 10 });
     expect(repository.updateSequence).not.toHaveBeenCalled();
 

@@ -29,22 +29,12 @@ const SNAPSHOT_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const PENDING_SNAPSHOT_RECOVERY_GRACE_MS = 5 * 60 * 1000;
 const LOG_PREFIX = '[refreshSnapshots]';
 
-/**
- * Minimum delay between snapshot refresh launches. The compute broker's
- * per-tenant sandbox-creation budget is a small token bucket (burst 6,
- * refilling ~6/minute) shared with interactive task launches, so enqueueing
- * every candidate in one burst can drain the whole budget and rate-limit both
- * the refresh itself and user-initiated tasks. Spacing background launches
- * 30s apart caps the refresh at ~2 creations/minute, leaving most of the
- * budget for interactive load.
- */
 export const SNAPSHOT_REFRESH_LAUNCH_SPACING_MS = 30_000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** The environment and provider a snapshot build is launched for. */
 interface SnapshotLaunchTarget {
   environmentId: string;
   provider: ComputeProvider;
@@ -345,24 +335,11 @@ async function hasRecentPendingSnapshotClaim(
   return false;
 }
 
-/**
- * Builds a snapshot for an environment that has none on this provider.
- *
- * Shared by the daily refresh and the retired-snapshot rebuild so both reserve
- * the build the same way: skip when a build is already running or reserved,
- * claim the pending row, pace, then launch. A launch that fails after the
- * claim records the failure on that row instead of leaving it pending.
- */
 export async function launchMissingEnvironmentSnapshot(
   target: SnapshotLaunchTarget,
   options: {
     paceBeforeLaunch: () => Promise<void>;
     onQueueing?: () => void;
-    /**
-     * Launch only when the environment has no live snapshot row. Without it a
-     * live `failed` row is claimed over, which is what the daily refresh wants
-     * and what a once-per-retirement rebuild must not do.
-     */
     requireNoSnapshotRow?: boolean;
   },
 ): Promise<SnapshotRefreshLockResult> {
@@ -376,12 +353,6 @@ export async function launchMissingEnvironmentSnapshot(
     return { kind: 'skipped' };
   }
 
-  // Claim first, pace after: the pending claim is the reservation that keeps
-  // concurrent claimants (the admin snapshot command, a competing cycle) off
-  // this environment during the wait, so a lost claim is always a skip that
-  // never slept. The claim is stamped with the current time rather than job
-  // start — pacing stretches a job over minutes, and a claim carrying an old
-  // timestamp would look stale and be stolen mid-wait.
   const claimedAt = new Date();
   const pendingSnapshotClaim =
     await claimPendingEnvironmentSnapshotForAttachment(db, {
@@ -452,14 +423,6 @@ export async function launchMissingEnvironmentSnapshot(
   }
 }
 
-/**
- * Refresh ready snapshots for the default compute provider every day and
- * create one when an environment does not have a ready snapshot yet.
- *
- * The refresh keeps the current snapshot in place until the replacement
- * snapshot is created successfully. That way a failed refresh does not
- * clear the last known-good environment snapshot.
- */
 export const refreshSnapshotsJob = async () => {
   const startedAt = new Date();
   logRefreshSnapshots('Starting snapshot refresh check', {
@@ -498,11 +461,6 @@ export const refreshSnapshotsJob = async () => {
     let refreshed = 0;
     let skippedActiveRefreshCount = 0;
     const errors: Array<Record<string, unknown>> = [];
-    // The controller dequeues each run within seconds of its enqueue, so
-    // spacing the enqueues here is what spaces the sandbox creations at the
-    // broker. The sleep happens lazily, immediately before the NEXT launch:
-    // skipped candidates never sleep, a trailing launch never sleeps, and no
-    // sleep ever runs inside the snapshot lock.
     let lastLaunchAtMs: number | null = null;
     const paceBeforeNextLaunch = async () => {
       if (lastLaunchAtMs !== null) {
@@ -585,14 +543,6 @@ export const refreshSnapshotsJob = async () => {
           continue;
         }
 
-        // Lock-free pre-check mirroring the locked skip conditions, used only
-        // to decide whether to pace — sleeping must never happen inside the
-        // snapshot lock, and a candidate about to be skipped must not sleep.
-        // The locked re-check below stays authoritative. Unlike the missing-
-        // snapshot branch there is no claim primitive to reserve a ready-row
-        // refresh outside the lock, so a state change during the wait can at
-        // worst cost this one delay before the authoritative skip — it can
-        // never double-launch.
         if (
           !(await findActiveSnapshotRefreshJob(candidate)) &&
           !(await hasRecentPendingSnapshotClaim(candidate, new Date()))

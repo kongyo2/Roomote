@@ -71,7 +71,6 @@ async function renderTasks(props: Partial<typeof ready> = {}) {
     </QueryClientProvider>,
   );
   await waitFor(() => expect(mocks.loadStarted).toHaveBeenCalled());
-  // Let the started tasks load.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
@@ -90,7 +89,6 @@ const submission = (index: number) =>
 describe('ManualStarterTasks', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // Like the server, this knows a task once it has started.
     const started = new Map<string, string>();
     mocks.loadStarted.mockImplementation(async () =>
       [...started].map(([starterTaskId, taskId]) => ({
@@ -162,7 +160,6 @@ describe('ManualStarterTasks', () => {
     fireEvent.click(checkbox('Security scan'));
     fireEvent.click(startButton());
 
-    // The page stays open, so the link must not replace it.
     const link = await screen.findByRole('link', { name: 'Speed up CI' });
     expect(link).toHaveAttribute('href', '/task/task-1');
     expect(link).toHaveAttribute('target', '_blank');
@@ -208,7 +205,6 @@ describe('ManualStarterTasks', () => {
     expect(alert).toHaveTextContent('The selected tasks could not be started.');
     expect(alert).toHaveTextContent('Connection lost.');
     expect(checkbox('Speed up CI')).toBeChecked();
-    // Setup may have been completed or left elsewhere.
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
       [
         ['setup.sessionStatus'],
@@ -217,7 +213,6 @@ describe('ManualStarterTasks', () => {
       ],
     );
 
-    // That task may be running, so a later attempt must still be recognized.
     fireEvent.click(checkbox('Speed up CI'));
     fireEvent.click(checkbox('Address TODOs'));
     fireEvent.click(startButton());

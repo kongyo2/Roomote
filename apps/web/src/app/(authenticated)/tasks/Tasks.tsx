@@ -99,10 +99,6 @@ export const Tasks = () => {
     setStoredView(readStoredTasksView());
   }, []);
 
-  /**
-   * Filters
-   */
-
   const [filterUserId, setFilterUserId] = useState<string | null>(
     searchParams.get('userId'),
   );
@@ -138,7 +134,6 @@ export const Tasks = () => {
     [hasTaskTypesParam, showTaskTypeFilter, taskTypesParam],
   );
 
-  // Update filters when URL changes (for navigation from other pages).
   const searchParamsString = searchParams.toString();
   const selectedCategory = useMemo(
     () => getTaskCategoryById(category),
@@ -164,7 +159,6 @@ export const Tasks = () => {
     const newModel = modelParam || null;
     const newTimePeriod = parseTimePeriodParam(periodParam, 'all');
 
-    // Always update state based on URL (URL is source of truth).
     setFilterUserId(newUserId);
     setCategory(newCategory);
     setRepositoryName(newRepositoryName);
@@ -177,10 +171,8 @@ export const Tasks = () => {
     const params = new URLSearchParams(searchParams.toString());
 
     if (value === null) {
-      // "Any User" selected → explicit opt-out via 'all'.
       params.set('userId', 'all');
     } else if (value === userId && !defaultsToAnyUser) {
-      // Current user selected → remove param to use server default.
       params.delete('userId');
     } else {
       params.set('userId', value);
@@ -273,7 +265,6 @@ export const Tasks = () => {
       scroll: false,
     });
 
-  // Build filters array based on state.
   const effectiveFilters = useMemo(() => {
     const result: Filter[] = [];
     if (selectedCategory) {
@@ -284,12 +275,9 @@ export const Tasks = () => {
       });
     }
 
-    // Keep an explicit 'all' sentinel so the backend can distinguish it from
-    // "no user filter provided" (which defaults to current user).
     if (effectiveFilterUserId === 'all') {
       result.push({ type: 'userId', value: 'all', label: 'all' });
     } else {
-      // In /tasks, omitting the URL param means "current user".
       const effectiveUserId = effectiveFilterUserId ?? userId;
 
       if (effectiveUserId) {
@@ -301,7 +289,6 @@ export const Tasks = () => {
       }
     }
 
-    // Add repository or environment filter.
     if (repositoryName) {
       if (repositoryName.startsWith('env:')) {
         result.push({
@@ -318,7 +305,6 @@ export const Tasks = () => {
       }
     }
 
-    // Add pull request filter.
     if (pullRequest) {
       const parsedPullRequest = parsePullRequestFilterValue(pullRequest);
       const pullRequestLabel =
@@ -377,10 +363,6 @@ export const Tasks = () => {
     includeImplicitDefaultUserFilter: !defaultsToAnyUser,
   });
 
-  /**
-   * Tasks (Graceful Loading + Polling)
-   */
-
   const infiniteTasks = useInfiniteTasks({
     filters: effectiveFilters,
     timePeriod,
@@ -402,10 +384,6 @@ export const Tasks = () => {
 
   const tasksListRef = useRef<HTMLDivElement>(null);
 
-  /**
-   * Task Deletion
-   */
-
   const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -417,7 +395,7 @@ export const Tasks = () => {
       );
 
       setSelectedTasks(new Set());
-      setIsSelectionMode(false); // Exit selection mode after successful deletion.
+      setIsSelectionMode(false);
     },
     onError: () => {
       toast.error('Failed to delete tasks.');
@@ -439,10 +417,8 @@ export const Tasks = () => {
   };
 
   const handleSelectAll = (checked: boolean | 'indeterminate') => {
-    // We only handle boolean values, not indeterminate state.
     if (typeof checked === 'boolean') {
       if (checked) {
-        // Deletion is deployment-wide: any member can delete any task.
         setSelectedTasks(new Set(tasks.map((t) => t.id)));
       } else {
         setSelectedTasks(new Set());
@@ -466,15 +442,12 @@ export const Tasks = () => {
 
       setShowDeleteDialog(false);
     } catch {
-      // Error is already handled by onError in the mutation.
-      // Just close the dialog on error.
       setShowDeleteDialog(false);
     }
   };
 
   const toggleSelectionMode = () => {
     if (isSelectionMode) {
-      // Exiting selection mode - clear selections.
       setSelectedTasks(new Set());
     }
 
@@ -504,8 +477,6 @@ export const Tasks = () => {
     );
   };
 
-  // Preserve only selections that still exist in the current task list when
-  // tasks change.
   useEffect(() => {
     if (tasks.length > 0 && selectedTasks.size > 0) {
       setSelectedTasks((prev) => {
@@ -514,10 +485,6 @@ export const Tasks = () => {
       });
     }
   }, [tasks, selectedTasks.size]);
-
-  /**
-   * Derived State
-   */
 
   const hasSelections = selectedTasks.size > 0;
   const isLoading = isPending || !showContent;
@@ -652,7 +619,6 @@ export const Tasks = () => {
         </div>
       </div>
 
-      {/* Content area: loading, error, or tasks */}
       {isLoading ? (
         <div className="flex min-h-0 flex-1 bg-background">
           {isBoardView ? <TaskBoardSkeleton /> : <TaskCardSkeleton />}
@@ -696,7 +662,6 @@ export const Tasks = () => {
         </div>
       ) : (
         <>
-          {/* Delete Confirmation Dialog */}
           <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
             <DialogContent>
               <DialogHeader>

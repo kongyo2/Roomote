@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/cloud-agents test src/__tests__/utils.test.ts
-
 import { type TaskPayload, TaskPayloadKind } from '@roomote/types';
 
 import {
@@ -462,7 +460,7 @@ describe('generateTaskRunTitle', () => {
           prTitle: 'Update docs',
           prUrl: 'https://github.com/owner/repo/pull/789',
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          headSha: undefined as any, // Defensive case - testing runtime behavior
+          headSha: undefined as any,
         },
       });
 

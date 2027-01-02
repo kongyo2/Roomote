@@ -70,9 +70,6 @@ async function finalizeDiscordRequestUserInputAnswer(params: {
     params.pendingRequest,
   );
 
-  // Atomically claim submitted + enqueue in Redis first (Slack-style), then
-  // only the winning claim updates actingUserId. Concurrent losers return
-  // false without double-enqueueing an answer.
   const queued = await setTrustedRunActingUserOnSuccess({
     runId: params.activeRunId,
     userId: params.userId,
@@ -152,10 +149,6 @@ async function finalizeDiscordRequestUserInputAnswer(params: {
   return 'queued';
 }
 
-/**
- * Handle Discord button clicks for request_user_input prompts.
- * Returns true when the interaction was consumed.
- */
 export async function tryHandleDiscordRequestUserInputCallback(params: {
   provider: DiscordCommunicationProvider;
   applicationId: string;

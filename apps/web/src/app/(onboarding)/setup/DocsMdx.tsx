@@ -114,7 +114,6 @@ function IntegrationName({
 
   return (
     <DocsLink href={href} className="inline-flex items-center gap-1.5">
-      {/* This mirrors the Mintlify snippet and external icons do not need Next optimization. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={iconSrc} alt="" aria-hidden className="size-4" />
       <span>{name}</span>
@@ -122,7 +121,6 @@ function IntegrationName({
   );
 }
 
-/** Stands in for a documentation element that has no mapping below. */
 function UnknownElement({
   title,
   children,
@@ -140,12 +138,6 @@ function UnknownElement({
 
 type MdxContentProps = { components?: Record<string, unknown> };
 
-/**
- * MDX throws while building the page when an element has no mapping, which
- * would take down the whole setup page. It only reports the missing name in the
- * error message, so build the content here, and fill in each name it reports.
- * The generated content function is synchronous and uses no hooks.
- */
 function DocsContent({
   children,
 }: {
@@ -168,7 +160,6 @@ function DocsContent({
           : undefined;
       if (!missingName) throw error;
 
-      // A name such as `Tree.Folder` is a property of the `Tree` component.
       const path = missingName.split('.');
       const key = path.pop()!;
       const owner = path.reduce(

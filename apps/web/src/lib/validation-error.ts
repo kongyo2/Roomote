@@ -31,11 +31,6 @@ function describeIssuePath(path: RawValidationIssue['path']): string | null {
     .join('.');
 }
 
-/**
- * tRPC serializes zod validation failures as a raw JSON array of issues in the
- * error message. Turn that back into human-readable text; anything that does
- * not parse as an issue array is returned unchanged.
- */
 export function describeValidationErrorMessage(message: string): string {
   let parsed: unknown;
   try {
@@ -69,11 +64,6 @@ function isAttachmentTextLimitMessage(message: string): boolean {
   return message.includes('attachment') && message.includes('character limit');
 }
 
-/**
- * Composer validation errors — attachment text limit failures and zod issue
- * arrays from the server — get the shared dialog; anything else keeps its
- * existing inline or toast surface.
- */
 export function isComposerValidationError(error: unknown): boolean {
   if (!(error instanceof Error) || !error.message) {
     return false;

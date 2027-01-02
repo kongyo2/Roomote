@@ -95,7 +95,6 @@ describe('Fast Slack working lifecycle over HTTP', () => {
   });
 
   it('defaults stopStream to active even when the turn is still processing', async () => {
-    // Seed independently of startStream so the missing stop transition fails on its own.
     expect(
       await slack.setAgentSessionStatus({
         channel: 'C1',
@@ -210,8 +209,6 @@ describe('Fast Slack working lifecycle over HTTP', () => {
         expect(await readSession()).toMatchObject({ status: 'processing' });
       });
 
-      // This is the real notifier/HTTP boundary, not the SDK stream or service tool executor.
-      // A gate models silent outstanding work; only turn settlement may clear its status.
       let releaseWork!: () => void;
       const work = new Promise<void>((resolve) => {
         releaseWork = resolve;
@@ -242,7 +239,6 @@ describe('Fast Slack working lifecycle over HTTP', () => {
         }
         const messages = (await readState()).messages;
         expect(messages).toHaveLength(3);
-        // Check the quiet interval, not just the instant after stopStream or a repairing update.
         for (let i = 0; i < 3; i += 1) {
           await new Promise((resolve) => setTimeout(resolve, delayMs));
           expect(completed).toBe(false);
@@ -273,7 +269,6 @@ describe('Fast Slack working lifecycle over HTTP', () => {
 
     const successor = createActivity();
     successor.start();
-    // Drain the successor's processing request without clearing its status.
     await successor.settle({ keepProcessing: true });
     await first.settle();
     expect(await readSession()).toMatchObject({ status: 'processing' });
@@ -332,7 +327,6 @@ it('preserves processing over HTTP when a previous short turn receives its title
         workspaceId: 'TLATETITLE',
         channel: 'C1',
         threadTs: '100.001',
-        // Title locking has separate coverage; keep the notifier and HTTP transport real.
         syncTitle: async ({ title }) => {
           const result = await slack.renameAgentSession({
             channel: 'C1',

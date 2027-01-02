@@ -16,7 +16,6 @@ import type {
 } from '@roomote/types';
 import type { User, TaskRun } from '@roomote/db';
 
-/** How a task's creator should be displayed, derived from initiator columns. */
 export type TaskCreatorKind = 'user' | 'automation' | 'external';
 
 export const taskSchema = z.object({
@@ -43,8 +42,6 @@ export const taskSchema = z.object({
   repositoryUrl: z.string().nullable().optional(),
   repositoryName: z.string().nullable().optional(),
   defaultBranch: z.string().nullable().optional(),
-  // Conversation cargo (present when the full tasks row is returned, e.g. by
-  // the by-id command; absent from trimmed list rows).
   prompt: z.string().nullable().optional(),
   draftPrompt: z.string().nullable().optional(),
   slackChannelId: z.string().nullable().optional(),
@@ -82,10 +79,6 @@ export type ArtifactWithContent = {
   rawUrl?: string;
 };
 
-/**
- * Task run row decorated with the task's latest pull-request association
- * (task_pull_requests is the only PR home; runs carry no PR columns).
- */
 export type TaskRunWithPullRequest = TaskRun & {
   prRepo: string | null;
   prNumber: number | null;
@@ -96,7 +89,6 @@ export type TaskRunWithPullRequest = TaskRun & {
   }>;
 };
 
-/** Public SSE progress; result.error is folded into error on the server. */
 export type TaskRunProgress = Pick<
   TaskRun,
   'id' | 'taskId' | 'status' | 'vendor' | 'error' | 'errorCode'

@@ -180,9 +180,6 @@ async function openArtifact(c: ArtifactMcpContext): Promise<Response> {
     return c.json({ error: pathError }, 400);
   }
 
-  // Task artifact reads intentionally use the raw run-token auth context for
-  // task binding. Session reads use the resolved acting user through the same
-  // canonical lookup as the HTTP session router and custom-skill wiring.
   const access = resolvedInput.taskId
     ? await hasTaskReadAccess(resolvedInput.taskId, auth)
     : await hasSessionReadAccess(resolvedInput.sessionId!, auth);

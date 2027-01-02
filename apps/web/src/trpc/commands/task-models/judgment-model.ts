@@ -22,21 +22,6 @@ import {
 import { upsertDeploymentEnvironmentVariables } from '../environment-variables';
 import type { UserAuthSuccess } from '@/types';
 
-/**
- * Settings > Models controls for the optional judgment model: TypeSafe's Jev
- * through one of its routes, or the judgment model Roomote runs itself.
- *
- * The TypeSafe key is stored as a deployment environment variable like chat
- * provider keys, but deliberately outside the chat provider catalog: it must
- * never count as an inference provider, reach a sandbox, or join a model
- * picker. The browser only ever receives connection status, never a key.
- *
- * Runtime processes resolve the judgment backend through a 30-second
- * per-process cache (`packages/cloud-agents/src/server/typesafe-judgment.ts`),
- * so changes made here take effect within that window. There is no
- * cross-process reset.
- */
-
 const VERCEL_AI_GATEWAY_ENV_VAR_NAMES = ['AI_GATEWAY_API_KEY'] as const;
 const OPENROUTER_ENV_VAR_NAMES = ['OPENROUTER_API_KEY'] as const;
 const TYPESAFE_KEY_CHECK_URL = 'https://api.typesafe.ai/v1/systemone';
@@ -51,16 +36,10 @@ type JudgmentModelSettings = {
   };
   openRouterConnected: boolean;
   vercelGatewayConnected: boolean;
-  /** A Roomote-run judgment upstream is configured in the environment. */
   roomoteConnected: boolean;
   storedSelection: JudgmentModelSelection | null;
-  /** Set when `R_JUDGMENT_MODEL` manages the selection; the UI is locked. */
   envSelection: JudgmentModelSelection | null;
   effectiveSelection: JudgmentModelSelection;
-  /**
-   * Whether the effective selection has the key it needs. `off` is always
-   * usable; an unusable selection behaves like `off` at runtime.
-   */
   effectiveSelectionUsable: boolean;
 };
 
@@ -81,8 +60,6 @@ function resolveEnvJudgmentModelSelection(): JudgmentModelSelection | null {
 }
 
 async function resolveTypeSafeKeySource(): Promise<TypeSafeKeySource | null> {
-  // The runtime env wins over the stored key (see
-  // `resolveModelProviderEnvValue`), so an env key cannot be replaced here.
   if (isConfiguredEnvValue(process.env[TYPESAFE_API_KEY_ENV_VAR_NAME])) {
     return 'environment';
   }
@@ -105,12 +82,6 @@ async function isOpenRouterConnected(): Promise<boolean> {
   return Boolean(await resolveModelProviderEnvValue(OPENROUTER_ENV_VAR_NAMES));
 }
 
-/**
- * Environment only: hosting injects the upstream for managed deployments and
- * a self-hosted operator sets it beside the other deployment variables. There
- * is deliberately no Settings field, so an admin cannot point routing text at
- * an arbitrary server from the browser.
- */
 export function isRoomoteUpstreamConfigured(): boolean {
   return isConfiguredEnvValue(process.env[JUDGMENT_UPSTREAM_URL_ENV_VAR_NAME]);
 }
@@ -157,12 +128,6 @@ export async function getJudgmentModelSettingsCommand(
   };
 }
 
-/**
- * One tiny judgment call to check a new TypeSafe key. Only an explicit
- * rejection blocks the save: when TypeSafe is slow or unreachable the key is
- * stored unverified, because judgment callers already fall back to the helper
- * model whenever TypeSafe fails.
- */
 async function checkTypeSafeApiKey(
   apiKey: string,
 ): Promise<TypeSafeKeyCheck | 'rejected'> {
@@ -217,8 +182,6 @@ export async function saveJudgmentTypeSafeKeyCommand(
     throw new Error('TypeSafe rejected this API key.');
   }
 
-  // No selection write: with no stored selection, a TypeSafe key alone
-  // selects Jev via TypeSafe, and an explicit stored choice is kept.
   await db.transaction(async (tx) => {
     await upsertDeploymentEnvironmentVariables(tx, {
       userId: auth.userId,
@@ -246,8 +209,6 @@ export async function deleteJudgmentTypeSafeKeyCommand(
     throw new Error('TypeSafe does not have a saved API key.');
   }
 
-  // A stored 'typesafe' selection is kept; it becomes unusable (judgment
-  // falls back to the helper model) until a key is connected again.
   await db
     .delete(environmentVariables)
     .where(

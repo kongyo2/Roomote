@@ -127,7 +127,6 @@ function createServer(auth: Variables['authContext']) {
             (input as Record<string, unknown>).repositoryFullName,
           );
           const connected = await authorize(auth, fullName);
-          // Resolve through the existing refresh coordinator on every call, never at discovery.
           const token = await resolveBitbucketOAuthAccessToken();
           if (!token)
             throw new McpProxyError(403, 'Bitbucket OAuth token unavailable');
@@ -154,7 +153,6 @@ function createServer(auth: Variables['authContext']) {
             pullRequest,
             connected,
           );
-          // Do not reflect provider errors (which may contain credentials or payloads).
           return toMcpToolResult({ result });
         } catch (error) {
           return {

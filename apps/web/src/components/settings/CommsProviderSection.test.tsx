@@ -1468,11 +1468,9 @@ describe('CommsProviderSection', () => {
         target: { value: 'not-a-guid' },
       });
 
-      // Inline, next to the field where the value was typed…
       expect(
         screen.getByText(/doesn't look like an Entra app ID/),
       ).toBeInTheDocument();
-      // …and again at the download button it disables further down.
       expect(screen.getByText(/not a valid GUID/)).toBeInTheDocument();
       expect(
         screen.queryByRole('link', { name: /Download Teams app package/ }),

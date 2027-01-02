@@ -41,14 +41,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default switch
 export const Default: Story = {
   args: {
     defaultChecked: false,
   },
 };
 
-// On/Off states
 export const OnOffStates: Story = {
   render: () => (
     <div className="flex flex-col gap-6">
@@ -64,7 +62,6 @@ export const OnOffStates: Story = {
   ),
 };
 
-// With labels
 export const WithLabels: Story = {
   render: () => (
     <div className="flex flex-col gap-6">
@@ -84,7 +81,6 @@ export const WithLabels: Story = {
   ),
 };
 
-// Disabled states
 export const DisabledStates: Story = {
   render: () => (
     <div className="flex flex-col gap-6">
@@ -104,7 +100,6 @@ export const DisabledStates: Story = {
   ),
 };
 
-// Different sizes (using custom styles)
 export const Sizes: Story = {
   render: () => (
     <div className="flex flex-col gap-6">
@@ -124,7 +119,6 @@ export const Sizes: Story = {
   ),
 };
 
-// Controlled state
 export const Controlled: Story = {
   render: function ControlledSwitch() {
     const [checked, setChecked] = useState(false);
@@ -153,7 +147,6 @@ export const Controlled: Story = {
   },
 };
 
-// Form integration example
 export const FormIntegration: Story = {
   render: function FormExample() {
     const [formData, setFormData] = useState<Record<string, boolean>>({
@@ -230,7 +223,6 @@ export const FormIntegration: Story = {
   },
 };
 
-// Settings panel example
 export const SettingsPanel: Story = {
   render: () => (
     <div className="w-full max-w-md p-6 space-y-6 border rounded-lg">
@@ -273,7 +265,6 @@ export const SettingsPanel: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     defaultChecked: false,

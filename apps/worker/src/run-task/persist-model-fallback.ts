@@ -20,11 +20,6 @@ interface PersistModelFallbackOptions {
 
 const RETRY_DELAYS_MS = [1_000, 3_000] as const;
 
-/**
- * Whether the run still selects the model that failed. The server answers
- * `already_applied` whenever the stored model is not the one it expected, so
- * its answer alone does not prove a switch.
- */
 function stillSelectsFailedModel(
   payload: TaskPayload,
   { role, fromModelId }: ModelFallbackSwitch,
@@ -40,13 +35,6 @@ function stillSelectsFailedModel(
   );
 }
 
-/**
- * Stores a model switch on the run and rereads the run. Never throws: `saved`
- * tells whether the run left the failed model, and `payload` is null when it
- * did not or when the run could not be reread. Repeating a save whose response
- * was lost is safe, because the server reports a switch that it already
- * applied.
- */
 export async function persistModelFallback({
   request,
   runId,

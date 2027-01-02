@@ -33,9 +33,6 @@ import {
 
 const demoTaskIds = demoSeedTasks.map(({ id }) => id);
 
-// The deployment settings row is a shared singleton in the test database, so
-// the assertions below ignore it and cleanup only removes it when this suite
-// created it.
 let settingsExistedBefore = false;
 
 function withoutSettings(labels: string[]) {
@@ -108,8 +105,6 @@ describe('seedDemoData', () => {
 
     expect(withoutSettings(summary.skipped)).toEqual([]);
     expect(withoutSettings(summary.created)).toHaveLength(
-      // user + Fast conversation/messages/Session/participant + installation +
-      // environment + repositories + tasks + task runs + PRs
       14 +
         demoSeedFastSession.messages.length +
         demoSeedRepositories.length +

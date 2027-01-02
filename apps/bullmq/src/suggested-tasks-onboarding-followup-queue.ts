@@ -2,12 +2,6 @@ import { Queue, QueueEvents, Worker, type Processor } from 'bullmq';
 
 import { getRedis } from './redis';
 
-/**
- * Shared BullMQ wiring for the per-surface suggested-tasks onboarding
- * follow-up queues. The queue names stay per surface (they are part of the
- * deployed contract for already-scheduled delayed jobs); only the setup
- * boilerplate is unified here.
- */
 export function startSuggestedTasksOnboardingFollowupQueue<
   Request extends { sourceTaskId: string },
 >({

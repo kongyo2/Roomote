@@ -71,11 +71,6 @@ export interface MergedPullRequest {
   externalPullRequestId: number;
   repositoryFullName: string;
   sourceControlProvider: SourceControlProvider;
-  /**
-   * Source-control host of the repository row backing this facts entry.
-   * Null for historical rows written before hosts were backfilled; those
-   * behave as the provider's default host.
-   */
   repositoryHost: string | null;
   prNumber: number;
   title: string;
@@ -243,8 +238,6 @@ type AuditDeploymentContext = {
 async function findEligibleDeploymentContext(
   automationKey: MergedPullRequestAuditConfig['automationKey'],
 ): Promise<AuditDeploymentContext | null> {
-  // Provider-agnostic gate: merged-PR audits read the pull_request_facts
-  // table, which is populated for every synced source-control provider.
   if (!(await hasAnyActiveRepository())) {
     return null;
   }
@@ -263,8 +256,6 @@ async function findEligibleDeploymentContext(
     return { slackConnected: true };
   }
 
-  // No Slack: the deployment is still eligible when another comms provider
-  // can carry the automation's reports.
   const connectedProviders = await listConnectedCommunicationProviders();
 
   return connectedProviders.length > 0 ? { slackConnected: false } : null;
@@ -274,13 +265,6 @@ export async function getMergedPullRequests(
   scanMode: MergedPullRequestAuditScanMode,
   scanUpperBound: Date,
 ): Promise<MergedPullRequestBatch> {
-  // Pagination tie-breaks on the facts row's primary key: it is the only
-  // globally-unique ordering column (externalPullRequestId is the
-  // per-repository PR number for Bitbucket/ADO, so same-timestamp rows from
-  // different repositories would be skipped forever at a page boundary).
-  // Cursors written before factId existed resume from the timestamp alone,
-  // inclusively, so no rows are skipped; boundary-timestamp rows may be
-  // re-audited once.
   const cursorPredicate =
     scanMode.kind === 'resume'
       ? scanMode.cursor.factId
@@ -323,10 +307,6 @@ export async function getMergedPullRequests(
 
   const hasMore = rows.length > MAX_MERGED_PULL_REQUESTS_PER_RUN;
   const rowsToAudit = rows.slice(0, MAX_MERGED_PULL_REQUESTS_PER_RUN);
-  // Keyed by the facts row's repository id: full names collide across
-  // providers and self-managed hosts, and prNumber only disambiguates within
-  // one repository. (The DB already enforces uniqueness on
-  // (repositoryId, prNumber), so this is defensive.)
   const deduped = new Map<string, MergedPullRequest>();
   let lastRowCursor: MergedPullRequestAuditScanCursor | null = null;
 
@@ -375,25 +355,9 @@ function repositoryIdentityKey(
   provider: SourceControlProvider,
   repositoryFullName: string,
 ): string {
-  // NUL (\u0000) cannot appear in either component, so the key never collides.
   return `${provider}\u0000${repositoryFullName}`;
 }
 
-/**
- * Finds (provider, fullName) pairs in the manifest that match more than one
- * active repository row, i.e. same-name repositories linked from multiple
- * hosts (self-managed GitLab/Gitea/ADO instances). Manifest entries with a
- * recorded repository host are safe despite the collision: their launched
- * task carries `sourceControlHost` and resolveRepositoryRow (in
- * lib/pull-requests/source-control-pull-request-shared.ts) resolves by
- * (provider, fullName, host). Only legacy entries without a recorded host
- * would still resolve by (provider, fullName) alone, so only those must be
- * skipped when their identity collides.
- *
- * Ambiguity is checked against the repositories table rather than the
- * manifest itself: a same-name repository on another host is a resolution
- * hazard even when none of its PRs appear in this scan window.
- */
 export async function findAmbiguousRepositoryIdentities(
   mergedPullRequests: MergedPullRequest[],
 ): Promise<Set<string>> {
@@ -540,21 +504,6 @@ async function processDeployment(
       };
     }
 
-    // The pull-request read/write tools bind each task to a single
-    // source-control provider (resolved from the task payload) and look
-    // repositories up by (provider, fullName, host), so a manifest must
-    // never mix providers or hosts: one scan task launches per
-    // (provider, host) pair, and the partition host is stamped into the
-    // task payload as `sourceControlHost`.
-    //
-    // Entries with a recorded repository host are therefore always safe,
-    // even when a same-name repository is active on another host. Only
-    // legacy entries whose repository row predates the host backfill
-    // (host still NULL) resolve by (provider, fullName) alone; when that
-    // identity collides with another active row the launched task could
-    // audit the wrong host's repository, so those entries are excluded
-    // from every launched manifest. They self-heal once the host backfill
-    // reaches their repository row.
     const ambiguousIdentities =
       await findAmbiguousRepositoryIdentities(mergedPullRequests);
     const auditablePullRequests = mergedPullRequests.filter(
@@ -619,8 +568,6 @@ async function processDeployment(
       };
     }
 
-    // Iterating the provider enum, then hosts in lexicographic order, keeps
-    // the launch order deterministic.
     const orderedPartitions = sourceControlProviders.flatMap((provider) =>
       [...manifestPartitions.values()]
         .filter((partition) => partition.provider === provider)
@@ -659,32 +606,18 @@ async function processDeployment(
       const selectedRepositories = getSelectedRepositories(
         partitionPullRequests,
       );
-      // Follow-up tasks validate in a configured environment when one covers
-      // the target repository, so the prompt advertises the mapping.
       const repositoryCoverage =
         await buildRepositoryCoverage(selectedRepositories);
 
-      // Automation scans run as the deployment service principal; explicit
-      // runs remain automation launches with their trigger kind preserved on
-      // the task record. Non-Slack destinations ride along as
-      // communication payload fields so the surface-generic worker tools
-      // target the destination conversation.
       const launchResult = await enqueueTask({
         task: {
           type: TaskPayloadKind.Scan,
           payload: {
             repo: ALL_REPOSITORIES,
             selectedRepositories,
-            // GitHub partitions omit the provider field: the runtime default
-            // is GitHub, and omitting it keeps all-GitHub manifests launching
-            // with exactly the pre-partitioning payload shape.
             ...(provider === 'github'
               ? {}
               : { sourceControlProvider: provider }),
-            // The partition host pins repository resolution to this host so
-            // same-name repositories on other hosts cannot be picked up.
-            // Legacy partitions without a recorded host omit the field and
-            // resolve by (provider, fullName) alone.
             ...(host ? { sourceControlHost: host } : {}),
             description: appendAutomationWebhookInput(
               config.buildPrompt({
@@ -727,17 +660,6 @@ async function processDeployment(
       firstLaunchedTaskId ??= launchResult.taskId;
     }
 
-    // The scan cursor tracks the whole scanned page: the (provider, host)
-    // partitions plus any skipped-ambiguous entries exactly tile that page,
-    // so advancing the cursor only after every partition has launched keeps
-    // cursor coverage equal to the union of launched manifests plus the
-    // deliberate exclusions. Skipped-ambiguous entries advance with the
-    // cursor by design: they are excluded until the host backfill reaches
-    // their repository row, and letting them pin the cursor would stall the
-    // scan on every later PR instead. If a partition launch throws, the run fails without
-    // advancing the cursor and the next run rescans the same page:
-    // partitions that already launched are re-audited once rather than any
-    // PR being skipped.
     if (pullRequestBatch.hasMore && pullRequestBatch.nextCursor) {
       await updateAutomationScanCursor(db, {
         key: config.automationKey,

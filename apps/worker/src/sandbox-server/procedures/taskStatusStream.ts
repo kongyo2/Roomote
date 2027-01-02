@@ -1,9 +1,5 @@
 import type { TaskStatusEvent } from '@roomote/types';
 
-/**
- * Preserve the live task phases that materially affect the task UI, while
- * still collapsing disconnected/background-only phases down to idle.
- */
 export function normalizeTaskStatusEventForClient(
   status: TaskStatusEvent,
 ): TaskStatusEvent {

@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/api test github/__tests__/recordWebhook.test.ts
-
 import { db, webhooks, eq, inArray, sql } from '@roomote/db/server';
 
 import { recordWebhook } from '../recordWebhook';
@@ -71,8 +69,6 @@ describe('recordWebhook', () => {
     let handlerPayloadSecret: string | undefined;
 
     await recordWebhook(deliveryId, 'meta.created', payload, async () => {
-      // Handlers close over the original payload; redaction must only
-      // affect the stored copy.
       handlerPayloadSecret = payload.hook.config.secret;
       return { status: 'ok' };
     });
@@ -232,7 +228,6 @@ describe('recordWebhook', () => {
 
     let handlerCallCount = 0;
 
-    // First delivery - handler should be called
     await recordWebhook(
       deliveryId,
       'pull_request.opened',
@@ -245,7 +240,6 @@ describe('recordWebhook', () => {
 
     expect(handlerCallCount).toBe(1);
 
-    // Second delivery (redelivery) - handler should NOT be called
     await recordWebhook(
       deliveryId,
       'pull_request.opened',
@@ -256,10 +250,8 @@ describe('recordWebhook', () => {
       },
     );
 
-    // Handler should still only have been called once
     expect(handlerCallCount).toBe(1);
 
-    // Verify only one record exists
     const records = await db
       .select()
       .from(webhooks)

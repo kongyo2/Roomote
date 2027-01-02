@@ -149,12 +149,6 @@ export function PendingUserInputRequestStateProvider({
     );
   }, [requests]);
 
-  // Visibility tracks the live pending requests themselves, not the task
-  // phase: a queued/steered follow-up can flip the reported phase back to
-  // running while the harness turn is still blocked inside the question
-  // tool, and phase-gating here made the question unanswerable in that
-  // state. The runtime clears pending requests on answer, cancel, and
-  // turn teardown, so the list is self-correcting.
   const visibleRequests = useMemo(
     () =>
       requests.filter(

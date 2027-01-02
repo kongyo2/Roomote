@@ -589,8 +589,6 @@ describe('setup context on ordinary session input', () => {
       scheduled.push(callback);
     });
 
-    // The first request persists the response, then its process dies before
-    // the registered callback gets a chance to admit or run the turn.
     await submitFastSessionUserInputCommand(auth, input);
     expect(mocks.upsertMessage).toHaveBeenCalledOnce();
     expect(mocks.upsertMessage).toHaveBeenCalledWith(
@@ -630,7 +628,6 @@ describe('setup context on ordinary session input', () => {
         setupSnapshot: freshSnapshot,
       }),
     );
-    // The replay answers at the original time, not that of the second submit.
     const { admitFastAgentInlineHumanTurn } =
       await import('@roomote/sdk/server');
     expect(vi.mocked(admitFastAgentInlineHumanTurn)).toHaveBeenCalledWith(
@@ -669,8 +666,6 @@ describe('setup context on ordinary session input', () => {
       scheduled.push(callback);
     });
 
-    // Model two requests that both completed their pre-insert read before the
-    // database selected one response-row winner. Neither callback runs yet.
     await submitFastSessionUserInputCommand(auth, input);
     await submitFastSessionUserInputCommand(auth, {
       ...input,
@@ -1021,7 +1016,6 @@ describe('model of a reply', () => {
           conversationId: session.id,
           ...saved,
         });
-        // The turn reads the stored value, so the choice is saved first.
         expect(
           mocks.saveModelSelection.mock.invocationCallOrder[0],
         ).toBeLessThan(mocks.admitHumanFollowUp.mock.invocationCallOrder[0]!);
@@ -1097,7 +1091,6 @@ describe('startFastSessionCommand', () => {
   });
 
   it('does not run a first turn unchecked when Auto was asked for and cannot be on', async () => {
-    // Outside the experiment nothing is created at all.
     mocks.autoExperimentEnabled.mockResolvedValue(false);
     await expect(
       startFastSessionCommand(auth, {
@@ -1107,7 +1100,6 @@ describe('startFastSessionCommand', () => {
     ).rejects.toThrow('Auto tool approvals are not enabled.');
     expect(mocks.getOrCreateSession).not.toHaveBeenCalled();
 
-    // Nothing can assess calls: the first tool call would only pause.
     mocks.autoExperimentEnabled.mockResolvedValue(true);
     mocks.autoCanAssess.mockResolvedValue(false);
     await expect(
@@ -1118,7 +1110,6 @@ describe('startFastSessionCommand', () => {
     ).rejects.toThrow('Auto isn’t available yet.');
     expect(mocks.getOrCreateSession).not.toHaveBeenCalled();
 
-    // A pinned task would start before Auto could be turned on.
     mocks.autoCanAssess.mockResolvedValue(true);
     await expect(
       startFastSessionCommand(auth, {
@@ -1131,7 +1122,6 @@ describe('startFastSessionCommand', () => {
     );
     expect(mocks.startPinnedLaunch).not.toHaveBeenCalled();
 
-    // The session is not this user's to change.
     mocks.setSessionAuto.mockResolvedValue(false);
     await expect(
       startFastSessionCommand(auth, {
@@ -1425,7 +1415,6 @@ describe('startSetupFastSessionCommand', () => {
         titleEditedByUserAt: expect.any(Date),
       }),
     );
-    // No transcript probe is needed when the conversation was just created.
     expect(mocks.dbSelect).not.toHaveBeenCalled();
   });
 
@@ -1446,8 +1435,6 @@ describe('startSetupFastSessionCommand', () => {
     await startSetupFastSessionCommand(auth, input);
     expect(scheduled).toBeDefined();
 
-    // A concurrent submit completed its kickoff first. The re-check under the
-    // turn lock sees its terminal output and skips duplicate inference.
     mocks.dbSelectLimit.mockResolvedValue([{ id: 'message-1' }]);
     await scheduled?.();
 
@@ -1484,8 +1471,6 @@ describe('startSetupFastSessionCommand', () => {
         }),
       }),
     );
-    // The kickoff is admitted durably with its platform framing, so a
-    // restart resumes it as a setup event rather than dropping it.
     const { admitFastAgentInlineHumanTurn } =
       await import('@roomote/sdk/server');
     expect(vi.mocked(admitFastAgentInlineHumanTurn)).toHaveBeenCalledWith({
@@ -1526,8 +1511,6 @@ describe('startSetupFastSessionCommand', () => {
     await startSetupFastSessionCommand(auth, input);
     await scheduled?.();
 
-    // The earlier owner was interrupted after admitting this kickoff; the
-    // new run continues its recorded attempt rather than starting over.
     expect(mocks.answerQuestion).toHaveBeenCalledWith(
       expect.objectContaining({
         currentMessageId: 'setup-kickoff:setup-conversation-1',

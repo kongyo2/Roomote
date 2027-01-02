@@ -212,8 +212,6 @@ it.each([
         .set({ actingUserId: kind === 'actorless' ? null : otherId })
         .where(eq(taskRuns.id, runAuth.runId));
     if (kind === 'other-owner-Fast' || kind === 'other-owner-run') {
-      // A Session that resolves fine for its own owner still never reaches
-      // another owner's integration.
       const foreign = await session(otherId);
       auth =
         kind === 'other-owner-Fast'
@@ -287,7 +285,6 @@ it.each([
           .set({ actingUserId: otherId })
           .where(eq(taskRuns.id, runAuth.runId));
       if (kind === 'changed-membership')
-        // Reattached to a Session the run's actor does not own.
         await db
           .update(sessionTasks)
           .set({ sessionId: (await session(otherId)).id })

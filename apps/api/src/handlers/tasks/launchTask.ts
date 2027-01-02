@@ -139,11 +139,6 @@ async function resolveLaunchSourceControlProvider({
   return undefined;
 }
 
-/**
- * POST /api/tasks
- *
- * Launch a new Roomote task.
- */
 export async function launchTask(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -185,8 +180,6 @@ export async function launchTask(
   const body = parsedBody.data;
   const requestedType = body.type ?? 'standard';
 
-  // Resolve harness/model/reasoning into a harness pin plus model override so
-  // `model` reaches the harness (a bare `harness` selects its default model).
   const harnessSelection = resolveEvalHarnessSelection({
     harness: body.harness,
     model: body.model,
@@ -219,8 +212,6 @@ export async function launchTask(
       return c.json({ error: 'Unauthorized' }, 403);
     }
 
-    // The review pipeline has its own target resolution (a PR, not a prompt
-    // and workspace), so it branches before the standard launch machinery.
     if (requestedType === 'pr-review') {
       return await handlePrReviewLaunch(
         c,
@@ -356,9 +347,6 @@ export async function launchTask(
             },
           };
 
-    // A human explicitly asked for this launch via the API, so the human is
-    // the initiator even for the hidden scan branch (the old automation stamp
-    // made the requesting human invisible).
     if (task.type === TaskPayloadKind.StandardTask) {
       const launch = await launchPinnedFastSessionTask({
         userId: auth.userId,
@@ -374,8 +362,6 @@ export async function launchTask(
           : 'Started a task.',
       });
 
-      // No Fast turn runs for a pinned launch, so title the Session from the
-      // recorded request without holding the response.
       void refreshFastAgentSessionTitleWithRetry({
         sessionId: launch.fastConversationId,
         userId: auth.userId,

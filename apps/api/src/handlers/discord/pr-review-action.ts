@@ -17,12 +17,6 @@ import { apiLogger } from '../../logging.js';
 import { replyToDiscordEvent } from './replies.js';
 import type { DiscordChannelContext } from './task-launch.js';
 
-/**
- * Handles clicks on a PR review-feedback notification's Yes / auto-handle /
- * Dismiss buttons in Discord: claims the nonce-keyed pending offer and, on
- * acceptance, dispatches the prepared follow-up prompt into the owning task —
- * queued into the live run or waking the task from its snapshot.
- */
 export async function handleDiscordPrReviewActionCallback(input: {
   provider: DiscordCommunicationProvider;
   applicationId: string;
@@ -95,7 +89,6 @@ export async function handleDiscordPrReviewActionCallback(input: {
   };
 
   if (input.choice !== 'dismiss' && !mappedUserId) {
-    // Not claimed: a teammate with a linked account can still accept.
     await reply(
       'Link your Roomote account to start work from this notification.',
     );
@@ -189,12 +182,6 @@ export async function handleDiscordPrReviewActionCallback(input: {
   }
 }
 
-/**
- * Retires any pending PR review offers bound to a Discord conversation
- * because a typed reply superseded them. Claims atomically so later clicks
- * report "already handled" and strips the controls from posted messages.
- * Fire-and-forget.
- */
 export function retireDiscordPrReviewOffersBestEffort({
   provider,
   channelId,

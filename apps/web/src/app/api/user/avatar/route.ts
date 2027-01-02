@@ -66,9 +66,6 @@ export async function POST(request: NextRequest) {
 
   const newUrl = buildAvatarUrl(userId, filename);
 
-  // Read the previous avatar before the write so we can clean it up after the
-  // commit succeeds. Doing the cleanup post-commit avoids deleting the old
-  // object when the transaction rolls back.
   const [existingUser] = await db
     .select({ imageUrl: users.imageUrl })
     .from(users)
@@ -79,9 +76,6 @@ export async function POST(request: NextRequest) {
     ? parseAvatarFilenameFromUrl(existingUser.imageUrl, userId)
     : null;
 
-  // Wrap both column writes in a single transaction so a failure cannot leave
-  // users.imageUrl and authUsers.image diverged. If the transaction throws, the
-  // S3 object we just wrote is orphaned; clean it up before surfacing the 500.
   try {
     await db.transaction(async (tx) => {
       await tx
@@ -126,10 +120,6 @@ export async function DELETE(_request: NextRequest) {
 
   const currentImageUrl = existingUser?.imageUrl ?? '';
 
-  // Only clear avatars that were uploaded through this endpoint. An OAuth
-  // provider's avatar URL does not point at /api/avatars/..., so
-  // parseAvatarFilenameFromUrl returns null for it and we leave it alone —
-  // the user keeps their provider-supplied picture.
   const previousFilename = parseAvatarFilenameFromUrl(currentImageUrl, userId);
 
   if (!previousFilename) {

@@ -76,17 +76,9 @@ const REPO_MISE_CONFIG_FILENAMES = [
   'mise.toml',
   '.mise.toml',
 ];
-// Checked-in tool pins below the repository root (monorepo packages,
-// examples). Setup installs these up front because implicit shim installs are
-// disabled for every run. Checked-in mise.toml files are not listed: mise
-// refuses to load them without trust, and setup never trusts repository files.
 const NESTED_MISE_CONFIG_FILENAMES = ['.tool-versions'];
 const MAX_NESTED_MISE_CONFIG_DIRECTORIES = 25;
 
-/**
- * Escape a string for safe use inside single-quoted shell arguments.
- * Replaces each `'` with `'\''` (end quote, escaped quote, re-open quote).
- */
 function shellEscape(value: string): string {
   return value.replace(/'/g, "'\\''");
 }
@@ -165,8 +157,6 @@ export class WorkspaceManager {
     gitAuthorName?: string;
     gitAuthorEmail?: string;
   }): Promise<void> {
-    // Write the file-backed credential helper so git always reads the
-    // freshest token, even after the periodic refresh replaces the file.
     const credentialHelperPath = ensureGitCredentialHelper();
 
     const gitEmail = shellEscape(
@@ -188,8 +178,6 @@ export class WorkspaceManager {
         continue_on_error: false,
       },
       {
-        // Override provider credential helpers with a file-backed helper that
-        // reads the latest token from disk for each git operation.
         name: 'GitHub credential helper (file-backed)',
         run: `git config --global --replace-all credential.https://github.com.helper '!${credentialHelperPath}'`,
         timeout: 60,
@@ -244,15 +232,6 @@ export class WorkspaceManager {
     ]);
   }
 
-  /**
-   * Install tool versions using mise.
-   *
-   * Workspace-level tool versions use a shared `.tool-versions` file at the
-   * workspace root. In unguarded repositories, repository-level tool
-   * versions are fallback entries: any checked-in repo `.tool-versions` wins
-   * first, and missing tools from the environment config are written into a
-   * generated `mise.local.toml` without replacing repo-owned pins.
-   */
   private async installToolVersions(
     targetPath: string,
     toolVersionsConfig?: Record<string, string>,
@@ -339,7 +318,6 @@ export class WorkspaceManager {
     }
   }
 
-  /** Directories below the repo root that carry checked-in mise config. */
   private async findNestedMiseConfigDirectories(
     targetPath: string,
   ): Promise<string[]> {
@@ -539,17 +517,12 @@ export class WorkspaceManager {
     });
   }
 
-  /**
-   * Append a pattern to `.git/info/exclude` if it isn't already listed.
-   * This is a per-clone gitignore that is NOT tracked by git.
-   */
   private async addToGitExclude(
     repoPath: string,
     pattern: string,
   ): Promise<void> {
     const excludePath = join(repoPath, '.git', 'info', 'exclude');
 
-    // Ensure the directory exists (it should, but be safe).
     await mkdir(join(repoPath, '.git', 'info'), { recursive: true });
 
     let existing = '';
@@ -593,13 +566,6 @@ export class WorkspaceManager {
     });
   }
 
-  /**
-   * Resolve a repository-relative path and reject any value that escapes
-   * the workspace root. Repository full names are provider-synced and reach
-   * both shell commands and recursive deletes, so traversal segments (`..`)
-   * from a hostile or misconfigured source-control origin must never
-   * resolve outside the workspace.
-   */
   private resolveContainedWorkspacePath(relativePath: string): string {
     const targetPath = join(this.workspaceRoot, relativePath);
     const relativeToRoot = relative(this.workspaceRoot, targetPath);
@@ -617,14 +583,6 @@ export class WorkspaceManager {
     return targetPath;
   }
 
-  /**
-   * GitHub task runs always receive a GitHub App installation token at
-   * dequeue, which the worker writes to the file-backed git credential
-   * helper before repository setup. If no credential signal is present
-   * here, git would fall back to slow anonymous clone retries and fail
-   * checkout with a cryptic error — fail fast with an operator-actionable
-   * message instead. Logs presence signals only, never token material.
-   */
   private ensureGitHubCredentialsAvailable(repoFullName: string): void {
     const tokenFile = getGitHubTokenFileStatus();
     const envToken = this.env.GH_TOKEN?.trim() || this.env.GITHUB_TOKEN?.trim();
@@ -638,9 +596,6 @@ export class WorkspaceManager {
     }
 
     if (envToken) {
-      // The git credential helper and gh wrapper only read the token file;
-      // a token that exists solely as an env var would never reach git and
-      // the clone would still run anonymously.
       console.log(
         'GitHub token file is empty; writing the GH_TOKEN/GITHUB_TOKEN env var to the token file for git authentication.',
       );
@@ -687,9 +642,6 @@ export class WorkspaceManager {
       fullName: repoFullName,
       defaultBranch: branch || 'main',
     };
-    // Stored clone URLs may embed userinfo (e.g. Azure DevOps rows synced
-    // before URLs were normalized), which would bypass the credential
-    // proxy's insteadOf prefix rewrite — always clone without it.
     const cloneUrl = stripCloneUrlUserInfo(
       repo?.cloneUrl ??
         buildRepositoryCloneUrl({
@@ -713,10 +665,6 @@ export class WorkspaceManager {
         ? legacyRepoPath
         : repoPath;
 
-    // An interrupted earlier run can leave a directory behind that is not a
-    // git repository (e.g. a clone killed before .git was written). Treating
-    // it as an existing clone would skip cloning here and fail much later at
-    // checkout with a cryptic "'origin/<branch>' is not a commit" error.
     if (
       existsSync(resolvedRepoPath) &&
       !existsSync(join(resolvedRepoPath, '.git'))
@@ -752,22 +700,7 @@ export class WorkspaceManager {
       await this.timed(`prepare ${fullName}: clone`, () =>
         executor.execute({
           name: 'Git clone',
-          // Use git transport directly so clone works with the worker's
-          // file-backed credential helper and avoids gh's extra API lookup.
-          // Escape both args: cloneUrl is provider-synced and may include
-          // shell metacharacters from a hostile self-hosted origin.
-          // Retries re-run this same line, and a clone killed mid-transfer
-          // (e.g. by the timeout) leaves a partial target directory that
-          // would make every retry fail with "destination path already
-          // exists" — remove it first. Safe: needsClone guarantees the path
-          // did not exist before the first attempt.
-          // Blobless partial clone: full commit/tree history (so log,
-          // merge-base, and PR base computations work), but historical
-          // blobs are fetched lazily instead of up front — large repos
-          // clone in a fraction of the time. Lazy fetches go through the
-          // same credential proxy that is alive for the whole run.
           run: `rm -rf -- '${shellEscape(fullName)}' && git clone --filter=blob:none '${shellEscape(cloneUrl)}' '${shellEscape(fullName)}'`,
-          // Allow brief auth and repository visibility propagation delays.
           retries: 4,
           timeout: 300,
           continue_on_error: false,
@@ -832,10 +765,6 @@ export class WorkspaceManager {
       });
     }
 
-    // Caller policy determines whether the checkout may run its tool config.
-    // A preserved checkout (resume) may have been switched to another branch
-    // since its tools were installed, so its config is not trusted for an
-    // explicit install; the snapshot keeps the tools installed originally.
     const checkoutUnchangedSinceSelection = !preserveGitState || needsClone;
     if (
       checkoutUnchangedSinceSelection &&
@@ -992,10 +921,6 @@ export class WorkspaceManager {
         fallbackBranch,
       });
     } catch (error) {
-      // A branch that cannot be resolved is usually a real error, but a
-      // brand-new repository legitimately has no branches yet (for example
-      // one just created through github.com/new without a README). Only that
-      // confirmed-empty case is handled specially; anything else rethrows.
       if (await this.remoteHasNoBranches(executor)) {
         await this.prepareEmptyRepositoryWorktree({
           executor,
@@ -1015,10 +940,6 @@ export class WorkspaceManager {
       repositoryId &&
       checkoutBranch !== targetBranch
     ) {
-      // The task used stored default-branch metadata and origin/HEAD
-      // disagreed with it, so the stored row is stale. Report the resolved
-      // branch so the control plane self-heals; never block or fail the
-      // task on this.
       this.reportResolvedDefaultBranch({
         repositoryId,
         repoFullName,
@@ -1031,34 +952,24 @@ export class WorkspaceManager {
     await this.timed(`prepare ${repoFullName}: git checkout/reset`, () =>
       executor.executeAll([
         {
-          // Large repositories can legitimately take minutes to rewrite
-          // the worktree while still making progress, so keep these
-          // local sync steps on the environment command timeout instead
-          // of the shorter one-minute helper default.
-          // Reset any local changes before checkout to prevent conflicts.
           name: 'Git reset local changes',
           run: RESET_LOCAL_CHANGES_COMMAND,
           timeout: REPOSITORY_WORKTREE_SYNC_TIMEOUT,
           continue_on_error: false,
         },
         {
-          // Clean untracked files and directories before checkout to prevent conflicts.
           name: 'Git clean untracked',
           run: 'git clean -fd',
           timeout: REPOSITORY_WORKTREE_SYNC_TIMEOUT,
           continue_on_error: false,
         },
         {
-          // Use -B flag to create branch if it doesn't exist, or reset it if it does.
-          // Quote/escape all interpolated refs: branch names are
-          // attacker-controlled via webhooks and launch APIs and reach bash.
           name: 'Git checkout branch',
           run: `git checkout -B '${shellEscape(checkoutBranch)}' '${shellEscape(remoteBranchRef)}'`,
           timeout: REPOSITORY_WORKTREE_SYNC_TIMEOUT,
           continue_on_error: false,
         },
         {
-          // Final reset to ensure exact match with remote (redundant but safe).
           name: 'Git reset to remote',
           run: `git reset --hard '${shellEscape(remoteBranchRef)}'`,
           timeout: REPOSITORY_WORKTREE_SYNC_TIMEOUT,
@@ -1088,13 +999,6 @@ export class WorkspaceManager {
     );
   }
 
-  /**
-   * A brand-new repository can have no branches at all (for example one just
-   * created through github.com/new without a README). An errorless
-   * `git ls-remote --heads` with no output is the ground truth for that
-   * state; a failed lookup is treated as non-empty so real errors surface
-   * through the normal checkout path.
-   */
   private async remoteHasNoBranches(
     executor: CommandExecutor,
   ): Promise<boolean> {
@@ -1109,15 +1013,6 @@ export class WorkspaceManager {
     return result.success && (result.stdout ?? '').trim() === '';
   }
 
-  /**
-   * Prepare a worktree for a repository whose remote has no commits. The
-   * checkout/reset command block requires `origin/<branch>` refs that do not
-   * exist yet, so it is skipped entirely; the unborn local branch is instead
-   * pointed at the stored default branch (GitHub reports `default_branch`
-   * even for empty repositories) so the first commit lands where the remote
-   * expects it. Local commits are preserved: a reused workspace mid-bootstrap
-   * may hold work that has not been pushed yet.
-   */
   private async prepareEmptyRepositoryWorktree({
     executor,
     repoFullName,
@@ -1268,15 +1163,6 @@ export class WorkspaceManager {
       );
   }
 
-  /**
-   * `git fetch` never rewrites the clone-time origin/HEAD symbolic ref, so a
-   * reused workspace could keep trusting a default branch the remote moved
-   * away from while the old branch still exists. Refresh the ref first; a
-   * refreshed local ref is authoritative. When the refresh fails (offline,
-   * rate-limited), fall back to the remote HEAD lookup before accepting the
-   * possibly-stale cached ref, which is still verified against the
-   * remote-tracking refs as a last resort.
-   */
   private async resolveOriginHeadBranch(
     executor: CommandExecutor,
   ): Promise<string | null> {
@@ -1423,11 +1309,8 @@ export class WorkspaceManager {
         );
       }
 
-      // Merge the base env with user-specified environment variables from the
-      // database. User env vars take priority so they can override defaults.
       const env = userEnvVars ? { ...this.env, ...userEnvVars } : this.env;
       if (userEnvVars) {
-        // User env vars cannot lift a tool config guard on this checkout.
         preserveToolConfigGuard(env, this.env.MISE_IGNORED_CONFIG_PATHS);
       }
 

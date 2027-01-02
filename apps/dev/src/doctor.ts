@@ -884,8 +884,6 @@ async function isCommandAvailable(
     await execa(command, args);
     return true;
   } catch (error) {
-    // ENOENT means the binary is not on PATH. Any other failure means the
-    // command exists but exited non-zero, which still counts as installed.
     const code =
       error && typeof error === 'object' && 'code' in error
         ? (error as { code?: string }).code

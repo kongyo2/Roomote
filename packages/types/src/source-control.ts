@@ -137,14 +137,6 @@ export function supportsPullRequestDraftTransition(
   );
 }
 
-/**
- * Azure DevOps API permissions a Microsoft Entra app registration must be
- * granted and admin-consented before Roomote can read repositories and
- * manage service hooks. Both Entra modes request the `.default` scope, so a
- * registration with none of these still mints a token and every subsequent
- * Azure DevOps call answers 401. Shared so the setup instructions and the
- * rejected-credential guidance name the same list.
- */
 export const ADO_ENTRA_REQUIRED_API_PERMISSIONS_TEXT =
   'Code, Graph, and User Delegation / Impersonation';
 
@@ -208,10 +200,6 @@ export function filterRepositoryNamesForSourceControlProvider(
     : repositoryNames;
 }
 
-/**
- * Returns the repositories explicitly stamped for a provider, or undefined
- * for legacy payloads without an authoritative repository map.
- */
 export function resolveRepositoryNamesForSourceControlProviderFromPayload(
   payload: { repositoryProviders?: unknown },
   provider: SourceControlProvider,
@@ -225,11 +213,6 @@ export function resolveRepositoryNamesForSourceControlProviderFromPayload(
     : undefined;
 }
 
-/**
- * Reads the optional `sourceControlHost` field from a task payload. Returns
- * the trimmed host, or undefined when the payload carries no usable host so
- * repository resolution falls back to (provider, fullName) alone.
- */
 export function resolveSourceControlHostFromPayload(payload: {
   sourceControlHost?: unknown;
 }): string | undefined {
@@ -325,13 +308,6 @@ export function buildRepositoryCloneUrl({
   return `https://${host}/${repositoryFullName}.git`;
 }
 
-/**
- * Strips userinfo (username/password) from a clone URL. Azure DevOps
- * remote URLs embed the organization as the URL username
- * (https://org@dev.azure.com/...), which breaks git insteadOf prefix
- * rewrites and must never carry credentials — those come from the
- * worker credential helper or local proxy instead.
- */
 export function stripCloneUrlUserInfo(rawUrl: string): string {
   try {
     const url = new URL(rawUrl);
@@ -386,9 +362,6 @@ export function parsePullRequestUrl(
     };
   }
 
-  // GitLab merge-request URLs use a `/-/merge_requests/<n>` marker after the
-  // project path. Detect that structurally so self-managed GitLab hosts (not
-  // just gitlab.com) are recognized.
   const gitLabSeparatorIndex = pathParts.indexOf('-');
   const gitLabMergeRequestsIndex = pathParts.indexOf('merge_requests');
 

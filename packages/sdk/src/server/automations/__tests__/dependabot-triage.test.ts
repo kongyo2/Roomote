@@ -10,7 +10,6 @@ const {
   mockLoadAutomationThreadFeedbackContext: vi.fn(),
 }));
 
-// Capture the triage config so buildScanTask is directly callable.
 vi.mock('../scheduled-triage-runner', () => ({
   createScheduledTriageJob: (config: unknown) => config,
 }));
@@ -107,8 +106,6 @@ describe('dependabotTriageJob buildScanTask', () => {
       sourceControlProvider: 'github',
       suggestionSource: 'dependabot_triage',
     });
-    // GitHub-only scope comes from the GitHub-scoped repository query, so
-    // non-GitHub repositories can never enter the scan payload.
     expect(mockGetActiveGitHubRepositoryFullNames).toHaveBeenCalledTimes(1);
     expect(mockBuildRepositoryCoverage).toHaveBeenCalledWith([
       'acme/api',

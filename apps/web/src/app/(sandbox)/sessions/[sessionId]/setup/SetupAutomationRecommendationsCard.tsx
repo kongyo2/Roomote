@@ -10,12 +10,6 @@ import { Zap } from '@/components/system';
 import { AutomationRecommendations } from './AutomationRecommendations';
 import { SetupSessionActionCard } from './SetupSessionActionCard';
 
-/**
- * Inline automation-recommendations card. Rendered in the conversational
- * setup workspace and in the setup session's normal route after activation.
- * Enabling the selection adds a transcript-only acknowledgement and dismisses
- * the card. Optional: never blocks activation or launched tasks.
- */
 export function SetupAutomationRecommendationsCard({
   forceVisible = false,
   onResolved,
@@ -28,11 +22,6 @@ export function SetupAutomationRecommendationsCard({
   const [dismissed, setDismissed] = useState(false);
   const status = useQuery(
     trpc.setupNew.status.queryOptions(undefined, {
-      // This card is gated on the setup status, while the recommendation
-      // worker updates that status asynchronously after source-control sync.
-      // Keep polling until the batch becomes available; otherwise the card
-      // can remain hidden forever because its child (which also polls) never
-      // mounts while the batch is pending.
       refetchInterval: (query) => {
         const recommendationStatus =
           query.state.data?.setupNewState.automationRecommendations?.status;

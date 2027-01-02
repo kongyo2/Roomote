@@ -145,7 +145,6 @@ describe('useLogFiles', () => {
             repository: 'RooCodeInc/Roomote',
             name: 'Start Redis',
             state: 'started_detached',
-            // Same path as env config; should dedupe.
             logFile: '/tmp/roomote-redis.log',
           },
           {

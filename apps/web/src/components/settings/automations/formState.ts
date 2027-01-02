@@ -31,13 +31,7 @@ export type ReviewerAuthorReviewMode = 'all' | 'specific' | 'none';
 
 export type ChannelAutoStartFormRow = {
   provider: 'slack' | 'discord';
-  // Canonical channel ID persisted for this row, or null for rows the user
-  // just added or whose channel field they edited. For Slack rows it is the
-  // resolved channel id (authoritative, so saving never has to re-resolve the
-  // channel by name, which fails for archived/renamed/private channels); for
-  // Discord rows it is the catalog channel id selected in the picker.
   channelId: string | null;
-  /** Slack display name / free-text input; unused ('') for Discord rows. */
   slackChannel: string;
   instructions: string;
   launchMode: ChannelAutoStartLaunchMode;
@@ -100,7 +94,6 @@ export type FormState = {
   conflictResolverLabel: string;
   conflictResolverInstructions: string;
   issueFixerInstructions: string;
-  /** Merged, provider-tagged auto-respond rows (Slack and Discord). */
   channelAutoStartChannels: ChannelAutoStartFormRow[];
   channelAutoStartEnabled: boolean;
   managerSlackChannel: string;
@@ -117,15 +110,7 @@ export type FormState = {
   codeqlTriageFrequency: CodeqlTriageFrequency;
   suggesterFrequency: SuggesterFrequency;
   suggesterInstructions: string;
-  /**
-   * When true, Suggest Ideas delivers to a sticky Telegram forum topic
-   * (created once, reused). Mutually exclusive with Slack/Discord channels.
-   */
   suggesterUseTelegram: boolean;
-  /**
-   * When true, Suggest Ideas delivers to the primary Teams conversation.
-   * Mutually exclusive with Slack/Discord/Telegram destinations.
-   */
   suggesterUseTeams: boolean;
   announcerFrequency: AnnouncerFrequency;
   announcerInstructions: string;
@@ -434,8 +419,6 @@ export function buildAutomationSettingsSaveInput(
         launchCriteria: row.launchCriteria.trim() || null,
       })),
     channelAutoStartEnabled: stateToSave.channelAutoStartEnabled,
-    // Always sent (even empty) — only legacy clients omit it, which the API
-    // treats as "preserve the persisted Discord rows".
     channelAutoStartDiscordChannels: stateToSave.channelAutoStartChannels
       .filter((row) => row.provider === 'discord')
       .map((row) => ({

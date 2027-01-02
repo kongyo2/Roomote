@@ -303,7 +303,6 @@ describe('resolveFastAgentLaunchModel', () => {
     }
 
     it('does not turn a split answer into authority using an agent claim', async () => {
-      // model_2 = Sonnet, model_3 = Opus: a request split across two models.
       mockEvaluateDecisionModel.mockResolvedValue(
         split({ model_3: 0.4, model_2: 0.26, none: 0.34 }),
       );
@@ -316,8 +315,6 @@ describe('resolveFastAgentLaunchModel', () => {
     });
 
     it('accepts a claim for a capability ask that names no model', async () => {
-      // "Throw your strongest model at this": a different model is wanted,
-      // but no specific model is identified.
       mockEvaluateDecisionModel.mockResolvedValue(
         split({ capability_request: 0.95, model_2: 0.05 }),
       );
@@ -346,7 +343,6 @@ describe('resolveFastAgentLaunchModel', () => {
     });
 
     it('rejects a claim when no different model is wanted', async () => {
-      // The attribution-trailer case: the model is named, but not requested.
       mockEvaluateDecisionModel.mockResolvedValue(
         split({ model_3: 0.6, none: 0.4 }, 0.03),
       );
@@ -358,7 +354,6 @@ describe('resolveFastAgentLaunchModel', () => {
     });
 
     it('does not settle an unclear no-request answer with an agent claim', async () => {
-      // "The newest Fable": Fable 5 and 5.1 split the probability.
       mockEvaluateDecisionModel.mockResolvedValue(
         split({ model_2: 0.34, model_3: 0.31, none: 0.35 }),
       );

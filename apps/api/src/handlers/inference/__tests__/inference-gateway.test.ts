@@ -141,8 +141,6 @@ describe('inference gateway', () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
-    // The Roomote trial key resolution is cached with a TTL; drop it so each
-    // test observes its own mockResolveModelProviderEnvValue behavior.
     resetRoomoteInferenceKeyCache();
     mockFindTaskRun.mockResolvedValue({ id: 42, taskId: 'task-42' });
     mockAdmitTaskInferenceRequest.mockResolvedValue(true);
@@ -152,7 +150,6 @@ describe('inference gateway', () => {
       async (names: string | readonly string[]) => {
         const nameList = typeof names === 'string' ? [names] : names;
 
-        // Region lookups resolve separately from API keys.
         if (
           nameList.includes('AWS_REGION') ||
           nameList.includes('ZAI_REGION') ||
@@ -308,7 +305,6 @@ describe('inference gateway', () => {
     ];
 
     for (const [providerId, expectedUrl] of cases) {
-      // A Response body can only be consumed once, so re-stub per provider.
       const fetchMock = stubUpstreamFetch();
 
       const response = await postMessages(
@@ -484,8 +480,6 @@ describe('inference gateway', () => {
     },
   );
 
-  // Match the Azure SDK bundled in OpenCode 1.18.30. Exercise its real URL
-  // builder: custom gateway hosts do not receive an implicit /v1 prefix.
   it.each([
     ['azure', 'responses'],
     ['azure', 'chat/completions'],
@@ -1254,7 +1248,6 @@ describe('inference gateway', () => {
       const response = await postChatGpt(createApp(createRunToken()));
 
       expect(response.status).toBe(200);
-      // The API key resolver must not be consulted for OAuth providers.
       expect(mockResolveModelProviderEnvValue).not.toHaveBeenCalled();
 
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];

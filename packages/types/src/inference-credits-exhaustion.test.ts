@@ -4,7 +4,6 @@ import {
   resolveInferenceProviderDisplayName,
 } from './inference-credits-exhaustion';
 
-/** The OpenCode APIError shape for an HTTP failure with a JSON body. */
 function openCodeApiError(options: {
   statusCode?: number;
   message: string;
@@ -215,7 +214,6 @@ describe('isInferenceCreditsExhaustedError', () => {
         'the OpenRouter credits message',
       ],
     ]) {
-      // OpenCode's retry status carries only the message, no status or body.
       expect(
         isInferenceCreditsExhaustedError({
           type: 'retry',

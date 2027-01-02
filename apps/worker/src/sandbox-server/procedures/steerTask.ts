@@ -12,10 +12,6 @@ import {
 import { recordSandboxPromptSlackTurnStart } from './slackReplyTurnTracking';
 import { answerUserInputRequestFromWorker } from './answerUserInputRequest';
 
-/**
- * Interrupt the current turn and immediately send a steering prompt in the
- * same session.
- */
 export const steerTask = publicProcedure
   .input(
     z
@@ -75,8 +71,6 @@ export const steerTask = publicProcedure
     }
 
     const userId =
-      // Deployment-principal run tokens have a null userId; treat them as no
-      // acting user rather than fabricating one.
       ctx.auth && 'userId' in ctx.auth
         ? (ctx.auth.userId ?? undefined)
         : undefined;
@@ -87,8 +81,6 @@ export const steerTask = publicProcedure
     if (hasActiveTurn && ctx.harnessManager.supportsNativeTurnSteering) {
       const canDeliver =
         (await ctx.prepareActorScopedTurn?.(userId, {
-          // Native steering must not run under the previous actor's mounted
-          // MCP snapshot after a trusted actor transition.
           allowMcpReconnect: true,
         })) !== false;
 
@@ -216,10 +208,6 @@ export const steerTask = publicProcedure
       return { success: true };
     }
 
-    // Cancel the active turn and wait for it to fully exit before sending the
-    // steer prompt. Using the fire-and-forget cancelTask() races against the
-    // harness settling, causing sendFollowUpPrompt() to return false while the
-    // harness is still in a transitional state.
     const didCancelActiveTurn =
       await ctx.harnessManager.cancelTaskAndWaitForTurnExit();
 

@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/api test src/handlers/github/__tests__/isMention.test.ts
-
 vi.mock('@roomote/env', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@roomote/env')>();
 

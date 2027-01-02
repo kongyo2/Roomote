@@ -1,8 +1,3 @@
-// pnpm --filter @roomote/cloud-agents test src/server/__tests__/enqueue-task.test.ts
-//
-// Real-database integration tests for the Stage 2 enqueue rewrite: initiator
-// stamping, resume semantics, enqueue-time PR linkage, and pr_review queue
-// scope dedup.
 import Redis from 'ioredis-mock';
 
 const { mockGenerateLlmTaskTitle } = vi.hoisted(() => ({
@@ -1023,7 +1018,6 @@ describe('enqueueTask initiator stamping', () => {
     expect(task!.trigger).toBe('manual');
     expect(task!.visibility).toBe('visible');
     expect(task!.state).toBe('active');
-    // Commit author evaluated unconditionally: linked user -> 'user'.
     expect(task!.commitAuthorKind).toBe('user');
     expect(task!.commitAuthorUserId).toBe(userId);
 
@@ -1192,7 +1186,6 @@ describe('enqueueTask initiator stamping', () => {
     expect(task!.actorDisplayName).toBe('Octo Fan');
     expect(task!.slackChannelId).toBe('C42');
     expect(task!.slackThreadTs).toBe('1234.5678');
-    // Unlinked human with a GitHub identity -> 'external' with login + id.
     expect(task!.commitAuthorKind).toBe('external');
     expect(task!.commitAuthorLogin).toBe('octofan');
     expect(task!.commitAuthorExternalId).toBe('987654');
@@ -1791,8 +1784,6 @@ describe('enqueueTask snapshot resume', () => {
     expect(resumeRun.sourceSnapshotId).toBe('snap-123');
     expect(resumeRun.vendor).toBe(freshRun.vendor);
 
-    // No task mutation, no attribution recomputation: the initiator stamp
-    // and commit-author block are byte-identical to the fresh launch.
     const taskAfter = await db.query.tasks.findFirst({
       where: eq(tasks.id, freshRun.taskId),
     });
@@ -1845,9 +1836,6 @@ describe('enqueueTask snapshot resume', () => {
       trigger: 'message',
     });
 
-    // Resume entry points rebuild the payload from scratch and historically
-    // dropped the provider stamp, which made workspace prep resolve the
-    // repository against the GitHub default and fail.
     const resumeTask: SnapshotResumeTask = {
       type: TaskPayloadKind.SnapshotResume,
       payload: {
@@ -1882,8 +1870,6 @@ describe('enqueueTask snapshot resume', () => {
   it('preserves Fast parent routing and communication isolation across resume', async () => {
     const userId = await createUser();
     const fastAgentSessionId = crypto.randomUUID();
-    // The Session linkage created at enqueue references the Fast conversation
-    // row, so the parent conversation must exist.
     await db.insert(fastAgentConversations).values({
       id: fastAgentSessionId,
       userId,
@@ -1989,8 +1975,6 @@ describe('enqueueTask snapshot resume', () => {
       trigger: 'manual',
     });
 
-    // Simulate a mid-task model change persisted by the task UI: the
-    // overrides live on the run payload, not the launch spec.
     await db
       .update(taskRuns)
       .set({
@@ -2028,8 +2012,6 @@ describe('enqueueTask snapshot resume', () => {
       planning: { model: 'openrouter/test/planner' },
       explore: { reasoningEffort: 'low' },
     });
-    // The explicit coding level must survive the resume; without central
-    // inheritance the enqueue would re-stamp the deployment default.
     expect(resumePayload.reasoningEffort).toBe('xhigh');
   });
 
@@ -2044,9 +2026,6 @@ describe('enqueueTask snapshot resume', () => {
       trigger: 'manual',
     });
 
-    // The UI's reset fan-out and the agent's update_models call can hit the
-    // same run at once; each does a payload read-modify-write, so without
-    // the FOR UPDATE lock one write silently overwrites the other.
     await Promise.all([
       applyTaskModelSelectionToRun({
         runId: freshRun.id,
@@ -2147,8 +2126,6 @@ describe('enqueueTask snapshot resume', () => {
       trigger: 'message',
     });
 
-    // Simulate a resume row created before stamps were inherited: it points
-    // at the stamped fresh run but its own rebuilt payload carries no stamps.
     const [legacyResume] = await db
       .insert(taskRuns)
       .values({
@@ -2809,8 +2786,6 @@ describe('enqueueTask PR linkage', () => {
       .set({ state: 'completed' })
       .where(eq(tasks.id, reviewRun.taskId));
 
-    // A push launches the sync onto the same task and bumps the shared
-    // linkage row to the new head before the sync run builds its prompt.
     const syncRun = await enqueueTask(
       {
         existingTaskId: reviewRun.taskId,
@@ -2829,9 +2804,6 @@ describe('enqueueTask PR linkage', () => {
     });
     expect(linkage?.prSha).toBe(pushedSha);
 
-    // The sync's anchor must be the head the prior review actually covered.
-    // Reading the bumped linkage here made last_review_sha equal the fresh
-    // head, so syncs reported "no new commits" despite real pushes.
     await expect(
       getPrSha({
         currentRunId: syncRun.id,
@@ -2900,8 +2872,6 @@ describe('enqueueTask PR linkage', () => {
     createdTaskIds.push(reviewRun.taskId);
     await finishRun(reviewRun.id, reviewRun.taskId);
 
-    // A mention follow-up runs between the review and the next push. Its
-    // payload records no headSha, so it must not become the anchor.
     const followUpRun = await launch(
       {
         type: TaskPayloadKind.GithubPrReviewFollowUp,
@@ -2933,9 +2903,6 @@ describe('enqueueTask PR linkage', () => {
       pushedSha,
     );
 
-    // The newest sibling (the follow-up) has no payload headSha; falling
-    // back to the bumped linkage there would resurrect the "no new
-    // commits" bug. The anchor must skip to the run that recorded one.
     await expect(
       getPrSha({
         currentRunId: syncRun.id,
@@ -2990,10 +2957,6 @@ describe('enqueueTask PR linkage', () => {
 });
 
 describe('enqueue-failure cancel task state', () => {
-  // A run canceled before it is queued must leave the owning task in a
-  // terminal state. finishRun never runs for these runs, so
-  // cancelTaskRunBeforeQueue is responsible for the tasks.state write.
-  // Regression guard for tasks stranded in 'active' with a canceled run.
   it('marks the task canceled when the run is canceled before it is queued', async () => {
     const userId = await createUser();
 
@@ -3010,9 +2973,6 @@ describe('enqueue-failure cancel task state', () => {
         },
         {
           skipEarlyTitleGeneration: true,
-          // Throwing before the queue push exercises the enqueue-failure
-          // cancel path (cancelTaskRunBeforeQueue) after the task and its
-          // first run have been persisted.
           beforeEnqueue: async (taskRun) => {
             capturedTaskId = taskRun.taskId;
             throw new Error('boom before enqueue');
@@ -3043,7 +3003,6 @@ describe('enqueueTask source-control provider stamping', () => {
   const createdRepositoryIds: string[] = [];
 
   afterAll(async () => {
-    // Mappings cascade-delete with their environment/repository.
     if (createdEnvironmentIds.length > 0) {
       await db
         .delete(environments)
@@ -3129,8 +3088,6 @@ describe('enqueueTask source-control provider stamping', () => {
     const run = await launchFresh({
       task: standardTaskInput({
         payload: {
-          // environmentId makes this an environment workspace regardless of
-          // repo. The web UI uses the aggregate sentinel for these launches.
           repo: ALL_REPOSITORIES,
           environmentId: environment.id,
           description: 'Work in the Gitea environment',
@@ -3850,9 +3807,6 @@ describe('pr_review queue scope dedup', () => {
       prNumber: uniquePrNumber,
       prUrl: `https://github.com/acme/queue-stale-pointer/pull/${uniquePrNumber}`,
     };
-    // A run that orphan recovery already started from the database leaves its
-    // Redis entry and scope pointer behind. Its id no longer names a pending
-    // run, so a first-wins re-review must not defer to it.
     const staleId = 987_654_321;
     await TaskRunQueue.getInstance().enqueue({ id: staleId, scope });
 

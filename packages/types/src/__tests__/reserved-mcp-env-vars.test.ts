@@ -126,8 +126,6 @@ describe('environmentMcpServersSchema', () => {
       },
     ],
     ['a stdio command', { local: { command: 'echo ${DATABASE_URL}' } }],
-    // Map keys are serialized as literally as their values. A reference in a
-    // header name resolves too, sending the credential as the header name.
     [
       'a remote header name',
       {

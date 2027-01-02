@@ -6,10 +6,6 @@ import {
   TASK_SANDBOX_DOCKER_MEMORY_MIB,
 } from '@roomote/types';
 
-/**
- * Setup tasks need Docker before an environment config exists; established
- * environments advertise the same requirement through docker_projects.
- */
 export async function taskNeedsNestedDocker(
   taskRun: TaskRun,
   environmentConfig: EnvironmentConfig | undefined,

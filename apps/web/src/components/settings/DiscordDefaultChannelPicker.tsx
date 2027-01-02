@@ -17,12 +17,6 @@ import {
   Spinner,
 } from '@/components/system';
 
-/**
- * Picks the server channel Roomote posts to proactively (automation
- * suggestions, reports, and other messages that are not replies to an
- * existing conversation). Uses the comms Discord destination endpoints, which
- * validate channel type and bot permissions before saving.
- */
 export function DiscordDefaultChannelPicker() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -59,8 +53,6 @@ export function DiscordDefaultChannelPicker() {
       : null;
   const effectiveChannelId = selectedChannelId ?? savedChannelId;
 
-  // Reset the channel choice when the admin switches servers so a channel id
-  // from the previous server can never be submitted against the new one.
   useEffect(() => {
     setSelectedChannelId(null);
   }, [effectiveGuildId]);

@@ -68,7 +68,6 @@ function makeRun(
   payload: Record<string, unknown>,
   overrides: Partial<TaskRun> = {},
 ): TaskRun {
-  // Persisted runs store the bare payload; the kind lives in payloadKind.
   return {
     id: 200,
     taskId: 'child-task',
@@ -123,7 +122,6 @@ describe('notifyFastAgentParentOnSettle', () => {
   });
 
   it('stays quiet for a successful session-requested review settle', async () => {
-    // The PR feedback relay is the session's single carrier for the outcome.
     await notifyFastAgentParentOnSettle(
       makeRun(
         { fastAgentParent: fastParent, fastParentRequestedReview: true },

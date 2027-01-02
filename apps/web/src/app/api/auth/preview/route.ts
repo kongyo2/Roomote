@@ -14,8 +14,6 @@ export const runtime = 'nodejs';
 
 export async function GET(request: NextRequest) {
   try {
-    // CRITICAL: Require PREVIEW_DOMAINS to be configured - fail closed for security
-    // Supports comma-separated list: "roomote-preview.dev,preview-john.ngrok.app,127.0.0.1.sslip.io"
     const resolvedPreviewRuntimeConfig =
       await resolveEffectivePreviewRuntimeConfig({
         runtimeEnv: process.env,
@@ -34,7 +32,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Parse comma-separated domains and strip ports (hostname never includes port)
     const previewDomains = previewDomainsRaw
       .split(',')
       .map((d) => d.trim().split(':')[0])
@@ -45,7 +42,6 @@ export async function GET(request: NextRequest) {
     const state = searchParams.get('state');
     const redirectUri = searchParams.get('redirect_uri');
 
-    // Validate required parameters
     if (!taskId || !state || !redirectUri) {
       return NextResponse.json(
         { error: 'Missing required parameters' },
@@ -53,12 +49,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Validate redirect_uri is to one of the valid preview domains
     try {
       const redirectUrl = new URL(redirectUri);
 
-      // Check if hostname matches exactly (e.g., "localhost") or is a
-      // subdomain (e.g., "x.roomote-preview.dev")
       const isValidDomain = previewDomains.some(
         (domain) =>
           redirectUrl.hostname === domain ||
@@ -81,10 +74,6 @@ export async function GET(request: NextRequest) {
     const authResult = await getSignedInAuthContext();
 
     if (!authResult.success) {
-      // Redirect to sign-in with return URL.
-      // IMPORTANT: In local dev behind ngrok, Next may construct `request.url` using
-      // `localhost:3000` as the host. Use R_APP_URL as the canonical host
-      // for redirects so auth happens on the public ngrok URL.
       const appBaseUrl = new URL(Env.R_APP_URL);
 
       const returnUrl = new URL(request.url);
@@ -99,7 +88,6 @@ export async function GET(request: NextRequest) {
 
     const userId = authResult.userId;
 
-    // CRITICAL: Verify user has access to the task.
     const task = await db.query.tasks.findFirst({
       where: eq(tasks.id, taskId),
     });
@@ -111,13 +99,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Generate the preview auth token.
     const token = await createPreviewToken({
       userId,
       timeoutSeconds: Env.PREVIEW_TOKEN_TTL_SECONDS,
     });
 
-    // Create the callback URL with the token.
     const callbackUrl = new URL(redirectUri);
     callbackUrl.searchParams.set('state', state);
     callbackUrl.searchParams.set('token', token);

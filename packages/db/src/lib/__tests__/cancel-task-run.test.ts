@@ -1,8 +1,3 @@
-// Real-DB coverage for the shared pre-sandbox direct cancel. This helper
-// backs both the stop-task fallback and the work-item launch surfaces'
-// orphaned-run cleanup, so its guards (no sandbox attached, not already
-// terminal) and its task-state re-derivation are load-bearing.
-
 import { RunStatus, TaskPayloadKind } from '@roomote/types';
 
 import {
@@ -79,7 +74,6 @@ async function readTaskState(taskId: string) {
 afterEach(async () => {
   while (createdTaskIds.length > 0) {
     const taskId = createdTaskIds.pop()!;
-    // task_runs.task_id cascades on task delete.
     await db
       .delete(tasks)
       .where(eq(tasks.id, taskId))
@@ -107,8 +101,6 @@ describe('cancelTaskRunDirect', () => {
     expect(row.error).toBe(
       'Canceled: work-item launch finalize lost the claim fencing guard',
     );
-    // The only run is canceled before start, so the derived task state
-    // resolves to canceled (via the shared syncTaskStateFromRuns).
     expect(await readTaskState(task.id)).toBe('canceled');
   });
 

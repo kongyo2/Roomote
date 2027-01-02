@@ -1,6 +1,5 @@
 import { SKIP, visit } from 'unist-util-visit';
-// `Parent` comes from `unist` instead of `mdast` so the visitor signatures stay
-// compatible with third-party `mdast` type augmentations.
+
 import type { Node as UnistNode, Parent } from 'unist';
 import type { Link, PhrasingContent, Root, RootContent, Text } from 'mdast';
 
@@ -175,9 +174,6 @@ function isAccidentalMarkdownishAutolink(
   );
 }
 
-/**
- * Autolinks plain absolute URLs while leaving existing markdown links untouched.
- */
 export function remarkAutolinkUrls() {
   return (tree: Root) => {
     visit(

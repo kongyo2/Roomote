@@ -1,10 +1,3 @@
-// Unit coverage for the Teams "start idea N" suggestion-launch lifecycle: the
-// conservative whole-message parser, and the claim fencing in
-// launchClaimedTeamsSuggestion — finalizeWorkItemLaunched with the claim's
-// launchClaimedAt token on success, releaseWorkItemClaim with the token on
-// every no-launch/failure path, and a loud warn (work item id + orphaned task
-// id) when the fenced finalize loses to a reclaim.
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -176,7 +169,6 @@ describe('launchClaimedTeamsSuggestion', () => {
       postMessage,
     });
 
-    // Never reported as started: the caller surfaces the claim-lose outcome.
     expect(outcome).toEqual({ result: 'already_started' });
     expect(cancelOrphanedWorkItemRunBestEffortMock).toHaveBeenCalledWith(7);
     expect(apiLoggerMock.warn).toHaveBeenCalledWith(
@@ -188,8 +180,6 @@ describe('launchClaimedTeamsSuggestion', () => {
     expect(apiLoggerMock.warn).toHaveBeenCalledWith(
       expect.stringContaining('orphaned run canceled'),
     );
-    // The launch path already posted a started acknowledgement before the
-    // finalize, so the user gets a corrective follow-up.
     expect(postMessage).toHaveBeenCalledWith(
       expect.stringContaining('was already started elsewhere'),
     );
@@ -198,7 +188,6 @@ describe('launchClaimedTeamsSuggestion', () => {
 
   it('still logs the loud warn when the orphaned-run cancel reports a failure', async () => {
     finalizeWorkItemLaunchedMock.mockResolvedValue(false);
-    // The helper never throws; a failed cancel comes back as a note.
     cancelOrphanedWorkItemRunBestEffortMock.mockResolvedValue(
       'orphaned run cancel failed: db unavailable',
     );

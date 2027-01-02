@@ -50,11 +50,11 @@ export const SERVICE_CONFIG = {
     installDir: '/data/services/clickhouse',
   },
   codeserver: {
-    defaultPort: 0, // Legacy compatibility only; unavailable in Roomote.
+    defaultPort: 0,
     logFile: '/tmp/code-server.log',
     userDataDir: '/tmp/codeserver-data',
   },
   aws: {
-    defaultPort: 0, // CLI tool, no port needed.
+    defaultPort: 0,
   },
 } as const satisfies Record<ServiceName, object>;

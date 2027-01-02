@@ -65,9 +65,6 @@ export type QueuedMessagesContentProps = {
   deletingQueuedMessageIds?: ReadonlySet<string>;
 };
 
-/**
- * Presentational component that renders a scrollable list of queued messages.
- */
 export const QueuedMessagesContent = ({
   queuedMessages = [],
   canSteer = false,
@@ -291,9 +288,6 @@ export const QueuedMessagesContent = ({
   );
 };
 
-/**
- * Connected component that reads queued messages from the sandbox provider.
- */
 export const QueuedMessages = () => {
   const isInsideProvider = useIsInsideSandboxProvider();
 

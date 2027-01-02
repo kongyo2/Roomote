@@ -13,8 +13,6 @@ import {
   persistFastAgentInlineHumanTurn,
 } from '../fast-agent-human-follow-up';
 
-// Keep queue delivery out of this persistence test; the event itself uses the
-// real normalization, transaction and JSONB readback paths.
 vi.mock('bullmq', () => ({
   Queue: class {
     add = vi.fn(async () => ({}));

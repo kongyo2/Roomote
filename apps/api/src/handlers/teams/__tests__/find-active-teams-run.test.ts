@@ -1,14 +1,4 @@
-// pnpm --filter @roomote/api test src/handlers/teams/__tests__/find-active-teams-run.test.ts
-//
-// Regression: a task launched from a top-level Teams channel message stores the
-// bare channel conversation id (`19:...@thread.tacv2`), but a follow-up reply in
-// that thread arrives with a thread-scoped conversation id
-// (`19:...@thread.tacv2;messageid=<root>`). The job match must normalize both
-// sides to the bare channel form so the follow-up still associates with the
-// active task run.
-
 const { selectWhereMock, selectRowsMock } = vi.hoisted(() => ({
-  // Captures the where clause of each db.select() run lookup.
   selectWhereMock: vi.fn(),
   selectRowsMock: vi.fn(() => [] as unknown[]),
 }));
@@ -114,8 +104,6 @@ describe('buildTeamsTaskRunMatchConditions', () => {
       }
     ).or;
 
-    // The conversation-id conditions split the stored id down to its bare form
-    // and compare against the stripped inbound id.
     const conversationIdConditions = conditions.filter((condition) =>
       sqlConditionText(condition).includes('split_part'),
     );
@@ -125,8 +113,6 @@ describe('buildTeamsTaskRunMatchConditions', () => {
       expect(condition.values).toContain('19:conv@thread.tacv2');
     }
 
-    // The Graph channel id is already bare, so it is compared directly against
-    // the stripped inbound id.
     const channelCondition = conditions.find(
       (condition) => !sqlConditionText(condition).includes('split_part'),
     );
@@ -188,9 +174,6 @@ describe('findActiveTeamsTaskRun', () => {
     const where = selectWhereMock.mock.calls[0]?.[0] as {
       and: unknown[];
     };
-    // The where clause includes the Teams provider match, the conversation
-    // match (or-group), the thread match, the active-status filter, and the
-    // not-canceled and not-deleted filters.
     expect(where.and).toHaveLength(6);
 
     const conversationMatch = where.and.find(

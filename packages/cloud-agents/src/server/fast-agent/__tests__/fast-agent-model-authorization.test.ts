@@ -80,8 +80,6 @@ describe('model request provenance lanes', () => {
         expect(exchange.reply).toBe(
           prepared.humanMessages[exchange.humanIndex],
         );
-      // Semantic proposal rejection is evaluated independently; no assistant
-      // recommendation is converted into a directive in the human lane.
       expect(prepared.humanMessages.join('\n')).not.toMatch(
         /recommend|suggest/i,
       );

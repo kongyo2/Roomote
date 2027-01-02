@@ -26,20 +26,6 @@ import { visibleTaskHistoryCondition } from './helpers';
 import { getFastSessionMessagesForUser } from './fastSessionCommunication';
 import { logHandlerError } from '../utils';
 
-/**
- * GET /api/tasks/:taskId/messages
- *
- * Get the message history for a specific task.
- *
- * TODO: Align the response shape with TaskMessageEnvelope (used by the
- * web app) so all consumers share a single canonical message format. The
- * current flat {text, images} shape derives fields that the envelope already
- * carries (contentBlocks, payload, kind, etc.).
- *
- * Query params:
- *   - limit (number, optional): Max messages to return. Returns all if omitted.
- *   - order (string, optional): "asc" (default, oldest first) or "desc" (newest first)
- */
 export async function getTaskMessages(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {

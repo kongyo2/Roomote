@@ -67,8 +67,6 @@ async function findCancelableTaskRun(runId: number, chatId: string) {
   return db.query.taskRuns.findFirst({
     where: and(
       eq(taskRuns.id, runId),
-      // Only cancel task runs launched from the chat the button lives in — the
-      // inbound message path is chat-scoped the same way.
       sql`${taskRuns.payload}->>'communicationProvider' = 'telegram'`,
       sql`${taskRuns.payload}->>'communicationChannelId' = ${chatId}`,
       inArray(taskRuns.status, [...activeRunStatuses]),
@@ -91,7 +89,6 @@ async function handleCancelTaskCallback(params: {
   const message = params.query.message;
   const chatId = message ? String(message.chat.id) : null;
 
-  // Without the originating message there is no chat to authorize against.
   if (!chatId) {
     await answerTelegramCallbackQueryBestEffort({
       callbackQueryId: params.query.id,
@@ -126,7 +123,6 @@ async function handleCancelTaskCallback(params: {
   const stopResult = await stopTaskRun({
     run: cancelableRun,
     allowDirectCancelWithoutSandbox: true,
-    // Provider Cancel is terminal: stop the turn and kill the sandbox.
     terminate: true,
     cancelledBy: {
       ...(cancelledByName ? { name: cancelledByName } : {}),
@@ -136,7 +132,6 @@ async function handleCancelTaskCallback(params: {
 
   const canceled =
     stopResult.success ||
-    // 404/409 mean the job already reached a terminal state.
     stopResult.statusCode === 404 ||
     stopResult.statusCode === 409;
 
@@ -278,9 +273,6 @@ async function handleSuggestionLaunchCallback(params: {
     ...(threadId ? { threadTs: threadId } : {}),
   };
 
-  // The claim's `launchClaimedAt` is this launcher's fencing token; thread it
-  // through finalize/release so a slow launcher whose stale claim was
-  // reclaimed cannot stomp the new claimant's state.
   const claimedAt = suggestion.launchClaimedAt;
 
   try {
@@ -293,8 +285,6 @@ async function handleSuggestionLaunchCallback(params: {
       launchTarget,
       suggestion,
     );
-    // A card pinned to a bare repository keeps that repository; only cards
-    // with no target at all run against every repository.
     const pinnedRepositoryFullName =
       launchTarget.kind === 'legacy_pinned' &&
       suggestion.targetRepositoryFullName &&
@@ -316,8 +306,6 @@ async function handleSuggestionLaunchCallback(params: {
             repoForPayload: ALL_REPOSITORIES,
             workspaceDisplayName: 'all repos',
           };
-    // A pinned environment that no longer resolves must fail loudly rather
-    // than launch somewhere else (legacy pinned cards included).
     if (!workspace) {
       throw new Error('The suggestion target environment is unavailable.');
     }
@@ -332,8 +320,6 @@ async function handleSuggestionLaunchCallback(params: {
         ...(threadId ? { threadId } : {}),
       },
     };
-    // Cards without a pinned workspace let Fast decide; pinned cards delegate
-    // through the owning Session without a model turn.
     const usesFastTurn =
       launchTarget.kind === 'fast' || launchTarget.kind === 'router';
     const launchResult = await launchClaimedSuggestedTask({
@@ -355,9 +341,6 @@ async function handleSuggestionLaunchCallback(params: {
             }),
             userInitiated: { surface: 'telegram', trigger: 'message' },
           });
-          // Resolve on admission, not on turn completion: the claim is
-          // finalized as soon as the session accepts the follow-up, and
-          // the abort handle lets a lost finalize cancel the orphaned turn.
           const fastStart = await startAcceptedFastAgentTurn({
             run: ({ onAccepted, onRejected }) =>
               continueFastAgentSurfaceReply({
@@ -457,8 +440,6 @@ async function handleSuggestionLaunchCallback(params: {
           : `Could not start "${suggestion.title}" — try describing the task in a message instead.`,
       });
     } else if (launchResult.status === 'rejected' && launchResult.reason) {
-      // A reasoned rejection (a refused Fast turn) posted nothing itself;
-      // reasonless rejections already replied inline from task routing.
       await postTelegramMessageBestEffort({
         chatId,
         replyToMessageId: messageId,
@@ -473,8 +454,6 @@ async function handleSuggestionLaunchCallback(params: {
       }`,
     );
 
-    // Release the claim (fenced on our token) so the suggestion becomes
-    // retryable immediately rather than after the 10-minute stale window.
     await releaseWorkItemClaim(db, {
       id: params.suggestionId,
       claimedAt,
@@ -567,11 +546,6 @@ export async function handleTelegramSuggestionReaction(
   return true;
 }
 
-/**
- * Dispatch a Telegram callback_query (inline keyboard click). Unknown or
- * malformed callback data is acknowledged and dropped so the button never
- * spins forever.
- */
 export async function handleTelegramCallbackQuery(
   query: TelegramCallbackQuery,
 ): Promise<void> {
@@ -611,7 +585,6 @@ export async function handleTelegramCallbackQuery(
     return;
   }
 
-  // Structured request_user_input option buttons (discord:rui:...).
   const chatId = query.message?.chat?.id;
   if (chatId != null) {
     const { resolveTelegramSenderUserId } = await import('./linked-user.js');

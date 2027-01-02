@@ -56,7 +56,6 @@ export function SideNavSessionItem({
   return (
     <Link
       href={`/sessions/${session.id}`}
-      // The label replaces the content, so it has to name the status too.
       aria-label={status ? `${session.title}, ${status.label}` : session.title}
       aria-current={isActive ? 'page' : undefined}
       onNavigate={() => {

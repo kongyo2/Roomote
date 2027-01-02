@@ -206,8 +206,6 @@ export function SourceControlConfiguration({
     ],
   );
 
-  // Key off field content, not array identity — parent refreshes create a new
-  // fields array each time and must not wipe in-progress edits.
   const nonSecretInitialValuesKey = providerFields
     .filter((field) => !isSecretSourceControlField(field))
     .map(
@@ -217,7 +215,6 @@ export function SourceControlConfiguration({
     .join('|');
   const nonSecretInitialValues = useMemo(
     () => getNonSecretFieldInitialValues(providerFields),
-    // fields array identity is intentionally omitted; content key drives updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content-keyed
     [nonSecretInitialValuesKey],
   );

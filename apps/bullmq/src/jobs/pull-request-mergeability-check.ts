@@ -107,10 +107,6 @@ export function buildPullRequestMergeabilityQuery(prNumbers: number[]): {
   };
 }
 
-/**
- * Octokit rejects the whole call when any alias errors (e.g. one stale PR
- * number resolves to NOT_FOUND), attaching the partial data to the error.
- */
 function extractPartialGraphQlData(
   error: unknown,
 ): GraphQlMergeabilityResponse | null {

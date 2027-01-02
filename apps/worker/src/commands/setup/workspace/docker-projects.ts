@@ -399,9 +399,6 @@ async function startDockerProject({
     resolved.project.type === 'compose'
       ? (resolved.project.services ?? [])
       : [];
-  // The provider lives in the worker's process env (injected at sandbox
-  // creation), not in resolved.env, which only carries deployment and
-  // user-facing vars.
   const waitForServices = resolveComputeProviderFromEnv() !== 'blaxel';
   if (!waitForServices) {
     logger.userLog.warn(
@@ -431,8 +428,6 @@ async function startDockerProject({
       commandOptions,
     );
     if (diagnostics) logger.debug.error(diagnostics);
-    // error.message includes Compose stderr, which can echo project env
-    // values or build args — redact before this lands in the Logs panel.
     await appendDockerProjectLog(
       resolved.project.name,
       redactContainerDiagnostics(
@@ -503,8 +498,6 @@ export async function initializeDockerProjects(
 
   const baseEnv = getDefinedEnv(options.envVars);
 
-  // Create each project's log file up front so the Logs panel can start
-  // tailing it (tail -f needs the file to exist) before startup output lands.
   for (const project of projects) {
     await appendDockerProjectLog(
       project.name,
@@ -537,9 +530,6 @@ export async function initializeDockerProjects(
       await startDockerProject({ logger, resolved, runCommand });
     } catch (error) {
       const message = `Docker project '${project.name}' failed to start: ${error instanceof Error ? error.message : String(error)}`;
-      // Before resolution succeeds no project env has been substituted, so
-      // there is nothing to redact; afterwards the error can carry Compose
-      // stderr echoing sensitive values.
       const redactedMessage = resolved
         ? redactContainerDiagnostics(message, resolved.sensitiveValues)
         : message;
@@ -547,9 +537,6 @@ export async function initializeDockerProjects(
         logger.userLog.warn(
           `${redactedMessage} Continuing because it is optional.`,
         );
-        // Log the redacted message, not the Error: its cause chain still
-        // holds the original Compose error with unredacted stderr, and the
-        // startup logger serializes causes into harness.log.
         logger.debug.error(redactedMessage);
         await appendDockerProjectLog(
           project.name,

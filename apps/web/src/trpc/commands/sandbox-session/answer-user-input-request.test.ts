@@ -98,7 +98,6 @@ describe('answerSandboxUserInputRequestCommand', () => {
       activityAt: 1,
     });
 
-    // Automation-started runs begin with no acting user.
     const run = await runFactory.create({
       taskId: task.id,
       status: RunStatus.Running,

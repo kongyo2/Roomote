@@ -99,7 +99,6 @@ function ServiceCredentialsForm({
   const selected = pending.find((item) => item.pendingRef === selectedRef);
   function clearForm() {
     formRef.current?.reset();
-    // Also reset the shared secret input's reveal state and retained value.
     setInputVersion((version) => version + 1);
   }
   useEffect(() => {
@@ -203,7 +202,6 @@ function ServiceCredentialsForm({
                 setBusy(true);
                 setError(null);
                 try {
-                  // Keep the credential out of conversation state and telemetry.
                   const request = fetch(endpoint, {
                     method: 'POST',
                     cache: 'no-store',

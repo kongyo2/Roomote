@@ -1,5 +1,3 @@
-// These can only be imported in a server (node.js) environment.
-
 import postgres from 'postgres';
 
 export { postgres };

@@ -277,8 +277,6 @@ export async function postSetupMcpRecommendationsToSlack(params: {
     };
   }
 
-  // Idempotency: if we already created mcp_recommendation work items for this
-  // scan task, the cards were already posted for this task.
   const existingWorkItem = await db.query.workItems.findFirst({
     where: and(
       eq(workItems.kind, 'mcp_recommendation'),
@@ -383,9 +381,6 @@ export async function postSetupMcpRecommendationsToSlack(params: {
     };
   }
 
-  // One mcp_recommendation work_item per posted card. This is the backing row
-  // the reaction-launch CAS claims; the tracked_messages suggestion_card row
-  // points at it via workItemId.
   const createdWorkItems = await db
     .insert(workItems)
     .values(

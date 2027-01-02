@@ -229,7 +229,6 @@ describe('buildOpenCodeModelReasoningOptions', () => {
   });
 
   it('maps unsupported Copilot efforts to the nearest supported level', () => {
-    // Copilot's kimi-k3 accepts low/high/max only.
     expect(
       buildOpenCodeModelReasoningOptions('github-copilot/kimi-k3', 'medium'),
     ).toEqual({ reasoningEffort: 'low' });
@@ -239,7 +238,6 @@ describe('buildOpenCodeModelReasoningOptions', () => {
     expect(
       buildOpenCodeModelReasoningOptions('github-copilot/kimi-k3', 'max'),
     ).toEqual({ reasoningEffort: 'max' });
-    // The 4.6 Claude family has no xhigh on Copilot.
     expect(
       buildOpenCodeModelReasoningOptions(
         'github-copilot/claude-sonnet-4.6',

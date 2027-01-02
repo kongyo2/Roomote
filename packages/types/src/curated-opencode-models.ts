@@ -1,8 +1,3 @@
-/**
- * Runtime definitions for curated routes that are not yet in OpenCode's
- * catalog. Shared by task and helper config builders so role-only selections
- * resolve without depending on reasoning options to register the model.
- */
 const GPT_61_TERRA = {
   name: 'GPT-6.1 Terra',
   family: 'gpt-terra',
@@ -15,9 +10,6 @@ const GPT_61_TERRA = {
   limit: { context: 1_050_000, input: 922_000, output: 128_000 },
 };
 
-// Capabilities/limits: https://developers.openai.com/api/docs/models/gpt-6.1-terra
-// Azure: https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure#gpt-61
-// Requesty route: https://router.requesty.ai/v1/models
 const CURATED_OPENCODE_MODELS = {
   'requesty/azure/gpt-6.1-terra@swedencentral': GPT_61_TERRA,
   'azure/gpt-6.1-terra': GPT_61_TERRA,
@@ -30,7 +22,6 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** Fill known model defaults without changing SDKs, credentials or overrides. */
 export function mergeCuratedOpenCodeModelConfig(
   providerConfig: Record<string, unknown>,
   modelIds: Array<string | undefined>,

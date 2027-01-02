@@ -46,7 +46,6 @@ interface ReconnectableHarnessConfig {
     initialSessionId?: string;
   }) => Promise<SpawnHarnessResult>;
   maxReconnectAttempts?: number;
-  /** Durable breadcrumbs for harness lifecycle transitions; observer-only. */
   diagnosticEvents?: DiagnosticEventRecorder;
 }
 
@@ -505,8 +504,6 @@ export class ReconnectableHarness
     }
 
     try {
-      // A live process killed here is deliberate teardown; one that already
-      // exited died on its own and keeps its death certificate.
       markExpectedSubprocessExitIfAlive(subprocess);
       const terminated = subprocess.kill('SIGTERM');
       this.logger.info(

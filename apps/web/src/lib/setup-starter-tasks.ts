@@ -3,16 +3,6 @@ import {
   type SetupStarterTaskId,
 } from '@roomote/types';
 
-/**
- * Fixed catalog of starter tasks offered on the final /setup step.
- *
- * Every entry launches a direct standard task on the web surface, so none of
- * them require a communication provider and none of them create custom
- * automations. The prompts are deliberately scoped to one concern each and ask
- * the agent to focus on the most impactful repository, because the launch
- * workspace may span every connected repository.
- */
-
 export { SETUP_STARTER_TASK_IDS, type SetupStarterTaskId };
 
 type SetupStarterTask = {

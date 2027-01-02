@@ -1,28 +1,5 @@
-/**
- * Kimi for Coding OpenCode wiring shared by the task worker and the non-task
- * helper servers.
- *
- * OpenCode resolves a provider's SDK package and base URL from the models.dev
- * catalog it refreshes at runtime, keyed by provider id. That catalog renamed
- * `kimi-for-coding` (to `kimi-code-plan-cn` / `kimi-code-plan-global`), which
- * left Roomote's `kimi-for-coding/...` model ids pointing at a provider the
- * catalog no longer knows. A config that only carries per-model options for
- * an unknown provider makes OpenCode fall back to `@ai-sdk/openai-compatible`
- * with an empty base URL, so every request failed before it was sent.
- *
- * Roomote owns this provider id, its credential env var, and its inference
- * gateway route, so it registers the full provider definition itself instead
- * of depending on the catalog entry existing.
- */
-
 export const KIMI_FOR_CODING_OPENCODE_PROVIDER_ID = 'kimi-for-coding';
 
-/**
- * api.kimi.com/coding serves both the Anthropic Messages surface and an
- * OpenAI-compatible one. Roomote stays on Messages: it is the surface the
- * inference gateway route allows and authenticates (`x-api-key`), and it
- * round-trips reasoning natively through thinking blocks.
- */
 const KIMI_FOR_CODING_NPM_PACKAGE = '@ai-sdk/anthropic';
 const KIMI_FOR_CODING_API_URL = 'https://api.kimi.com/coding/v1';
 const KIMI_FOR_CODING_API_KEY_ENV_VAR_NAME = 'KIMI_API_KEY';
@@ -39,11 +16,6 @@ type KimiForCodingModelDefinition = {
   limit: { context: number; output: number };
 };
 
-/**
- * The model ids Kimi documents for this endpoint. Unofficial ids are rejected
- * or silently routed to the default model, so only these carry metadata.
- * Costs stay unset: membership keys are billed by subscription, not tokens.
- */
 const KIMI_FOR_CODING_MODELS: Readonly<
   Record<string, KimiForCodingModelDefinition>
 > = {
@@ -140,13 +112,6 @@ function collectKimiForCodingModelIds(
   ];
 }
 
-/**
- * Registers the complete Kimi for Coding provider (SDK package, base URL,
- * credential env var, and model entries) whenever a selected model uses it.
- * Existing provider and per-model config — reasoning options, an operator
- * override, the gateway rebase applied afterwards — always wins over these
- * defaults.
- */
 export function mergeKimiForCodingProviderConfig(
   providerConfig: Record<string, unknown>,
   modelIds: Array<string | undefined>,
@@ -161,8 +126,6 @@ export function mergeKimiForCodingProviderConfig(
     providerConfig[KIMI_FOR_CODING_OPENCODE_PROVIDER_ID],
   );
   const existingModels = asRecord(existingProvider.models);
-  // Known ids are always registered so switching between them mid-session
-  // resolves; a selected id Kimi added later still gets a usable entry.
   const registeredModelIds = [
     ...new Set([...Object.keys(KIMI_FOR_CODING_MODELS), ...selectedModelIds]),
   ];

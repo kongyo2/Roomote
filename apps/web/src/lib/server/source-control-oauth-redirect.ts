@@ -48,7 +48,6 @@ export function buildSetupSessionSourceControlReturnTarget(input: {
   return `${url.pathname}${url.search}`;
 }
 
-/** Return target for source-control setup on `/setup`, outside a session. */
 export function buildManualSetupSourceControlReturnTarget(
   input: { provider?: string | null } = {},
 ): string {
@@ -70,8 +69,6 @@ export function resolveSourceControlOAuthReturnTarget({
   const target =
     normalizeSourceControlOAuthReturnTarget(requestedTarget) ?? fallback;
 
-  // A setup-originated OAuth flow can outlive setup completion in another tab
-  // or while the provider is open. Never re-enter the completed setup wizard.
   return !setupOpen && isSetupPath(target)
     ? SOURCE_CONTROL_SETTINGS_PATH
     : target;

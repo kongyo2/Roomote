@@ -43,7 +43,6 @@ import { useRepositories } from '@/hooks/source-control';
 import { configToYaml } from './yaml-utils';
 import { VisualEnvironmentEditor } from './VisualEnvironmentEditor';
 
-// On phones the labels stand alone so that all tabs fit the page width.
 const TAB_TRIGGER_CLASS_NAME = 'max-sm:px-2.5 max-sm:[&_svg]:hidden';
 
 function getDefaultYamlTemplate(repositoryNames: string[] = []) {
@@ -155,14 +154,8 @@ interface YamlEnvironmentEditorProps {
   mode: 'create' | 'edit';
   hideActions?: boolean;
   warnings?: string[];
-  /**
-   * Optionally lift the active sub-tab to the parent so it survives a
-   * version-select remount (the parent bumps a `key` on this component to
-   * reset editor state, which would otherwise reset the tab too).
-   */
   activeTab?: YamlEditorTab;
   onActiveTabChange?: (tab: YamlEditorTab) => void;
-  /** Diff tab pane labels; see EnvironmentDiffMergeView for defaults. */
   diffOriginalLabel?: string;
   diffModifiedLabel?: string;
 }
@@ -339,8 +332,6 @@ export const YamlEnvironmentEditor = forwardRef<
     setValidation(null);
     setSaveError(null);
 
-    // Keep the Editor/Preview tabs in sync too, in case one of them is
-    // already active when a different version loads.
     try {
       const parsed = YAML.parse(initialYamlContent);
       const result = environmentConfigSchema.safeParse(parsed);
@@ -350,8 +341,6 @@ export const YamlEnvironmentEditor = forwardRef<
     }
   }, [initialYamlContent]);
 
-  // Only reset content from the stored environment config if the user hasn't
-  // made edits and no explicit YAML load is in progress.
   useEffect(() => {
     if (initialYamlContent !== undefined || hasUserEdited) return;
 
@@ -369,9 +358,6 @@ export const YamlEnvironmentEditor = forwardRef<
     save: handleSave,
   }));
 
-  // Baseline for the Diff tab: the last saved configuration, compared
-  // against whatever's currently in the editor (an in-progress draft, or a
-  // loaded past version).
   const savedYaml = useMemo(
     () => (initialConfig ? configToYaml(initialConfig) : ''),
     [initialConfig],
@@ -380,7 +366,6 @@ export const YamlEnvironmentEditor = forwardRef<
   return (
     <div className="space-y-4">
       <Tabs value={activeTab} onValueChange={handleTabChange}>
-        {/* Tabs Header */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList>
             {mode === 'edit' ? (
@@ -433,7 +418,6 @@ export const YamlEnvironmentEditor = forwardRef<
           </TabsContent>
         ) : null}
 
-        {/* YAML Tab */}
         <TabsContent value="yaml" className="space-y-4">
           <div className="relative">
             <Textarea
@@ -448,7 +432,6 @@ export const YamlEnvironmentEditor = forwardRef<
             />
           </div>
 
-          {/* Validation Errors */}
           {validation && !validation.success && (
             <div className="callout-destructive rounded-lg px-3.5 py-2.5 space-y-2">
               <div className="flex items-center gap-2 text-destructive font-semibold text-sm">
@@ -487,7 +470,6 @@ export const YamlEnvironmentEditor = forwardRef<
           )}
         </TabsContent>
 
-        {/* Diff Tab */}
         {mode === 'edit' ? (
           <TabsContent value="diff" className="space-y-4">
             <EnvironmentDiffMergeView
@@ -501,7 +483,6 @@ export const YamlEnvironmentEditor = forwardRef<
           </TabsContent>
         ) : null}
 
-        {/* Preview Tab */}
         <TabsContent value="preview">
           {validation?.data ? (
             <EnvironmentPreviewContent
@@ -516,7 +497,6 @@ export const YamlEnvironmentEditor = forwardRef<
         </TabsContent>
       </Tabs>
 
-      {/* Save Error */}
       {saveError && (
         <div className="callout-destructive rounded-lg px-3.5 py-2.5">
           <div className="flex items-center gap-2 text-destructive font-semibold text-sm">
@@ -526,7 +506,6 @@ export const YamlEnvironmentEditor = forwardRef<
         </div>
       )}
 
-      {/* Warnings */}
       {externalWarnings && externalWarnings.length > 0 && (
         <Alert variant="warning">
           <AlertTriangle />
@@ -546,7 +525,6 @@ export const YamlEnvironmentEditor = forwardRef<
         </Alert>
       )}
 
-      {/* Actions */}
       {!hideActions && (
         <div className="flex justify-end items-center gap-2 pt-2">
           <Button

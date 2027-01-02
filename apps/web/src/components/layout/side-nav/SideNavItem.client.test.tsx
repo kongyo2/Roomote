@@ -308,7 +308,6 @@ describe('SideNavItem', () => {
       const link = screen.getByRole('link', { name: 'Results' });
       const badge = within(link).getByText(text);
 
-      // Beside the label there is room; only the collapsed badge sits on the icon.
       expect(badge.parentElement === link).toBe(expanded);
     },
   );

@@ -1,8 +1,5 @@
 import type { TriggerableBackgroundAutomationKey } from '@roomote/types';
 
-/**
- * Infrastructure scheduled jobs (not user-facing automations).
- */
 export enum ScheduledJobName {
   Heartbeat = 'Heartbeat',
   RefreshSnapshots = 'RefreshSnapshots',
@@ -25,10 +22,6 @@ export enum ScheduledJobName {
   ReleaseAnnouncements = 'ReleaseAnnouncements',
 }
 
-/**
- * Automation scheduler jobs are named by the canonical snake_case automation
- * key (webhook-driven automations are never scheduled).
- */
 export type ScheduledAutomationJobName = Exclude<
   TriggerableBackgroundAutomationKey,
   | 'ci_failure_triage'

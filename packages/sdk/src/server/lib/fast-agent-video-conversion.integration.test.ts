@@ -83,8 +83,6 @@ it.skipIf(!hasFfmpeg)(
         converted.indexOf(Buffer.from('mdat')),
       );
 
-      // Demonstrate the difference with real muxing: -fs returns exit 0 for a
-      // shortened clip, whereas the hard limit must reject and clean its copy.
       const truncated = join(directory, 'truncated.mp4');
       await exec(
         'ffmpeg',
@@ -120,8 +118,6 @@ it.skipIf(!hasFfmpeg)(
         ],
         { timeout: 10_000 },
       );
-      // The container duration can still be ten seconds when only one track
-      // was cut short; inspect the individual audio/video timelines instead.
       const streams = JSON.parse(shortened.stdout).streams as Array<{
         codec_type: string;
         duration: string;

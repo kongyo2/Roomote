@@ -16,9 +16,6 @@ import { emitWsAccessLog } from '../lib/access-log';
 import { config } from '../config';
 import { getRequestContext, setRequestContext } from '../lib/request-context';
 
-/**
- * Determine the request protocol from headers.
- */
 function getRequestProtocol(req: IncomingMessage): string {
   const forwardedProto = req.headers['x-forwarded-proto'];
   if (typeof forwardedProto === 'string') {
@@ -27,9 +24,6 @@ function getRequestProtocol(req: IncomingMessage): string {
   return 'https';
 }
 
-/**
- * Extract cookie value from request headers.
- */
 function getCookie(req: IncomingMessage, name: string): string | undefined {
   const cookies = req.headers.cookie;
   if (!cookies) return undefined;
@@ -42,9 +36,6 @@ function getCookie(req: IncomingMessage, name: string): string | undefined {
   return match ? match.slice(name.length + 1) : undefined;
 }
 
-/**
- * Filter out the preview_auth cookie from requests.
- */
 function filterCookie(cookieHeader: string, name: string): string {
   return cookieHeader
     .split(';')
@@ -120,11 +111,6 @@ export function getProxiedWebSocketOrigin(params: {
   return Array.isArray(currentOrigin) ? currentOrigin[0] : currentOrigin;
 }
 
-/**
- * Handle a WebSocket upgrade request.
- * All async operations are completed before proxying to avoid
- * corrupting WebSocket frames with async operations during handshake.
- */
 export async function handleWebSocketUpgrade(
   req: IncomingMessage,
   socket: Socket,
@@ -132,10 +118,6 @@ export async function handleWebSocketUpgrade(
   proxy: httpProxy,
 ): Promise<void> {
   const startTime = process.hrtime.bigint();
-  // In inner mode (suffix configured), prefer x-roomote-forwarded-host over
-  // the host header. The sandbox auth-proxy rewrites host to a loopback
-  // address (e.g. localhost:8081), but preserves the original public
-  // hostname in x-roomote-forwarded-host.
   const host = config.PREVIEW_PROXY_SUBDOMAIN_SUFFIX
     ? (req.headers['x-roomote-forwarded-host'] as string) || req.headers.host
     : req.headers.host;
@@ -149,7 +131,6 @@ export async function handleWebSocketUpgrade(
   }
 
   try {
-    // Parse host — use suffix stripping in inner mode, normal parse otherwise
     const suffix = config.PREVIEW_PROXY_SUBDOMAIN_SUFFIX;
     const parsed = parseHostForConfig(host, suffix);
 
@@ -159,17 +140,12 @@ export async function handleWebSocketUpgrade(
       const { portName, taskId } = parsed;
       const identifier: ResolverIdentifier = { taskId: taskId! };
 
-      // 1. Resolve target and auth requirements
       resolution = await resolveRequest(identifier, portName);
 
-      // Nested fallback: if not_found in outer mode, try nested URL parsing
       if (resolution.status === 'not_found' && !suffix) {
         resolution = (await tryNestedFallback(host, 'WebSocket')) ?? resolution;
       }
     } else if (!suffix) {
-      // In outer mode, try nested URL parsing when normal parse fails.
-      // Nested URLs may not parse via parseHost if the inner ID isn't a
-      // valid taskId from this proxy's perspective.
       resolution = await tryNestedFallback(host, 'WebSocket');
     }
 
@@ -187,8 +163,6 @@ export async function handleWebSocketUpgrade(
       return;
     }
 
-    // Handle non-active states. Note: redirect_to_direct returns 503 because
-    // WebSocket connections cannot be redirected via HTTP 302.
     if (resolution.status !== 'active' || !resolution.sandboxUrl) {
       logger.debug(
         { host: escapeForLog(host), status: resolution.status },
@@ -206,10 +180,8 @@ export async function handleWebSocketUpgrade(
 
     const requestUrl = new URL(req.url || '/', `http://${host}`);
 
-    // 2. Check bypass escape hatches before auth
     let requiresAuth = resolution.requiresAuth;
 
-    // Path-prefix bypass
     if (requiresAuth && resolution.authBypassPaths) {
       const pathname = requestUrl.pathname;
       if (
@@ -223,7 +195,6 @@ export async function handleWebSocketUpgrade(
       }
     }
 
-    // Header/cookie bypass
     if (requiresAuth && resolution.authBypassHeaderValue) {
       const bypassHeader =
         resolution.authBypassHeaderName ?? DEFAULT_AUTH_BYPASS_HEADER_NAME;
@@ -241,7 +212,6 @@ export async function handleWebSocketUpgrade(
       }
     }
 
-    // 2b. Check auth if required
     const inlineToken = requestUrl.searchParams.get('__preview_token');
     let inlineAuthResult: Awaited<
       ReturnType<typeof validateAuthCookieForTaskRun>
@@ -295,14 +265,10 @@ export async function handleWebSocketUpgrade(
 
     applyTrustedAuthProxyBypassHeader(req, resolution);
 
-    // 3. Handle cookie forwarding based on hasAuthProxy
-    // Forward preview_auth ONLY when an auth-proxy instance sits in front of this port.
-    // Otherwise, filter it out to prevent leakage to application backends.
     const originalCookie = req.headers.cookie;
     if (resolution.hasAuthProxy) {
       // Keep preview_auth for sandbox auth-proxy validation
     } else if (originalCookie) {
-      // Filter out preview_auth - no auth-proxy on this port
       const filteredCookie = filterCookie(
         originalCookie,
         config.PREVIEW_AUTH_COOKIE_NAME,
@@ -314,13 +280,8 @@ export async function handleWebSocketUpgrade(
       }
     }
 
-    // 4. Add forwarded host/proto headers for proper redirect handling.
-    // In inner mode, strip the suffix so the inner sandbox's auth-proxy
-    // sees the inner-only hostname.
     const forwardHost = suffix ? stripSuffixFromHost(host, suffix) : host;
     req.headers['x-roomote-forwarded-host'] = forwardHost;
-    // Preserve the original public host separately for downstream
-    // canonical URL generation without changing routing behavior.
     if (suffix) {
       req.headers['x-roomote-public-host'] = host;
     } else {
@@ -328,9 +289,6 @@ export async function handleWebSocketUpgrade(
     }
     req.headers['x-roomote-forwarded-proto'] = getRequestProtocol(req);
 
-    // 5. Remove incoming x-forwarded-* headers.
-    // Preview-proxy owns these semantics and downstream layers rebuild the
-    // forwarded values from x-roomote-* headers where needed.
     delete req.headers['x-forwarded-host'];
     delete req.headers['x-forwarded-proto'];
     delete req.headers['x-forwarded-for'];
@@ -348,15 +306,6 @@ export async function handleWebSocketUpgrade(
       delete req.headers.tracestate;
     }
 
-    // 6. WebSocket Origin policy:
-    // - Direct auth-proxy routes preserve browser Origin for strict upstream
-    //   Origin/X-Forwarded-Host checks.
-    // - Wildcard_prefix routes (nested PREVIEW hop) use sandbox Origin so the
-    //   handshake to the sandbox domain succeeds before reaching inner routing.
-    // - Inner preview-proxy (suffix mode) restores Origin to the forwarded
-    //   public host for downstream strict Origin/Host checks.
-    // - Routes without auth-proxy keep sandbox Origin for legacy direct
-    //   upstream handshakes.
     req.headers.origin = getProxiedWebSocketOrigin({
       currentOrigin: req.headers.origin,
       hasAuthProxy: resolution.hasAuthProxy,
@@ -378,7 +327,6 @@ export async function handleWebSocketUpgrade(
       outcome: 'proxied',
     });
 
-    // 6. All async work complete - proxy synchronously
     proxyWebSocket(proxy, req, socket, head, resolution.sandboxUrl);
 
     emitWsAccessLog(req, {

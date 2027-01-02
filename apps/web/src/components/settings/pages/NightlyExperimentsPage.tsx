@@ -40,7 +40,6 @@ export function NightlyExperimentsPage() {
         />
       ) : (
         <>
-          {/* Auto's runtime-aware switch belongs only on this gated page. */}
           <IntegrationToolAutoApprovalsNightlySetting />
           <ExperimentSettingsControls audience="internal-nightly" />
         </>

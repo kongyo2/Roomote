@@ -19,22 +19,8 @@ import {
   type MergedPullRequest,
 } from '../merged-pr-audit-runner';
 
-/**
- * Real-database regression coverage for the merged-PR audit manifest:
- * repository-identity collisions (same full name across providers/hosts) and
- * page-boundary resume cursors with duplicate timestamps and PR numbers.
- */
-
 const BATCH_LIMIT = 250;
 
-/**
- * The manifest scan is a global time-range query with no repository filter,
- * and Vitest runs this file concurrently with the other real-database suites.
- * A fixture sharing a merge window with another suite therefore shows up in
- * these manifests and breaks the exact-length and exact-membership assertions.
- * Give every test a disjoint window well past the historical dates those
- * suites use, so a scan can only ever see the rows its own test inserted.
- */
 const SCAN_WINDOW_START_MS = Date.UTC(2099, 0, 1);
 const SCAN_WINDOW_SPAN_MS = 365 * 24 * 60 * 60 * 1000;
 let scanWindowIndex = 0;
@@ -44,11 +30,8 @@ function nextScanWindow() {
   scanWindowIndex += 1;
 
   return {
-    /** Scan lower bound; fixtures merge strictly after it. */
     since: new Date(startMs),
-    /** Default merge instant for fixtures in this window. */
     mergedAt: new Date(startMs + SCAN_WINDOW_SPAN_MS / 2),
-    /** Scan upper bound enclosing the whole window. */
     upperBound: new Date(startMs + SCAN_WINDOW_SPAN_MS),
   };
 }
@@ -118,8 +101,6 @@ async function insertMergedFacts(
     repositoryId: row.repositoryId,
     repositoryFullName: row.repositoryFullName,
     sourceControlProvider: row.provider,
-    // Mirrors Bitbucket/ADO, where the external id is the per-repository PR
-    // number and therefore collides across repositories.
     externalPullRequestId: row.prNumber,
     prNumber: row.prNumber,
     title: `PR ${row.prNumber}`,
@@ -197,13 +178,9 @@ describe('getMergedPullRequests', () => {
       upperBound,
     );
 
-    // Both rows share repositoryFullName + prNumber; only the repository id
-    // distinguishes them, so a fullName-keyed dedupe would drop one PR.
     expect(batch.pullRequests).toHaveLength(2);
     expect(batch.hasMore).toBe(false);
 
-    // Each manifest entry carries its provider so the audit scheduler can
-    // partition the manifest into one provider-stamped task per provider.
     expect(
       batch.pullRequests
         .map((pullRequest) => pullRequest.sourceControlProvider)
@@ -252,8 +229,6 @@ describe('getMergedPullRequests', () => {
       upperBound,
     );
 
-    // Same provider, same fullName, same PR number: only the host (via the
-    // repository row) distinguishes the two entries.
     expect(batch.pullRequests).toHaveLength(2);
     expect(
       batch.pullRequests
@@ -285,8 +260,6 @@ describe('getMergedPullRequests', () => {
       provider: 'gitlab',
       host: 'gitlab.host-a.example',
     });
-    // An inactive same-name row is not a resolution hazard: the launched
-    // task's repository lookup only considers active rows.
     await createRepository({
       linkedByUserId: user.id,
       fullName: uniqueName,
@@ -295,9 +268,6 @@ describe('getMergedPullRequests', () => {
       isActive: false,
     });
 
-    // The shared-name manifest entry references host A only; the host B twin
-    // has no PRs in the window but still makes (provider, fullName)
-    // resolution ambiguous for the launched task.
     const ambiguous = await findAmbiguousRepositoryIdentities([
       manifestEntry({
         provider: 'gitlab',
@@ -332,10 +302,6 @@ describe('getMergedPullRequests', () => {
     const base = nextScanWindow().since.getTime();
     const boundaryMergedAt = new Date(base + BATCH_LIMIT * 60_000);
 
-    // Rows 1..(BATCH_LIMIT - 1) in repo A with strictly increasing merge
-    // times, then two rows sharing the same merge timestamp AND the same PR
-    // number (Bitbucket-style per-repo ids) in repos A and B. One of them is
-    // the last row of page one; the other must survive onto page two.
     await insertMergedFacts([
       ...Array.from({ length: BATCH_LIMIT - 1 }, (_, index) => ({
         repositoryId: repoA.id,
@@ -384,8 +350,6 @@ describe('getMergedPullRequests', () => {
     expect(secondPage.pullRequests).toHaveLength(1);
     expect(secondPage.hasMore).toBe(false);
 
-    // Nothing skipped, nothing audited twice: the two pages together cover
-    // all 251 distinct PRs exactly once.
     const seen = [
       ...manifestKeys(firstPage.pullRequests),
       ...manifestKeys(secondPage.pullRequests),
@@ -425,8 +389,6 @@ describe('getMergedPullRequests', () => {
       },
     ]);
 
-    // A pre-factId cursor pointing at this timestamp and PR number: the old
-    // tie-breaker (externalPullRequestId > 5) would skip both rows forever.
     const batch = await getMergedPullRequests(
       {
         kind: 'resume',
@@ -474,8 +436,6 @@ describe('getMergedPullRequests', () => {
       },
     ]);
 
-    // Scan order tie-breaks on the facts row id, so a cursor at the
-    // first-ordered row must return exactly the second-ordered row.
     const orderedRows = await db
       .select({
         factId: pullRequestFacts.id,

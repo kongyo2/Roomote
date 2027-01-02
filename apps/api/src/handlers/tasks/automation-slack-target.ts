@@ -50,6 +50,5 @@ export async function resolveAutomationSlackTargetData(
         .orderBy(asc(slackInstallationChannels.createdAt))
         .limit(1);
 
-  // Callers may recover a published channel from a task/team-scoped receipt.
   return { slackInstallation, channelId: channel?.channelId };
 }

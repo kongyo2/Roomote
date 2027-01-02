@@ -24,22 +24,10 @@ const DEFAULT_AGENTMAIL_MAX_RETRIES = 2;
 const AGENTMAIL_RETRY_BASE_DELAY_MS = 250;
 const AGENTMAIL_ERROR_BODY_MAX_BYTES = 4_096;
 
-/**
- * AgentMail restricts Idempotency-Key to `A-Z a-z 0-9 - . _ ~`. Logical keys
- * elsewhere in the codebase are colon-delimited (and may embed RFC822
- * message ids), so the header value is the hex digest of the logical key:
- * same input, same header, guaranteed charset.
- */
 function toAgentMailIdempotencyHeader(logicalKey: string): string {
   return createHash('sha256').update(logicalKey).digest('hex');
 }
 
-/**
- * A non-2xx AgentMail response. The `status` lets callers distinguish
- * definite rejections (4xx: the request was not processed) from ambiguous
- * failures (5xx/network: the provider may have acted before failing), which
- * matters for send-adjacent bookkeeping like once-per-thread claims.
- */
 export class AgentMailApiError extends Error {
   constructor(
     message: string,
@@ -57,7 +45,6 @@ export class AgentMailOutboundDisabledError extends Error {
   }
 }
 
-/** Loop instead of a suffix regex (CodeQL js/polynomial-redos). */
 function trimTrailingSlashes(value: string): string {
   let end = value.length;
   while (end > 0 && value.charCodeAt(end - 1) === 0x2f) {
@@ -66,17 +53,11 @@ function trimTrailingSlashes(value: string): string {
   return value.slice(0, end);
 }
 
-/**
- * The durable reply anchor for one AgentMail conversation, resolved from
- * storage at send time. The adapter never trusts caller-supplied reply
- * targets — email threading must always come from the recorded route.
- */
 export type AgentMailReplyRoute = {
   inboxId: string;
   replyToMessageId: string | null;
   recipientEmail: string | null;
   subject?: string | null;
-  /** Consent-checked metadata for the first send of a prepared conversation. */
   outboundStart?: {
     textFooter: string;
     htmlFooter: string;
@@ -90,15 +71,7 @@ export type AgentMailCommunicationProviderOptions = {
   fetch?: typeof fetch;
   timeoutMs?: number;
   maxRetries?: number;
-  /**
-   * Resolves the internal conversation id carried in `input.threadId` to the
-   * stored reply route (inbox, anchor message, recipient).
-   */
   resolveRoute: (conversationId: string) => Promise<AgentMailReplyRoute | null>;
-  /**
-   * Invoked after a successful send. Write-back of the conversation's
-   * `latestOutboundMessageId` happens here, not in the adapter.
-   */
   onMessageSent?: (update: {
     conversationId: string;
     messageId: string;
@@ -128,13 +101,6 @@ export class AgentMailCommunicationProvider implements CommunicationProviderAdap
     this.maxRetries = options.maxRetries ?? DEFAULT_AGENTMAIL_MAX_RETRIES;
   }
 
-  /**
-   * `input.channelId` carries the AgentMail inbox id; `input.threadId`
-   * carries the INTERNAL conversation id (never the provider thread id).
-   * Every send resolves the stored reply route — caller-supplied reply
-   * anchors are ignored by design so a reply can never target the wrong
-   * message or leak to the wrong recipient.
-   */
   async postMessage(
     input: CommunicationPostMessageInput,
   ): Promise<CommunicationPostMessageResult> {
@@ -157,7 +123,6 @@ export class AgentMailCommunicationProvider implements CommunicationProviderAdap
     const route = await this.options.resolveRoute(conversationId);
 
     if (!route) {
-      // A reply without a durable route is a bug upstream, not a fallback.
       throw new Error(
         `AgentMail conversation ${conversationId} has no stored reply route; refusing to send without a reply anchor.`,
       );
@@ -172,8 +137,6 @@ export class AgentMailCommunicationProvider implements CommunicationProviderAdap
           html: `<div>${escapeAgentMailHtml(text).replaceAll('\n', '<br />')}</div>`,
         };
 
-    // Email has no callback intake, so only URL buttons render (one-click
-    // answer links); callback-data buttons are silently skipped.
     const buttonRows = (input.buttons ?? []).map((row) =>
       row
         .filter((button) => button.url)
@@ -193,8 +156,6 @@ export class AgentMailCommunicationProvider implements CommunicationProviderAdap
         {
           text: body.text,
           html: body.html,
-          // Reply only to the recorded correspondent — never reply-all, never
-          // cc. Omitting `to` lets AgentMail default to the original sender.
           ...(route.recipientEmail ? { to: [route.recipientEmail] } : {}),
         },
         {
@@ -324,11 +285,6 @@ export class AgentMailCommunicationProvider implements CommunicationProviderAdap
   }
 }
 
-/**
- * Shared REST call with the same retry/timeout discipline as the Telegram
- * provider: AbortSignal timeout per attempt, bounded retries on 429/5xx
- * honoring `Retry-After`, and bounded error-body reads.
- */
 async function callAgentMailApi<T>(params: {
   fetchImpl: typeof fetch;
   apiBaseUrl: string;
@@ -378,8 +334,6 @@ async function callAgentMailApi<T>(params: {
     } catch (error) {
       lastError = error;
 
-      // Only idempotent-by-contract calls retry network errors: GET always,
-      // and writes only when the caller supplied an Idempotency-Key.
       const retryNetworkErrors =
         params.method === 'GET' || Boolean(params.idempotencyKey);
 
@@ -391,10 +345,6 @@ async function callAgentMailApi<T>(params: {
       continue;
     }
 
-    // 429 means the request was rejected before processing, so it is always
-    // safe to retry. A 5xx is ambiguous — the provider may have sent the
-    // email before failing — so mutating calls retry it only when the caller
-    // supplied an Idempotency-Key that makes the replay a no-op.
     const retryableStatus =
       response.status === 429 ||
       (response.status >= 500 &&
@@ -448,9 +398,7 @@ function delay(ms: number): Promise<void> {
 
 export type AgentMailInbox = {
   inbox_id: string;
-  /** Present on inboxes that live inside a pod. */
   pod_id?: string;
-  /** Deliverable address. In practice equal to inbox_id today. */
   email?: string;
   display_name?: string;
 } & Record<string, unknown>;
@@ -465,14 +413,6 @@ export type AgentMailWebhook = {
 
 export type AgentMailApiClientOptions = {
   apiKey: string;
-  /**
-   * Manage webhooks through the inbox-scoped endpoints
-   * (`/v0/inboxes/{inbox_id}/webhooks`), which is all an inbox-scoped API
-   * key can reach and the shape Roomote deployments use. Such a webhook is
-   * fixed to the inbox: creation carries no inbox list and updates only
-   * change event types. Unset falls back to the organization-level
-   * endpoints.
-   */
   webhookInboxId?: string;
   apiBaseUrl?: string;
   fetch?: typeof fetch;
@@ -480,7 +420,6 @@ export type AgentMailApiClientOptions = {
 };
 
 export type AgentMailWebhookUpdate = {
-  /** A non-empty list REPLACES the subscription in full (AgentMail semantics). */
   eventTypes?: string[];
 };
 
@@ -491,19 +430,13 @@ export type AgentMailOutboundBody = {
   subject?: string;
   text?: string;
   html?: string;
-  /** Extra RFC 5322 headers on the sent message (e.g. List-Unsubscribe). */
   headers?: Record<string, string>;
 };
 
-/**
- * Standalone AgentMail REST client for setup and reconcile flows (inbox and
- * webhook provisioning), separate from the message-sending adapter above.
- */
 export class AgentMailApiClient {
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
-  /** Prefix for webhook paths: the inbox when configured, else the organization. */
   private readonly webhookPrefix: string;
 
   constructor(private readonly options: AgentMailApiClientOptions) {
@@ -518,17 +451,10 @@ export class AgentMailApiClient {
       : '/v0';
   }
 
-  /** The inbox webhooks are managed under, when inbox-scoped. */
   get webhookInboxId(): string | null {
     return this.options.webhookInboxId?.trim() || null;
   }
 
-  /**
-   * Lists ALL inboxes, following `next_page_token` pagination — a first-page
-   * read can make a many-inbox account look like it has exactly one, which
-   * would let setup silently adopt the wrong inbox. The page cap is a
-   * runaway guard far above any realistic account.
-   */
   async listInboxes(): Promise<
     { inboxes?: AgentMailInbox[] } & Record<string, unknown>
   > {
@@ -581,10 +507,6 @@ export class AgentMailApiClient {
     return this.request('GET', `${this.webhookPrefix}/webhooks`);
   }
 
-  /**
-   * Under an inbox the path fixes the webhook's scope and no inbox list is
-   * sent; at organization level `inboxIds` narrows delivery.
-   */
   createWebhook(input: {
     url: string;
     clientId?: string;
@@ -608,12 +530,6 @@ export class AgentMailApiClient {
     );
   }
 
-  /**
-   * Only event types move on update: a non-empty list REPLACES the
-   * subscription in full (AgentMail semantics) and an omitted/empty list
-   * leaves it unchanged. The URL is immutable, so a re-pointed webhook is
-   * deleted and recreated by the caller.
-   */
   updateWebhook(
     webhookId: string,
     input: AgentMailWebhookUpdate,

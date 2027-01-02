@@ -13,15 +13,8 @@ import type { UserAuthSuccess } from '@/types';
 import { assertAdmin } from './feature-gates';
 import type { AutomationDiscordChannelOption } from './types';
 
-// Text (0) and announcement (5) channels only: automation reports are plain
-// channel messages, which forum-style channels cannot accept.
 const AUTOMATION_DISCORD_CHANNEL_TYPES = [0, 5];
 
-/**
- * DB-only read of the Discord channels the automations destination picker can
- * target: available channels of active installations, from the cached channel
- * catalog (no live Discord API call).
- */
 export async function listAutomationDiscordChannelsCommand(
   auth: UserAuthSuccess,
 ): Promise<{ channels: AutomationDiscordChannelOption[] }> {
@@ -67,7 +60,6 @@ export async function listAutomationDiscordChannelsCommand(
       return {
         id: row.channelId,
         name,
-        // Disambiguate by guild only when several guilds are installed.
         label:
           activeGuildCount > 1 && row.guildName
             ? `#${name} — ${row.guildName}`

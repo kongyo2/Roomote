@@ -7,13 +7,9 @@ import { BasicTooltip, Mic } from '@/components/system';
 import { PromptInputButton } from './prompt-input';
 
 interface VoiceDictationButtonProps {
-  /** Whether recording is active. */
   isRecording: boolean;
-  /** Whether the Web Speech API is supported by this browser. */
   isSupported: boolean;
-  /** Toggle recording on/off. */
   onClick: () => void;
-  /** Whether the button is disabled (e.g. input not connected). */
   disabled?: boolean;
 }
 

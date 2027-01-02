@@ -82,8 +82,6 @@ export function createAwsService(): ServiceDefinition {
       return {
         connectionString: 'aws-cli',
         envVars: {
-          // No additional env vars needed - AWS credentials should be
-          // configured separately via AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, etc.
         },
       };
     },

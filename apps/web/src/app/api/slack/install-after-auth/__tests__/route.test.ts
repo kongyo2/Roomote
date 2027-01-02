@@ -4,12 +4,6 @@ import { createServerCaller } from '@/trpc/server';
 
 import { GET } from '../route';
 
-// getCallbackHost rewrites internal request origins (localhost) to the
-// configured public app URL, which it reads through the dotenvx-backed Env
-// proxy. The proxy resolves values from the repo-root .env.local file, so a
-// developer-local R_APP_URL/R_PUBLIC_URL (e.g. an ngrok host) would leak into
-// redirect assertions even with process.env stubbed. Replace Env with a
-// test-owned object so redirects always resolve against localhost.
 const { envState } = vi.hoisted(() => ({
   envState: {} as { R_APP_URL: string; R_PUBLIC_URL?: string },
 }));

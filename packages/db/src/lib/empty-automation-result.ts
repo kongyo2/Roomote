@@ -8,10 +8,6 @@ const AUTO_CLEAR_KEYS = new Set<BackgroundAutomationKey>([
   'platform_issue_alerts',
 ]);
 
-/**
- * Only clear an unambiguous, terse no-op. A substantive report may mention
- * zero findings while also describing an access gap, a failure, or work done.
- */
 export function isEmptyAutomationOutcome(
   automationKey: BackgroundAutomationKey,
   content: string,

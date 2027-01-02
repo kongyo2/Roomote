@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-// Web Speech API type declarations for environments that lack them.
 interface SpeechRecognitionEvent extends Event {
   results: SpeechRecognitionResultList;
   resultIndex: number;
@@ -48,7 +47,6 @@ type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
 
 type RestartablePhase = 'idle' | 'waiting_for_prompt';
 
-/** Keep desktop dictation alive briefly when the browser ends it for silence. */
 export const DICTATION_END_GRACE_MS = 5_000;
 const DICTATION_RESTART_DELAY_MS = 100;
 
@@ -60,10 +58,6 @@ function getSpeechRecognition(): SpeechRecognitionConstructor | null {
   return window.SpeechRecognition ?? window.webkitSpeechRecognition ?? null;
 }
 
-/**
- * Phases that indicate the task is ready to accept a new prompt. Used by
- * mobile auto-restart logic to begin recording again once the agent finishes.
- */
 function isKnownSpeechRecognitionError(
   error: string,
 ): error is KnownSpeechRecognitionError {
@@ -75,43 +69,28 @@ function isRestartablePhase(phase: string): phase is RestartablePhase {
 }
 
 interface UseVoiceDictationOptions {
-  /** Called with transcript text (interim or final). */
   onTranscript: (text: string, isFinal: boolean) => void;
 
-  /** Called when a final result is ready and should be sent (mobile mode). */
   onAutoSend?: (text: string) => void;
 
-  /**
-   * Called when recording starts to capture a prefix that will be prepended to
-   * every transcript passed to `onTranscript`. Useful for appending dictated
-   * text after whatever is already in the input.
-   */
   getPrefix?: () => string;
 
-  /** Whether to auto-send on final result (mobile mode). */
   autoSend?: boolean;
 
-  /** Whether to auto-restart after task returns to idle. */
   autoRestart?: boolean;
 
-  /** Current task phase -- used for auto-restart logic. */
   taskPhase?: string;
 
-  /** Whether the input is disabled (not connected, sending, etc.). */
   disabled?: boolean;
 }
 
 interface UseVoiceDictationReturn {
-  /** Whether the Web Speech API is supported in this browser. */
   isSupported: boolean;
 
-  /** Whether currently recording. */
   isRecording: boolean;
 
-  /** Toggle recording on/off. */
   toggle: () => void;
 
-  /** Force stop recording. */
   stop: () => void;
 }
 
@@ -130,16 +109,10 @@ export function useVoiceDictation({
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const endGraceTimerRef = useRef<number | null>(null);
 
-  // Whether the user has actively engaged voice mode during this session.
-  // Prevents auto-restart from firing if the user never clicked the mic.
   const voiceModeActive = useRef(false);
 
-  // Track whether we intentionally stopped recording (to distinguish from
-  // browser-triggered onend events).
   const intentionalStop = useRef(false);
 
-  // Keep latest callbacks in refs so the recognition event handlers always
-  // use the current closure without requiring recreation.
   const onTranscriptRef = useRef(onTranscript);
   onTranscriptRef.current = onTranscript;
 
@@ -152,12 +125,8 @@ export function useVoiceDictation({
   const autoSendRef = useRef(autoSend);
   autoSendRef.current = autoSend;
 
-  // Prefix captured at recording start, prepended to all transcripts.
   const prefixRef = useRef('');
 
-  // Defer the browser-capability check to a client-only effect so the
-  // server and first client render both start with `false`, avoiding a
-  // React hydration mismatch.
   useEffect(() => {
     setIsSupported(!!getSpeechRecognition());
   }, []);
@@ -189,7 +158,6 @@ export function useVoiceDictation({
       return;
     }
 
-    // Stop any existing instance before starting a new one.
     if (recognitionRef.current) {
       recognitionRef.current.abort();
       recognitionRef.current = null;
@@ -243,7 +211,6 @@ export function useVoiceDictation({
     };
 
     recognition.onerror = (event: SpeechRecognitionErrorEvent) => {
-      // "aborted" fires when we intentionally call .abort() -- not an error.
       if (event.error === 'aborted') {
         return;
       }
@@ -262,9 +229,6 @@ export function useVoiceDictation({
     };
 
     recognition.onend = () => {
-      // Browsers choose their own silence threshold. Keep dictation alive for
-      // a short, app-controlled grace window after an unexpected end; mobile
-      // auto-send mode continues until the user explicitly leaves voice mode.
       if (!intentionalStop.current && voiceModeActive.current) {
         if (!autoSendRef.current && endGraceTimerRef.current === null) {
           endGraceTimerRef.current = window.setTimeout(() => {
@@ -274,13 +238,11 @@ export function useVoiceDictation({
           }, DICTATION_END_GRACE_MS);
         }
 
-        // Restart after a brief delay to avoid rapid restart loops.
         setTimeout(() => {
           if (voiceModeActive.current && !intentionalStop.current) {
             try {
               recognition.start();
             } catch {
-              // Recognition may fail if component unmounted or permissions revoked.
               setIsRecording(false);
               recognitionRef.current = null;
             }
@@ -299,7 +261,6 @@ export function useVoiceDictation({
     try {
       recognition.start();
     } catch {
-      // If start() throws (e.g. mic permission denied), clean up.
       setIsRecording(false);
       recognitionRef.current = null;
     }
@@ -315,8 +276,6 @@ export function useVoiceDictation({
     }
   }, [isRecording, startRecording, stopRecording]);
 
-  // Auto-restart logic for mobile: when the task phase returns to a
-  // restartable state and voice mode was previously activated, restart.
   useEffect(() => {
     if (!autoRestart || !voiceModeActive.current || !taskPhase || disabled) {
       return;
@@ -335,7 +294,6 @@ export function useVoiceDictation({
     }
   }, [taskPhase, autoRestart, isRecording, startRecording, disabled]);
 
-  // Clean up on unmount: stop any active recording.
   useEffect(() => {
     return () => {
       voiceModeActive.current = false;
@@ -347,7 +305,6 @@ export function useVoiceDictation({
     };
   }, []);
 
-  // Stop recording when the input becomes disabled.
   useEffect(() => {
     if (disabled && isRecording) {
       stopRecording();

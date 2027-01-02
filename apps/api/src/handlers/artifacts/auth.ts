@@ -13,8 +13,6 @@ import { findTaskRunByRunTokenClaims } from '@roomote/sdk/server';
 import type { Variables } from '../../types';
 import { customAutomationHistoryAccess } from '../custom-automation-history-access';
 
-// Run binding is independent of mutable actingUserId. Retain the authenticated
-// principal as well so history reads can distinguish human and deployment runs.
 type ArtifactRouteAuthContext = RunTokenContext;
 
 type ArtifactRouteAuthResult =
@@ -93,15 +91,6 @@ const TASK_READ_ACCESS_DENIED: ArtifactRouteTaskBindingResult = {
   error: 'Task run token does not grant read access to requested task',
 };
 
-/**
- * Verify that the calling task run may read artifacts for the requested
- * task. Unlike the strict write-path binding above, reads are also allowed
- * for other visible tasks the caller can access, matching the history access
- * that MCP task routes (summary, messages, search) grant to task run
- * tokens. This lets an agent consume artifacts produced by earlier tasks
- * (for example downloading a plan artifact published by a planning task).
- * Artifact writes stay bound to the job's own task.
- */
 export async function verifyArtifactRouteTaskReadAccess(
   taskId: string,
   auth: ArtifactRouteAuthContext,

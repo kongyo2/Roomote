@@ -363,7 +363,6 @@ describe('BoxClient Public API v1', () => {
       fetchImpl.mock.calls.some(([url]) => String(url).endsWith('/archive')),
     ).toBe(false);
 
-    // Standby preserves the snapshot; destroy discards with force.
     const stopBodies = fetchImpl.mock.calls
       .filter(([url]) => String(url).endsWith('/stop'))
       .map(([, init]) => (init?.body ? JSON.parse(String(init.body)) : null));
@@ -537,7 +536,6 @@ describe('BoxClient Public API v1', () => {
   it('retries provisioning refusals (400 and 409 forms) until the box comes up', async () => {
     const fetchImpl = vi
       .fn<typeof fetch>()
-      // Early provisioning surfaces machine_not_running as a 400.
       .mockResolvedValueOnce(jsonResponse({ code: 'machine_not_running' }, 400))
       .mockResolvedValueOnce(jsonResponse({ code: 'box_starting' }, 409))
       .mockResolvedValueOnce(
@@ -655,7 +653,6 @@ describe('BoxClient Public API v1', () => {
   });
 
   it('creates a named snapshot, persists the id, then force-stops the box', async () => {
-    // The generated name is random; make the list response echo it back.
     let capturedName = '';
     let listCalls = 0;
     const fetchImpl = vi
@@ -668,7 +665,6 @@ describe('BoxClient Public API v1', () => {
           return new Response(null, { status: 202 });
         }
         if (path.endsWith('/named-snapshots')) {
-          // First list shows the snapshot mid-save, second shows it done.
           listCalls += 1;
           return jsonResponse({
             ok: true,

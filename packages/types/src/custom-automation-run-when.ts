@@ -148,7 +148,6 @@ export type CustomAutomationRunWhenCondition = z.infer<
   typeof customAutomationRunWhenConditionSchema
 >;
 
-/** Typed judgment values are stored verbatim so thresholds can be reapplied. */
 export type CustomAutomationRunWhenJudgmentAnswer =
   | { type: 'noul'; noul: number }
   | { type: 'score'; score: number; confidence: number }

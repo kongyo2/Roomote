@@ -163,7 +163,6 @@ export abstract class BaseController {
 
   protected readonly SHUTDOWN_TIMEOUT_MS = 60_000;
 
-  /** Maximum concurrent spawns. Override in subclass if needed. */
   protected readonly MAX_CONCURRENT_SPAWNS: number = 10;
 
   protected readonly localWorkerReleasePath?: string;
@@ -172,16 +171,12 @@ export abstract class BaseController {
   private isProcessingIteration = false;
   private iterationCompleteResolver: (() => void) | null = null;
 
-  /** Track in-flight spawn operations by run ID. */
   private inFlightSpawns = new Map<number, Promise<void>>();
 
-  /** Bootstrap retries waiting for a spawn slot or the previous spawn unwind. */
   private pendingWorkerBootstrapRestarts = new Map<number, TaskRun>();
 
-  /** Prevent this controller from recovering a retry before cleanup finishes. */
   private workerBootstrapRestartsAwaitingCleanup = new Set<number>();
 
-  /** Watches local release artifacts for changes (local dev only). */
   private artifactWatchers: fs.FSWatcher[] = [];
 
   public constructor(
@@ -280,7 +275,6 @@ export abstract class BaseController {
         }
 
         const id = await dequeueTaskRun();
-        // A popped id still has a durable Pending row for orphan recovery.
         if (!this.isRunning) break;
 
         if (id) {
@@ -289,8 +283,6 @@ export abstract class BaseController {
           });
 
           if (taskRun) {
-            // Spawn worker in background to avoid blocking the main loop.
-            // The spawnWorkerInBackground method handles errors and cleanup.
             if (this.spawnWorkerInBackground(taskRun)) {
               console.log(
                 `🎯 New task run from Redis: run #${taskRun.id} of kind ${taskRun.payloadKind} in ${taskRun.payload.repo} (in-flight: ${this.inFlightSpawns.size})`,
@@ -394,13 +386,9 @@ export abstract class BaseController {
   private async waitForIterationComplete(deadline: number): Promise<boolean> {
     let iterationResolver!: () => void;
     const iterationPromise = new Promise<void>((resolve) => {
-      // Set the resolver BEFORE checking isProcessingIteration to avoid race condition.
-      // If we checked first and then set the resolver, the finally block could run
-      // between the check and setting the resolver, causing the resolver to never be called.
       iterationResolver = resolve;
       this.iterationCompleteResolver = resolve;
 
-      // Now check if iteration is still processing. If not, resolve immediately.
       if (!this.isProcessingIteration) {
         resolve();
       }
@@ -440,12 +428,6 @@ export abstract class BaseController {
 
   protected async teardown(): Promise<void> {}
 
-  /**
-   * In local dev mode, watch shipped release artifacts for changes.
-   * This keeps the controller aware of the current worker release archive path.
-   *
-   * This is a no-op when the dev stack is configured to use GitHub worker releases.
-   */
   private watchLocalArtifacts(): void {
     const pathsToWatch = [
       this.localWorkerReleasePath
@@ -525,11 +507,6 @@ export abstract class BaseController {
         console.log(
           `[BaseController] Skipping spawn for task run #${taskRun.id} because it left the dequeueable state before dispatch`,
         );
-        // The pop took this run's scope lock. When the run already ended,
-        // nothing else will release it and the scope stays blocked for the
-        // full lock TTL. A null dequeue can also mean another dispatch
-        // attempt won this same run; that winner still needs the lock, and
-        // the owner check cannot tell the two apart (same run id).
         if (await this.skippedRunHasEnded(taskRun.id)) {
           await releaseTaskRun(taskRun);
         }
@@ -538,7 +515,6 @@ export abstract class BaseController {
       }
 
       if (!this.isRunning) {
-        // The durable dequeue claim remains recoverable by the next controller.
         console.log(
           `[BaseController] Leaving run #${taskRun.id} dequeued during shutdown, without provider dispatch`,
         );
@@ -570,8 +546,6 @@ export abstract class BaseController {
   }
 
   private spawnWorkerInBackground(taskRun: TaskRun): boolean {
-    // A late Redis pop stays Pending; an orphan claim stays Dequeued. Both
-    // retain their existing database-recovery path after this controller stops.
     if (!this.isRunning) return false;
     if (this.inFlightSpawns.has(taskRun.id)) {
       console.warn(
@@ -606,7 +580,6 @@ export abstract class BaseController {
           );
       })
       .catch((error) => {
-        // Error is already handled in handleSpawnTaskRunError, just log here.
         console.error(
           `[BaseController] ❌ Worker spawn failed for task run #${taskRun.id}: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -621,7 +594,6 @@ export abstract class BaseController {
     return true;
   }
 
-  /** Wait for all in-flight spawns to complete. Used during shutdown. */
   private async waitForInFlightSpawns(deadline: number): Promise<boolean> {
     if (this.inFlightSpawns.size === 0) {
       return true;
@@ -642,9 +614,6 @@ export abstract class BaseController {
   ): Promise<{ taskRun: TaskRun; authToken: string } | null> {
     const sandboxTimeoutMs = SANDBOX_TIMEOUT_MS;
 
-    // A finished run can still surface here: a stale queue entry popped
-    // after its lock expired, or a fallback scan racing completion. Moving
-    // it back to dequeued would re-dispatch work that already ran.
     if (
       taskRun.cancelRequestedAt ||
       taskRun.canceledAt ||
@@ -669,9 +638,6 @@ export abstract class BaseController {
       }
     }
 
-    // Task runs without a human driver use the deployment service principal;
-    // the token carries no user claim rather than borrowing an arbitrary
-    // user's identity.
     const authToken = await createRunToken({
       runId: taskRun.id,
       userId: taskRun.actingUserId ?? null,
@@ -763,16 +729,12 @@ export abstract class BaseController {
     const errorCode =
       getTaskRunErrorCode(error) ?? classifyDockerSpawnError(errorMessage);
 
-    // Drift signal: a docker spawn failure the classifiers no longer
-    // recognize means the UI falls back to raw diagnostics.
     if (!errorCode && errorMessage.startsWith('Failed to run docker')) {
       console.warn(
         `[BaseController] Unclassified docker spawn failure for task run #${taskRun.id}`,
       );
     }
 
-    // Report and rethrow a sanitized error so Sentry LinkedErrors never walks
-    // a raw execFile/cause chain that embeds docker -e AUTH_TOKEN values.
     const reportError = new Error(errorMessage);
 
     captureControllerException(reportError, {
@@ -793,13 +755,6 @@ export abstract class BaseController {
     throw reportError;
   }
 
-  /**
-   * Atomically claims a detached worker exit as a bootstrap failure. The
-   * worker's own dequeue transition races this conditional update, so a late
-   * process exit cannot overwrite a run that reached processing.
-   *
-   * Returns true when the exit was claimed and provider cleanup is safe.
-   */
   protected async handleWorkerExitBeforeStart(
     taskRun: TaskRun,
     exitCode: number,
@@ -820,9 +775,6 @@ export abstract class BaseController {
       };
     }
 
-    // Fold any captured launch output (stderr/stdout/probe) into the run's
-    // persisted error: this finalization is the only record the 'failed'
-    // disposition leaves, so a bare exit code here is undiagnosable.
     const errorMessage = `Worker process exited before claiming task run (exit code ${exitCode})${
       launchDiagnostics ? `; ${launchDiagnostics}` : ''
     }`;
@@ -1012,9 +964,6 @@ export abstract class BaseController {
     let failedCount = 0;
 
     for (const taskRun of overdueRuns) {
-      // provisionReadyAt is stamped before the final worker handoff. Do not
-      // let the watchdog race a launch that this controller is still actively
-      // completing (for example, environment OIDC priming).
       if (this.inFlightSpawns.has(taskRun.id)) {
         continue;
       }
@@ -1082,9 +1031,6 @@ export abstract class BaseController {
         return false;
       }
 
-      // Keep the task projection durable with the terminal run transition.
-      // finishRun repeats this sync while applying notifications and cleanup,
-      // but a later side-effect failure cannot leave the task active forever.
       await syncTaskStateFromRuns(tx, taskRun.taskId);
       return true;
     });
@@ -1093,9 +1039,6 @@ export abstract class BaseController {
       return false;
     }
 
-    // An environment-bound verification task that never reached the agent
-    // (this Docker/bootstrap failure happens before the harness starts) marks
-    // its bound environment failed when it is still the current attempt.
     const verifiesEnvironmentId =
       taskRun.payload && typeof taskRun.payload === 'object'
         ? (taskRun.payload as Record<string, unknown>).verifiesEnvironmentId
@@ -1259,9 +1202,6 @@ export abstract class BaseController {
     errorMessage: string,
     errorCode?: TaskRunErrorCodeValue,
   ): Promise<void> {
-    // Use the centralized termination path so all side-effects (email, Slack,
-    // Linear notifications, lock release, snapshot pending→failed, etc.) are
-    // applied consistently.
     await finishRun({
       id: taskRun.id,
       status: RunStatus.Failed,

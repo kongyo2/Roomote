@@ -21,17 +21,10 @@ type SubmittedDestinationChannels = {
   slackChannel: string | null;
   discordChannel: string | null;
   emailIdentityId: string | null;
-  /** Whether Email should be replaced instead of preserved for older clients. */
   resolveEmail: boolean;
-  /** Whether Discord should be resolved (vs keep-persisted for optional fields). */
   resolveDiscord: boolean;
 };
 
-/**
- * One-of Slack-or-Discord submit semantics for the automation being saved.
- * Discord wins when both somehow arrive; optional Discord inputs only resolve
- * when the field is present or Slack was selected.
- */
 export function getSubmittedDestinationChannels(
   descriptor: AutomationDestinationDescriptorItem,
   input: UpdateBackgroundAgentSettingsInput,

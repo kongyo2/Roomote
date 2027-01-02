@@ -284,7 +284,6 @@ describe('maybeSendCommunicationThreadReply (AgentMail)', () => {
         /^agentmail:conversation-1:45-[0-9a-f]{16}:thread-reply$/,
       ),
     });
-    // Email is not live: no typing heartbeat is triggered.
     expect(sendChatActionMock).not.toHaveBeenCalled();
     await expect(response!.json()).resolves.toEqual({ messageTs: 'msg-1' });
   });
@@ -375,9 +374,6 @@ describe('maybeSendCommunicationThreadReply (AgentMail)', () => {
   });
 
   it('keys replies by run, text, and inbound anchor', async () => {
-    // A worker retry of the same tool call (same text, same inbound anchor)
-    // maps to the same key so a lost-response retry cannot double-send; a
-    // different reply text is a new logical send.
     await maybeSendCommunicationThreadReply({
       taskRun: agentmailTaskRun,
       parsedBody: { text: 'same reply', images: [] },
@@ -809,7 +805,6 @@ describe('maybeSendCommunicationThreadReply (Teams)', () => {
       },
     ]);
     postMessageMock.mockResolvedValue({ messageId: 'activity-reply' });
-    // Tests force no managed-footer path unless they override this.
     vi.mocked(buildThreadReplyFooterText).mockReturnValue(null as never);
     vi.mocked(getThreadReplyFooterRecord).mockResolvedValue(null);
     vi.mocked(

@@ -434,10 +434,6 @@ export async function githubPrReview({
   const reviewComments = await GitHubCli.fetchReviewComments(prParams);
   const issueComments = await GitHubCli.fetchIssueComments(prParams);
 
-  /**
-   * Top-level Review Comment
-   */
-
   const [owner, repo] = fullName.split('/');
 
   const existingReviewSummaryComment =

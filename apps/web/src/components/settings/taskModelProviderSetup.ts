@@ -17,9 +17,6 @@ export function splitInferenceProviders(
       (provider) =>
         provider.runtimeApiKeySatisfied || provider.savedApiKeySatisfied,
     ),
-    // Only the OpenAI-compatible catalog template stays addable while
-    // connected, so operators can create another named instance. Named
-    // connected rows themselves stay out of the Add Provider list.
     availableProviders: providers.filter((provider) => {
       if (provider.hidden) {
         return false;

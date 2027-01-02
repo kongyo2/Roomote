@@ -18,22 +18,10 @@ export interface ConflictCandidate {
   baseRef: string;
   title: string;
   htmlUrl: string;
-  /** GitHub login of the PR author (e.g. "brunobergher"). */
   authorLogin: string;
-  /** GitHub user ID of the PR author. */
   authorId: number;
 }
 
-/**
- * Discover open PRs (including drafts) that carry the auto-resolve label and
- * were updated within the lookback window.
- *
- * @param octokit  Authenticated Octokit instance for the installation.
- * @param owner    Repository owner (org or user).
- * @param repo     Repository name.
- * @param baseRef  Optional base branch filter (e.g. `main`). When provided
- *                 only PRs targeting that base branch are returned.
- */
 export async function discoverCandidates(
   octokit: OctokitClient,
   owner: string,
@@ -52,7 +40,6 @@ export async function discoverCandidates(
   );
 
   try {
-    // GitHub Search API: open PRs with the label, updated within the lookback window
     const prs = await octokit.paginate(octokit.rest.pulls.list, {
       owner,
       repo,
@@ -66,7 +53,6 @@ export async function discoverCandidates(
     const candidates: ConflictCandidate[] = [];
 
     for (const pr of prs) {
-      // Must have the opt-in label
       const hasLabel = pr.labels.some(
         (l: { name?: string }) => l.name === conflictResolverLabel,
       );
@@ -75,11 +61,9 @@ export async function discoverCandidates(
         continue;
       }
 
-      // Must be within the lookback window
       const updatedAt = new Date(pr.updated_at);
 
       if (updatedAt < oldestAllowedUpdatedAt) {
-        // PRs are sorted by updated desc — once we pass the window, stop
         break;
       }
 

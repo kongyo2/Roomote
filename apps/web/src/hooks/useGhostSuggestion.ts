@@ -4,27 +4,17 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { useTelemetry } from '@/hooks/useTelemetry';
 
-// Don't ask for a suggestion until the conversation has some substance.
 export const SUGGESTION_MIN_HISTORY_MESSAGES = 2;
 
-/**
- * Ghost-text composer suggestion behavior shared by the task and session
- * composers: renders only while the composer is empty and idle, Tab accepts,
- * Escape dismisses, and a send consumes the suggestion so the cached value
- * cannot reappear in the emptied composer.
- */
 export function useGhostSuggestion({
   suggestion,
   active,
   surface,
   onAccept,
 }: {
-  /** Latest suggestion from the query, or null. */
   suggestion: string | null;
-  /** Whether the composer is empty and idle (ghost text may render). */
   active: boolean;
   surface: 'home' | 'task' | 'session';
-  /** Insert the accepted suggestion into the composer. */
   onAccept: (text: string) => void;
 }) {
   const { capture } = useTelemetry();
@@ -33,7 +23,6 @@ export function useGhostSuggestion({
   );
   const suggestionHintId = useId();
 
-  // Ghost text renders only in a truly empty, idle composer.
   const ghostSuggestion =
     suggestion && suggestion !== dismissedSuggestion && active
       ? suggestion
@@ -57,16 +46,12 @@ export function useGhostSuggestion({
     capture('composer_suggestion_dismissed', { surface });
   }, [ghostSuggestion, capture, surface]);
 
-  // A send consumes the current suggestion: the history bucket may not
-  // advance for several messages, so without this the cached suggestion
-  // reappears in the emptied composer.
   const consumeSuggestion = useCallback(() => {
     if (suggestion) {
       setDismissedSuggestion(suggestion);
     }
   }, [suggestion]);
 
-  /** Returns true when the key event was handled (Tab accept / Esc dismiss). */
   const handleSuggestionKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
       if (!ghostSuggestion || event.nativeEvent.isComposing) {
@@ -100,8 +85,6 @@ export function useGhostSuggestion({
     (event: React.PointerEvent<HTMLButtonElement>) => {
       event.preventDefault();
 
-      // iOS may blur the textarea and unmount the focus-only button before
-      // dispatching click, so touch acceptance must happen on pointer down.
       if (event.pointerType === 'touch') {
         acceptGhostSuggestion();
       }
@@ -109,7 +92,6 @@ export function useGhostSuggestion({
     [acceptGhostSuggestion],
   );
 
-  // Count each distinct rendered suggestion once.
   const lastShownSuggestionRef = useRef<string | null>(null);
   useEffect(() => {
     if (ghostSuggestion && lastShownSuggestionRef.current !== ghostSuggestion) {

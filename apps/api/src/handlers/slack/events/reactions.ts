@@ -130,10 +130,6 @@ const TASK_SUGGESTION_REACTION_MAX_ATTEMPTS = Math.ceil(
     TASK_SUGGESTION_REACTION_POLL_INTERVAL_MS,
 );
 
-/**
- * Reaction-launchable suggestion types tracked on the suggestion_card's
- * `metadata.suggestionType`.
- */
 function getLaunchableSuggestionType(
   metadata: Record<string, unknown> | null | undefined,
 ): (typeof TASK_SUGGESTION_TYPES)[number] | null {
@@ -149,15 +145,9 @@ function getLaunchableSuggestionType(
   return null;
 }
 
-/**
- * Finalize a successful launch via the shared work_items helper (`launching` →
- * `launched` with the task link, guarded so a race is idempotent). Returns
- * false when another launcher already finalized the work item.
- */
 async function finalizeSuggestionLaunch(params: {
   workItemId: string;
   taskId: string | null;
-  /** The claiming launcher's fencing token (claimed row's `launchClaimedAt`). */
   claimedAt: Date;
 }): Promise<boolean> {
   return finalizeWorkItemLaunched(db, {
@@ -233,9 +223,6 @@ async function launchTaskSuggestionTaskFromReaction({
     `${logPrefix} begin launchSetupOnboardingSuggestionTaskFromReaction`,
   );
 
-  // Resolve the tracked suggestion card for the reacted message. The card's
-  // metadata carries the suggestion type; its workItemId points at the backing
-  // work_items row that owns the launch state machine.
   const cardColumns = {
     id: true as const,
     workItemId: true as const,
@@ -274,7 +261,6 @@ async function launchTaskSuggestionTaskFromReaction({
   }
 
   if (!suggestionCard && suggestionIdFromMetadata) {
-    // The metadata suggestionId is the backing work item id.
     const fallbackCard = await db.query.trackedMessages.findFirst({
       where: and(
         eq(trackedMessages.kind, 'suggestion_card'),
@@ -327,10 +313,6 @@ async function launchTaskSuggestionTaskFromReaction({
     return false;
   }
 
-  // `open` is launchable, and `launching` is allowed through so the shared
-  // claim CAS below can reclaim a *stale* launching item (a launcher that
-  // crashed before finalizing) while still rejecting a fresh one. launched /
-  // failed / dismissed are terminal for this surface.
   if (workItem.status !== 'open' && workItem.status !== 'launching') {
     apiLogger.debug(
       `${logPrefix} suggestion already handled (status=${workItem.status}), skipping duplicate launch`,
@@ -339,10 +321,6 @@ async function launchTaskSuggestionTaskFromReaction({
   }
 
   const suggestionBrief = workItem.brief ?? '';
-  // Cards marked launchRouting: 'router' are presentation-only chat-reply
-  // suggestions; the task router selects the workspace at launch. Unmarked
-  // cards (scan, setup, and cards posted before the marker existed) launch
-  // pinned to their persisted targets.
   const usesRouterLaunch =
     suggestionType === 'suggested_tasks' &&
     suggestionCard.metadata?.launchRouting === 'router';
@@ -435,9 +413,6 @@ async function launchTaskSuggestionTaskFromReaction({
   ) {
     const resolved = await resolveSuggestionLaunchWorkspaceFromMetadata({
       targetRepositoryFullName: workItem.targetRepositoryFullName,
-      // An explicit environment target survives the work item's column being
-      // cleared (environment deleted), so the resolver reports it unavailable
-      // instead of "no target repository".
       targetEnvironmentId:
         launchTarget.kind === 'environment'
           ? launchTarget.environmentId
@@ -471,9 +446,6 @@ async function launchTaskSuggestionTaskFromReaction({
     return true;
   }
 
-  // A card that Fast decides for has no direct-launch fallback and a Fast turn
-  // needs a linked user, so an unlinked reactor gets the link prompt before
-  // any claim (the other chat surfaces gate on account linking the same way).
   if (
     (usesFastLaunchTarget || usesRouterLaunch) &&
     !reactingUserMapping.activeMapping
@@ -497,9 +469,6 @@ async function launchTaskSuggestionTaskFromReaction({
     return true;
   }
 
-  // The claim's `launch_claimed_at` is this launcher's fencing token; thread it
-  // through every finalize/release so a slow launcher whose stale claim was
-  // reclaimed cannot stomp the new claimant's state.
   const claimedAt = claimedWorkItem.launchClaimedAt;
 
   if (!usesRouterLaunch && !usesFastLaunchTarget && !suggestionWorkspace) {
@@ -726,8 +695,6 @@ async function launchTaskSuggestionTaskFromReaction({
     };
 
     const activeUserMapping = reactingUserMapping.activeMapping;
-    // Cards without a pinned workspace let Fast decide; pinned cards delegate
-    // through the owning Session without a model turn.
     const usesFastTurn = usesFastLaunchTarget || usesRouterLaunch;
     const launchResult = await launchClaimedSuggestedTask({
       suggestion: { id: workItemId, launchClaimedAt: claimedAt },
@@ -791,8 +758,6 @@ async function launchTaskSuggestionTaskFromReaction({
         if (!suggestionWorkspace) {
           throw new Error('Setup suggestion workspace was not resolved.');
         }
-        // The card already names the workspace, so a new execution Session
-        // delegates the task straight away without a Fast turn.
         const workspace = suggestionWorkspace;
         const launchOwnerUserId = activeUserMapping?.userId ?? null;
         if (!launchOwnerUserId) {
@@ -960,9 +925,6 @@ async function getTaskSuggestionReactionState(input: {
     return null;
   }
 
-  // Map the work_items launch state onto the reaction-contention shape: a
-  // launched item exposes its task + seeded thread; a claim in flight exposes
-  // launchClaimedAt so contenders wait.
   return {
     taskId: workItem.launchedTaskId,
     launchClaimedAt: workItem.launchClaimedAt,

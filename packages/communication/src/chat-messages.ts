@@ -95,11 +95,6 @@ export function buildRoutingConfirmationText({
   return `I'll get started in ${workspace}${model}, OK?`;
 }
 
-/**
- * Returns a model display name for chat acknowledgements only when the router
- * treated the pick as an explicit user preference. Default / preserved models
- * stay out of the "getting started" copy.
- */
 export function getUserRequestedModelDisplayName(
   model?: {
     displayName?: string | null;
@@ -114,12 +109,6 @@ export function getUserRequestedModelDisplayName(
   return displayName || undefined;
 }
 
-/**
- * Resolves the user-facing model display name for routing state that can carry
- * either a freshly routed model selection or a previous correction prefill.
- * When a new model selection is present, only preference-sourced names are kept
- * so display names cannot outlive a later default/preserved `modelId`.
- */
 export function resolveUserFacingModelDisplayName({
   model,
   previousDisplayName,
@@ -138,11 +127,6 @@ export function resolveUserFacingModelDisplayName({
   return previous || undefined;
 }
 
-/**
- * Legacy started-message prefix used by the static kickoff template.
- * Dynamic LLM kickoffs are free-form and are detected via stored message ts
- * and/or Follow/Cancel action blocks instead of a shared prefix.
- */
 export const TASK_STARTING_MESSAGE_PREFIX = 'Getting started on your task';
 
 const KICKOFF_MESSAGE_MAX_LENGTH = 160;
@@ -150,10 +134,6 @@ const KICKOFF_MESSAGE_MAX_LENGTH = 160;
 const SLACK_CONTROL_TOKEN_PATTERN =
   /<@[^>\s]+>|<![^>\s]+>|<#C[^|>\s]+(?:\|[^>]+)?>|@everyone|@channel|@here/gi;
 
-/**
- * Normalize a router-generated kickoff into short, display-safe text.
- * Returns undefined when empty so callers fall back to the template path.
- */
 export function normalizeKickoffMessage(
   value?: string | null,
 ): string | undefined {
@@ -163,8 +143,6 @@ export function normalizeKickoffMessage(
 
   let text = value.replace(/\s+/g, ' ').trim();
   text = stripMatchingEdgeQuotes(text);
-  // Neutralize Slack mrkdwn control tokens so router output cannot broadcast
-  // mentions or special link markup when inserted into a section block.
   text = text.replace(SLACK_CONTROL_TOKEN_PATTERN, ' ').replace(/[<>]/g, ' ');
   text = text.replace(/\s+/g, ' ').trim();
 
@@ -208,10 +186,6 @@ export function buildTaskStartingText({
 }: {
   workspaceDisplayName: string;
   modelDisplayName?: string;
-  /**
-   * Optional full router-generated kickoff string. When present and normalizable,
-   * it is posted as-is instead of the static template.
-   */
   kickoffMessage?: string | null;
   formatWorkspaceName?: TextFormatter;
   formatModelName?: TextFormatter;
@@ -335,12 +309,6 @@ export function buildThreadReplyFooterText({
   return formatFooterText(items.join(' · '));
 }
 
-/**
- * Setup onboarding kickoff message posted to the operator's chat surface
- * before the environment-setup task starts. Providers add their own mention
- * formatting via `userMention` (Slack passes `<@user>`; Telegram and Teams
- * omit it).
- */
 export function buildSetupKickoffText({
   userMention,
 }: {
@@ -351,18 +319,9 @@ export function buildSetupKickoffText({
   return `${prefix}I'm starting your setup now. I'll use this thread for progress updates and follow-up questions. This may take 15 or 20 minutes (yeah, I'm thorough).`;
 }
 
-/**
- * Root text for the Slack starter-suggestions intro, where the ideas fan out
- * as thread replies and are launched with a reaction.
- */
 export const SETUP_SUGGESTIONS_THREAD_INTRO_TEXT =
   "While setting up your environment, I found a few starter tasks I can already take on.\nReact with a :thumbsup: on one idea in the thread and I'll start it.\nNothing will be merged without your approval. List in the :thread:";
 
-/**
- * Lead line for surfaces that deliver the starter-suggestion ideas inline in
- * a single message (Telegram, Teams). Each surface passes its own start
- * instruction, matching its interaction affordances.
- */
 export function buildSetupSuggestionsInlineIntroText({
   startInstruction,
 }: {
@@ -377,19 +336,9 @@ export const SETUP_SUGGESTIONS_TELEGRAM_START_INSTRUCTION =
 export const SETUP_SUGGESTIONS_TEAMS_START_INSTRUCTION =
   'Message me the one you want (for example "start idea 2"), or just describe your own.';
 
-/**
- * Interactive Slack variant of the suggested-tasks onboarding follow-up
- * (paired with Configure / No-thanks Block Kit buttons).
- */
 export const SUGGESTED_TASKS_ONBOARDING_FOLLOWUP_PROMPT_TEXT =
   'Want to receive more ideas like this once in a while? I can make them thematic or cover a specific part of the product, to align with your priorities.';
 
-/**
- * Non-interactive suggested-tasks onboarding follow-up used by surfaces
- * without pending-prompt state (Telegram, Teams). `automationsLabel` carries
- * the surface-appropriate link rendering: plain "Automations" when the link
- * rides in a button, or an inline markdown link otherwise.
- */
 export function buildSuggestedTasksFollowupReminderText({
   automationsLabel = 'Automations',
 }: {
@@ -407,12 +356,6 @@ export const TASK_STARTUP_FAILURE_TEXT =
 export const TASK_RUNTIME_FAILURE_TEXT =
   "I ran into a hiccup while working on this task. This is usually temporary -- try again and I'll give it another shot.";
 
-/**
- * Posted into the originating chat thread when the model provider fails hard
- * enough to end the current turn. The task itself stays alive and resumable,
- * so this copy reports the interruption and invites a follow-up instead of
- * announcing a dead task.
- */
 export const TASK_TURN_PROVIDER_ERROR_TEXT =
   "I hit a provider error and had to stop partway through this turn. The task is still here -- reply and I'll pick it back up.";
 

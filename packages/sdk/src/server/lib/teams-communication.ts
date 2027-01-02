@@ -31,11 +31,6 @@ function teamsBotEnvConfigFromCredentials(
   };
 }
 
-/**
- * Builds a `TeamsCommunicationProvider` from the resolved runtime
- * credentials (env vars, settings-UI values, or the Microsoft sign-in app
- * doubling as the bot app), or `null` when no bot is configured.
- */
 export async function createTeamsCommunicationProviderFromRuntimeCredentials(
   extraOptions?: TeamsCommunicationProviderExtraOptions,
 ): Promise<TeamsCommunicationProvider | null> {

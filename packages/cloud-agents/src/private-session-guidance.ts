@@ -1,8 +1,3 @@
-/**
- * Private Sessions keep the agent's full tools and permissions. The boundary
- * for anything that leaves the Session is the owner's approval, so both the
- * Fast orchestrator and sandbox tasks are told about the mode up front.
- */
 export function buildPrivateSessionGuidance(audience: 'fast' | 'task'): string {
   const heading = audience === 'fast' ? '##' : '#';
   const cannotAsk =

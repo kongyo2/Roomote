@@ -42,7 +42,6 @@ export async function authorizeUserToken(
       where: eq(users.id, tokenContext.userId),
     });
 
-    // Removed users keep no standing access: their API keys die with them.
     if (!user || user.deletedAt != null) {
       return {
         success: false,
@@ -91,8 +90,6 @@ export async function authorizeRunToken(
   try {
     const tokenContext = await validateRunToken(token);
 
-    // Deployment-principal run tokens carry no user; skip the lookup rather
-    // than resolving an arbitrary user for them.
     const user = tokenContext.userId
       ? await db.query.users.findFirst({
           where: eq(users.id, tokenContext.userId),
@@ -120,7 +117,7 @@ export async function authorizeRunToken(
 
     return {
       ...response,
-      isAdmin: false, // Run tokens are never admin.
+      isAdmin: false,
     };
   } catch {
     return authorize();

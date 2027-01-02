@@ -22,11 +22,6 @@ export async function markDiscordThreadMessagesDelivered(
   await redis.expire(key, DISCORD_THREAD_DELIVERED_TTL_SECONDS);
 }
 
-/**
- * Atomically claims message ids that have not yet been delivered into an agent
- * prompt for this Discord conversation. Mirrors Slack undelivered claims so
- * earlier side chatter is injected once, not on every follow-up.
- */
 export async function claimUndeliveredDiscordThreadMessages(
   channelId: string,
   messageIds: string[],

@@ -575,12 +575,6 @@ function SlackIcon({
   );
 }
 
-/**
- * The Roomote "R" mark. The source SVG is a large traced file with hardcoded
- * fills, so it renders as a CSS mask over `bg-current` (the same technique as
- * RoomoteWordmark) to inherit the surrounding text color like every other
- * brand icon.
- */
 function RoomoteIcon({
   name,
   className,

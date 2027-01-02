@@ -193,10 +193,8 @@ describe('buildStoredZip', () => {
       outlineIcon: Buffer.from('outline-bytes'),
     });
 
-    // Local file header signature at the start.
     expect(zip.readUInt32LE(0)).toBe(0x04034b50);
 
-    // End-of-central-directory record at the tail reports three entries.
     const endOffset = zip.length - 22;
     expect(zip.readUInt32LE(endOffset)).toBe(0x06054b50);
     expect(zip.readUInt16LE(endOffset + 10)).toBe(3);
@@ -211,12 +209,10 @@ describe('buildStoredZip', () => {
     const data = Buffer.from('hello world');
     const zip = buildStoredZip([{ name: 'a.txt', data }]);
 
-    // STORE keeps the payload verbatim right after the 30-byte header + name.
     const payloadStart = 30 + 'a.txt'.length;
     expect(
       zip.subarray(payloadStart, payloadStart + data.length).toString(),
     ).toBe('hello world');
-    // Central directory offset points past the local section.
     const endOffset = zip.length - 22;
     expect(zip.readUInt32LE(endOffset + 16)).toBe(payloadStart + data.length);
   });

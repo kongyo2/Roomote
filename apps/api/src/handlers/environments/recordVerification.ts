@@ -15,13 +15,6 @@ import { logHandlerError } from '../utils';
 
 const MAX_VERIFICATION_ERROR_LENGTH = 2_000;
 
-/**
- * Reduce an agent-provided failure message to a compact, user-safe string.
- *
- * Never persist secrets or full environment YAML. This drops lines that look
- * like key/value assignments or YAML mappings (which could carry credentials),
- * collapses whitespace, and truncates to a bounded length.
- */
 export function sanitizeVerificationError(raw: unknown): string | null {
   if (typeof raw !== 'string') {
     return null;
@@ -34,10 +27,6 @@ export function sanitizeVerificationError(raw: unknown): string | null {
       if (!trimmed) {
         return false;
       }
-      // Drop lines that look like environment-variable assignments, secret
-      // key/value pairs, or YAML mappings (`key: value` / `- key: value`) to
-      // avoid persisting credentials or dumping full environment YAML. Matched
-      // case-insensitively so lowercase keys are covered too.
       return !/^(?:-\s*)?(?:export\s+)?[A-Za-z0-9_.-]{2,}\s*[:=]\s*\S/.test(
         trimmed,
       );
@@ -59,16 +48,6 @@ function extractRunId(auth: McpAuth): number | null {
   return 'runId' in auth.authContext ? auth.authContext.runId : null;
 }
 
-/**
- * Resolve the calling verification task from its run token.
- *
- * Only run-token tasks carrying a verification marker in their payload may
- * record verification, and only for that exact environment. Returns the
- * calling task's own Roomote taskId (the identity used to match the current
- * verification attempt) alongside the authorized environment id, or null when
- * the caller is not an authorized verification flow for the target
- * environment.
- */
 async function resolveVerificationCaller(
   auth: McpAuth,
   targetEnvironmentId: string,
@@ -98,10 +77,7 @@ async function resolveVerificationCaller(
   const authorizedEnvironmentId =
     typeof marker === 'string' && marker.trim().length > 0
       ? marker.trim()
-      : // Fall back to the environment-definition marker so the
-        // environment-setup skill's own setup task (which records the result
-        // after monitoring its spawned verification sub-task) is authorized
-        // for the environment it just persisted.
+      :
         getEnvironmentDefinitionIdFromPayload(payload);
 
   if (
@@ -114,14 +90,6 @@ async function resolveVerificationCaller(
   return { taskId: taskRun.taskId };
 }
 
-/**
- * POST /api/mcp/environments/:id/verification
- *
- * Records the terminal result of an environment verification task. Only the
- * active verification flow for this environment may call it. The recording
- * task's identity is derived server-side from the run token, so a task cannot
- * record a result on behalf of another verification attempt.
- */
 export async function recordVerification(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
 ): Promise<Response> {
@@ -181,16 +149,12 @@ export async function recordVerification(
 
     const { recorded } = await recordEnvironmentVerification(db, {
       environmentId: id,
-      // Match against the caller's own task id, derived server-side.
       verificationTaskId: caller.taskId,
       success: requestBody.success,
       error: sanitizedError,
     });
 
     if (!recorded) {
-      // The environment's current verification task no longer matches this
-      // caller (a newer verification, retry, or runtime-affecting edit
-      // superseded it). Reject rather than clobber the newer state.
       return c.json(
         {
           error:

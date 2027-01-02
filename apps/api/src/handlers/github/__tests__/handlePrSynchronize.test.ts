@@ -299,10 +299,6 @@ describe('handlePrSynchronize', () => {
         }),
       }),
     );
-    // The superseding head is recorded before the debounced follow-up so a
-    // review finishing inside that window is still seen as stale, while
-    // `prSha` stays the head the review last covered (it seeds
-    // `previous_review_head_sha` in the follow-up prompt).
     expect(mockUpdateSet).toHaveBeenCalledOnce();
     expect(mockUpdateSet).toHaveBeenCalledWith({
       payload: expect.anything(),
@@ -386,8 +382,6 @@ describe('handlePrSynchronize', () => {
       'queue unavailable',
     );
 
-    // Recording the superseding head is safe to retry; advancing `prSha`
-    // would tell the next follow-up the review had already covered this push.
     expect(mockUpdateSet).not.toHaveBeenCalledWith(
       expect.objectContaining({ prSha: expect.anything() }),
     );

@@ -54,7 +54,6 @@ import { cn } from '@/lib/utils';
 
 export type ModelReasoningPickerModel = {
   id: string;
-  /** Underlying model for an inherited/sentinel option. */
   reasoningModelId?: string;
   displayName: string;
   isDefault?: boolean;
@@ -110,8 +109,6 @@ const reasoningLabelVariants: Variants = {
   }),
 };
 
-// The trigger and slider share one resolved selection, including inherited
-// defaults, while callbacks continue to carry explicit user selections only.
 const PickerReasoningContext = createContext<{
   efforts: readonly ReasoningEffort[];
   effectiveEffort: ReasoningEffort | null;
@@ -146,11 +143,6 @@ function PickerContent({
   reasoningEffort: ReasoningEffort | null;
   defaultReasoningEffort?: ReasoningEffort | null;
   onReasoningEffortChange: (effort: ReasoningEffort | null) => void;
-  /**
-   * Receives the model and reasoning effort together whenever a selection
-   * changes either value, so callers tracking the combined state never see
-   * a stale intermediate model or effort.
-   */
   onModelSelectionChange?: (selection: {
     model: string;
     reasoningEffort: ReasoningEffort | null;
@@ -204,9 +196,6 @@ function PickerContent({
     hasScrolledToInitialSelectionRef.current = true;
   });
 
-  // Callers can disable the options while a model change is saved. Browsers
-  // then drop the focus to the page or the picker surface, where the arrow keys
-  // do not reach the list.
   const optionsDisabled = Boolean(disabled || modelDisabled);
   useEffect(() => {
     if (optionsDisabled || !restoreOptionFocusRef.current) return;
@@ -256,8 +245,6 @@ function PickerContent({
     return () => observer.disconnect();
   }, [modelGroups.length, options.length]);
 
-  // Reset the typeahead buffer after a short idle pause so a later keystroke
-  // starts a fresh prefix instead of continuing a stale one.
   useEffect(() => {
     if (!typeaheadQuery) return;
     const timer = setTimeout(
@@ -285,11 +272,6 @@ function PickerContent({
     updateScrollBoundaries();
   };
 
-  // The picker surface has no text field; while it is open, printable
-  // keystrokes are captured at the document level and treated as a
-  // typeahead prefix that scrolls the model list to the first match.
-  // Esc keeps its Radix meaning (close without changing the selection),
-  // and Enter closes keeping the current selection, like clicking outside.
   useEffect(() => {
     const handleTypeaheadKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -326,9 +308,6 @@ function PickerContent({
     nextModel: string,
     nextReasoningEffort: ReasoningEffort | null,
   ) => {
-    // An atomic combined callback lets callers that track the whole
-    // selection (such as the session voice-turn ref) apply the model and
-    // effort together instead of observing a stale intermediate state.
     if (onModelSelectionChange) {
       onModelSelectionChange({
         model: nextModel,
@@ -482,7 +461,6 @@ function PickerContent({
     reasoningDisabled,
   ]);
 
-  // Without a selected option, the first one keeps the list reachable by keyboard.
   const tabbableOption = options.find(({ id }) => id === model) ?? options[0];
 
   const renderModelOption = (option: ModelReasoningPickerModel) => {
@@ -684,7 +662,6 @@ export function ModelReasoningPicker({
 }: React.ComponentProps<typeof PickerContent> & {
   trigger: ReactNode;
   tooltip?: string;
-  /** Tells screen readers on phones when changes apply. */
   drawerDescription?: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;

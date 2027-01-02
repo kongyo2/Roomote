@@ -345,9 +345,6 @@ async function readSlackDirectoryBatch(input: {
   const listed = (response.members ?? []) as RawSlackDirectoryUser[];
   const pageUserIds = slackDirectoryPageUserIds(listed);
 
-  // users.list supplies the directory and full profile shape. Refresh linked
-  // Roomote identities with users.info so their canonical cards pick up the
-  // freshest Slack name/title even if a paginated directory snapshot lags.
   const [existingProfiles, refreshed] = await Promise.all([
     pageUserIds.length > 0
       ? db.query.slackDirectoryUsers.findMany({
@@ -395,8 +392,6 @@ async function readSlackDirectoryBatch(input: {
     )
     .filter((profile): profile is SlackDirectoryProfile => Boolean(profile));
 
-  // Cache every directory row so a human account that later becomes a bot or
-  // app user cannot continue enriching a canonical Roomote person card.
   await persistSlackDirectoryProfiles(profiles, input.now);
 
   const humanProfiles = profiles.filter((profile) =>

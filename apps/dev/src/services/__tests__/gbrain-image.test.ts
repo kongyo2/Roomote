@@ -41,8 +41,6 @@ describe('gbrain image configuration', () => {
     expect(entrypoint).not.toContain(
       'DEFAULT_CHAT_MODEL="${BRAIN_PROVIDER}:roomote/helper"',
     );
-    // A supervisor beaten to the queue lock by a container still being
-    // replaced retries instead of taking the server down (LOCK_HELD = 2).
     expect(entrypoint).toContain('SUPERVISOR_LOCK_HELD_EXIT=2');
     expect(entrypoint).toContain('run_job_worker &');
     expect(entrypoint).toContain(

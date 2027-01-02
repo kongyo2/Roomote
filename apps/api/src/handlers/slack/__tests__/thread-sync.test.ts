@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/api test src/handlers/slack/__tests__/thread-sync.test.ts
-
 const { mockFindFirstTaskMessage } = vi.hoisted(() => ({
   mockFindFirstTaskMessage: vi.fn(),
 }));

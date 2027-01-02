@@ -32,8 +32,6 @@ describe('scrubOpenCodeHelperEnv', () => {
   });
 
   it('removes every name on the shared control-plane list', () => {
-    // Includes credentials that are neither model-provider keys nor caught by
-    // the suffix rule, such as the media and judgment-model API keys.
     const env: NodeJS.ProcessEnv = Object.fromEntries(
       [...CONTROL_PLANE_ENV_VAR_NAMES].map((key) => [key, `${key}-value`]),
     );
@@ -45,8 +43,6 @@ describe('scrubOpenCodeHelperEnv', () => {
       true,
     );
     expect(CONTROL_PLANE_ENV_VAR_NAMES.has('R_TYPESAFE_API_KEY')).toBe(true);
-    // The hosting-managed inference key is on both lists; it only survives
-    // when a caller passes it explicitly, which this call did not.
     expect(
       Object.keys(env).filter(
         (key) => !DEFAULT_MODEL_PROVIDER_ENV_KEYS.includes(key),
@@ -82,7 +78,6 @@ describe('scrubOpenCodeHelperEnv', () => {
       ROOMOTE_SERVICE_TOKEN_STRIPE: 'run-grant-token',
       ROOMOTE_CLOUD_TOKEN: 'run-token',
       AUTH_TOKEN: 'run-token',
-      // Non-secret platform values are left alone.
       SERVICE_FQDN_WEB: 'roomote.example.com',
     };
 
@@ -93,14 +88,11 @@ describe('scrubOpenCodeHelperEnv', () => {
 
   it('removes inherited source-control access tokens unless passed explicitly', () => {
     const inherited: NodeJS.ProcessEnv = {
-      // Every per-provider name task runs receive, so a provider added later
-      // is covered by this test without editing it.
       ...Object.fromEntries(
         getSourceControlTokenEnvVars().map((key) => [key, `${key}-value`]),
       ),
       GH_TOKEN: 'gh-token',
       BITBUCKET_OAUTH: 'bitbucket-oauth',
-      // Legacy spelling.
       GITHUB_TOKEN: 'github-token',
       PATH: '/usr/bin',
     };
@@ -122,7 +114,6 @@ describe('scrubOpenCodeHelperEnv', () => {
       R_FUTURE_CLIENT_SECRET: 'client-secret',
       R_FUTURE_APP_PRIVATE_KEY: 'private-key',
       R_FUTURE_REGISTRY_PASSWORD: 'password',
-      // Ordinary config that is on no list is kept.
       R_APP_URL: 'https://roomote.example.com',
       NODE_ENV: 'production',
     };
@@ -136,7 +127,6 @@ describe('scrubOpenCodeHelperEnv', () => {
   });
 
   it('keeps every built-in model-provider credential', () => {
-    // Removing one of these would break that provider for helper calls.
     const env: NodeJS.ProcessEnv = Object.fromEntries(
       DEFAULT_MODEL_PROVIDER_ENV_KEYS.map((key) => [key, `${key}-value`]),
     );
@@ -149,7 +139,6 @@ describe('scrubOpenCodeHelperEnv', () => {
 
   it('keeps provider credentials that are not in the built-in list', () => {
     const env: NodeJS.ProcessEnv = {
-      // Bedrock's standard credential chain and proxy settings.
       AWS_ACCESS_KEY_ID: 'aws-access-key-id',
       AWS_SECRET_ACCESS_KEY: 'aws-secret-access-key',
       AWS_SESSION_TOKEN: 'aws-session-token',
@@ -187,7 +176,6 @@ describe('scrubOpenCodeHelperEnv', () => {
 
     scrubOpenCodeHelperEnv(env, {
       CANDIDATE_PROVIDER_PASSWORD: 'candidate',
-      // Explicitly unset by the caller, so it is not a kept key.
       DASHBOARD_PASSWORD: undefined,
     });
 

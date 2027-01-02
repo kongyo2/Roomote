@@ -15,18 +15,8 @@ import { buildHealthResponse } from './response';
 
 export const bullmqHealth = new Hono<{ Variables: Variables }>();
 
-/**
- * The scheduler heartbeat lands every minute. Five missed beats is well past
- * any Redis reconnect and matches the controller's staleness window.
- */
 const BULLMQ_STALE_THRESHOLD_SECONDS = 300;
 
-/**
- * Queued Session events (PR mentions joining a Session, child task messages,
- * settle notices) are drained only by the bullmq worker once no live owner
- * holds them. One that has waited this long is a user-visible silence,
- * whatever the heartbeat says.
- */
 const QUEUED_EVENT_OVERDUE_SECONDS = 300;
 
 type CheckResult =
@@ -101,13 +91,6 @@ async function checkQueuedEvents(): Promise<CheckResult> {
   }
 }
 
-/**
- * Liveness of the bullmq service as seen from its effects: the heartbeat its
- * scheduler worker writes and the backlog of queued Session events only it
- * can deliver. A bullmq process that is running but no longer processing jobs
- * passes every container-level check; this route is how a fleet probe or an
- * operator tells the difference.
- */
 bullmqHealth.get('/', async (c) => {
   const requestStartedAt = Date.now();
   const slowThresholdMs = Env.API_SLOW_REQUEST_THRESHOLD_MS;

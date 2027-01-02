@@ -1,5 +1,3 @@
-// pnpm exec dotenvx run -f .env.test -- pnpm --filter @roomote/worker exec vitest run src/workspace/__tests__/workspace-manager-clone.test.ts
-
 import { existsSync } from 'fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -83,8 +81,6 @@ describe('WorkspaceManager repository clone preparation', () => {
   function createManager(env: NodeJS.ProcessEnv = { PATH: '/usr/bin' }) {
     const manager = new WorkspaceManager(workspaceRoot, env);
 
-    // Stub the post-clone steps that shell out or hit the network; these
-    // tests only cover the credential fail-fast and clone/cleanup behavior.
     const internals = manager as unknown as {
       markGitSafeDirectory: () => Promise<void>;
       syncRepositoryGitState: () => Promise<void>;

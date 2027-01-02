@@ -27,7 +27,6 @@ type MemoryOutboxContractHarness = {
   read: (id: string) => Promise<MemoryOutboxContractRow>;
 };
 
-/** Exercise the lifecycle contract shared by every revision-fenced outbox. */
 export function runMemoryOutboxLifecycleContract(
   name: string,
   createHarness: () => MemoryOutboxContractHarness,

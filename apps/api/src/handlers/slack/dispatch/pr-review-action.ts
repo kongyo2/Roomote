@@ -116,7 +116,6 @@ async function handleAcceptedPrReviewAction({
   const userId = await resolveLinkedUserId(payload);
 
   if (!userId) {
-    // Not claimed: a teammate with a linked account can still accept.
     await respondEphemeral(
       payload,
       'Please connect your Roomote account before starting work from this notification.',
@@ -229,33 +228,18 @@ async function dispatchAcceptedPrReviewAction({
   });
 }
 
-/**
- * "Yes, take a look": claim the pending offer and dispatch its follow-up
- * prompt into the owning task's thread — queued into the active run when one
- * is live, or resuming the task from its snapshot when the run already
- * exited.
- */
 export async function handleSlackPrReviewActionYes(
   payload: SlackInteractivePayload,
 ): Promise<void> {
   await handleAcceptedPrReviewAction({ payload, enableAutoHandle: false });
 }
 
-/**
- * "Auto-resolve on this PR": dispatch the current feedback like Yes and mark
- * task's PR so future review feedback is dispatched automatically without
- * asking.
- */
 export async function handleSlackPrReviewActionAuto(
   payload: SlackInteractivePayload,
 ): Promise<void> {
   await handleAcceptedPrReviewAction({ payload, enableAutoHandle: true });
 }
 
-/**
- * "Dismiss": claim the pending offer so the buttons are dead for everyone and
- * note the dismissal on the message.
- */
 export async function handleSlackPrReviewActionDismiss(
   payload: SlackInteractivePayload,
 ): Promise<void> {

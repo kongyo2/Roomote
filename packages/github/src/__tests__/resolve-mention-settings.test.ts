@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/github test src/__tests__/resolve-mention-settings.test.ts
-
 const { mockGetSetting } = vi.hoisted(() => ({
   mockGetSetting: vi.fn(),
 }));

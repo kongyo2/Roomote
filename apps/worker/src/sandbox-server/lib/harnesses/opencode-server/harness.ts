@@ -162,15 +162,10 @@ interface OpenCodeServerHarnessOptions {
       }
     >
   >;
-  /**
-   * Picks the model a role continues on after its active model failed, or null
-   * when none is left for the current request.
-   */
   resolveNextFallback?: (
     role: TaskModelRole,
     activeModelId: string,
   ) => ModelFallbackEntry | null;
-  /** Lists the models a role used in the current request, active one last. */
   getTriedModels?: (role: TaskModelRole, activeModelId: string) => string[];
   eventStreamReadyTimeoutMs?: number;
   executeToolProgressInitialDelayMs?: number;
@@ -180,22 +175,13 @@ interface OpenCodeServerHarnessOptions {
   subagentSettlementGraceMs?: number;
   visualProofTimeoutMs?: number;
   queuedPromptRetryDelayMs?: number;
-  /**
-   * Max automatic continue attempts after a provider rate-limit session.error
-   * (e.g. OpenRouter UnknownError with rate_limit_exceeded). Defaults to 3.
-   */
   providerRateLimitMaxRetries?: number;
   providerRateLimitBaseDelayMs?: number;
   providerRateLimitMaxDelayMs?: number;
   providerErrorBaseDelayMs?: number;
   providerErrorMaxDelayMs?: number;
   mcpServerNames?: string[];
-  /** Which integration tool each gated native permission key stands for. */
   toolApprovalTools?: TaskIntegrationToolApprovals['tools'];
-  /**
-   * Observer-only breadcrumb for rare harness failures that need a durable
-   * post-mortem outside the sandbox (e.g. infinite OpenCode session create).
-   */
   onDiagnostic?: (input: {
     kind: string;
     message: string;
@@ -204,11 +190,6 @@ interface OpenCodeServerHarnessOptions {
   beforeQueuedPrompt?: (input: {
     userId?: string;
     clientMessageId?: string;
-    /**
-     * Distinguishes deliveries that survive a reconnect (queued prompts are
-     * restored and replayed) from ones that do not (user-input answers fail
-     * with an error when the hook asks for a reconnect).
-     */
     kind: 'queuedPrompt' | 'userInputAnswer';
   }) => Promise<void | {
     shouldReconnect: boolean;
@@ -317,14 +298,8 @@ interface ModelFallbackSelection {
   next: ModelFallbackEntry;
 }
 
-// Tracks a live subagent spawn. AgentSafetyPass independently bounds live work;
-// terminal signals are the task tool part settling, the child session going
-// idle (background launches), or parent-turn teardown. This tracker exists to
-// route child-session events — live activity folded into the spawn row,
-// inference-usage attribution, and the background idle disarm.
 interface ActiveOpenCodeSubagentWatchdog {
   sessionId: string;
-  /** Background launches outlive the parent turn; turn finish must not disarm them. */
   background: boolean;
   messageId: string | undefined;
   toolCallId: string;
@@ -332,9 +307,6 @@ interface ActiveOpenCodeSubagentWatchdog {
   agentType: string | null;
   childSessionId: string | null;
   startedAtMs: number;
-  // Armed when the child session reports terminal (idle or error) while the
-  // spawn's task tool part is still unsettled; cleared by settlement or by any
-  // further child event. See handleChildSessionTerminal.
   settlementTimer: ReturnType<typeof setTimeout> | null;
   settlementPending: boolean;
   incompleteSettlementChecks: number;
@@ -344,8 +316,6 @@ interface ActiveOpenCodeSubagentWatchdog {
   activityLastMessage: string | null;
   childAssistantMessageIds: Set<string>;
   activityLastEmitAtMs: number;
-  // Armed when an activity change lands inside the throttle window, so the
-  // newest action and message still reach the transcript once it closes.
   activityFlushTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -359,29 +329,11 @@ const OPEN_CODE_READ_TOOLS = new Set(['read']);
 const OPEN_CODE_SEARCH_TOOLS = new Set(['grep', 'glob', 'find', 'list', 'ls']);
 const MAX_OPENCODE_STOP_HOOK_REMINDERS = 3;
 const MAX_OPENCODE_INTERNAL_RETRY_ATTEMPTS = 3;
-// A provider wait this long counts as used-up retries when a fallback exists.
 const MODEL_FALLBACK_LONG_RETRY_WAIT_MS = 5 * 60_000;
-// Fail-safe for a wedged stop-hook reminder cycle. After a turn finishes
-// without the required Slack closeout, we resubmit a reminder prompt and then
-// wait for a fresh turn (a future session.idle re-enters finishCurrentTurn).
-// If OpenCode never produces that turn — the session wedged, e.g. after a mass
-// subagent abort — nothing else bounds the wait and the job hangs "running"
-// indefinitely while the sandbox keeps heart-beating. This deadline force-
-// completes the turn so the job reaches a terminal state instead. Any normal
-// turn re-entry (or teardown) clears it first via clearAllExecuteToolProgress,
-// so it only ever fires on a genuine silence.
 const OPENCODE_STOP_HOOK_REMINDER_STALL_TIMEOUT_MS = 10 * 60_000;
 const EXPECTED_REPLAY_ABORT_SUPPRESSION_MS = 10_000;
 const DEFAULT_EXECUTE_TOOL_PROGRESS_INITIAL_DELAY_MS = 15_000;
 const DEFAULT_EXECUTE_TOOL_PROGRESS_INTERVAL_MS = 30_000;
-// Grace between a child session reporting terminal (idle or error) and its
-// task tool part settling. OpenCode settles the spawn from the child's
-// completion within seconds; a spawn still unsettled after this window has
-// leaked inside OpenCode and the parent would wait on it forever. The window
-// is deliberately oversized: a false abort kills real work while a slow leak
-// recovery only delays an already-stuck spawn, so every margin here leans
-// toward waiting. Any further child event cancels the pending recovery, and
-// expiry re-verifies the child's state before acting.
 const DEFAULT_SUBAGENT_SETTLEMENT_GRACE_MS = 10 * 60_000;
 const MAX_INCOMPLETE_SUBAGENT_SETTLEMENT_RECHECKS = 1;
 const DEFAULT_VISUAL_PROOF_TIMEOUT_MS = 5 * 60_000;
@@ -393,12 +345,7 @@ const ROOMOTE_OPENCODE_VISUAL_AGENT_NAME = 'visual';
 const CAPTURE_VISUAL_PROOF_SKILL = 'capture-visual-proof';
 const VISUAL_PROOF_TIMEOUT_RECOVERY_PROMPT =
   'The visual proof step exceeded its shared five-minute deadline. Do not retry capture or run further proof recovery. Return a blocked proof handoff with blocker type `proof capture timed out`, then continue the active parent workflow without visual proof.';
-// OpenCode's built-in tool for loading skills into the session.
 const OPENCODE_SKILL_TOOL = 'skill';
-// Hidden continuation submitted automatically after a turn that exited plan
-// mode by loading a different packaged workflow skill. It drains through the
-// normal prompt queue once the read-only plan-mode turn ends and submits on
-// the writable `build` agent.
 const PLAN_EXIT_CONTINUATION_PROMPT =
   'The read-only planning restriction has been lifted. Continue immediately with the implementation the user requested; earlier edit denials no longer apply.';
 const VISUAL_ATTACHMENT_MIME_EXTENSIONS: Record<string, string> = {
@@ -469,9 +416,6 @@ function createOpenCodeMessageId(afterMessageId?: string): string {
     return formatOpenCodeMessageId(afterSortable + BigInt(1));
   }
 
-  // OpenCode only requires message IDs to start with `msg`. If an unknown ID
-  // shape (or the maximum 48-bit prefix) reaches us, extending it is the one
-  // format-agnostic way to preserve the ordering invariant.
   return `${afterMessageId}0`;
 }
 
@@ -911,7 +855,6 @@ function extractOpenCodeExitCode(
 
   return (
     asFiniteNumber(metadata.exitCode) ??
-    // OpenCode's shell tool (1.18) reports the code as `metadata.exit`.
     asFiniteNumber(metadata.exit) ??
     asFiniteNumber(metadata.code) ??
     asFiniteNumber(outputRecord?.exitCode) ??
@@ -1075,10 +1018,6 @@ function normalizeOpenCodeQuestion(
       asString(record.label) ??
       id,
     question,
-    // OpenCode's question schema calls this `custom` and defaults it to true
-    // ("Allow typing a custom answer"); the question tool's parameters cannot
-    // even disable it. Default to allowing free-form answers so Slack and
-    // other surfaces match OpenCode's native behavior.
     isOther:
       asBoolean(record.isOther) ??
       asBoolean(record.other) ??
@@ -1216,12 +1155,6 @@ function getSafeProviderErrorSummary(message: string): string | null {
     : `${redacted.slice(0, MAX_PROVIDER_ERROR_SUMMARY_CHARS - 3)}...`;
 }
 
-/**
- * Session errors used to be dumped into the transcript as the raw
- * `JSON.stringify(error)` blob (status codes, response headers, provider
- * metadata). Surface the human-readable provider message instead; the full
- * payload still goes to the harness log for debugging.
- */
 function formatOpenCodeSessionErrorText(error: unknown): string {
   const record = asRecord(error);
   const name = asString(record?.name);
@@ -1353,10 +1286,6 @@ function isOpenCodeTodoWriteTool(toolName: string): boolean {
   return toolName.toLowerCase() === 'todowrite';
 }
 
-// Real OpenCode subagent spawns surface on the parent session as a `task`
-// tool part whose state carries input.subagent_type and, once the child
-// session exists, metadata.sessionId pointing at it. (`subtask` parts are a
-// separate command-driven surface that never reports a status.)
 const OPEN_CODE_SUBAGENT_TASK_TOOL_NAME = 'task';
 
 const SUBAGENT_ACTIVITY_EMIT_INTERVAL_MS = 5_000;
@@ -1370,7 +1299,6 @@ function extractOpenCodeTaskToolChildSessionId(
 ): string | null {
   const metadata = asRecord(toolPart.state?.metadata);
 
-  // Background task launches report the child session id as `jobId`.
   return asString(metadata?.sessionId) ?? asString(metadata?.jobId) ?? null;
 }
 
@@ -1391,13 +1319,6 @@ function isTerminalOpenCodeToolStatus(status: AcpToolStatus): boolean {
   return status === 'completed' || status === 'failed';
 }
 
-/**
- * OpenCode marks every tool call still pending when its model stream ends
- * as an error with this text and `metadata.interrupted`. It does so for a
- * user abort, but also when the provider closes the stream mid-response
- * (no error event follows, the session simply goes idle) or truncates it at
- * the output-token limit, leaving a half-received tool call behind.
- */
 const OPENCODE_INTERRUPTED_TOOL_ERROR_TEXT = 'Tool execution aborted';
 
 function isInterruptedOpenCodeToolPart(toolPart: OpenCodeToolPart): boolean {
@@ -1688,7 +1609,6 @@ export class OpenCodeServerHarness
   >;
   private readonly agentFallbackRolesRequested = new Set<TaskModelRole>();
   private readonly reportedFailedChildSessions = new Set<string>();
-  // Child sessions stopped because no model is left for their role.
   private readonly exhaustedChildSessions = new Set<string>();
   private readonly resolveNextFallback: NonNullable<
     OpenCodeServerHarnessOptions['resolveNextFallback']
@@ -1740,9 +1660,6 @@ export class OpenCodeServerHarness
   private readonly emittedTodoPlanKeys = new Set<string>();
   private readonly submittedUserMessageIds = new Set<string>();
   private readonly messageRoleById = new Map<string, OpenCodeMessageRole>();
-  // Provider behind each session's latest model request, used to name it in
-  // user-facing errors. The configured model is usually not known here: it
-  // comes from the generated OpenCode config unless a launch override set it.
   private readonly assistantProviderIdBySession = new Map<string, string>();
   private readonly pendingUserInputRequests = new Map<
     string,
@@ -1753,13 +1670,7 @@ export class OpenCodeServerHarness
     typeof createTaskToolApprovalRelay
   >;
   private pendingToolApprovals = 0;
-  /** What the user last asked for; Auto mode checks a gated call against it. */
   private latestUserRequest: string | undefined;
-  // Request ids that have already been answered or abandoned. A late answer
-  // (e.g. a web POST opened before a steer abandoned the question) for one
-  // of these must be rejected rather than fabricated into the replayed turn.
-  // Bounded, oldest-evicted, since ids are per-turn and only need to outlive
-  // in-flight answer round-trips.
   private readonly resolvedUserInputRequestIds = new Set<string>();
   private readonly knownMcpServerNames: string[];
   private readonly visualAttachmentDirectories = new Set<string>();
@@ -1770,16 +1681,10 @@ export class OpenCodeServerHarness
   private resumedSessionPendingValidation = false;
   private savedSessionModel: OpenCodeModelSelection | undefined;
   private savedSessionModelRecoveryAttempted = false;
-  /** Greatest message id observed in the current OpenCode session. */
   private latestSessionMessageId: string | undefined;
   private inFlight = false;
   private nativeSteerSubmissionsInFlight = 0;
   private recoveringWedgedTurn = false;
-  /**
-   * Set when CancelTask arrives before any OpenCode session id exists. A
-   * later-successful createSession must abort that session instead of starting
-   * a prompt while the HarnessManager has already moved to `stopped`.
-   */
   private cancelRequestedBeforeSession = false;
   private sessionCreateAbortController = new AbortController();
   private queuedPromptRetryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1799,25 +1704,13 @@ export class OpenCodeServerHarness
   private openCodeInternalRetryCount = 0;
   private lastOpenCodeRetryStatusMessage: string | null = null;
   private providerErrorRecoveryQueuedPromptId: string | null = null;
-  /**
-   * Tool calls OpenCode marked interrupted while a turn was in flight, keyed
-   * by tool event key with the assistant message they belong to. Only the
-   * ones attributed to the current turn count at idle: a turn that goes idle
-   * with any of those was cut off by the provider and is retried through the
-   * provider-error recovery instead of settling as a clean completion.
-   */
   private interruptedToolCalls = new Map<string, string | undefined>();
-  /** User message id of the most recently submitted prompt. */
   private currentTurnUserMessageId: string | undefined;
-  /** Assistant message id -> the user message (parentID) it answers. */
   private assistantParentById = new Map<string, string>();
   private providerErrorRecoveryRetryAtMs: number | null = null;
   private pendingContextOverflowError: unknown | null = null;
   private ignoreNextProviderRecoverySessionIdle = false;
   private currentWorkflowPhase: string | null = null;
-  // Most recent packaged workflow skill loaded by the primary session's agent
-  // via the OpenCode skill tool. Drives per-prompt agent selection so plan-mode
-  // turns can run on the built-in read-only `plan` agent.
   private activeWorkflowSkill: string | null = null;
   private visualProofTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   private visualProofAttempt = 0;
@@ -1828,19 +1721,7 @@ export class OpenCodeServerHarness
   private lastBlockedCloseoutAssistantText: string | null = null;
   private stopHookReminderStallTimer: ReturnType<typeof setTimeout> | null =
     null;
-  // OpenCode 1.17 emits session.status(idle) followed by session.idle for the
-  // same turn end. Submitting a closeout reminder on the status-sourced entry
-  // sets inFlight again, so the paired session.idle would re-enter
-  // finishCurrentTurn, see the still-unsatisfied closeout state, and inject a
-  // duplicate reminder into the fresh reminder turn. This guard swallows that
-  // exact follow-up idle; any busy/retry transition clears it first.
   private ignoreNextStopHookSessionIdle = false;
-  // Same paired-idle hazard for the queued-prompt drain: when the
-  // status-sourced turn completion drains a queued follow-up, submitPrompt
-  // re-arms inFlight, so the paired session.idle would re-enter
-  // finishCurrentTurn with an empty queue, emit a second taskCompleted, and
-  // finalize the run while the drained turn is still running. This guard
-  // swallows that exact follow-up idle; any busy/retry transition clears it.
   private ignoreNextQueuedDrainSessionIdle = false;
   private readonly stallWatchdogs: OpenCodeStallWatchdogs;
   private resolveEventStreamReady: (() => void) | undefined;
@@ -1850,10 +1731,6 @@ export class OpenCodeServerHarness
   private replayAbortErrorSuppressionTimeout:
     | ReturnType<typeof setTimeout>
     | undefined;
-  // After a cancel, OpenCode still finalizes the aborted assistant message
-  // and stray part events can trail in; the partial output is flushed at
-  // cancel time instead, and everything after is dropped so nothing lands
-  // below the cancel point. Cleared when the next prompt goes out.
   private suppressAssistantOutputUntilNextPrompt = false;
 
   constructor(options: OpenCodeServerHarnessOptions) {
@@ -1865,8 +1742,6 @@ export class OpenCodeServerHarness
     );
     this.logger = options.logger;
     this.sessionId = options.initialSessionId;
-    // An id supplied at construction is a resumed session too — validate it on
-    // first use rather than trusting it blindly.
     this.resumedSessionPendingValidation =
       options.initialSessionId !== undefined;
     this.model = options.model
@@ -2085,13 +1960,6 @@ export class OpenCodeServerHarness
   }
 
   get supportsNativeTurnSteering(): boolean {
-    // OpenCode steers an active turn via abort-and-replay
-    // (interruptForQueuedReplay), which suppresses the resulting
-    // MessageAbortedError instead of surfacing a terminal abort. Advertising
-    // native turn steering routes steers through that suppressed path; leaving
-    // it false makes steerTask fall back to cancelTaskAndWaitForTurnExit, which
-    // unconditionally emits TaskAborted and leaks the abort error into the
-    // transcript.
     return true;
   }
 
@@ -2334,10 +2202,6 @@ export class OpenCodeServerHarness
         this.clearAllExecuteToolProgress();
         return;
       case TaskCommandName.ResumeTask:
-        // Defer server-side validation to the first session use
-        // (ensureSession) — the single chokepoint before any prompt — so a
-        // closely-following prompt can't race resume into creating a duplicate
-        // session.
         this.sessionId = command.data;
         this.resumedSessionPendingValidation = true;
         this.latestSessionMessageId = undefined;
@@ -2428,10 +2292,6 @@ export class OpenCodeServerHarness
     this.stopHookReminderCount = 0;
     this.lastBlockedCloseoutAssistantText = null;
 
-    // A soft cancel can race with the very first session creation and abort
-    // its dedicated controller before a session id exists. SendMessage is the
-    // resumable follow-up path, so give it a fresh controller instead of
-    // immediately replaying the already-aborted signal forever.
     if (!this.sessionId && this.sessionCreateAbortController.signal.aborted) {
       this.cancelRequestedBeforeSession = false;
       this.resetSessionCreateAbortController();
@@ -2448,17 +2308,6 @@ export class OpenCodeServerHarness
       this.isProviderRateLimitBackoffPending() ||
       this.providerErrorRecoveryQueuedPromptId !== null
     ) {
-      // True native steering: OpenCode accepts prompt_async on a session with
-      // an active turn and the loop picks the message up between steps — no
-      // abort, so in-flight work (tools, subagents, delivery) survives the
-      // steer. Falls back to queue + abort-and-replay if injection fails.
-      // Not usable while a question tool call is pending: the turn is blocked
-      // inside that tool's deferred, never reaches the next step, and a
-      // natively injected prompt would sit unseen forever. Abort-and-replay
-      // instead so the agent actually receives the message.
-      // During provider rate-limit backoff the session is not in-flight, but
-      // direct submission must still wait for the continue prompt timer so a
-      // follow-up doesn't skip ahead of the automatic retry.
       if (
         this.inFlight &&
         !this.isModelSwitchPending() &&
@@ -2478,9 +2327,6 @@ export class OpenCodeServerHarness
             ...command.data,
             text,
           });
-          // Trust native pickup between loop steps. Retain the steer only so
-          // verified whole-turn stall recovery can replay it if the current
-          // model stream never reaches another boundary.
           this.stallWatchdogs.trackNativeSteer({
             text,
             ...(command.data.images ? { images: command.data.images } : {}),
@@ -2517,11 +2363,6 @@ export class OpenCodeServerHarness
 
       if (command.data.autoSteerWhenQueued) {
         this.prompts.prioritize(queuedId);
-        // Steers use prioritize() so they usually jump the FIFO queue, but
-        // during rate-limit backoff the invisible continue prompt must stay
-        // first so we don't replay the user message before the automatic
-        // retry runs (and then drain a stale Continue afterward). The same
-        // ordering applies while a provider-error retry awaits session idle.
         this.frontloadProviderRateLimitContinueIfQueued();
         this.frontloadProviderErrorRecoveryIfQueued();
         if (
@@ -2554,9 +2395,6 @@ export class OpenCodeServerHarness
     const sessionId = this.sessionId;
 
     if (!sessionId) {
-      // Cancel raced ahead of ensureSession. Remember the request so a late
-      // successful create is aborted instead of submitting the initial prompt
-      // while the manager has already moved to stopped.
       this.cancelRequestedBeforeSession = true;
       this.sessionCreateAbortController.abort();
       this.inFlight = false;
@@ -2573,28 +2411,16 @@ export class OpenCodeServerHarness
     const cancelledBy = command?.data?.cancelledBy;
     const hadInFlightOrPendingQuestion =
       this.inFlight || this.pendingUserInputRequests.size > 0;
-    // Also treat rate-limit backoff as an active recoverable turn so an
-    // explicit user cancel during the wait still leaves a cancel marker and
-    // clears the automatic retry instead of silently dropping it.
     const hadActiveTurn =
       hadInFlightOrPendingQuestion ||
       this.isProviderRateLimitBackoffPending() ||
       this.providerErrorRecoveryQueuedPromptId !== null;
 
-    // Aborting an in-flight turn makes OpenCode emit a MessageAbortedError on the
-    // session.error event. For an explicit cancel that's expected, not a failure
-    // (the cancel is already surfaced via runtimeEvents.taskAborted), so suppress it the
-    // same way interruptForQueuedReplay does — otherwise it shows up in the UI as
-    // "OpenCode session error: MessageAbortedError".
     this.armReplayAbortErrorSuppression();
     await this.client.abort({
       sessionId,
       signal: this.eventAbortController.signal,
     });
-    // Flush whatever the aborted turn had produced so it persists at the
-    // cancel point, then drop the trailing finalize/part events OpenCode
-    // emits for the aborted message — without this, that content re-emerges
-    // in the transcript after the cancel.
     if (hadInFlightOrPendingQuestion) {
       await this.flushAssistantMessageForCancel(sessionId);
     }
@@ -2605,10 +2431,6 @@ export class OpenCodeServerHarness
     this.prompts.clear();
     this.clearQueuedPromptRetryTimer();
     this.clearProviderErrorRecoveryState();
-    // Abandoned questions get an explicit cancelled response so surfaces
-    // that clear pending state on request_user_input_response (Slack,
-    // Linear, the web store) drop them, and late answers are rejected via
-    // the resolved-id set instead of being injected into a dead turn.
     if (this.pendingUserInputRequests.size > 0) {
       for (const pending of this.pendingUserInputRequests.values()) {
         this.runtimeEvents.requestUserInputResponse({
@@ -2623,9 +2445,6 @@ export class OpenCodeServerHarness
     }
     this.clearAllExecuteToolProgress();
 
-    // Only an explicit user stop that actually interrupted something leaves
-    // a visible marker; internal cancels (steer replay, env-var resumable
-    // stop, task replacement) and idle stops stay silent.
     if (cancelledBy && hadActiveTurn) {
       this.runtimeEvents.taskCancelled({
         sessionId,
@@ -2637,12 +2456,6 @@ export class OpenCodeServerHarness
     this.runtimeEvents.taskAborted(sessionId);
   }
 
-  /**
-   * Persist the in-flight assistant message as it stood at cancel time so the
-   * transcript keeps the partial output the user saw, ordered before the
-   * cancel marker. Marking it persisted also makes the post-abort
-   * `message.updated` finalize a no-op.
-   */
   private async flushAssistantMessageForCancel(
     sessionId: string,
   ): Promise<void> {
@@ -2756,20 +2569,8 @@ export class OpenCodeServerHarness
     }
 
     this.activeExecuteToolProgress.clear();
-    // The stop-hook reminder fail-safe shares this teardown lifecycle: every
-    // point that clears execute-tool heartbeats (turn finish, cancel, session
-    // error, queued replay, dispose) also means the awaited reminder response
-    // either arrived or is moot, so disarm the pending fail-safe.
     this.clearStopHookReminderStall();
-    // The steer-pickup and turn-stall watchdogs share it too: every teardown
-    // point here ends the turn they were guarding, and any new turn re-arms
-    // them on prompt submission.
     this.stallWatchdogs.clearAll();
-    // Subagent run tracking shares the same lifecycle: every teardown point
-    // that clears execute-tool heartbeats (turn finish, cancel, session error,
-    // queued replay, dispose) must also drop pending subagent trackers.
-    // Exception: background launches outlive the parent turn by design, so
-    // turn finish keeps their trackers until the child session goes idle.
     this.clearAllSubagentWatchdogs(options);
   }
 
@@ -2793,8 +2594,6 @@ export class OpenCodeServerHarness
     const existing = this.activeSubagentWatchdogs.get(eventKey);
 
     if (existing) {
-      // Pick up details (like the child session id or the background flag)
-      // that only appear on later part updates.
       existing.background = existing.background || input.background;
       existing.childSessionId = input.childSessionId ?? existing.childSessionId;
       existing.agentType = input.agentType ?? existing.agentType;
@@ -2856,10 +2655,6 @@ export class OpenCodeServerHarness
     }
 
     if (isTerminalOpenCodeToolStatus(normalized.status)) {
-      // A background launch's tool call completes immediately while the child
-      // session keeps working, so a completed background part must keep the
-      // run tracked (keyed to the child session) until the child session
-      // goes idle.
       if (
         normalized.status === 'completed' &&
         isOpenCodeBackgroundTaskToolPart(toolPart)
@@ -2943,11 +2738,6 @@ export class OpenCodeServerHarness
     this.activeSubagentWatchdogs.delete(eventKey);
   }
 
-  /**
-   * A pending flush must never outlive its watchdog: it emits an in_progress
-   * update, so firing after the spawn settles would flip the transcript row
-   * back to running.
-   */
   private clearSubagentActivityFlush(
     watchdog: ActiveOpenCodeSubagentWatchdog,
   ): void {
@@ -2980,17 +2770,6 @@ export class OpenCodeServerHarness
     }
   }
 
-  /**
-   * A tracked child session reported terminal (idle or error). For background
-   * launches that IS the run's completion signal, so tracking ends. For a
-   * foreground spawn the task tool part must now settle — OpenCode resolves
-   * the spawn from the child's completion within seconds — so a spawn still
-   * unsettled after the grace window has leaked inside OpenCode and the
-   * parent turn would wait on it forever. Aborting the finished child forces
-   * OpenCode's task tool to settle as cancelled, which resumes the parent
-   * with a visible failed spawn. Any further event from the child (a provider
-   * retry picking the session back up) cancels the pending recovery.
-   */
   private handleChildSessionTerminal(childSessionId: string): void {
     const eventKey = this.childSessionWatchdogKeys.get(childSessionId);
     const watchdog = eventKey
@@ -3049,10 +2828,6 @@ export class OpenCodeServerHarness
       return;
     }
 
-    // A completed latest message proves the spawn leaked. An incomplete latest
-    // message can itself be stale after a provider timeout, so allow one extra
-    // grace window for a silent revival before trusting the terminal event.
-    // Failed lookups still prove nothing and keep waiting indefinitely.
     let childState: 'finished' | 'incomplete' | 'unverified' = 'unverified';
 
     try {
@@ -3106,8 +2881,6 @@ export class OpenCodeServerHarness
       return;
     }
 
-    // The spawn may have settled while the verification round-tripped; a
-    // removed tracker means there is nothing left to recover.
     if (
       !watchdog.settlementPending ||
       !this.activeSubagentWatchdogs.has(eventKey)
@@ -3115,8 +2888,6 @@ export class OpenCodeServerHarness
       return;
     }
 
-    // Drop the tracker before aborting: whether the abort settles the spawn
-    // or the spawn is fully leaked, recovery must not re-arm.
     this.stopSubagentWatchdog(eventKey);
 
     this.logger.warn(
@@ -3139,12 +2910,6 @@ export class OpenCodeServerHarness
     }
   }
 
-  /**
-   * Live activity for the inline subagent row: child-session tool events are
-   * folded into throttled toolUpdate emissions on the parent spawn tool call,
-   * mirroring the execute_tool_heartbeat pattern (same logical row, so
-   * persistence upserts instead of appending transcript messages).
-   */
   private handleChildSessionToolActivity(
     childSessionId: string,
     payload: OpenCodeEventPayload,
@@ -3192,10 +2957,6 @@ export class OpenCodeServerHarness
         return;
       }
 
-      // Text parts carry the whole accumulated message, not a delta, so this
-      // fires once per streamed token. Record every one but let the shared
-      // throttle decide when it reaches the transcript; the terminal snapshot
-      // reads the stored value, so nothing is lost by waiting.
       watchdog.activityLastMessage = message;
       this.emitSubagentActivityUpdate(watchdog);
       return;
@@ -3238,8 +2999,6 @@ export class OpenCodeServerHarness
     const sinceLastEmitMs = Date.now() - watchdog.activityLastEmitAtMs;
 
     if (sinceLastEmitMs < SUBAGENT_ACTIVITY_EMIT_INTERVAL_MS) {
-      // A change the throttle swallowed would otherwise never surface if it is
-      // the last one before the child goes quiet, so arm the trailing edge.
       if (!watchdog.activityFlushTimer) {
         const timer = setTimeout(() => {
           watchdog.activityFlushTimer = null;
@@ -3385,16 +3144,6 @@ export class OpenCodeServerHarness
   }
 
   private async interruptForQueuedReplay(): Promise<void> {
-    // The in-flight turn (and any question it was blocked on) is being
-    // superseded by a prioritized queued/steered prompt. Abandon pending
-    // questions so the replayed turn starts clean and downstream state
-    // (harness manager phase, UI) does not stay stuck on an obsolete
-    // request. Emit a cancelled response for each so consumers that only
-    // clear pending state on request_user_input_response (Slack, Linear,
-    // the web store) drop it too — otherwise a late answer to the dead
-    // question could still be accepted and injected into the replayed turn.
-    // The answer path deletes its own request and emits its response before
-    // reaching here, so this only sweeps questions the replay abandons.
     if (this.pendingUserInputRequests.size > 0) {
       for (const pending of this.pendingUserInputRequests.values()) {
         this.runtimeEvents.requestUserInputResponse({
@@ -3431,10 +3180,6 @@ export class OpenCodeServerHarness
   private async handleAnswerUserInputRequest(
     command: AnswerUserInputRequestCommand,
   ): Promise<void> {
-    // Reject answers for questions that were already answered or abandoned
-    // (e.g. a steer replayed the turn after a web answer POST was opened).
-    // The fallback below exists for the legit race where an answer arrives
-    // before the harness registered the request; a resolved id is not that.
     if (
       !this.pendingUserInputRequests.has(command.data.requestId) &&
       this.resolvedUserInputRequestIds.has(command.data.requestId)
@@ -3574,7 +3319,6 @@ export class OpenCodeServerHarness
   }
 
   private recordResolvedUserInputRequest(requestId: string): void {
-    // Re-insert to move to the end (most-recently-resolved) for eviction.
     this.resolvedUserInputRequestIds.delete(requestId);
     this.resolvedUserInputRequestIds.add(requestId);
 
@@ -3619,11 +3363,6 @@ export class OpenCodeServerHarness
   }
 
   private async ensureSession(title?: string): Promise<string> {
-    // A resumed session id is validated server-side before its first reuse.
-    // Codex validates and resets on resume; without this an invalid id is
-    // silently retained and only surfaces when the first prompt fails (or a
-    // brand-new session is spawned behind the user's back). If validation
-    // fails we drop the id so a fresh session is created deliberately.
     if (this.sessionId && this.resumedSessionPendingValidation) {
       this.resumedSessionPendingValidation = false;
       const validated = await this.validateResumedSession(this.sessionId);
@@ -3712,11 +3451,6 @@ export class OpenCodeServerHarness
     return error.name === 'AbortError' || /aborted/i.test(error.message);
   }
 
-  /**
-   * Cancel raced with ensureSession and arrived first. The create still
-   * succeeded — stop the late session before it becomes an orphan turn while
-   * the manager is already stopped.
-   */
   private async terminateLateCreatedSessionAfterCancel(
     sessionId: string,
   ): Promise<void> {
@@ -3771,12 +3505,6 @@ export class OpenCodeServerHarness
     });
   }
 
-  /**
-   * Leave a transcript-visible failure for the initial prompt when the first
-   * OpenCode session never materializes. Do not emit TaskAborted — that path is
-   * resumable and resolveStatus maps it to Canceled. The surrounding
-   * `commandError` + HarnessManager handler force a terminal Failed shutdown.
-   */
   private failSessionCreateForInitialTask(error: unknown): void {
     if (this.sessionId) {
       return;
@@ -3822,9 +3550,6 @@ export class OpenCodeServerHarness
     try {
       const messages = await this.client.messages({
         sessionId,
-        // A failed prompt can be newer by wall-clock time while still sorting
-        // below an older assistant by id, so inspect a short tail and keep the
-        // greatest id rather than trusting the first result alone.
         limit: 20,
         signal: this.eventAbortController.signal,
       });
@@ -3887,15 +3612,6 @@ export class OpenCodeServerHarness
     }
   }
 
-  /**
-   * Track the most recent packaged workflow skill loaded by the primary
-   * session so per-prompt agent selection can follow the active workflow.
-   * Child (subagent) sessions never change the primary session's agent.
-   *
-   * When a mid-turn skill load exits the plan workflow, queue one hidden
-   * continuation prompt so the implementation resumes automatically on the
-   * writable agent after the current read-only plan-mode turn ends.
-   */
   private trackActiveWorkflowSkill(
     toolPart: OpenCodeToolPart,
     sessionId: string,
@@ -3973,7 +3689,6 @@ export class OpenCodeServerHarness
     this.logger.warn(
       `OpenCode visual proof step exceeded its shared ${this.visualProofTimeoutMs}ms deadline; aborting the current proof turn and resuming with a blocked proof handoff`,
     );
-    // The replay is a parent-workflow continuation, not a new proof attempt.
     this.activeWorkflowSkill = null;
     const queuedId = this.prompts.enqueue({
       text: VISUAL_PROOF_TIMEOUT_RECOVERY_PROMPT,
@@ -3993,16 +3708,6 @@ export class OpenCodeServerHarness
     }
   }
 
-  /**
-   * Queue the hidden plan-exit continuation, deduped against an already
-   * queued continuation so repeated skill-load events for the same flip
-   * produce at most one pending continuation.
-   *
-   * The turn's agent is locked at submit time, so if the in-flight turn was
-   * already writable (it started before the plan skill pinned prompts onto
-   * the architect agent), the continuation is harmless follow-through rather
-   * than a required unlock.
-   */
   private enqueuePlanExitContinuation(): void {
     const alreadyQueued = this.prompts
       .snapshot()
@@ -4019,11 +3724,6 @@ export class OpenCodeServerHarness
     });
   }
 
-  /**
-   * Prompts only switch onto Roomote's generated read-mostly `architect`
-   * agent while the planning workflow skill is active. Everything else uses
-   * the default `build` agent.
-   */
   private resolvePromptAgent(): string {
     return this.activeWorkflowSkill === PLAN_WORKFLOW_SKILL
       ? OPENCODE_ARCHITECT_AGENT
@@ -4036,10 +3736,6 @@ export class OpenCodeServerHarness
     this.latestUserRequest = prompt.text;
     const sessionId = await this.ensureSession(prompt.text);
     if (this.safetyStopped || this.disposed) return;
-    // OpenCode determines whether a user turn is pending by comparing message
-    // IDs lexicographically. A snapshot can resume on a process whose clock or
-    // generator state trails the process that wrote the restored assistant
-    // message, so seed the new ID from the session history validated above.
     const messageID = createOpenCodeMessageId(this.latestSessionMessageId);
     this.recordSessionMessageId(messageID);
     const nonEmptyImages = (prompt.images ?? []).filter(
@@ -4084,10 +3780,6 @@ export class OpenCodeServerHarness
     this.messageRoleById.set(messageID, 'user');
     const agent = this.resolvePromptAgent();
     const promptModel = this.savedSessionModel ?? this.model;
-    // Architect-agent prompts omit the request-level model so the agent-level
-    // planning model from the generated OpenCode config applies; without a
-    // configured planning model OpenCode falls back to the config's top-level
-    // model, which already reflects any per-task override.
     const shouldSendRequestModel = Boolean(
       promptModel && agent !== OPENCODE_ARCHITECT_AGENT,
     );
@@ -4139,7 +3831,6 @@ export class OpenCodeServerHarness
 
     const payload = unwrapped.payload;
     if (this.safetyStopped) {
-      // A late child creation must not become an orphan after tree cancellation.
       const info = asRecord(asRecord(payload.properties)?.info);
       const lateId = asString(info?.id);
       if (
@@ -4180,8 +3871,6 @@ export class OpenCodeServerHarness
       }
     }
 
-    // A subagent's gated call pauses its own session, so an ask is relayed
-    // whichever session in this workspace raised it.
     if (payload.type === 'permission.asked') {
       this.handlePermissionAsked(payload);
       return;
@@ -4232,7 +3921,6 @@ export class OpenCodeServerHarness
           });
         }
       }
-      // A model step is an assistant message, not every streaming update.
       const info = asRecord(properties?.info);
       if (
         sessionId !== this.sessionId &&
@@ -4261,15 +3949,8 @@ export class OpenCodeServerHarness
         return;
       }
 
-      // Child-session events are turn progress for the parent too: they mean
-      // OpenCode is alive executing a spawn the in-flight turn is waiting on.
       this.stallWatchdogs.noteProgress();
 
-      // Keep the parent spawn summary while routing linked child messages and
-      // tools through the same envelope pipeline as main-session events. A
-      // child session going idle or erroring is its
-      // terminal signal — handled per launch kind by
-      // handleChildSessionTerminal — and must never finish the parent turn.
       if (payload.type === 'session.error') {
         const error = asRecord(payload.properties)?.error;
         if (
@@ -4277,8 +3958,6 @@ export class OpenCodeServerHarness
             sessionId,
             relationship,
             error,
-            // Nothing retries a child session after this event, so a
-            // temporary error has used up its retries here.
             MODEL_FALLBACK_PROVIDER_ERROR_RETRIES,
           )
         ) {
@@ -4292,7 +3971,6 @@ export class OpenCodeServerHarness
         const status = asRecord(asRecord(payload.properties)?.status);
         const statusType = asString(status?.type);
         if (statusType === 'busy') {
-          // A later delegation can continue the same child session.
           this.exhaustedChildSessions.delete(sessionId);
         }
         if (statusType === 'retry') {
@@ -4375,7 +4053,6 @@ export class OpenCodeServerHarness
     return pass;
   }
 
-  /** Stop the entire tree: a parent cannot retry or replace a safety-stopped pass. */
   private async stopForSafety(
     reason: AgentSafetyReason,
     stoppedSessionId: string,
@@ -4402,8 +4079,6 @@ export class OpenCodeServerHarness
     this.pendingUserInputRequests.clear();
     this.nativeQuestionRequestIds.clear();
     this.inFlight = false;
-    // Commit the admission latch and parent notice before cancelling. A bounded
-    // persistence failure still stops locally; the gateway ceiling remains.
     try {
       await this.onSafetyStop?.(reason, details);
     } catch {
@@ -4467,7 +4142,6 @@ export class OpenCodeServerHarness
         await this.stopForSafety('task_request_limit', sessionId);
         return;
       }
-      // The reconnect replaces this harness; nothing may end the turn first.
       if (this.isModelSwitchPending()) return;
       const retryAttempt = asFiniteNumber(status?.attempt);
       const isTerminalProviderError = isOpenCodeTerminalProviderError(status);
@@ -4508,9 +4182,6 @@ export class OpenCodeServerHarness
         return;
       }
 
-      // OpenCode's internal provider retry loop used to leave the chat blank.
-      // Surface the status message so users can see the error and that a retry
-      // is in progress. Deduplicate identical messages to avoid spam.
       if (
         sessionId &&
         message &&
@@ -4540,8 +4211,6 @@ export class OpenCodeServerHarness
         });
       }
 
-      // Retry transitions prove the session is alive, but not that the turn's
-      // loop advanced. Keep the stall watchdog armed during transient backoff.
       this.ignoreNextProviderRecoverySessionIdle = false;
       this.ignoreNextStopHookSessionIdle = false;
       this.ignoreNextQueuedDrainSessionIdle = false;
@@ -4552,15 +4221,10 @@ export class OpenCodeServerHarness
     }
 
     if (statusType === 'busy') {
-      // If OpenCode omitted the paired session.idle event, do not let a stale
-      // guard consume the retry's eventual idle transition.
       this.ignoreNextProviderRecoverySessionIdle = false;
       this.ignoreNextStopHookSessionIdle = false;
       this.ignoreNextQueuedDrainSessionIdle = false;
       this.inFlight = true;
-      // Status transitions prove the session is alive (e.g. a provider retry
-      // loop), but not that the turn's loop advanced — a steer awaiting
-      // pickup stays armed.
       this.stallWatchdogs.noteActivity();
       this.stallWatchdogs.ensureTurnStallArmed();
       return;
@@ -4579,7 +4243,6 @@ export class OpenCodeServerHarness
     }
   }
 
-  /** Retries of OpenCode's own provider loop, read from a retry status. */
   private openCodeRetriesUsed(status: unknown): number {
     const record = asRecord(status);
     const nextRetryAtMs = asFiniteNumber(record?.next);
@@ -4589,10 +4252,6 @@ export class OpenCodeServerHarness
       : (asFiniteNumber(record?.attempt) ?? 0);
   }
 
-  /**
-   * True from a fallback request until the reconnect replaces this harness.
-   * Queued messages wait for the new model meanwhile.
-   */
   private isModelSwitchPending(): boolean {
     return this.fallbackRequested || this.agentFallbackRolesRequested.size > 0;
   }
@@ -4762,10 +4421,6 @@ export class OpenCodeServerHarness
     return true;
   }
 
-  /**
-   * Ends a delegation whose provider keeps failing when no model is left.
-   * OpenCode would otherwise back off until the pass limit stops the task.
-   */
   private async stopExhaustedChildSession(
     childSessionId: string,
     relationship: OpenCodeChildSessionRelationship,
@@ -4798,10 +4453,6 @@ export class OpenCodeServerHarness
     return true;
   }
 
-  /**
-   * Adds a transcript row naming the models a failed delegation used. The
-   * parent agent continues, so this is not a terminal provider error.
-   */
   private reportSubagentModelsFailed(
     childSessionId: string,
     { agentType }: OpenCodeChildSessionRelationship,
@@ -4815,7 +4466,6 @@ export class OpenCodeServerHarness
       this.agentFallbackRolesRequested.has(fallback.role) ||
       this.reportedFailedChildSessions.has(childSessionId) ||
       isOpenCodeMessageAbortedError(error) ||
-      // OpenCode reports an overflow before compacting and continuing.
       isOpenCodeContextOverflowError(error)
     ) {
       return;
@@ -4853,8 +4503,6 @@ export class OpenCodeServerHarness
       `OpenCode reported a terminal provider error as retryable sessionId=${sessionId}: ${message}`,
     );
 
-    // Stop OpenCode's internal retry loop. It reports the intentional abort as
-    // MessageAbortedError, which is redundant with the provider error below.
     this.armReplayAbortErrorSuppression();
     try {
       await this.client.abort({
@@ -4892,9 +4540,6 @@ export class OpenCodeServerHarness
       const watchdogKey = this.childSessionWatchdogKeys.get(sessionId);
 
       if (watchdogKey) {
-        // A subagent child session going idle is its completion signal — for
-        // background launches this is what disarms the watchdog. A child
-        // session's idle must never finish the parent turn.
         this.stopSubagentWatchdog(watchdogKey);
         return;
       }
@@ -4948,9 +4593,6 @@ export class OpenCodeServerHarness
 
     if (isOpenCodeContextOverflowError(error)) {
       if (this.pendingContextOverflowError === null) {
-        // OpenCode emits the overflow before compacting and replaying the
-        // rejected turn. Keep the task alive; a second overflow or an idle
-        // before session.compacted means compaction could not recover it.
         this.pendingContextOverflowError = error;
         this.inFlight = true;
         this.stallWatchdogs.noteActivity();
@@ -5013,9 +4655,6 @@ export class OpenCodeServerHarness
             this.resolveProviderDisplayName(sessionId),
           )
         : formatOpenCodeSessionErrorText(error);
-      // The models stay out of the error text: chat surfaces drop error text
-      // that is long or spans lines. Read them before the turn is aborted,
-      // which clears them.
       const modelsTried =
         this.fallbackRole && this.activeModelId
           ? this.getTriedModels(this.fallbackRole, this.activeModelId)
@@ -5038,8 +4677,6 @@ export class OpenCodeServerHarness
           [TERMINAL_PROVIDER_ERROR_PAYLOAD_KEY]: terminalError,
         },
       });
-      // Pair the transcript message with a semantic error event so the harness
-      // manager persists the provider detail when it finalizes the failed run.
       this.emit('taskEvent', {
         eventName: TaskEventName.Message,
         payload: [
@@ -5068,11 +4705,6 @@ export class OpenCodeServerHarness
     this.inFlight = false;
   }
 
-  /**
-   * Display name of the provider behind a session's failing request. The
-   * gateway markers say whether `openai/` and `xai/` models run on a
-   * connected ChatGPT or Grok subscription rather than an API key.
-   */
   private resolveProviderDisplayName(sessionId: string): string | undefined {
     return resolveInferenceProviderDisplayName(
       this.assistantProviderIdBySession.get(sessionId) ??
@@ -5100,18 +4732,11 @@ export class OpenCodeServerHarness
     return true;
   }
 
-  /**
-   * Most provider session errors invalidate one model turn rather than the
-   * OpenCode session. Retry them in-place with a bounded invisible continue so
-   * a transient provider response cannot abort the enclosing Roomote task.
-   */
   private emitProviderRetryNotice(options: {
     sessionId: string;
     notice: ProviderRetryNotice;
     text: string;
   }): void {
-    // Unique turn ids keep each notice a stable transcript row — notices used to
-    // share `session:no-turn:...` and could replace earlier ones in the UI.
     const messageId = [
       'provider-retry',
       options.notice.kind,
@@ -5177,9 +4802,6 @@ export class OpenCodeServerHarness
       }),
     });
 
-    // Keep partial output and visible queued follow-ups, but suppress trailing
-    // events from the rejected assistant message before submitting the
-    // invisible recovery prompt at the front of the queue.
     this.suppressAssistantOutputUntilNextPrompt = true;
     this.inFlight = false;
     this.finalizedAssistantTurn = null;
@@ -5195,12 +4817,6 @@ export class OpenCodeServerHarness
     this.providerErrorRecoveryRetryAtMs = retryAtMs;
   }
 
-  /**
-   * OpenCode can surface provider 429s as UnknownError JSON (for example
-   * OpenRouter `rate_limit_exceeded`) that skip its internal APIError retry
-   * loop and emit session.error. Recover by backing off, keeping the queue,
-   * and submitting an invisible continue prompt instead of aborting the task.
-   */
   private async recoverProviderRateLimit(
     sessionId: string,
     error: unknown,
@@ -5239,8 +4855,6 @@ export class OpenCodeServerHarness
       }),
     });
 
-    // Keep whatever partial output already streamed, drop trailing residual
-    // from the failed message, and leave queued follow-ups in place.
     this.suppressAssistantOutputUntilNextPrompt = true;
     this.inFlight = false;
     this.finalizedAssistantTurn = null;
@@ -5302,15 +4916,6 @@ export class OpenCodeServerHarness
     this.providerErrorRecoveryRetryTimer = null;
   }
 
-  /**
-   * A turn that reached idle with tool calls OpenCode marked interrupted, and
-   * no user abort or session error to explain them, was cut off by the
-   * provider: the stream closed or hit the output limit while a tool call was
-   * still being received, and OpenCode's runtime treats that end of stream as
-   * a normal finish. Left alone the run settles as a clean completion with
-   * the work half done. Route it through the bounded provider-error recovery
-   * instead, so the same invisible continue prompt resumes the turn.
-   */
   private async recoverInterruptedToolTurn(
     source: 'session_status' | 'session_idle',
   ): Promise<boolean> {
@@ -5346,19 +4951,9 @@ export class OpenCodeServerHarness
     }
 
     await this.recoverProviderSessionError(sessionId, error, recovery);
-    // The session is already idle, so schedule the continue prompt now
-    // rather than waiting for an idle that has already happened.
     return this.drainProviderErrorRecoveryAfterIdle(source);
   }
 
-  /**
-   * Whether an assistant message answers the prompt that is in flight now.
-   * The parent link is authoritative when OpenCode reported it; otherwise
-   * message ids are time-ordered, so a message created after the current
-   * user message is part of its turn while one created before it belongs to
-   * a turn that a cancel or queued replay already superseded. Unknown stays
-   * unattributed so it can never trigger a retry.
-   */
   private belongsToCurrentTurn(messageId: string | undefined): boolean {
     const userMessageId = this.currentTurnUserMessageId;
 
@@ -5388,12 +4983,6 @@ export class OpenCodeServerHarness
       return true;
     }
 
-    // OpenCode emits session.error before the failed runner reaches idle. Do
-    // not submit the retry until that idle boundary or prompt_async can append
-    // it to the dying run without starting a fresh model loop.
-    // OpenCode 1.17 emits session.status(idle) followed by session.idle for a
-    // single transition. Consume that paired legacy event exactly once so it
-    // cannot finish the recovery turn that is about to start.
     this.ignoreNextProviderRecoverySessionIdle = source === 'session_status';
     this.inFlight = false;
     this.prompts.prioritize(queuedPromptId);
@@ -5480,9 +5069,6 @@ export class OpenCodeServerHarness
       messageRole === 'user' ||
       (messageId && this.submittedUserMessageIds.has(messageId))
     ) {
-      // Parts of a submitted user message arrive from the submission itself
-      // (prompt_async persists the message immediately), so they say nothing
-      // about the turn's loop advancing and must not count as progress.
       return;
     }
 
@@ -5492,8 +5078,6 @@ export class OpenCodeServerHarness
       this.suppressAssistantOutputUntilNextPrompt &&
       (part.type === 'text' || part.type === 'reasoning')
     ) {
-      // Trailing stream parts for a cancelled turn; the flushed message
-      // already persisted everything the transcript should keep.
       return;
     }
 
@@ -5593,9 +5177,6 @@ export class OpenCodeServerHarness
       this.trackActiveWorkflowSkill(toolPart, context.sessionId);
     }
 
-    // A user cancel or queued-replay interrupt also aborts pending tools.
-    // Those belong to the superseded turn, so record every interruption with
-    // its message and attribute it to a turn when the session goes idle.
     if (
       context.sessionId === this.sessionId &&
       this.inFlight &&
@@ -5609,8 +5190,6 @@ export class OpenCodeServerHarness
       context.sessionId === this.sessionId &&
       isOpenCodeSubagentTaskTool(toolPart.tool ?? '')
     ) {
-      // Bind even pending calls to their original attempt. Late updates from
-      // an earlier judge must not end a fresh proof deadline.
       if (!this.taskToolProofAttempts.has(eventKey)) {
         this.taskToolProofAttempts.set(
           eventKey,
@@ -5623,9 +5202,6 @@ export class OpenCodeServerHarness
         !this.persistedToolResultKeys.has(eventKey) &&
         extractOpenCodeTaskToolAgentType(toolPart) === 'judge'
       ) {
-        // The judge consumes the finished proof result, including no-op or
-        // blocked results. Queued or failed judges are not capture timeouts,
-        // and uploads alone are not a completion boundary.
         this.clearVisualProofTimeout();
         this.activeWorkflowSkill = null;
       }
@@ -5651,8 +5227,6 @@ export class OpenCodeServerHarness
       }
     }
 
-    // Capture the final activity summary before the terminal status disarms
-    // the watchdog, so the settled spawn row keeps its receipt.
     const terminalSubagentActivity = this.captureTerminalSubagentActivity(
       eventKey,
       toolPart,
@@ -5735,8 +5309,6 @@ export class OpenCodeServerHarness
         toolCallId: normalized.toolCallId,
         status: normalized.status,
         output: normalized.output,
-        // Persist the activity receipt so the settled subagent row survives
-        // transcript refetch and page reloads, not just the live socket.
         payload: terminalSubagentActivity
           ? {
               ...normalized.resultPayload,
@@ -5916,8 +5488,6 @@ export class OpenCodeServerHarness
       toolCallId: normalized.toolCallId,
     });
 
-    // Subtask parts do not carry a status today (they stay "in_progress"), but
-    // read one defensively so a future terminal update disarms the watchdog.
     const rawSubtaskStatus = asString(
       asRecord(asRecord(subtaskPart)?.state)?.status,
     );
@@ -6005,9 +5575,6 @@ export class OpenCodeServerHarness
     }
 
     if (this.suppressAssistantOutputUntilNextPrompt) {
-      // Post-cancel finalize of the aborted message; the cancel flush already
-      // persisted its content (and persistedMessageIds makes this a no-op for
-      // that id anyway — this also covers messages created after the abort).
       return;
     }
 
@@ -6022,8 +5589,6 @@ export class OpenCodeServerHarness
       return;
     }
 
-    // A late session.idle during rate-limit backoff must not complete the turn
-    // or drain the continue prompt before the intended delay elapses.
     if (this.isProviderRateLimitBackoffPending()) {
       this.inFlight = false;
       return;
@@ -6041,12 +5606,7 @@ export class OpenCodeServerHarness
 
     this.inFlight = false;
     this.finalizedAssistantTurn = null;
-    // capture-visual-proof is a turn-scoped handoff. Once that turn returns,
-    // its deadline must not carry into the parent's delivery turn.
     this.clearVisualProofTimeout();
-    // A completed turn means the model recovered past any prior rate-limit
-    // or provider-error hop; reset so a later failure gets a fresh bounded
-    // automatic-retry budget.
     this.providerRateLimitRetryCount = 0;
     this.providerErrorRecoveryCounts.policy_refusal = 0;
     this.providerErrorRecoveryCounts.provider_error = 0;
@@ -6075,20 +5635,12 @@ export class OpenCodeServerHarness
         }
 
         if (this.stopHookReminderCount >= MAX_OPENCODE_STOP_HOOK_REMINDERS) {
-          // Give up gracefully: complete the turn without a Slack closeout
-          // instead of aborting the task.
           this.logger.warn(
             `OpenCode Slack closeout hook still blocked after ${MAX_OPENCODE_STOP_HOOK_REMINDERS} reminders; completing the turn without a Slack closeout reason=${reason}`,
           );
           missingChatCloseoutReminderCount = this.stopHookReminderCount;
         } else {
           if (await this.hasUnsettledToolWork(sessionId)) {
-            // The idle that triggered enforcement was stale: the session
-            // still has a tool call pending/running or an assistant message
-            // streaming. A reminder submitted now lands mid-work and reads
-            // as an instruction to drop that work, so defer to the next
-            // genuine idle. Restore inFlight so that idle passes the entry
-            // guard, and arm the fail-safe in case it never arrives.
             this.logger.info(
               `OpenCode Slack closeout reminder deferred: the session still has unsettled tool work sessionId=${sessionId}`,
             );
@@ -6106,14 +5658,7 @@ export class OpenCodeServerHarness
             visibleInTranscript: false,
             source: 'opencode-stop-hook',
           });
-          // The reminder submission re-arms inFlight, so the session.idle
-          // paired with the status-sourced idle that brought us here would
-          // re-enter this method against the unchanged closeout state and
-          // inject a duplicate reminder. Swallow that exact follow-up idle.
           this.ignoreNextStopHookSessionIdle = source === 'session_status';
-          // We now await a fresh turn to re-enter this method. Arm a fail-safe
-          // so a session that never produces that turn (wedged after the
-          // reminder) still reaches a terminal state instead of hanging.
           this.armStopHookReminderStall(sessionId);
           return;
         }
@@ -6147,10 +5692,6 @@ export class OpenCodeServerHarness
 
     await this.drainQueuedPrompts();
 
-    // If the drain submitted a queued prompt on the status-sourced entry,
-    // inFlight is re-armed and the paired session.idle for the turn that just
-    // ended would complete the drained turn immediately (second taskCompleted,
-    // empty queue, premature run finalization). Swallow that exact idle.
     if (source === 'session_status' && this.inFlight) {
       this.ignoreNextQueuedDrainSessionIdle = true;
     }
@@ -6172,14 +5713,6 @@ export class OpenCodeServerHarness
     }
   }
 
-  /**
-   * Fires when a resubmitted stop-hook reminder produced no follow-up turn
-   * within the deadline: the OpenCode session is presumed wedged. Force the
-   * turn to a terminal state (mirroring the reminder give-up branch) so the
-   * job completes instead of hanging "running" forever while the sandbox keeps
-   * heart-beating. Any normal turn re-entry or teardown disarms this first, so
-   * reaching here always means a genuine silence.
-   */
   private async handleStopHookReminderStall(sessionId: string): Promise<void> {
     this.clearStopHookReminderStall();
 
@@ -6209,15 +5742,6 @@ export class OpenCodeServerHarness
     await this.drainQueuedPrompts();
   }
 
-  /**
-   * Terminal recovery for a wedged turn, mirroring handleSessionError's
-   * teardown around an intentional abort: stop the stuck request
-   * (suppressing the MessageAbortedError the abort provokes), keep the
-   * partial output the turn produced, surface a retryable error to the
-   * transcript, and either drain queued prompts onto a fresh turn or — with
-   * nothing queued — abort the task so it reaches a terminal, retryable
-   * state instead of hanging until the sandbox deadline.
-   */
   private async recoverWedgedTurn(
     sessionId: string,
     pendingSteers: PendingSteerPickup[],
@@ -6237,7 +5761,6 @@ export class OpenCodeServerHarness
         }),
       );
 
-      // Front-load replayed steers while preserving their send order.
       for (const queuedId of [...queuedSteerIds].reverse()) {
         this.prompts.prioritize(queuedId);
       }
@@ -6257,9 +5780,6 @@ export class OpenCodeServerHarness
         );
       }
 
-      // Keep whatever partial output the wedged turn streamed, ordered before
-      // the stall notice, and drop the trailing finalize/part events the abort
-      // provokes for the dead message.
       await this.flushAssistantMessageForCancel(sessionId);
       this.suppressAssistantOutputUntilNextPrompt = true;
       this.runtimeEvents.assistantMessage({
@@ -6305,15 +5825,6 @@ export class OpenCodeServerHarness
     return this.persistAssistantMessage(message, options);
   }
 
-  /**
-   * Whether the session's recent messages show work still in progress: a tool
-   * part in pending/running state, or the newest assistant message not yet
-   * completed. Used to keep the closeout reminder from being injected into a
-   * session whose idle signal was stale, where the reminder would land
-   * mid-work and supersede the in-flight tool call. Verification failures return false
-   * (proceed with the reminder) so a transient fetch error cannot silently
-   * stall closeout enforcement.
-   */
   private async hasUnsettledToolWork(sessionId: string): Promise<boolean> {
     let messages: OpenCodeSessionMessage[];
 
@@ -6403,9 +5914,6 @@ export class OpenCodeServerHarness
     };
 
     this.persistedMessageIds.add(message.info.id);
-    // Persist the turn's reasoning as one consolidated thought (before the
-    // answer) so the transcript renders a single reasoning block, matching the
-    // Codex path. Streamed `assistantThoughtChunk` events stay live-only.
     const reasoning = extractAssistantReasoning(message);
     if (reasoning.length > 0) {
       this.runtimeEvents.assistantThought({
@@ -6546,9 +6054,6 @@ export class OpenCodeServerHarness
     }
 
     if (result.shouldSkipPrompt) {
-      // The prompt's sender is not the run's server-side acting user, so its
-      // content must not run. Drop it (no restore) and keep draining the
-      // rest of the queue; the sender was asked to resend.
       this.logger.warn(
         `OpenCode queued prompt skipped before delivery reason=${
           result.reason ?? 'unknown'
@@ -6567,9 +6072,6 @@ export class OpenCodeServerHarness
           result.reason ?? 'unknown'
         }`,
       );
-      // Blocking is usually transient (e.g. the session/MCP is momentarily
-      // busy). Schedule a delivery retry so the prompt drains on its own,
-      // matching the Codex path instead of waiting for the next user message.
       this.scheduleQueuedPromptRetry();
       return false;
     }

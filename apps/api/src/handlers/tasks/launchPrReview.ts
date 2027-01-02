@@ -29,13 +29,6 @@ const SOURCE_CONTROL_PROVIDERS: FastAgentSourceControlSurface[] = [
   'gitea',
 ];
 
-/**
- * Launches the structured review pipeline on a pull request, on behalf of a
- * session. The review task attaches to the requesting session (so it
- * shows up there like any delegated task) and, unlike automatic reviews, its
- * outcome reaches that session as pull-request feedback because the
- * requester is waiting.
- */
 export async function handlePrReviewLaunch(
   c: Context<{ Variables: Variables & { mcpAuth: McpAuth } }>,
   auth: { userId: string },
@@ -95,8 +88,6 @@ export async function handlePrReviewLaunch(
     sourceControlProviderDescriptors[provider as FastAgentSourceControlSurface]
       .defaultHost;
 
-  // Imported lazily: @roomote/sdk/server evaluates db schema at import time,
-  // which breaks narrowly mocked handler tests that import this module.
   const { buildSourceControlFastConversation, buildSourceControlFastDelivery } =
     await import('@roomote/sdk/server');
 
@@ -134,9 +125,6 @@ export async function handlePrReviewLaunch(
     if (!record) {
       return c.json({ error: 'The requesting session was not found.' }, 404);
     }
-    // Chat and source-control conversations are shared surfaces where any
-    // member can already trigger Session events; a web conversation is one
-    // person's chat, so only its owner may bind work to it.
     if (
       record.conversation.surface === 'web' &&
       record.userId !== auth.userId
@@ -186,12 +174,6 @@ export async function handlePrReviewLaunch(
     },
   });
 
-  // An already-active review run for this PR is returned as-is by the queue:
-  // this launch's payload (and its Session binding) never lands, so the
-  // caller must not promise a feedback announcement into the Session. Matching
-  // the parent alone is not enough — an automatic review of a PR this same
-  // Session opened carries the parent attachment but not the
-  // session-requested flag, and its feedback stays with the PR's own task.
   const launchedPayload = launch.payload as {
     fastParentRequestedReview?: boolean;
   } | null;

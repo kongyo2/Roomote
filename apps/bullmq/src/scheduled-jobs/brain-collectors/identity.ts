@@ -28,7 +28,6 @@ export type PersonIdentityReference = {
 
 export const LEGACY_SETUP_BOOTSTRAP_USER_ID = 'setup-bootstrap-user';
 
-/** Shared `people/<prefix>-<digest>` slug scheme for every person surface. */
 export function hashedPeopleSlug(prefix: string, seed: string): string {
   const digest = createHash('sha256').update(seed).digest('hex').slice(0, 16);
   return `${brainNamespacePrefix('people')}${prefix}-${digest}`;

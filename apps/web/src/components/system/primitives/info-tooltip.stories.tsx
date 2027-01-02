@@ -27,21 +27,18 @@ const meta: Meta<typeof InfoTooltip> = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default tooltip
 export const Default: Story = {
   args: {
     content: 'This is helpful information about this feature.',
   },
 };
 
-// Short content
 export const ShortContent: Story = {
   args: {
     content: 'Quick tip!',
   },
 };
 
-// Long content
 export const LongContent: Story = {
   args: {
     content:
@@ -49,7 +46,6 @@ export const LongContent: Story = {
   },
 };
 
-// With custom icon styling
 export const CustomIconStyle: Story = {
   args: {
     content: 'Tooltip content',
@@ -85,7 +81,6 @@ export const CustomIconStyle: Story = {
   ),
 };
 
-// With custom content styling
 export const CustomContentStyle: Story = {
   args: {
     content: 'Tooltip content',
@@ -114,7 +109,6 @@ export const CustomContentStyle: Story = {
   ),
 };
 
-// In context examples
 export const InContext: Story = {
   args: {
     content: 'Tooltip content',
@@ -147,7 +141,6 @@ export const InContext: Story = {
   ),
 };
 
-// Multiple tooltips
 export const MultipleTooltips: Story = {
   args: {
     content: 'Tooltip content',
@@ -170,7 +163,6 @@ export const MultipleTooltips: Story = {
   ),
 };
 
-// Touch device behavior
 export const TouchDevice: Story = {
   args: {
     content: 'Tooltip content',
@@ -188,7 +180,6 @@ export const TouchDevice: Story = {
   ),
 };
 
-// Playground - interactive story with all controls
 export const Playground: Story = {
   args: {
     content: 'Edit this tooltip content in the controls below',

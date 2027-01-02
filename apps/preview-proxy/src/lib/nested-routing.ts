@@ -6,14 +6,6 @@ import {
 } from '../services/resolver';
 import { logger, escapeForLog } from './logger';
 
-/**
- * Try nested URL fallback: parse host as a nested URL and resolve the outer sandbox.
- * Returns the resolution if the nested parse succeeds and the outer port has wildcard_prefix.
- * Only used in outer mode (no suffix configured).
- *
- * @param host - The hostname to parse as a nested URL
- * @param logContext - Optional prefix for log messages (e.g., 'HTTP', 'WebSocket', 'Auth callback')
- */
 export async function tryNestedFallback(
   host: string,
   logContext?: string,
@@ -30,7 +22,6 @@ export async function tryNestedFallback(
     nested.outerPortName,
   );
 
-  // Only allow if the outer port has wildcard_prefix enabled
   if (outerResolution.status === 'active' && outerResolution.wildcardPrefix) {
     const prefix = logContext ? `${logContext}: ` : '';
     logger.info(

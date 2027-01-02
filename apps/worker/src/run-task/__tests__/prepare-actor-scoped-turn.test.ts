@@ -208,9 +208,6 @@ describe('prepareActorScopedTurn', () => {
   });
 
   it('blocks the turn on a mismatch under the default block policy', async () => {
-    // Confused-deputy guard: the sender was never installed as the run's
-    // acting user by a trusted server-side writer, so their turn must not
-    // run under the current credentials on RPC surfaces.
     const refreshActorScopedIntegrations = vi.fn();
     const logger = {
       info: vi.fn(),
@@ -243,10 +240,6 @@ describe('prepareActorScopedTurn', () => {
   });
 
   it('skips the mismatched content and notifies the sender under the skip policy', async () => {
-    // Invariant: content only executes when its SENDER equals the identity
-    // actor-scoped routes resolve. A mismatched message never runs — not
-    // even relabeled to the server actor, since the server actor did not
-    // author the instructions. The sender gets a resend notice instead.
     const refreshActorScopedIntegrations = vi.fn();
     const onActorSynced = vi.fn();
     const notifyMismatchSkipped = vi.fn().mockResolvedValue(undefined);
@@ -276,8 +269,6 @@ describe('prepareActorScopedTurn', () => {
       }),
     ).resolves.toEqual({ skippedMismatch: true });
 
-    // Nothing runs and no local actor state moves: no MCP refresh, no git
-    // author change, no marker advance.
     expect(refreshActorScopedIntegrations).not.toHaveBeenCalled();
     expect(mockSyncRuntimeGitAuthor).not.toHaveBeenCalled();
     expect(onActorSynced).not.toHaveBeenCalled();
@@ -298,8 +289,6 @@ describe('syncActorScopedTurnState', () => {
   });
 
   it('refreshes the git author from the server value on a server-side actor switch', async () => {
-    // The server (trusted writers) switched the actor; the worker follows,
-    // so commits after the switch carry the new user's identity.
     const onActorSynced = vi.fn();
     const logger = { error: vi.fn() };
 
@@ -376,9 +365,6 @@ describe('syncActorScopedTurnState', () => {
   });
 
   it('does not advance the last-prepared marker when the git author sync fails, so the next turn retries', async () => {
-    // If the marker advanced despite the failure, the next reconciliation
-    // would report `unchanged` and the run would keep committing as the
-    // previous actor's git identity forever.
     const onActorSynced = vi.fn();
     const logger = { error: vi.fn() };
     let lastPrepared: string | null = 'user-1';
@@ -389,7 +375,6 @@ describe('syncActorScopedTurnState', () => {
     });
     mockSyncRuntimeGitAuthor.mockRejectedValueOnce(new Error('git locked'));
 
-    // First turn: author sync fails, turn still delivers, marker untouched.
     await expect(
       syncActorScopedTurnState({
         runId: 42,
@@ -411,8 +396,6 @@ describe('syncActorScopedTurnState', () => {
       expect.stringContaining('will retry on the next turn'),
     );
 
-    // Next turn: the stale marker makes the server report `updated` again;
-    // the retry succeeds and only then does the marker advance.
     mockSyncRuntimeGitAuthor.mockResolvedValueOnce(undefined);
 
     await expect(
@@ -441,10 +424,6 @@ describe('syncActorScopedTurnState', () => {
   });
 
   it('repairs a partial git identity when the actor switches back before retry', async () => {
-    // The first command in syncRuntimeGitAuthor may update user.email before
-    // the user.name command fails. If B then switches back to A, actor
-    // equality alone reports `unchanged`; the independent dirty bit must
-    // still force both fields to be written again for A.
     const logger = { error: vi.fn() };
     let lastPrepared: string | null = 'user-1';
     let gitAuthorSyncPending = false;

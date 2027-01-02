@@ -8,11 +8,6 @@ import {
 
 import type { BrainCollector } from './contracts';
 
-/**
- * Linear issues are durable product context. The SDK collector reuses the
- * deployment OAuth connection, keeps comments bounded inside each issue page,
- * and performs periodic complete visibility sweeps before retiring pages.
- */
 export const linearIssuesCollector: BrainCollector = {
   id: BRAIN_COLLECTOR_IDS.linearIssues,
   displayName: 'Linear issues',

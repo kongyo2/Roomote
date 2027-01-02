@@ -51,10 +51,6 @@ function resolveContinueMention({
   return '@roomote';
 }
 
-/**
- * Builds the one-task Triage Issues prompt: investigate a named issue and post
- * either clarifying questions or a plan on that issue (provider-neutral).
- */
 export function buildIssueFixerFixPrompt({
   repositoryFullName,
   environmentId,
@@ -72,11 +68,8 @@ export function buildIssueFixerFixPrompt({
   issue: IssueFixerTriggeringIssue;
   repositoryCoverage?: RepositoryCoverage[];
   sourceControlProvider?: SourceControlProvider;
-  /** Provider-native follow-up tag for humans (e.g. `@roomote`). */
   continueMention?: string;
-  /** Deployment-configured GitHub App slug used for @mentions on GitHub. */
   githubAppSlug?: string;
-  /** Optional team instructions from Triage Issues automation settings. */
   additionalInstructions?: string | null;
 }): string {
   const coverage =
@@ -95,8 +88,6 @@ export function buildIssueFixerFixPrompt({
     issue.labels && issue.labels.length > 0
       ? issue.labels.join(', ')
       : '(none)';
-  // Issue title, labels, author, and body are authored by arbitrary SCM
-  // users, so they are escaped and delimited as untrusted content.
   const escapedTitle = escapeTaskContextText(issue.title);
   const escapedLabels = escapeTaskContextText(labels);
   const escapedAuthor = escapeTaskContextText(issue.authorLogin ?? 'unknown');

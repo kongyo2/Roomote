@@ -61,8 +61,6 @@ export async function startFastAgentParentEventQueue() {
   const worker = new Worker<FastAgentParentEventJob>(
     FAST_AGENT_PARENT_EVENT_QUEUE_NAME,
     processJob,
-    // Busy parents immediately move back to delayed; no conversation can park
-    // the worker pool while it owns an active Fast turn.
     { connection, concurrency: 20, autorun: true },
   );
 

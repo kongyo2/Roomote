@@ -8,10 +8,6 @@ export const getBaseUrl = () => {
   return 'http://localhost:3000';
 };
 
-/**
- * Static page title + description for link previews and browser tabs.
- * Intentionally omits Open Graph / Twitter images.
- */
 export function createPageMetadata({
   title,
   description,

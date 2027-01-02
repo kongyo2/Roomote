@@ -18,13 +18,6 @@ export function toolError(payload: Record<string, unknown>) {
   return { ...toMcpToolResult(payload), isError: true as const };
 }
 
-/**
- * Invoke API routers in-process on behalf of an MCP tool handler, with the
- * caller's auth impersonated into the request context. The routers rethrow
- * unexpected errors expecting an app-level handler, and this synthetic app is
- * not behind the API server's onError, so it carries its own JSON handler and
- * tolerates non-JSON responses.
- */
 export async function invokeInProcessApi(options: {
   auth: McpAuth;
   mount: (app: InProcessApp) => void;
@@ -62,8 +55,6 @@ export async function invokeInProcessApi(options: {
   return { ok: response.ok, status: response.status, payload };
 }
 
-// status is always the numeric HTTP code; a body carrying its own `status`
-// marker must not clobber it.
 export function toolResultFromApi(result: InProcessApiResult) {
   return result.ok
     ? toMcpToolResult(result.payload)

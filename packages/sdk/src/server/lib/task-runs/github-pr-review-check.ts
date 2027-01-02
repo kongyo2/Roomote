@@ -177,9 +177,6 @@ export function getTerminalReviewSummaryResult(input: {
     return null;
   }
 
-  // A safety-net status ("Review could not be completed." etc.) marks a run
-  // that never published a real result; only the run-status-driven path knows
-  // the correct conclusion for it.
   if (isSafetyNetReviewStatusLine(classification.reviewStatus)) {
     return null;
   }
@@ -320,9 +317,6 @@ export async function publishGithubPrReviewCheck(input: {
         columns: { startedAt: true, status: true },
       });
 
-      // Only a run that actually executed can own the summary comment's
-      // terminal result. A freshly enqueued same-head re-review (Pending)
-      // must not be completed from the previous review's summary.
       const canCompleteFromSummary =
         run?.startedAt != null &&
         (run.status === RunStatus.Running || run.status === RunStatus.Idle);
@@ -339,10 +333,6 @@ export async function publishGithubPrReviewCheck(input: {
             comment_id: currentLinkage.githubReviewCommentId,
             ...(input.signal ? { request: { signal: input.signal } } : {}),
           });
-          // Only trust a summary authored during this run's lifetime. The
-          // shared comment can still hold a previous same-SHA cycle's
-          // terminal result until this run resets it, so an edit that
-          // predates startedAt belongs to an earlier cycle.
           if (
             comment.updated_at &&
             run?.startedAt != null &&
@@ -586,7 +576,6 @@ export async function reconcileGithubPrReviewCheckForRun(input: {
   });
 }
 
-/** Reads the unique live owner of an exact canonical GitHub review summary. */
 export async function findCanonicalGithubPrReviewSummaryOwner(input: {
   repository: string;
   prNumber: number;
@@ -644,10 +633,7 @@ export async function completeGithubPrReviewCheckFromSummary(input: {
     | Awaited<ReturnType<typeof acquireGithubPrReviewLifecycleLock>>
     | undefined;
 
-  // Best-effort like the other check publishers: a checks-API failure must
-  // not fail the webhook delivery that carried the summary.
   try {
-    // Cheap pre-filter on the webhook's body snapshot before any DB/API work.
     if (
       !getTerminalReviewSummaryResult({
         reviewSummaryBody: input.reviewSummaryBody,
@@ -682,8 +668,6 @@ export async function completeGithubPrReviewCheckFromSummary(input: {
       commentId: linkage.githubReviewCommentId,
       checkRunId: linkage.githubCheckRunId,
     };
-    // Handler-selected identities (including legacy task links) may have been
-    // retired/replaced while waiting for this lock. Re-read live ownership.
     if (!(await isCurrentCanonicalSummaryOwner(owner))) return;
 
     const octokit = await getInstallationOctokit({
@@ -701,9 +685,6 @@ export async function completeGithubPrReviewCheckFromSummary(input: {
       return;
     }
 
-    // Bind completion to the review cycle that owns the current check: a
-    // delayed webhook for an earlier same-SHA cycle must not settle a newer
-    // cycle's check. The check's external_id carries its run id.
     const owningRunId = Number(
       /^roomote-review:(\d+)$/.exec(checkRun.external_id ?? '')?.[1],
     );
@@ -727,19 +708,12 @@ export async function completeGithubPrReviewCheckFromSummary(input: {
     }
     const owningRunStartedAt = run.startedAt;
 
-    // Decide from the live comment, not the webhook snapshot: if a newer
-    // same-SHA cycle already reset the summary to in-progress, this yields
-    // null and the delayed terminal snapshot is ignored.
     const { data: liveComment } = await octokit.rest.issues.getComment({
       ...repository,
       comment_id: linkage.githubReviewCommentId,
       request: { signal },
     });
 
-    // The owning run must also have authored the live terminal state: between
-    // that run starting and it resetting the shared summary comment, the
-    // comment can still hold a previous same-SHA cycle's terminal result. An
-    // edit that predates the owning run's start belongs to an earlier cycle.
     if (
       !liveComment.updated_at ||
       new Date(liveComment.updated_at).getTime() < owningRunStartedAt.getTime()
@@ -763,9 +737,6 @@ export async function completeGithubPrReviewCheckFromSummary(input: {
       return;
     }
 
-    // GitHub reads above can also outlive deletion/replacement. Revalidate at
-    // the last local boundary before dispatch, but this is not atomic with
-    // deletion: deletion does not share this Redis lock and GitHub has no CAS.
     if (!(await isCurrentCanonicalSummaryOwner(owner))) return;
     signal.throwIfAborted();
     await completeCheckRunWithResult({
@@ -797,10 +768,6 @@ export async function markGithubPrReviewCheckInProgress(input: {
     | undefined;
 
   try {
-    // The first read only determines lock scope. A publisher can replace the
-    // check while startup waits, including for the very same run. Without a
-    // linked check there is nothing to start: a publisher that links one later
-    // sees the run's committed startedAt and marks it in progress itself.
     const scope = await findGithubPrLinkage(input);
     if (!scope?.githubCheckRunId || !scope.repository || !scope.prNumber) {
       return;

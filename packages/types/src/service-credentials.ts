@@ -8,9 +8,7 @@ import {
   type CredentialEgressMethod,
 } from './credential-egress';
 
-/** One year; an omitted lifetime keeps the integration until it is revoked. */
 export const SERVICE_CREDENTIAL_MAX_LIFETIME_HOURS = 8760;
-/** How long a prepared approval waits for the human to enter the key. */
 export const SERVICE_CREDENTIAL_APPROVAL_WINDOW_HOURS = 24;
 export const serviceCredentialVisibilitySchema = z.enum([
   'owner',
@@ -25,18 +23,12 @@ const serviceCredentialPrepareFields = {
   label: z.string().trim().min(1).max(80),
   origin: z.string().min(1).max(2048),
   headerName: credentialEgressHeaderNameSchema,
-  /** Omitted: the integration is kept until revoked. */
   lifetimeHours: z
     .number()
     .int()
     .min(1)
     .max(SERVICE_CREDENTIAL_MAX_LIFETIME_HOURS)
     .optional(),
-  /**
-   * Methods ordinary clients may use through the egress gateway. Omitting
-   * this keeps the grant read-only; anything beyond GET/HEAD must be
-   * acknowledged again by the owner when the key is entered.
-   */
   allowedMethods: credentialEgressAllowedMethodsSchema.default([
     ...CREDENTIAL_EGRESS_READ_METHODS,
   ]),
@@ -52,13 +44,9 @@ export const serviceCredentialPrepareSchema = z
   })
   .strict();
 
-// Provider schemas cannot contain empty enum members. Omission maps to the
-// persisted empty-string representation before entering the shared runtime.
 export const serviceCredentialPrepareToolSchema = z
   .object({
     ...serviceCredentialPrepareFields,
-    // Models routinely drop the trailing space; accept both spellings and
-    // normalize to the persisted form.
     headerPrefix: z
       .enum(['Bearer', 'Basic', 'Token', 'Bearer ', 'Basic ', 'Token '])
       .optional()
@@ -70,11 +58,6 @@ export const serviceCredentialCreateSchema = z
   .object({
     pendingRef: z.guid(),
     secret: z.string().min(8).max(4096),
-    /**
-     * Required, and required to match the prepared policy exactly, whenever
-     * the prepared approval allows a write method. A client that does not
-     * show and echo the method policy cannot approve a write-capable grant.
-     */
     allowedMethods: credentialEgressAllowedMethodsSchema.optional(),
     visibility: serviceCredentialVisibilitySchema.optional(),
   })
@@ -93,10 +76,6 @@ export const serviceCredentialVisibilityUpdateSchema = z
   })
   .strict();
 
-/**
- * An integration added from Settings: the human supplies the policy and the
- * key together, so no prepared approval or method echo is involved.
- */
 export const integrationCreateSchema = z
   .object({
     ...serviceCredentialPrepareFields,
@@ -105,16 +84,11 @@ export const integrationCreateSchema = z
   })
   .strict();
 
-/**
- * Mediated integration-key requests use the same approved-method policy as
- * the credential egress gateway.
- */
 export const SERVICE_CREDENTIAL_REQUEST_BODY_MAX_BYTES = 65_536;
 
 export const serviceCredentialRequestSchema = z
   .object({
     secretRef: z.guid(),
-    /** Any method; the broker enforces the grant's approved methods. */
     method: credentialEgressMethodSchema,
     path: z.string().min(1).max(2048),
     accept: z.enum(['application/json', 'text/plain']).optional(),
@@ -160,11 +134,8 @@ export interface ServiceCredentialMetadata {
   headerPrefix: ServiceCredentialPrepare['headerPrefix'];
   allowedMethods: CredentialEgressMethod[];
   visibility: ServiceCredentialVisibility;
-  /** The owner, only when this integration belongs to someone else. */
   ownerName: string | null;
-  /** Whether the current viewer may revoke it or change its visibility. */
   canManage: boolean;
-  /** Null: kept until revoked. */
   expiresAt: string | null;
   revokedAt: string | null;
   createdAt: string;
@@ -175,9 +146,7 @@ export interface ServiceCredentialPendingMetadata extends Omit<
   'secretRef' | 'revokedAt' | 'expiresAt' | 'ownerName' | 'canManage'
 > {
   pendingRef: string;
-  /** How long the integration will live once the key is entered; null keeps it until revoked. */
   lifetimeHours: number | null;
-  /** When this approval stops accepting a key. */
   expiresAt: string;
 }
 
@@ -186,26 +155,15 @@ export interface ServiceCredentialApprovals {
   secrets: ServiceCredentialMetadata[];
 }
 
-/** @deprecated See {@link serviceCredentialRequestSchema}. */
 export type ServiceCredentialRequestResult =
   | { success: true; status: number; body: string }
   | { success: false; error: 'Secret request unavailable' };
 
-/**
- * Wraps the instruction Roomote injects into the Session turn it sends after
- * the owner saves an integration key. The Session transcript hides that
- * leading block and shows the text that follows it.
- */
 export const INTEGRATION_SAVED_TAG = 'integration_saved' as const;
 
 const INTEGRATION_SAVED_OPEN = `<${INTEGRATION_SAVED_TAG}>`;
 const INTEGRATION_SAVED_CLOSE = `</${INTEGRATION_SAVED_TAG}>`;
 
-/**
- * Locate the envelope Roomote sends: exactly one block at the very start of
- * the text, closed once. Index lookups only, so arbitrary human text costs
- * one scan; a block anywhere else, or an unclosed one, is ordinary text.
- */
 function leadingIntegrationSavedBlockEnd(text: string): number {
   const trimmed = text.trimStart();
   if (!trimmed.startsWith(INTEGRATION_SAVED_OPEN)) return -1;

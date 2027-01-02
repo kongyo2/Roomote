@@ -51,7 +51,6 @@ describe('findPausedOpenCodeToolCall', () => {
 
     expect(found).toEqual({
       input: { code: 'run()' },
-      // A child's status is kept so an ask can tell running calls apart.
       toolCalls: [
         { tool: 'web.fetch', input: { url: 'x' } },
         { tool: 'web.fetch', input: { url: 'y' }, status: 'running' },

@@ -23,11 +23,6 @@ const COPY = {
   unavailable: 'Auto mode isn’t available yet.',
 };
 
-/**
- * Deployment-wide guidance for Auto tool approvals. Rendered on the Agent
- * guidance page, only while the experiment is on. Auto itself is turned on
- * per session, under the composer, by the session's owner.
- */
 export function IntegrationToolAutoModeSetting() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
@@ -52,11 +47,7 @@ export function IntegrationToolAutoModeSetting() {
   );
   if (!settings.data) return null;
 
-  // The stored mode does not turn Auto on. It is saved back unchanged for
-  // N-1 rollback compatibility.
   const mode = settings.data.mode;
-  // Auto needs a hosted judgment model; the helper-model fallback would be
-  // an LLM call per tool call, so it is never used.
   const available = settings.data.model?.kind === 'judgment';
   const policyDirty = policy.trim() !== settings.data.policy;
 

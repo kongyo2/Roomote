@@ -19,32 +19,11 @@ import {
 import { createEnvironmentConfigVersionSnapshot } from './environment-config-versions';
 import { updateEnvironmentDefinition } from './environment-definitions';
 
-/**
- * Declarative environment provisioning.
- *
- * Operators can supply environment definitions at startup instead of creating
- * them through the web UI or the environment-setup agent:
- *
- * - `ROOMOTE_ENVIRONMENTS_DIR` points at a directory of YAML/JSON files, one
- *   environment definition per file (the same format the web YAML editor and
- *   the `manage_environments` MCP tool accept).
- * - `ROOMOTE_ENVIRONMENTS_YAML` carries one or more inline YAML documents
- *   (separated by `---`) for platforms where mounting files is awkward.
- *
- * The API boot sequence applies the combined set idempotently: create missing
- * environments, update existing ones (the declarative definition wins over
- * later UI/agent edits on every boot), and never delete. Environments whose
- * definition disappears from the set are "orphaned" back to normal manual
- * management by clearing `environments.declarative_source`.
- */
-
 const DECLARATIVE_ENVIRONMENTS_DIR_ENV_VAR = 'ROOMOTE_ENVIRONMENTS_DIR';
 const DECLARATIVE_ENVIRONMENTS_YAML_ENV_VAR = 'ROOMOTE_ENVIRONMENTS_YAML';
 
 const SUPPORTED_FILE_EXTENSIONS = new Set(['.yaml', '.yml', '.json']);
 
-// Same bounded backoff the auth-keypair bootstrap uses so the API can boot in
-// parallel with the db-migrate pre-deploy step on fresh deployments (~90s).
 const DEFAULT_MIGRATION_RETRY_DELAYS_MS = [
   1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000,
 ];
@@ -54,11 +33,6 @@ const MISSING_RELATION_PG_CODE = '42P01';
 const UNIQUE_VIOLATION_CODE = '23505';
 const ENVIRONMENT_NAME_UNIQUE_CONSTRAINT = 'environments_name_unique';
 
-/**
- * Whether the error (or anything in its cause chain — drizzle wraps the
- * driver error in a DrizzleQueryError) is Postgres 42P01 "relation does not
- * exist", i.e. the `environments` table has not been migrated yet.
- */
 function isMissingRelationError(error: unknown): boolean {
   for (
     let current = error, depth = 0;
@@ -102,7 +76,6 @@ function isEnvironmentNameUniqueViolation(error: unknown): boolean {
 }
 
 export type DeclarativeEnvironmentDefinition = {
-  /** Human-readable provenance: file basename or `env:<document index>`. */
   source: string;
   config: EnvironmentConfig;
 };
@@ -117,25 +90,13 @@ export type DeclarativeEnvironmentsSummary = {
   updated: string[];
   unchanged: string[];
   skipped: DeclarativeEnvironmentSkip[];
-  /** Environment names whose declarative marker was cleared this run. */
   orphaned: string[];
-  /**
-   * True when orphan reconciliation was deferred because part of the declared
-   * set could not be read or validated, so the full set of declared names was
-   * unknown. Existing declarative markers are left untouched in that case.
-   */
   orphaningDeferred: boolean;
 };
 
 type ParsedDefinitions = {
   definitions: DeclarativeEnvironmentDefinition[];
   skipped: DeclarativeEnvironmentSkip[];
-  /**
-   * True when a source failed to read, parse, or validate, meaning the names
-   * it declares are unknown. Orphan reconciliation must be skipped then, so a
-   * transient typo in a still-present definition does not clear its
-   * environment's declarative marker.
-   */
   hasUnresolvedNames: boolean;
 };
 
@@ -184,14 +145,8 @@ async function readDefinitionsFromDir(dir: string): Promise<ParsedDefinitions> {
           SUPPORTED_FILE_EXTENSIONS.has(path.extname(entry.name).toLowerCase()),
       )
       .map((entry) => entry.name)
-      // Bytewise comparison keeps duplicate-name precedence deterministic
-      // across locales.
       .sort();
   } catch (error) {
-    // A missing or unreadable directory must not abort the whole declarative
-    // apply: inline YAML definitions still deserve to be applied. The names
-    // the directory declares are unknown, so orphan reconciliation is
-    // deferred via hasUnresolvedNames.
     return {
       definitions,
       skipped: [
@@ -274,7 +229,6 @@ function readDefinitionsFromInlineYaml(inlineYaml: string): ParsedDefinitions {
     const raw: unknown = document.toJS();
 
     if (raw === null || raw === undefined) {
-      // Empty documents (for example a trailing `---`) are ignored.
       return;
     }
 
@@ -300,8 +254,6 @@ function dedupeByName(parsed: ParsedDefinitions): ParsedDefinitions {
     const existingSource = seenBySource.get(definition.config.name);
 
     if (existingSource) {
-      // Duplicate names are skipped but their name is known, so they do not
-      // block orphan reconciliation.
       skipped.push({
         source: definition.source,
         reason:
@@ -322,11 +274,6 @@ function dedupeByName(parsed: ParsedDefinitions): ParsedDefinitions {
   };
 }
 
-/**
- * Read and validate the combined declarative definition set: directory files
- * in lexicographic order first, then inline YAML documents in order. On
- * duplicate names the first definition wins.
- */
 export async function readDeclarativeEnvironmentDefinitions(options: {
   dir?: string;
   inlineYaml?: string;
@@ -510,8 +457,6 @@ async function applyDefinition(
         throw error;
       }
 
-      // Another instance created the environment concurrently; fall through
-      // to the update path against the now-existing row.
       existing = await findExisting();
 
       if (!existing) {
@@ -543,11 +488,6 @@ async function applyDefinition(
   return { outcome };
 }
 
-/**
- * Clear the declarative marker on environments whose definition is no longer
- * part of the declared set. They keep all their data and become normally
- * managed environments again ("orphaning", never pruning).
- */
 async function clearOrphanedDeclarativeMarkers(
   declaredNames: string[],
 ): Promise<string[]> {
@@ -568,11 +508,6 @@ async function clearOrphanedDeclarativeMarkers(
   return orphaned.map((environment) => environment.name);
 }
 
-/**
- * Apply the declarative environment set from a mounted directory and/or an
- * inline YAML string. Safe to re-run on every boot: identical definitions are
- * no-ops (no config-version churn, no snapshot invalidation).
- */
 export async function applyDeclarativeEnvironments(options: {
   dir?: string;
   inlineYaml?: string;
@@ -590,9 +525,6 @@ export async function applyDeclarativeEnvironments(options: {
     await readDeclarativeEnvironmentDefinitions(options);
   summary.skipped.push(...skipped);
 
-  // Names that appear in the declared set (even when their apply is skipped)
-  // keep their declarative marker; only names that disappeared entirely are
-  // orphaned back to manual management.
   const declaredNames = definitions.map((definition) => definition.config.name);
 
   for (const definition of definitions) {
@@ -618,10 +550,6 @@ export async function applyDeclarativeEnvironments(options: {
   }
 
   if (hasUnresolvedNames) {
-    // Part of the declared set could not be read or validated, so the names
-    // it declares are unknown. Clearing markers now would incorrectly orphan
-    // environments whose definition is still present but temporarily broken;
-    // defer reconciliation until the whole set parses again.
     summary.orphaningDeferred = true;
   } else {
     summary.orphaned = await clearOrphanedDeclarativeMarkers(declaredNames);
@@ -642,19 +570,6 @@ function formatSummary(summary: DeclarativeEnvironmentsSummary): string {
   return parts.join(', ');
 }
 
-/**
- * Boot hook for the API process: when `ROOMOTE_ENVIRONMENTS_DIR` and/or
- * `ROOMOTE_ENVIRONMENTS_YAML` are set, apply the declarative environment set.
- *
- * On fresh deployments where the API boots in parallel with the migration
- * step, the `environments` table may not exist yet; that specific failure
- * (Postgres 42P01) is retried with bounded backoff before rethrowing so first
- * boots wait for migrations instead of skipping provisioning. Callers decide
- * whether other errors are fatal; the API boot treats them as non-fatal.
- *
- * Returns the apply summary, or `null` when declarative provisioning is not
- * configured.
- */
 export async function bootstrapDeclarativeEnvironments(
   options: {
     processEnv?: NodeJS.ProcessEnv;

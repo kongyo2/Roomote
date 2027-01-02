@@ -68,7 +68,6 @@ describe('MCP authorization ownership with real Redis and member fixtures', () =
     await expect(
       caller(member).revokeAll({ userId: other.userId }),
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    // A guessed grant ID under one's own target is harmless.
     await caller(member).revoke({ grantId: b.grantId });
     expect(await isMcpOAuthGrantLive(b)).toBe(true);
     await caller(admin).revokeAll({ userId: member.userId });

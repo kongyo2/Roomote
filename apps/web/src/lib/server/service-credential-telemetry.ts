@@ -9,7 +9,6 @@ export function isServiceCredentialRoute(value: string | undefined): boolean {
   }
 }
 
-// Drop the whole event: bodies can also be copied into breadcrumbs or contexts.
 export function filterServiceCredentialTelemetry<
   T extends {
     request?: { url?: string };

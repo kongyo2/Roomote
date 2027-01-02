@@ -25,7 +25,6 @@ const DEPLOYMENT_EXPERIMENT_SETTINGS: Record<
   sessionTaskCommunicationTriage:
     SessionTaskCommunicationTriageExperimentalSetting,
   browserNotifications: BrowserNotificationsExperimentalSetting,
-  // The Auto tool approvals control was deliberately removed in PR #3180.
   integrationToolAutoApprovals: null,
   automationLaunchCriteria: AutomationLaunchCriteriaExperimentalSetting,
 };

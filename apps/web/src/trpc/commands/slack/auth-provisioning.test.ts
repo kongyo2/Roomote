@@ -77,7 +77,6 @@ describe('Slack user authentication manager provisioning', () => {
     vi.resetAllMocks();
     vi.stubGlobal('fetch', fetchMock);
     await db.delete(deploymentSettings);
-    // Internal automation rows are referenced by other suites' task fixtures.
     await db
       .delete(automations)
       .where(inArray(automations.key, USER_FACING_AUTOMATION_KEYS));

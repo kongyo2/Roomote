@@ -122,7 +122,6 @@ describe('distillTaskRunTurnMemory', () => {
     mockInsertTaskMemoryValues.mockImplementation(() => ({
       onConflictDoNothing: mockInsertTaskMemoryEvent,
     }));
-    // Newest first, as the query returns them. Only the latest turn counts.
     mockTurnRows.mockResolvedValue([
       assistant('Retries are capped at 3 and skip 4xx responses.'),
       assistant('Updating the retry policy.'),

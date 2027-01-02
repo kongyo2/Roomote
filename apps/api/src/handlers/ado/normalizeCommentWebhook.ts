@@ -1,7 +1,5 @@
 import { getAdoPullRequest } from '@roomote/ado';
 
-// Matches pull request resource links such as
-// .../repositories/<repository-uuid>/pullRequests/<number>/threads/<id>
 const ADO_PULL_REQUEST_LINK_PATTERN =
   /\/repositories\/([^/]+)\/pullRequests\/(\d+)(?:\/|$|\?)/i;
 
@@ -40,14 +38,6 @@ function parsePullRequestRef(
   return null;
 }
 
-/**
- * Azure DevOps delivers `ms.vss-code.git-pullrequest-comment-event`
- * subscriptions with the comment object directly as `resource`, even at
- * `resourceVersion: 1.0` — not the documented
- * `resource: { comment, pullRequest }` nesting. When the flat shape
- * arrives, rehydrate the pull request from the resource links so the
- * documented shape reaches the schema and handler unchanged.
- */
 export async function normalizeAdoCommentWebhookPayload(
   payload: unknown,
 ): Promise<unknown> {

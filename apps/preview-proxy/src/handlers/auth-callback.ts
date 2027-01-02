@@ -8,14 +8,6 @@ import { logger, escapeForLog } from '../lib/logger';
 import { config } from '../config';
 import type { AccessLogContext } from '../lib/access-log';
 
-/**
- * Handle the /auth/callback route.
- * Called after the user authenticates with the main app.
- *
- * Validates state from Redis and sets the preview_auth cookie.
- * In nested mode, a state miss may belong to an inner preview-proxy; in that
- * case we selectively forward to the nested wildcard preview route.
- */
 export async function handleAuthCallback(
   req: IncomingMessage,
   res: ServerResponse,
@@ -37,8 +29,6 @@ export async function handleAuthCallback(
   const stateData = await validateState(state);
 
   if (!stateData) {
-    // State not found locally. For nested preview topologies, the state may have
-    // been created by an inner preview-proxy, so attempt nested-only forwarding.
     const suffix = config.PREVIEW_PROXY_SUBDOMAIN_SUFFIX;
     const host = suffix
       ? (req.headers['x-roomote-forwarded-host'] as string) || req.headers.host
@@ -104,10 +94,6 @@ export async function handleAuthCallback(
     return;
   }
 
-  // Token is user-scoped (not task-specific), so no taskId mismatch check is needed.
-  // User validation happens in the auth middleware when accessing the preview.
-
-  // Set cookie on the base domain so it works across all preview subdomains
   const cookieDomain = await getCookieDomain();
 
   const setCookieValue = buildSetCookieHeader(
@@ -115,8 +101,6 @@ export async function handleAuthCallback(
     token,
     {
       httpOnly: true,
-      // SameSite=None and Partitioned cookies require Secure. Browsers
-      // treat localhost as a trustworthy origin for local development.
       secure: true,
       sameSite: 'None',
       maxAge: parseInt(config.PREVIEW_TOKEN_TTL_SECONDS),
@@ -136,7 +120,6 @@ export async function handleAuthCallback(
 
   accessLog.outcome = 'auth_callback_success';
 
-  // Set Referrer-Policy header to prevent token leakage via referrer headers
   res.writeHead(302, {
     'Set-Cookie': setCookieValue,
     'Referrer-Policy': 'no-referrer',

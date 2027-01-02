@@ -15,7 +15,6 @@ import { resolveOpenCodeCommand } from './opencode-command';
 const OPENCODE_PLUGIN_PACKAGE_NAME = '@opencode-ai/plugin';
 const DEFAULT_OPENCODE_PLUGIN_SEED_TIMEOUT_MS = 60_000;
 const ROOMOTE_OPENCODE_PLUGIN_SEED_DIR_ENV = 'ROOMOTE_OPENCODE_PLUGIN_SEED_DIR';
-/** Default image-baked seed directory for worker sandboxes. */
 const DEFAULT_OPENCODE_PLUGIN_SEED_DIR = '/opt/roomote/opencode-plugin-seed';
 
 type OpenCodePluginSeedResult = 'already-complete' | 'copied' | 'installed';
@@ -44,10 +43,6 @@ type SeedOpenCodePluginDependenciesOptions = {
   version: string;
   logger: HarnessLogger;
   timeoutMs?: number;
-  /**
-   * Candidate directories that already contain a full seed to copy from.
-   * Defaults to `ROOMOTE_OPENCODE_PLUGIN_SEED_DIR` and the image bake path.
-   */
   seedDirs?: string[];
   env?: NodeJS.ProcessEnv;
   install?: (options: {
@@ -83,11 +78,6 @@ function dependencyMapVersion(
   return raw.replace(/^[\^~>=<\s]+/u, '');
 }
 
-/**
- * True when OpenCode's Npm.install check would no-op for `@opencode-ai/plugin`
- * (node_modules present and lock covers the declared dependency name) and the
- * installed package version matches the pinned OpenCode release.
- */
 export async function isOpenCodePluginSeedComplete(options: {
   configDir: string;
   version: string;
@@ -155,10 +145,6 @@ export async function isOpenCodePluginSeedComplete(options: {
   return installedVersion === options.version;
 }
 
-/**
- * Writes a minimal but OpenCode-complete seed tree for unit tests (not a real
- * plugin install — only satisfies seed completeness checks).
- */
 export function writeOpenCodePluginSeedFixture(options: {
   configDir: string;
   version: string;
@@ -231,8 +217,6 @@ export async function resolveOpenCodePluginSeedVersion(options: {
     ...env,
     ...(options.pathEnv ? { PATH: options.pathEnv } : {}),
   };
-  // Probe the same binary the harness will launch (`OPENCODE_COMMAND` wrapper
-  // or bare `opencode`), not a possibly different path-resolved CLI.
   const probe = resolveOpenCodeCommand(['--version'], probeEnv);
 
   try {
@@ -315,8 +299,6 @@ async function defaultInstall(options: {
     'utf8',
   );
 
-  // Drop incomplete seed leftovers so npm does not inherit a stalled cache
-  // tree for the same path.
   await fs.rm(path.join(options.configDir, 'node_modules'), {
     recursive: true,
     force: true,
@@ -344,11 +326,6 @@ async function defaultInstall(options: {
   );
 }
 
-/**
- * Ensures OpenCode's global config-dir `@opencode-ai/plugin` install is already
- * complete before `opencode serve` / first `POST /session`, so bootstrap does
- * not block on a live registry fetch during `waitForDependencies()`.
- */
 export async function seedOpenCodePluginDependencies(
   options: SeedOpenCodePluginDependenciesOptions,
 ): Promise<OpenCodePluginSeedResult> {

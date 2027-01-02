@@ -14,12 +14,6 @@ export type BackgroundAutomationThreadFeedback = {
   feedbackMessages: string[];
 };
 
-/**
- * Automation root threads are tracked_messages rows of kind
- * 'automation_thread'. New workspace-scoped callers dedupe on
- * `${teamId}:${channelId}:${threadTs}`; callers without a team retain the
- * legacy `${channelId}:${threadTs}` identity.
- */
 function automationThreadDedupeKey(params: {
   slackTeamId?: string;
   slackChannelId: string;
@@ -236,9 +230,6 @@ export async function listRecentBackgroundAutomationThreadFeedback(params: {
     return [];
   }
 
-  // Reply harvesting reads the persisted Slack conversation log, so threads
-  // tracked on other surfaces resolve with empty feedbackMessages until those
-  // surfaces get an equivalent reply source.
   const feedbackRows = await db
     .select({
       threadTs: slackConversationMessages.threadTs,

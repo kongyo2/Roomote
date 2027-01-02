@@ -186,7 +186,6 @@ describe('on-demand workspace repository scope', () => {
       linkedByUserId: user.id,
       installationId: installation.id,
     });
-    // Launched with no active repositories: no provider stamp, no credentials.
     const run = await runFactory.create({
       payload: { repo: NO_REPOSITORIES },
     });

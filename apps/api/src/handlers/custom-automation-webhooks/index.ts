@@ -182,8 +182,6 @@ customAutomationWebhooks.all('/:id/:token', async (c) => {
     return respond(c, webhookInput.status, { error: webhookInput.error });
   }
 
-  // The parsed body is passed only to this run and remains explicitly untrusted
-  // prompt data; the saved automation prompt and URL credential are unchanged.
   const result = await runCustomAutomationNow(id, {
     trigger: 'webhook',
     ...(webhookInput.promptInputJson

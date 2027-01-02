@@ -28,7 +28,6 @@ const IO_TIMEOUT_MS = 30_000;
 const DELIVERY_TTL_SECONDS = 7 * 24 * 60 * 60;
 let s3Client: S3Client | undefined;
 
-// Keep storage reads on the owned-object API, not a caller-provided artifact URL.
 async function getOwnedArtifactObject(
   owner: ArtifactStorageOwner,
   artifactId: string,
@@ -91,7 +90,6 @@ export async function resolveFastAgentSessionVideos(params: {
     for (const run of runs) sessionRunTaskById.set(run.id, run.taskId);
   }
   const byId = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
-  // Validate the entire batch before any storage reads, conversion, KV writes or Slack calls.
   return artifactIds.map((id) => {
     const artifact = byId.get(id);
     if (
@@ -161,7 +159,6 @@ export async function deliverFastAgentSessionVideos(params: {
   });
   const failures: string[] = [];
   for (const video of videos) {
-    // Canonical Session ID also deduplicates legacy conversation-ID retries.
     const key = `fast-slack-video:${JSON.stringify([session.id, params.channelId, params.threadTs, video.id])}`;
     let claimed = false;
     let completing = false;
@@ -233,7 +230,6 @@ export async function deliverFastAgentSessionVideos(params: {
       });
       if (!ticket.ok || !ticket.file_id || !ticket.upload_url)
         throw new Error('Slack upload ticket unavailable.');
-      // Only Slack's authenticated ticket supplies the upload URL; never fetch artifact URLs.
       stage = 'upload';
       const uploaded = await fetch(ticket.upload_url, {
         method: 'POST',
@@ -244,8 +240,6 @@ export async function deliverFastAgentSessionVideos(params: {
       });
       void uploaded.body?.cancel().catch(() => {});
       if (uploaded.status !== 200) throw new Error('Slack byte upload failed.');
-      // Keep the pending claim on any ambiguous completion (including a process crash).
-      // Retrying completeUploadExternal is unsafe: Slack only permits it once.
       completing = true;
       stage = 'completion';
       const completed = await client.files.completeUploadExternal({
@@ -257,7 +251,6 @@ export async function deliverFastAgentSessionVideos(params: {
       stage = 'delivery-marker';
       await redis.set(key, 'delivered', 'EX', DELIVERY_TTL_SECONDS);
     } catch {
-      // Raw provider errors may contain tokens, signed URLs or conversion output.
       console.warn('[Fast Agent] Native Slack video delivery failed.', {
         sessionId: session.id,
         artifactId: video.id,

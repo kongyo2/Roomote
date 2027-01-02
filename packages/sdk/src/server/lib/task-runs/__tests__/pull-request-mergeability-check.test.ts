@@ -43,8 +43,6 @@ describe('enqueuePullRequestMergeabilityCheck', () => {
         delay: PULL_REQUEST_MERGEABILITY_INITIAL_DELAY_MS,
         deduplication: {
           id: 'pr-mergeability:base:owner/repo:main:attempt-0',
-          // Capped at the delay so the key cannot outlive the job's
-          // promotion and swallow later pushes.
           ttl: PULL_REQUEST_MERGEABILITY_INITIAL_DELAY_MS,
           extend: true,
           replace: true,

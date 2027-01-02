@@ -83,8 +83,6 @@ vi.mock('@roomote/db/server', () => ({
   db: {
     query: {
       repositories: {
-        // resolveRepositoryRow queries with findMany; tests queue a single
-        // row (or null), adapted here to the list shape it expects.
         findMany: async (...args: unknown[]) => {
           const row = await mockRepositoriesFindFirst(...args);
           return row == null ? [] : [row];
@@ -654,7 +652,6 @@ describe('readSourceControlPullRequestForTaskRun', () => {
         ];
       }
       if (endpoint === listComments) {
-        // Octokit paginate has collected both issue-comment pages.
         return [
           { id: 12, body: 'Old discussion' },
           { id: 5798381888, body: 'New top-level discussion' },
@@ -771,7 +768,7 @@ describe('readSourceControlPullRequestForTaskRun', () => {
         repository: {
           pullRequest: {
             reviewThreads: {
-              nodes: [], // Without pageInfo this might be only the first page.
+              nodes: [],
             },
           },
         },
@@ -1833,7 +1830,6 @@ describe('readSourceControlPullRequestForTaskRun', () => {
     ).toEqual([3, 2]);
     expect(result.pullRequests[0]).toMatchObject({
       author: { id: '{u-1}', login: 'bb-user' },
-      // Bitbucket's PR list carries no labels: unknown, not empty.
       labels: null,
       mergeable: null,
       mergeStateDescription: null,
@@ -1916,7 +1912,6 @@ describe('readSourceControlPullRequestForTaskRun', () => {
       author: { id: 'user-guid', login: 'author@acme.com' },
       updatedAt: null,
       createdAt: '2026-06-30T00:00:00Z',
-      // ADO omitted labels from this list payload: unknown, not empty.
       labels: null,
       headSha: 'head-sha',
       baseSha: 'base-sha',
@@ -2259,8 +2254,6 @@ describe('listMergedSourceControlPullRequestsForRepository', () => {
 
     const [requestedUrl] = fetchImpl.mock.calls[0]!;
     expect(String(requestedUrl)).toContain('searchCriteria.status=completed');
-    // ADO rows have no updatedAt, so the updatedAfter filter falls back to
-    // the closedDate-derived mergedAt and drops the June merge.
     expect(result.pullRequests).toEqual([
       expect.objectContaining({
         number: 7,

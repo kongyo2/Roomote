@@ -20,19 +20,16 @@ export type CustomAutomationLaunchCriteriaAnswer = {
   noul: number;
 };
 
-/** Snapshot of all criteria applied to one automation occurrence. */
 export type CustomAutomationLaunchCriteriaSnapshot = {
   launchCriteria?: string;
   runWhen?: CustomAutomationRunWhen;
 };
 
-/** Answers from the launch-criteria and typed runWhen checks. */
 export type CustomAutomationLaunchCriteriaAnswers = {
   criteriaMet?: CustomAutomationLaunchCriteriaAnswer;
   runWhen?: Record<string, CustomAutomationRunWhenJudgmentAnswer>;
 };
 
-/** Individual outcomes from the checks combined in one launch gate. */
 export type CustomAutomationLaunchCriteriaOutcomes = {
   launchCriteria?: CustomAutomationLaunchCriteriaOutcome;
   runWhen?: CustomAutomationRunWhenOutcome;

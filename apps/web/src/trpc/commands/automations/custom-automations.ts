@@ -129,12 +129,9 @@ export type CustomAutomationWriteInput = {
   resultPriority?: AutomationResultPriority;
   scheduleMode: string;
   cronExpression?: string | null;
-  /** Provider/model launch override, or null for the deployment default. */
   model?: string | null;
-  /** Reasoning override for the selected model, or null for its default. */
   reasoningEffort?: ReasoningEffort | null;
   environmentId: string;
-  /** Omitted when the automation has no report destination. */
   targetProvider?: 'slack' | 'discord' | 'teams' | 'telegram' | 'email';
   targetMode?: 'channel' | 'direct_message';
   targetChannelId?: string;
@@ -216,8 +213,6 @@ function buildTarget(
     if (!identityId) {
       throw new Error('Choose an account Email identity.');
     }
-    // Email keeps the direct-message shape (externalRef = owner) and pins the
-    // selected identity in metadata.
     return {
       provider: 'email',
       targetKind: getAutomationTargetKind('email', 'direct_message'),
@@ -390,9 +385,6 @@ export async function getCustomAutomationOptionsCommand(
   auth: UserAuthSuccess,
   input: { automationId?: string } = {},
 ) {
-  // Email identities belong to the automation owner (runs execute as the
-  // creator), so editing someone else's automation lists the owner's
-  // identities rather than the viewer's.
   const automation = input.automationId
     ? await getOwnedAutomation(auth, input.automationId)
     : null;
@@ -428,7 +420,6 @@ export async function getCustomAutomationOptionsCommand(
       emailConnected: emailIdentities.length > 0,
     },
     emailIdentities,
-    // Channel catalogs are bot-scoped, not evidence of a member's access.
     managerSlackChannelId: settings?.managerSlackChannelId ?? null,
     managerDiscordChannelId: settings?.managerDiscordChannelId ?? null,
     defaultTarget,
@@ -504,9 +495,6 @@ export async function updateCustomAutomationCommand(
       : null;
   const ownerUserId = existing.createdByUserId ?? auth.userId;
   const target = buildTarget(input, ownerUserId);
-  // The form and the list-row toggle resend the whole record, so a stale
-  // destination is re-validated only when the destination actually changes;
-  // otherwise disabling or renaming an automation would be blocked.
   if (input.targetProvider && !isSameDestination(target, existing.target)) {
     if (input.targetProvider === 'email' && !existing.createdByUserId) {
       throw new Error('Automation owner is not configured.');

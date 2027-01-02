@@ -3,9 +3,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PersonalIntegrations } from './PersonalIntegrations';
 import { YourIntegrations } from './YourIntegrations';
 
-// This suite covers the API-key half of the personal section; with custom MCP
-// servers off, the section is exactly that and its Add action is a plain
-// button. The merged list and its picker are covered in PersonalIntegrations.
 vi.mock('./CustomMcpServers', () => ({
   useCustomMcpServers: () => ({
     isEnabled: false,

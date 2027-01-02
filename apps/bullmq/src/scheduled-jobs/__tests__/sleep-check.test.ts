@@ -1,7 +1,6 @@
 import type { Mock } from 'vitest';
 import { RunStatus, TaskPayloadKind } from '@roomote/types';
 
-// Hoist ALL mock functions so they're available inside vi.mock factories.
 const {
   mockCreateComputeProviderClient,
   mockGetComputeProviderCapabilities,
@@ -44,7 +43,6 @@ const {
   const returningFn: AnyMock = vi.fn(() => Promise.resolve([]));
   const updateWhereFn: AnyMock = vi.fn(() => {
     const result = Promise.resolve([]);
-    // Support both .returning() (optimistic lock) and .catch() (rollback) call patterns.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- suppressed for oxlint (see above)
     (result as any).returning = returningFn;
     return result;
@@ -125,8 +123,6 @@ vi.mock('@roomote/compute-providers', () => ({
     mockGetComputeProviderCapabilities(...args) ?? {
       supportsSnapshots: true,
     },
-  // Mirrors the real adapter error: sleep-check finalizes runs only on a
-  // definitive 404 from this class.
   AzureDataPlaneError: class AzureDataPlaneError extends Error {
     constructor(
       message: string,
@@ -211,7 +207,6 @@ vi.mock('@roomote/db/server', () => ({
   resolveComputeProviderEnvValues: vi.fn().mockResolvedValue({}),
 }));
 
-// Import after mocks are set up.
 import {
   clearSleepCheckClientCache,
   sleepCheckJob,
@@ -219,14 +214,6 @@ import {
 } from '../sleep-check';
 import { resolveComputeProviderEnvValues } from '@roomote/db/server';
 
-/**
- * Mock the sequential DB select queries in sleepCheckJob.
- * Order matters: the first resolved value maps to the dueJobs query,
- * the second to the staleWorkerJobs query, the third to the booting jobs
- * that never emitted a heartbeat, the fourth to the provider hard-timeout
- * backstop query, the fifth to never-started runs that have no instance, and
- * the sixth to finished runs that may have left a sandbox running.
- */
 function mockJobQueries({
   dueJobs = [],
   staleJobs = [],
@@ -326,7 +313,6 @@ describe('sleepTaskRunNow', () => {
   });
 
   it.each([
-    // The turn can end, and its review can settle, only after a resume.
     [RunStatus.Running, 'running', false],
     [RunStatus.Idle, 'running', false],
     [RunStatus.Idle, 'waiting_for_user_input', false],
@@ -342,7 +328,6 @@ describe('sleepTaskRunNow', () => {
         id: 123,
         payloadKind: TaskPayloadKind.SnapshotResume,
         status,
-        // The phase at claim time decides, not the one read earlier.
         taskPhase: 'waiting_for_prompt',
         machineId: 'docker-machine-1',
         vendor: 'docker',
@@ -443,7 +428,6 @@ describe('sleepCheckJob', () => {
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    // Reset default mock implementations.
     selectFn.mockReturnValue({ from: fromFn });
     fromFn.mockReturnValue({ where: selectWhereFn });
     selectWhereFn.mockReturnValue({ orderBy: selectOrderByFn });
@@ -481,7 +465,6 @@ describe('sleepCheckJob', () => {
     });
     returningFn.mockResolvedValue([]);
     mockFinishRun.mockResolvedValue(undefined);
-    // No stop request persisted on the row unless a test opts in.
     mockDbQueryTaskRunsFindFirst.mockResolvedValue(undefined);
   });
 
@@ -508,8 +491,6 @@ describe('sleepCheckJob', () => {
 
     await sleepCheckJob();
 
-    // Due, stale worker, booting, hard limit, never-started runs that have
-    // no instance, and finished runs that may have left a sandbox running.
     expect(selectLimitFn).toHaveBeenCalledTimes(6);
     for (let call = 1; call <= 6; call += 1) {
       expect(selectLimitFn).toHaveBeenNthCalledWith(call, 500);
@@ -547,13 +528,10 @@ describe('sleepCheckJob', () => {
 
     await sleepCheckJob();
 
-    // Due and hard-limit queries only consider active sessions.
     expect(inArrayFn).toHaveBeenNthCalledWith(1, 'status', [
       RunStatus.Running,
       RunStatus.Idle,
     ]);
-    // Once any heartbeat has gone stale, booting runs need the same recovery
-    // as running and idle sessions.
     expect(inArrayFn).toHaveBeenNthCalledWith(3, 'status', [
       RunStatus.Running,
       RunStatus.Idle,
@@ -562,15 +540,12 @@ describe('sleepCheckJob', () => {
       RunStatus.Spawning,
       RunStatus.Connecting,
     ]);
-    // The no-heartbeat query remains limited to runs that never heartbeated.
     expect(inArrayFn).toHaveBeenNthCalledWith(5, 'status', [
       RunStatus.Processing,
       RunStatus.Preparing,
       RunStatus.Spawning,
       RunStatus.Connecting,
     ]);
-    // Its never-started arm re-asserts the same statuses, because that
-    // eligibility is shared with the claim that follows selection.
     expect(inArrayFn).toHaveBeenNthCalledWith(7, 'status', [
       RunStatus.Processing,
       RunStatus.Preparing,
@@ -581,7 +556,6 @@ describe('sleepCheckJob', () => {
       RunStatus.Running,
       RunStatus.Idle,
     ]);
-    // Never-started runs with no instance are booting runs too.
     expect(inArrayFn).toHaveBeenNthCalledWith(11, 'status', [
       RunStatus.Processing,
       RunStatus.Preparing,
@@ -648,8 +622,6 @@ describe('sleepCheckJob', () => {
     });
 
     const expectClaimReleasedAfterFinish = () => {
-      // Removal waits for the finished-run sweep; finalizing only makes the
-      // run visible to it.
       expect(mockDestroyInstance).not.toHaveBeenCalled();
       const releaseIndex = setFn.mock.calls.findIndex(
         ([values]) =>
@@ -1212,8 +1184,6 @@ describe('sleepCheckJob', () => {
       }),
     });
     expect(captureBullMqMessageMock).not.toHaveBeenCalled();
-    // finishRun is bypassed here, so the queue-scope lock is released
-    // explicitly; otherwise the PR stays locked for the full lock TTL.
     expect(mockReleaseTaskRun).toHaveBeenCalledTimes(1);
   });
 
@@ -1353,7 +1323,6 @@ describe('sleepCheckJob', () => {
 
     await sleepCheckJob();
 
-    // A finalized run is absent from every candidate query on the next tick.
     mockJobQueries({});
     await sleepCheckJob();
 
@@ -1398,8 +1367,6 @@ describe('sleepCheckJob', () => {
       status: RunStatus.Failed,
       error: expect.stringContaining('no longer exists'),
     });
-    // No claim-clearing rollback: the generic retry path must not run, or
-    // the run would be re-evaluated (and fail identically) every minute.
     expect(setFn).not.toHaveBeenCalledWith({
       sleepRequestedAt: null,
       snapshotRequestedAt: null,
@@ -1460,7 +1427,6 @@ describe('sleepCheckJob', () => {
     mockJobQueries({ hardLimitJobs: [mockJob] });
     await sleepCheckJob();
 
-    // Transient error: generic catch clears claims so the next tick retries.
     expect(mockGetInstanceStatus).toHaveBeenCalledTimes(2);
     expect(mockFinishRun).not.toHaveBeenCalled();
     expect(setFn).toHaveBeenLastCalledWith({
@@ -1518,7 +1484,6 @@ describe('sleepCheckJob', () => {
 
     await sleepCheckJob();
 
-    // claimAndSnapshot: optimistic lock claim + internal rollback = 2 db.update calls.
     expect(updateFn).toHaveBeenCalledTimes(2);
     expect(setFn).toHaveBeenCalledTimes(2);
     expect(setFn).toHaveBeenLastCalledWith({
@@ -1559,15 +1524,12 @@ describe('sleepCheckJob', () => {
       timeoutRemainingMs: 5 * 60 * 60 * 1_000,
     });
 
-    // Both locks succeed.
     returningFn.mockResolvedValueOnce([{ id: 10 }]);
     returningFn.mockResolvedValueOnce([{ id: 11 }]);
 
-    // First snapshot fails, second succeeds.
     mockCreateSnapshot.mockRejectedValueOnce(new Error('snapshot failed'));
     mockCreateSnapshot.mockResolvedValueOnce(true);
 
-    // Should not throw.
     await sleepCheckJob();
 
     expect(mockCreateSnapshot).toHaveBeenCalledTimes(2);
@@ -1618,7 +1580,6 @@ describe('sleepCheckJob', () => {
 
     await sleepCheckJob();
 
-    // The unconfigured provider's candidate records a failed skip event...
     expect(mockRecordTaskRunEvent).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -1631,7 +1592,6 @@ describe('sleepCheckJob', () => {
         }),
       }),
     );
-    // ...and the other vendor's machine is still evaluated and retained.
     expect(mockGetInstanceStatus).toHaveBeenCalledWith({
       instanceId: 'sb-blaxel-healthy',
     });
@@ -1796,8 +1756,6 @@ describe('sleepCheckJob', () => {
       expect(setFn).toHaveBeenCalledTimes(1);
       expect(setFn).toHaveBeenCalledWith({ sleepAt: expect.any(Date) });
       const { sleepAt } = setFn.mock.calls[0]![0] as { sleepAt: Date };
-      // Longer than the one-minute sweep interval, so the next sweep does not
-      // find the same lease lapsed again.
       expect(sleepAt.getTime()).toBeGreaterThan(sweepStartedAtMs + MINUTE_MS);
       expect(sleepAt.getTime()).toBeLessThanOrEqual(Date.now() + 90_000);
     }
@@ -1950,9 +1908,6 @@ describe('sleepCheckJob', () => {
   });
 
   describe('runs whose worker never started', () => {
-    // `startedAt` is written by the worker's first call, so a worker that
-    // never boots leaves it null. These runs used to be invisible to every
-    // recovery path and stayed in a booting status indefinitely.
     const neverStartedJob = (overrides: Record<string, unknown> = {}) => ({
       id: 141,
       machineId: 'sb-never-started',
@@ -1979,8 +1934,6 @@ describe('sleepCheckJob', () => {
 
       await sleepCheckJob();
 
-      // A resumable run is normally snapshotted, but this worker did no work,
-      // so there is nothing worth keeping.
       expect(mockCreateSnapshot).not.toHaveBeenCalled();
       expect(mockDestroyInstance).toHaveBeenCalledWith(
         expect.objectContaining({ instanceId: 'sb-never-started' }),
@@ -2038,8 +1991,6 @@ describe('sleepCheckJob', () => {
     });
 
     it('settles a run whose instance no longer exists only under its claim', async () => {
-      // The likeliest outcome for a run that has been stuck for a long time:
-      // the provider has no record of the sandbox at all.
       const azureJob = () =>
         neverStartedJob({ vendor: 'azure', machineId: 'sb-never-started' });
       const { AzureDataPlaneError } =
@@ -2061,7 +2012,6 @@ describe('sleepCheckJob', () => {
         }),
       );
 
-      // An overlapping sweep that lost the claim never reaches the provider.
       mockFinishRun.mockClear();
       mockGetInstanceStatus.mockClear();
       mockJobQueries({ bootingJobs: [azureJob()] });
@@ -2073,8 +2023,6 @@ describe('sleepCheckJob', () => {
     });
 
     it('leaves a run alone when an overlapping sweep already claimed it', async () => {
-      // Sleep checks run concurrently; settling has side effects (the
-      // lifecycle event, the task-settled notice) that must happen once.
       mockJobQueries({
         bootingJobs: [neverStartedJob()],
         neverStartedWithoutInstance: [
@@ -2103,7 +2051,6 @@ describe('sleepCheckJob', () => {
 
       await sleepCheckJob();
 
-      // Nothing to inspect or destroy: no provider call is made for it.
       expect(mockGetInstanceStatus).not.toHaveBeenCalled();
       expect(mockDestroyInstance).not.toHaveBeenCalled();
       expect(mockFinishRun).toHaveBeenCalledWith(
@@ -2678,7 +2625,6 @@ describe('sleepCheckJob finished-run sandbox cleanup', () => {
     fromFn.mockReturnValue({ where: selectWhereFn });
     selectWhereFn.mockReturnValue({ orderBy: selectOrderByFn });
     selectOrderByFn.mockReturnValue({ limit: selectLimitFn });
-    // Drop queued rows that an earlier test did not consume.
     selectLimitFn.mockReset();
     selectLimitFn.mockResolvedValue([]);
     updateFn.mockReturnValue({ set: setFn });
@@ -2764,7 +2710,6 @@ describe('sleepCheckJob finished-run sandbox cleanup', () => {
       async (status) => {
         mockGetInstanceStatus.mockResolvedValue({ status });
         mockJobQueries({ finishedRunsWithSandbox: [finishedDockerRun] });
-        // The query after the candidate scans looks for that other run.
         selectLimitFn.mockResolvedValueOnce([{ id: 1 }]);
 
         await sleepCheckJob();

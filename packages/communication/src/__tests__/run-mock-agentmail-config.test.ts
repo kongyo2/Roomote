@@ -54,7 +54,6 @@ describe('mock AgentMail harness config', () => {
       ),
     ).toEqual(['bounce', 'complaint', 'message']);
 
-    // The seeded pod is addressable through the pod-scoped routes.
     const server = new MockAgentMailServer({ state: config.state });
     const baseUrl = await server.start();
     try {
@@ -110,8 +109,6 @@ describe('mock AgentMail harness config', () => {
     await server.start();
     try {
       const result = await server.dispatch(config.replay![0]!);
-      // A redelivery reuses the seeded svix id, which is what lets the
-      // production verifier recognize it as a duplicate.
       expect(result.eventId).toBe('evt_seeded');
       expect(result.svixId).toBe('msg_seeded_svix');
     } finally {

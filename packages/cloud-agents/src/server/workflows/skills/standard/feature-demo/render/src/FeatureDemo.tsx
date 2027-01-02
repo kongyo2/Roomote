@@ -5,8 +5,6 @@ import narration from '../props/narration.json';
 
 export { FPS, DEMO_SECONDS };
 
-// Narration can run slightly past the recorded motion; the composition holds
-// on the last frame until it finishes.
 const narrationEnd = narration.clips.reduce(
   (m, c) => Math.max(m, c.startSeconds + c.durationSeconds),
   0,

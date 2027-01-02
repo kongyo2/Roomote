@@ -25,8 +25,6 @@ async function deleteDefaultSettings() {
 const resolveModelEnv = () =>
   resolveEffectiveModelRuntimeEnv({ runtimeEnv: {}, deploymentEnvVars: {} });
 
-// Real Postgres for both the save and the runtime read: the stored shape is
-// what lets the previous release keep using the first fallback.
 describe('persisted model fallback lists', () => {
   let adminAuth: UserAuthSuccess;
 

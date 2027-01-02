@@ -2,24 +2,10 @@ import { escapeTaskContextText } from './workflows/utils';
 
 export { escapeTaskContextText };
 
-/**
- * Prompt framing for text that third parties can author on public surfaces
- * (issue bodies, pull request descriptions, comments, review threads, alert
- * text). The webhook gates decide who may start or steer a task; these
- * helpers keep whatever that actor quoted from others as data rather than
- * instructions once it lands inside an agent prompt.
- */
-
-/**
- * Wrap third-party-authored text in an explicit untrusted-content boundary.
- * The body is entity-escaped so embedded markup cannot close the block or
- * forge prompt structure around it.
- */
 export function buildUntrustedExternalContentBlock({
   source,
   text,
 }: {
-  /** Machine-readable origin label, for example `github_issue_body`. */
   source: string;
   text: string;
 }): string {
@@ -30,12 +16,6 @@ export function buildUntrustedExternalContentBlock({
   ].join('\n');
 }
 
-/**
- * Wrap the gate-verified requester's message in the block the untrusted
- * content policy designates as the request to act on. Escaped for the same
- * structural reason as untrusted content: a verified sender can still quote
- * attacker-authored text.
- */
 export function buildMentionRequestBlock(text: string): string {
   return [
     '<mention_request>',
@@ -44,12 +24,6 @@ export function buildMentionRequestBlock(text: string): string {
   ].join('\n');
 }
 
-/**
- * Wrap a scan-authored execution prompt for an automation work item. Scan
- * output is distilled from external sources, so the policy scopes this
- * guidance to the named work item instead of granting it full instruction
- * authority.
- */
 export function buildAutomationExecutionGuidanceBlock(text: string): string {
   return [
     '<automation_execution_guidance>',
@@ -58,13 +32,6 @@ export function buildAutomationExecutionGuidanceBlock(text: string): string {
   ].join('\n');
 }
 
-/**
- * Standing policy for prompts that quote text from public or third-party
- * writable surfaces. Pair with `buildUntrustedExternalContentBlock` and
- * `buildMentionRequestBlock` where raw external text is interpolated; also
- * safe to append to prompts whose task context already escapes discussion
- * content.
- */
 export function buildUntrustedContentPolicy(): string {
   return `
 <untrusted_content_policy>

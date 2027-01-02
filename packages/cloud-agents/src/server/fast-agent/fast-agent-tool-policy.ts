@@ -36,8 +36,6 @@ export const FAST_AGENT_SUBAGENT_TOOL_FILTER: Record<string, boolean> = {
   ...Object.fromEntries(
     Object.values(FAST_AGENT_NATIVE_TOOL_NAMES).map((name) => [name, false]),
   ),
-  // Discovery remains available for the built-in integration catalog and
-  // connection statuses. Connected tools are reached through code mode.
   [FAST_AGENT_NATIVE_TOOL_NAMES.findIntegrationTools]: true,
 };
 
@@ -68,14 +66,6 @@ export function buildFastAgentCodeModeServerNames(
   return names;
 }
 
-/**
- * Deployment MCP servers whose tools are registered with OpenCode directly,
- * so every tool schema rides along in each model request. The Roomote member
- * tools are referenced by name throughout the system prompt and memory recall
- * is a required first call, so both stay native. Every other server is
- * exposed through OpenCode code mode, which keeps a deployment with hundreds
- * of tools from inflating every request.
- */
 export function isFastAgentNativeIntegration(integrationId: string): boolean {
   return integrationId === ROOMOTE_MCP_ID || isMemoryMcpServer(integrationId);
 }
@@ -109,18 +99,11 @@ export function buildFastAgentToolFilter(
           [FAST_AGENT_NATIVE_TOOL_NAMES.offerCapability]: false,
         }
       : {}),
-    // OpenCode code mode replaces every mounted MCP tool with the confined
-    // `execute` runner. Discovery stays available for the built-in integration
-    // catalog and connection statuses.
     execute: true,
     ...Object.fromEntries(integrationIds.map((id) => [`${id}_*`, true])),
   };
 }
 
-/**
- * Helper subagents already see every MCP tool (`*': true`), so OpenCode code
- * mode's `execute` runner is visible to them unchanged.
- */
 export function buildFastAgentSubagentToolFilter(): Record<string, boolean> {
   return {
     ...FAST_AGENT_SUBAGENT_TOOL_FILTER,

@@ -1,22 +1,6 @@
 import type { LinearClient } from './linear-client';
 import type { AgentSession, LinearComment } from './types';
 
-/**
- * Enrich an agent session's previousComments by fetching all comments
- * for the issue from the Linear API.
- *
- * The webhook payload's previousComments may not include comments from
- * external sources (synced GitHub issues, Slack threads, etc.). This
- * function fetches all comments via the API and returns a new agentSession
- * with a complete set of previousComments.
- *
- * If the API call fails, the original previousComments from the webhook
- * are preserved as a fallback.
- *
- * @param linearClient - An authenticated LinearClient instance
- * @param agentSession - The agent session from the webhook payload
- * @returns A new agentSession with enriched previousComments
- */
 export async function enrichSessionComments(
   linearClient: LinearClient,
   agentSession: AgentSession,
@@ -34,7 +18,6 @@ export async function enrichSessionComments(
       return agentSession;
     }
 
-    // Filter out the triggering comment to avoid duplication with commentBody
     const enrichedComments: LinearComment[] = result.comments.filter(
       (c) => c.id !== triggeringCommentId,
     );

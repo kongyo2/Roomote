@@ -180,7 +180,6 @@ describe('normalizeBackgroundAgentSettings channel auto-start', () => {
         },
       }),
     ).toEqual(legacySlackTarget);
-    // The previous release cleared the manager channel after a rollback.
     expect(
       getEffectiveDefaultAutomationTarget({
         managerSlackChannelId: null,

@@ -1,22 +1,8 @@
 import { z } from 'zod';
 
-/**
- * Credential egress control plane: the controller -> API contract behind
- * ordinary HTTP clients that call approved services through the API-side
- * credential-substituting proxy.
- *
- * Workloads (attached runs) only ever hold opaque substitute tokens. The
- * real credential is resolved by the API, per request, and injected on its
- * way to the approved origin. Nothing in this module is a model tool schema;
- * none of these payloads is accepted from a sandbox or a Fast tool argument.
- *
- * Full contract: apps/api/src/handlers/credential-egress/CONTRACT.md
- */
-
 export const CREDENTIAL_EGRESS_CONTROL_PLANE_PATH =
   '/api/internal/credential-egress';
 
-/** Substitute tokens carry a scannable prefix so leak scans can tell them from real keys. */
 export const CREDENTIAL_EGRESS_SUBSTITUTE_PREFIX = 'rses_';
 
 export const CREDENTIAL_EGRESS_METHODS = [
@@ -31,11 +17,6 @@ export const credentialEgressMethodSchema = z.enum(CREDENTIAL_EGRESS_METHODS);
 
 export const CREDENTIAL_EGRESS_HEADER_NAME_MAX_LENGTH = 64;
 
-/**
- * Headers that can never carry a Session credential: they shape the request
- * itself, route it, frame its body, or carry other credentials, so injecting
- * a key there would change what the origin sees rather than authenticate it.
- */
 const RESERVED_CREDENTIAL_HEADER_NAMES = new Set([
   'accept',
   'accept-encoding',
@@ -74,11 +55,6 @@ const RESERVED_CREDENTIAL_HEADER_NAMES = new Set([
   'x-real-ip',
 ]);
 
-/**
- * Any RFC 7230 token can name the header that carries a grant's key:
- * `authorization`, `x-api-key`, `api-key`, or a service-specific name such as
- * `private-token` or `x-shopify-access-token`. Names compare lowercase.
- */
 export function isCredentialEgressCredentialHeaderName(name: string): boolean {
   const lower = name.toLowerCase();
   return (
@@ -102,7 +78,6 @@ export type CredentialEgressMethod = z.infer<
   typeof credentialEgressMethodSchema
 >;
 
-/** Grants prepared before method policy existed, and grants that omit it, stay read-only. */
 export const CREDENTIAL_EGRESS_READ_METHODS = ['GET', 'HEAD'] as const;
 
 export const credentialEgressAllowedMethodsSchema = z
@@ -128,7 +103,6 @@ const connectorIdentitySchema = z
   .max(512)
   .regex(/^[\x21-\x7e]+$/);
 
-/** Validated for shape so the gateway cannot pass junk, but never persisted or logged. */
 const requestPathSchema = z
   .string()
   .max(8192)
@@ -180,20 +154,8 @@ const substituteSchema = z
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/);
 
-/**
- * Public prefix of the API-side substitution proxy. A workload points an
- * ordinary HTTP client at `<api origin>/api/credential-egress` as the base URL
- * of every approved service and presents the service's substitute as its
- * credential; the substitute alone names the grant, so the API rewrites the
- * request onto that grant's approved origin and injects the real credential.
- */
 export const CREDENTIAL_EGRESS_PROXY_PATH = '/api/credential-egress';
 
-/**
- * The one base URL a workload uses for every approved service: the dedicated
- * proxy hostname when the deployment has one, otherwise the API origin plus
- * the proxy path. Workloads never learn which form they were given.
- */
 export function credentialEgressProxyBaseUrl(
   apiBaseUrl: string,
   proxyHost?: string | null,
@@ -204,10 +166,6 @@ export function credentialEgressProxyBaseUrl(
   return `${apiBaseUrl.slice(0, end)}${CREDENTIAL_EGRESS_PROXY_PATH}`;
 }
 
-/**
- * Authorization input for the API-side proxy. The substitute alone names the
- * grant: the API is the only party between the workload and the origin.
- */
 export const credentialEgressProxyAuthorizeSchema = z
   .object({
     substitute: substituteSchema,
@@ -234,18 +192,13 @@ export type CredentialEgressProxyAuthorize = z.infer<
 export interface CredentialEgressGrantPolicy {
   secretRef: string;
   label: string;
-  /** Exact approved HTTPS origin, e.g. `https://api.example.com` or `https://host:8443`. */
   origin: string;
-  /** Lowercase header that carries the key at the origin; see `isCredentialEgressCredentialHeaderName`. */
   headerName: string;
-  /** A scheme is only meaningful on `authorization`; other headers carry the bare key. */
   headerPrefix: '' | 'Bearer ' | 'Basic ' | 'Token ';
   allowedMethods: CredentialEgressMethod[];
-  /** Null: the grant is kept until revoked. */
   expiresAt: string | null;
 }
 
-/** Returned exactly once to the trusted controller; the API stores only a hash. */
 export interface CredentialEgressSubstituteIssue extends CredentialEgressGrantPolicy {
   substitute: string;
 }
@@ -259,21 +212,14 @@ export interface CredentialEgressWorkloadRegistration {
 }
 
 export const CREDENTIAL_EGRESS_DENIAL_REASONS = [
-  /** Body failed schema validation. */
   'malformed',
-  /** No live substitute matches the presented token hash. */
   'unknown_substitute',
-  /** Historical (connector gateway): token bound to another workload or identity. */
   'workload_mismatch',
-  /** Workload terminated or its lease expired. */
   'workload_inactive',
-  /** Token was minted for an older generation of this workload. */
   'stale_generation',
   'grant_revoked',
   'grant_expired',
-  /** Owner removed, Session archived/reowned, run detached, actor changed, run finished. */
   'session_unavailable',
-  /** Host or port differs from the approved origin. */
   'destination_mismatch',
   'method_not_allowed',
 ] as const;
@@ -288,15 +234,7 @@ export type CredentialEgressAuthorization =
       generation: number;
       sessionId: string;
       secretRef: string;
-      /**
-       * Earliest of the grant expiry and the workload lease expiry; the
-       * proxy must not keep a response open past it.
-       */
       expiresAt: string;
-      /**
-       * Present only on the `request` phase. The proxy injects this and
-       * discards it after the exchange; it is never cached across requests.
-       */
       credential?: {
         headerName: CredentialEgressGrantPolicy['headerName'];
         headerPrefix: CredentialEgressGrantPolicy['headerPrefix'];
@@ -313,37 +251,18 @@ export const CREDENTIAL_EGRESS_REVOCATION_KINDS = [
 export type CredentialEgressRevocationKind =
   (typeof CREDENTIAL_EGRESS_REVOCATION_KINDS)[number];
 
-/**
- * Workload delivery contract (controller -> worker launcher env). The worker
- * captures these at startup, scrubs them from its own process env, and hands
- * task processes the proxy base URL, a nonsecret service manifest, and one
- * substitute env var per approved service. Nothing here is a real credential.
- */
 export const CREDENTIAL_EGRESS_WORKLOAD_ENV = {
-  /** Wait for the controller's post-bootstrap verified network admission. */
   BOOTSTRAP_REQUIRED: 'ROOMOTE_CREDENTIAL_EGRESS_BOOTSTRAP_REQUIRED',
   BOOTSTRAP_NONCE: 'ROOMOTE_CREDENTIAL_EGRESS_BOOTSTRAP_NONCE',
-  /** JSON `CredentialEgressWorkloadServiceManifestEntry[]`; never contains token values. */
   SERVICES: 'ROOMOTE_CREDENTIAL_EGRESS_SERVICES',
-  /**
-   * The one base URL every approved service is called through
-   * (`<api origin>/api/credential-egress`, or the deployment's dedicated proxy
-   * host). Nonsecret; delivered next to the substitutes.
-   */
   BASE_URL: 'ROOMOTE_SERVICE_BASE_URL',
 } as const;
 
-/** Substitute tokens are delivered as `ROOMOTE_SERVICE_TOKEN_<LABEL_SLUG>`. */
 export const CREDENTIAL_EGRESS_SERVICE_TOKEN_ENV_PREFIX =
   'ROOMOTE_SERVICE_TOKEN_';
 
 export interface CredentialEgressWorkloadServiceManifestEntry extends CredentialEgressGrantPolicy {
-  /** The env var that carries this service's substitute token. */
   envName: string;
-  /**
-   * Call this instead of `origin`, with the substitute as the credential; the
-   * API forwards to `origin`.
-   */
   baseUrl?: string;
 }
 
@@ -362,11 +281,6 @@ export function credentialEgressServiceTokenEnvName(label: string): string {
   return `${CREDENTIAL_EGRESS_SERVICE_TOKEN_ENV_PREFIX}${safe.slice(0, 96)}`;
 }
 
-/**
- * Split issued substitutes into the secret env map and the nonsecret
- * manifest. Label collisions get a numeric suffix so no token silently
- * overwrites another.
- */
 export function buildCredentialEgressServiceTokenEnv(
   substitutes: readonly CredentialEgressSubstituteIssue[],
   options: { baseUrl?: string } = {},

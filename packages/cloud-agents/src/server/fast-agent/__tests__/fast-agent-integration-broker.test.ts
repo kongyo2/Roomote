@@ -119,7 +119,6 @@ import { z } from 'zod';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
 import { startMcpToolTestServer } from '../../__tests__/mcp-tool-client-fixture';
 
-/** What a deployment-proxy call sends: fresh auth and its conversation. */
 const proxyHeaders = (token: string, conversationId = 'session-1') => ({
   Authorization: `Bearer ${token}`,
   'x-roomote-fast-conversation-id': conversationId,
@@ -380,7 +379,6 @@ describe('fast-agent integration broker', () => {
       expect(mocks.createSessionBrokerToken).not.toHaveBeenCalled();
       expect(mocks.callMcpTool).toHaveBeenCalledWith(
         expect.objectContaining({
-          // Only a deployment-proxy call names its conversation.
           headers: deploymentProxy
             ? proxyHeaders('control-plane-token')
             : { Authorization: 'Bearer upstream-token' },
@@ -573,7 +571,6 @@ describe('fast-agent integration broker', () => {
     });
   });
 
-  // Synthetic upstream contracts exercise transport, not the live Better Stack API.
   it.each([
     {
       name: 'sources',
@@ -1767,8 +1764,6 @@ describe('fast-agent integration broker', () => {
     });
     expect(mocks.listMcpTools).toHaveBeenCalledTimes(1);
 
-    // Well past the refresh interval. Another user's cache miss runs the
-    // eviction pass that used to drop entries this old.
     await vi.advanceTimersByTimeAsync(45 * 60_000);
     await listFastAgentIntegrations({
       userId: 'user-2',

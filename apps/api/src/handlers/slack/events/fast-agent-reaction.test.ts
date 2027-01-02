@@ -127,8 +127,6 @@ describe('Fast Slack reaction input', () => {
   });
 
   it('admits a reaction turn durably so an interruption resumes it with the same reaction', async () => {
-    // The row was still pending from an earlier attempt (a redelivered
-    // event), so this run is a resumption.
     const activity = {
       start: vi.fn(),
       settle: vi.fn(),
@@ -282,7 +280,6 @@ describe('Fast Slack reaction input', () => {
       >('../helpers/thread-posting.js');
       let sourceDeleted = false;
       mocks.postThreadMessage.mockImplementationOnce((params) => {
-        // Deletion after adapter preflight but before the posting guard.
         sourceDeleted = !sourcePresent;
         return postSlackThreadMarkdownMessage(params);
       });

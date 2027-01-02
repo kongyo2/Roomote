@@ -40,11 +40,6 @@ export interface SandboxConnectionTarget {
   token: string;
 }
 
-/**
- * Run row shape used by the task workspace UI: the run detail (live runtime
- * status/phase/preview fields) decorated with the task's latest pull-request
- * association and the resolved preview proxy base URL from the session query.
- */
 export type SessionTaskRun = TaskRunDetail & {
   prRepo: string | null;
   prNumber: number | null;
@@ -54,37 +49,24 @@ export type SessionTaskRun = TaskRunDetail & {
     prUrl?: string;
   }>;
   previewProxyBaseUrl?: string;
-  /** Server-derived: whether a failed start may be relaunched. */
   canRetryFailedStart?: boolean;
 };
 
-/**
- * Task shape returned by the session query. The by-id command spreads the
- * full tasks row; the shared TaskWithAssociations type declares the
- * conversation-cargo columns (draft prompt, channel bindings, surface) as
- * optional because trimmed list rows omit them.
- */
 export type SessionTask = TaskWithAssociations;
 
 export interface TaskSession {
-  /** Resolved task ID from the task route segment. */
   taskId: string;
 
-  /** The raw Task with associations, null if not yet loaded or not found. */
   task: SessionTask | null | undefined;
 
   harness: CodingHarness;
 
-  /** The raw run detail, null if not yet loaded or not found. */
   taskRun: SessionTaskRun | null | undefined;
 
-  /** Sandbox auth token for the live connection. */
   token: string | undefined;
 
-  /** Artifacts associated with this task. */
   artifacts: TaskArtifact[];
 
-  /** Environment created by a completed setup-onboarding task, when available. */
   onboardingEnvironment?: {
     name: string;
     isVerified: boolean;
@@ -95,38 +77,27 @@ export interface TaskSession {
     config: { environment_recipe?: EnvironmentRecipe } | undefined;
   } | null;
 
-  /** The initial prompt for the session, null if not yet loaded or not found. */
   prompt: AcpUiMessage | null;
 
-  /** Whether this session is a blank session (no initial prompt). */
   blank: boolean;
 
-  /** Current lifecycle state of the session (e.g. 'booting', 'interactive', 'historical'). */
   sessionState: SessionState;
 
-  /** Draft prompt saved while the user was typing before the task went to sleep. */
   draftPrompt: string | null;
 
-  /** True while the session payload is still loading from the database-backed query. */
   isSessionLoading: boolean;
 
-  /** True while the live sandbox token is still loading. */
   isTokenLoading: boolean;
 
-  /** True when live transport setup failed before the websocket could start. */
   hasTransportError: boolean;
   transportErrorCategory: SandboxConnectionFailureCategory | null;
 
-  /** True while session data or the sandbox token is still being fetched. */
   isLoading: boolean;
 
-  /** True while the task session query is fetching, including a retry. */
   isSessionFetching: boolean;
 
-  /** Retry the initial task session query without navigating away. */
   retryInitialLoad: () => Promise<void>;
 
-  /** Refresh the live sandbox connection target after a connection error. */
   refreshConnection: () => Promise<SandboxConnectionTarget | null>;
 }
 
@@ -158,8 +129,6 @@ export function useTaskSession(
     sessionQuery.data?.refetchInterval ??
     (isSnapshotting ? 2_000 : (refetchInterval ?? false));
 
-  // Switch to fast-poll (2s) while a snapshot is in progress so the UI
-  // picks up snapshotCreatedAt promptly and shows the "Going to sleep" state.
   useEffect(
     () =>
       setIsSnapshotting(
@@ -206,9 +175,6 @@ export function useTaskSession(
   );
 
   const task: SessionTask | null | undefined = sessionQuery.data?.task;
-  // The session command returns the run row joined with its user and the
-  // task-level pull-request fallback; cast once here so the rest of the task
-  // workspace consumes a stable client-side shape.
   const taskRun = sessionQuery.data?.taskRun as
     | SessionTaskRun
     | null

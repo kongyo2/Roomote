@@ -25,7 +25,6 @@ export type SetupAuthProviderDescriptor = {
 export type SetupAuthProviderFieldStatus = SetupAuthProviderFieldDescriptor & {
   runtimeSatisfied: boolean;
   savedSatisfied: boolean;
-  /** Plain-text value for non-secret fields; secrets never round-trip here. */
   savedValue?: string | null;
   satisfiedByEnvVarName: string | null;
 };
@@ -160,10 +159,6 @@ function isSecretAuthField(field: SetupAuthProviderFieldDescriptor) {
   return field.secret === true;
 }
 
-/**
- * Non-secret auth/comms env var names (including accepted aliases) that the
- * Settings/setup UIs may surface as plain text via `savedValue`.
- */
 export const NON_SECRET_AUTH_ENV_VAR_NAMES: readonly string[] = [
   ...new Set(
     SETUP_AUTH_PROVIDER_CATALOG.flatMap((descriptor) =>
@@ -233,9 +228,6 @@ export function buildSetupAuthStatus(input: {
         (inferredMatch && persistedEnvVarNameSet.has(inferredMatch)
           ? inferredMatch
           : undefined) ?? ownSavedMatch;
-      // Only surface plain-text values owned by this field. Inferred Microsoft
-      // single-app mappings satisfy setup but must not prefill hidden Teams bot
-      // fields, or a later save would snapshot them as explicit env vars.
       const ownRuntimeValue = ownRuntimeMatch
         ? runtimeEnv[ownRuntimeMatch]?.trim() || null
         : null;

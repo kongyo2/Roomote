@@ -64,14 +64,10 @@ export type LocalTaskModelProviderId =
 export type LocalProviderConnectionInput = {
   protocol?: OpenAiCompatibleProtocol;
   baseUrl?: string;
-  /** `null` marks a key the caller is clearing: the still-persisted value
-   * must not serve as a fallback, because the save is about to delete it. */
   apiKey?: string | null;
 };
 
 type LocalProviderConnection = {
-  /** Unvalidated: only qualification depends on it, so a bad value must not
-   * break model discovery. */
   protocol: string | undefined;
   baseUrl: string;
   apiKey: string | null;
@@ -206,12 +202,6 @@ function getLocalModelRecommendationScore(model: TaskModelLookupResult) {
   return family.score + codingBonus + Math.min(parameterCount, 100) / 100;
 }
 
-/**
- * Endpoint providers advertise their installed models rather than a stable
- * catalog. Keep the automatic choice deliberately conservative: only known
- * general-purpose families are eligible, and small or specialized models are
- * left for an operator to enable manually from Models settings.
- */
 export function getRecommendedLocalProviderModels(
   models: readonly TaskModelLookupResult[],
 ) {
@@ -343,9 +333,6 @@ async function resolveLocalProviderConnection(
     return null;
   }
 
-  // A cleared key still resolves from the runtime env (deleting the
-  // persisted row does not unset a process-level value), but must not fall
-  // back to the persisted value the save is about to delete.
   const clearingApiKey = input?.apiKey === null;
 
   return {
@@ -541,8 +528,6 @@ export async function discoverProviderModels(
   return fetchLocalProviderModels(input.provider, connection);
 }
 
-/** `fetch` rejects with a TypeError when the endpoint is unreachable and with
- * a Timeout/Abort DOMException when the request deadline passes. */
 function isQualificationNetworkError(error: unknown): boolean {
   return (
     error instanceof TypeError ||
@@ -551,7 +536,6 @@ function isQualificationNetworkError(error: unknown): boolean {
   );
 }
 
-/** Servers may stream an empty string for a tool without parameters. */
 function isValidToolArguments(value: string | undefined): boolean {
   if (!value?.trim()) return true;
   try {
@@ -573,12 +557,6 @@ const OPENAI_COMPATIBLE_PROTOCOL_ROUTES = {
   { path: string; label: string }
 >;
 
-/**
- * Checks, without needing a model, whether the endpoint serves the selected
- * protocol's route. An empty request fails validation on a server that
- * implements the route and returns 404/405 on one that does not; any other
- * outcome (auth, network, timeout) is inconclusive and reports nothing.
- */
 export async function getOpenAiCompatibleProtocolWarning(
   input: { provider: LocalTaskModelProviderId } & LocalProviderConnectionInput,
 ): Promise<string | null> {
@@ -746,8 +724,6 @@ async function qualifyResponsesModel(
       })
     )
       throw new Error('Responses API stream failed or was incomplete.');
-    // The completed event contains the assembled function arguments and output,
-    // independent of arbitrary network and argument-delta fragmentation.
     const completed = events
       .map((event) => responsesEventSchema.safeParse(event))
       .find(
@@ -777,9 +753,6 @@ async function qualifyResponsesModel(
     const continuation = await request(
       [
         prompt,
-        // Replay only the function calls, without their item IDs. Reasoning
-        // items and item IDs reference server-side state that does not exist
-        // with `store: false`, so endpoints reject them when sent back.
         ...calls.map((call) => ({
           type: 'function_call',
           call_id: call.call_id,
@@ -888,7 +861,6 @@ export async function qualifyProviderModel(
       chunk.data.choices.forEach((choice, choiceOffset) => {
         choice.delta.tool_calls?.forEach((call, callOffset) => {
           const key = `${choice.index ?? choiceOffset}:${call.index ?? callOffset}`;
-          // Function names may arrive in fragments across streamed deltas.
           toolNames.set(
             key,
             (toolNames.get(key) ?? '') + (call.function?.name ?? ''),

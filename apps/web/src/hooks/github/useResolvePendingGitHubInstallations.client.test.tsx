@@ -99,8 +99,6 @@ describe('useResolvePendingGitHubInstallations', () => {
     expect(invalidateQueriesMock).toHaveBeenCalledWith({
       queryKey: queryKeys.sourceControlRepositories,
     });
-    // The caller-supplied onSuccess must still run — the internal wrapper must
-    // not be clobbered by spreading caller options over it.
     expect(onSuccess).toHaveBeenCalledWith(
       { success: true, pending: 0, completed: 1 },
       undefined,

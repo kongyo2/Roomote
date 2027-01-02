@@ -1,5 +1,3 @@
-// pnpm --filter @roomote/compute-providers test src/sandbox/__tests__/worker-release-cache.test.ts
-
 import {
   getWorkerRelease,
   clearWorkerReleaseCache,
@@ -14,7 +12,6 @@ vi.mock('../worker-release-github-auth', () => ({
   getWorkerReleaseGitHubToken: vi.fn(),
 }));
 
-// Mock global fetch.
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
 
@@ -40,8 +37,6 @@ function makeMatchingRefsResponse(entries: ReleaseListEntry[]) {
 function makeReleaseResponse(tag: string, assets = true) {
   return {
     tag_name: tag,
-    // Worker archives intentionally use GitHub prereleases so they do not
-    // replace the product release returned by /releases/latest.
     prerelease: true,
     draft: false,
     assets: assets
@@ -59,17 +54,14 @@ function mockLatestReleaseFetch(
   const normalized = normalizeReleaseListEntry(entry);
   const resolvedTag = releaseTag ?? normalized.tag;
 
-  // First call: list matching tag refs.
   mockFetch.mockResolvedValueOnce({
     ok: true,
     json: async () => makeMatchingRefsResponse([normalized]),
   });
-  // Second call: fetch specific release for asset details
   mockFetch.mockResolvedValueOnce({
     ok: true,
     json: async () => makeReleaseResponse(resolvedTag),
   });
-  // Third call: download the worker release archive.
   mockFetch.mockResolvedValueOnce({
     ok: true,
     arrayBuffer: async () =>
@@ -238,8 +230,6 @@ describe('getWorkerRelease', () => {
 
     const first = await getWorkerRelease();
 
-    // Second call still fetches metadata (refs + release) to resolve version,
-    // but skips the archive download because the version is cached.
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => makeMatchingRefsResponse(['worker-v1.0.0']),
@@ -252,7 +242,6 @@ describe('getWorkerRelease', () => {
     const second = await getWorkerRelease();
 
     expect(first).toBe(second);
-    // 3 calls for first request (refs + release + download) + 2 for second (refs + release, no download).
     expect(mockFetch).toHaveBeenCalledTimes(5);
   });
 
@@ -274,12 +263,10 @@ describe('getWorkerRelease', () => {
   it('should deduplicate concurrent in-flight requests', async () => {
     mockLatestReleaseFetch('worker-v1.2.3');
 
-    // Fire two concurrent requests for "latest".
     const [a, b] = await Promise.all([getWorkerRelease(), getWorkerRelease()]);
 
     expect(a).toBe(b);
     expect(a.version).toBe('1.2.3');
-    // Only one set of fetch calls (refs + release + download).
     expect(mockFetch).toHaveBeenCalledTimes(3);
   });
 
@@ -521,7 +508,6 @@ describe('getWorkerRelease', () => {
     mockLatestReleaseFetch('worker-v1.0.0');
 
     await getWorkerRelease();
-    // Should have made 3 more fetch calls (total 6).
     expect(mockFetch).toHaveBeenCalledTimes(6);
   });
 
@@ -530,7 +516,6 @@ describe('getWorkerRelease', () => {
 
     await getWorkerRelease();
 
-    // Verify the Authorization header was sent on all fetch calls.
     for (const call of mockFetch.mock.calls) {
       const headers = call[1]?.headers as Record<string, string>;
       expect(headers.Authorization).toBe(`Bearer ${FAKE_TOKEN}`);

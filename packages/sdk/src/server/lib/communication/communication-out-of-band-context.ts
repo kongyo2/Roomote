@@ -1,14 +1,3 @@
-/**
- * Re-surface out-of-band transcript messages (PR review / status
- * notifications) into non-Slack chat follow-ups.
- *
- * Slack already re-injects those notifications via the latest-bot-reply /
- * `<replying_to>` path in the Slack delivery tracker. Discord, Teams, and
- * Telegram only queue the user turn by default, so without this helper the
- * living agent session never learns what Roomote posted on its behalf while
- * the session was idle.
- */
-
 import {
   claimPendingOutOfBandTaskMessages,
   releaseClaimedOutOfBandTaskMessages,
@@ -24,11 +13,6 @@ type ClaimedCommunicationOutOfBandContext = {
   messageIds: string[];
 };
 
-/**
- * Claims pending out-of-band task messages and, when present, sets
- * `formattedPrompt` to out-of-band context + the provider message wrapper.
- * Best-effort: a claim failure never blocks the user's message.
- */
 export async function attachOutOfBandContextToCommunicationMessage(input: {
   taskId: string;
   provider: Exclude<CommunicationProvider, 'slack'>;
@@ -75,7 +59,6 @@ export async function attachOutOfBandContextToCommunicationMessage(input: {
   };
 }
 
-/** Best-effort release when queue/resume delivery fails after a claim. */
 export async function releaseCommunicationOutOfBandClaim(
   claim: ClaimedCommunicationOutOfBandContext | null,
 ): Promise<void> {

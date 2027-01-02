@@ -5,12 +5,6 @@ import {
   trackedMessages,
 } from '@roomote/db/server';
 
-/**
- * Slack thread timestamps are workspace-local. Modern runs must match their
- * payload workspace. A payload-less legacy run is eligible only while the
- * incoming team is the deployment's sole active Slack installation; keeping
- * that proof inside the query prevents an installation change racing lookup.
- */
 export function getSlackTaskRunWorkspacePredicate(slackTeamId: string) {
   const payloadTeamId = sql`COALESCE(NULLIF(${taskRuns.payload}->>'teamId', ''), NULLIF(${taskRuns.payload}->>'slackTeamId', ''))`;
 

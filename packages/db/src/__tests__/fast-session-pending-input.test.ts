@@ -1,9 +1,3 @@
-/**
- * Real-database coverage for Fast structured-input request resolution: the
- * `request_user_input` request/response transcript events and the
- * `needs_input` derivation via hasFastConversationPendingUserInput. Mocked-db
- * tests cannot prove the SQL payload probing actually resolves.
- */
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -72,7 +66,6 @@ async function appendMessage(input: {
 
 afterAll(async () => {
   for (const conversationId of createdConversationIds) {
-    // Messages cascade with the conversation.
     await db
       .delete(fastAgentConversations)
       .where(eq(fastAgentConversations.id, conversationId));
@@ -103,7 +96,6 @@ describe('fast conversation pending structured input', () => {
     });
     await expect(hasPending(conversationId)).resolves.toBe(false);
 
-    // A newer unanswered request supersedes the resolved one.
     const newerRequestId = `rui:${randomUUID()}`;
     await appendMessage({
       conversationId,

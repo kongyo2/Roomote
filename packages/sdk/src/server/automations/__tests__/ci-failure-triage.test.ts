@@ -483,9 +483,6 @@ describe('ciFailureTriageJob multi-comms destinations', () => {
   });
 
   it('only inspects GitLab repos on the deployment instance host', async () => {
-    // Same-path projects on two instances: the deployment credential belongs
-    // to gitlab.example.com, so the gitlab.com row must never be queried with
-    // it (project ids are only unique per instance).
     mockResolveGitLabInstanceHost.mockResolvedValue('gitlab.example.com');
     mockGetActiveRepositoriesForProviders.mockResolvedValue([
       {

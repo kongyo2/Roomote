@@ -72,8 +72,6 @@ function buildState(params: {
       ? redactSecrets(params.launchCriteria)
       : '',
     findingsReport,
-    // Keep an alias so automations with previously saved runWhen questions
-    // that refer to `report` continue to evaluate against the findings.
     report: findingsReport,
     rawToolResults: params.rawToolResults.slice(-12).map((result) => ({
       integrationId: result.integrationId,

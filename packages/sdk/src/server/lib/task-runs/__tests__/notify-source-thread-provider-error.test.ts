@@ -6,8 +6,6 @@ import {
 } from '@roomote/types';
 import type { Task, TaskRun } from '@roomote/db/server';
 
-// ── Mocks ────────────────────────────────────────────────────────────────────
-
 const mockFindFirstRun = vi.fn();
 const mockFindFirstSlackInstallation = vi.fn();
 const mockRedisSet = vi.fn().mockResolvedValue('OK');
@@ -127,8 +125,6 @@ import {
   maybeNotifySourceThreadOfTerminalProviderError,
 } from '../notify-source-thread-provider-error';
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
 const PROVIDER_ERROR =
   'The provider returned an error: Our servers are currently overloaded. Please try again later.';
 
@@ -221,7 +217,6 @@ function makeEnvelope({
       sessionId: 'session-1',
       ...(location === 'payload' ? detail : {}),
     },
-    // Cast: the helper only reads ts/metadata/payload off the envelope.
   } as unknown as Parameters<
     typeof maybeNotifySourceThreadOfTerminalProviderError
   >[0]['envelope'];
@@ -258,8 +253,6 @@ function notify(envelope: ReturnType<typeof makeEnvelope>): Promise<void> {
     envelope,
   });
 }
-
-// ── Tests ────────────────────────────────────────────────────────────────────
 
 describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
   it('does not wake a parent model to explain an already-persisted safety stop', async () => {
@@ -481,7 +474,6 @@ describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
 
     await notify(makeEnvelope());
 
-    // The task is still alive and resumable, so its controls must stay usable.
     expect(mockRemoveCancelButton).not.toHaveBeenCalled();
     expect(mockUpdateMessage).not.toHaveBeenCalled();
   });
@@ -899,7 +891,6 @@ describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
           { slackChannelId: 'C123', slackThreadTs: '111.222' },
         ),
       );
-      // Slack logs and returns no timestamp on failure instead of throwing.
       mockSlackPostMessage.mockResolvedValue(undefined);
 
       await notify(makeEnvelope({ ts: 5 }));
@@ -951,7 +942,6 @@ describe('maybeNotifySourceThreadOfTerminalProviderError', () => {
       mockDiscordPostMessage.mockRejectedValue(new Error('discord is down'));
       mockRedisDel.mockRejectedValue(new Error('redis is down'));
 
-      // The claim stays until its TTL, but message persistence must not break.
       await expect(notify(makeEnvelope({ ts: 10 }))).resolves.toBeUndefined();
     });
 

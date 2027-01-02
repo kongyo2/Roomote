@@ -43,8 +43,6 @@ async function resolveUpstreamCredentials(
         ? eq(mcpConnections.userId, userId)
         : null;
 
-  // A user-scoped integration cannot resolve a connection without a human
-  // actor to look up.
   if (!connectionOwnerFilter) {
     return {
       authHeader: null,
@@ -77,8 +75,6 @@ async function resolveUpstreamCredentials(
     };
   }
 
-  // Admin-configured upstream integrations store a static bearer token
-  // instead of OAuth tokens; the proxy forwards it as-is.
   if (isMcpConnectionXConfig(connection.authConfig)) {
     const bearerToken = decrypt(
       connection.authConfig.encryptedBearerToken,
@@ -136,14 +132,8 @@ export function createIntegrationMcpProxy(
     upstream: upstreamUrl,
     allowAuthTokens: options?.allowAuthTokens,
     allowedToolNames: options?.allowedToolNames,
-    // Resend's z.email() tool schemas include regex lookarounds that Azure
-    // OpenAI rejects. The upstream Resend server still validates tool calls.
     stripToolSchemaPatterns: integration.id === 'resend',
     resolveCredentials: async (auth, _routeParams, _request, signal) => {
-      // Deployment-scoped integrations use an org-wide connection, so runs
-      // without a human actor (deployment service principal jobs) can still
-      // use them. User-scoped integrations require the acting human whose
-      // credentials the call runs as.
       const actingUserId =
         getMcpIntegrationConnectionScope(integration) === 'deployment'
           ? await resolveActingUserIdOrNull(auth)

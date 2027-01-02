@@ -75,8 +75,6 @@ function buildSlackAccountLinkEducationJobId(
     encodeJobPart(input.userId),
   ];
 
-  // Link/relink events should be able to reset the delay window even if the
-  // same team/slackUser/user tuple appears again.
   if (input.mappingLinkedAt) {
     jobParts.push(encodeJobPart(String(input.mappingLinkedAt.getTime())));
   }

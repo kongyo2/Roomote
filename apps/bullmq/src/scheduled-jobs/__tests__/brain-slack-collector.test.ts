@@ -1,21 +1,3 @@
-/**
- * The Slack collector against a fake Slack.
- *
- * Every other test here mocks `collect()` at the collector boundary, which
- * means the function where this collector's bugs actually live never runs.
- * All of them have been interactions rather than single mistakes: a page
- * ceiling meeting a time window, a day-boundary cap meeting a watermark, an
- * error path meeting an advance. Each limit was correct alone and tested
- * alone, which is exactly why the tests kept passing.
- *
- * So this drives the real collector against a Slack that behaves like the
- * real one (newest-first, oldest/latest filtering, cursor paging), and asserts
- * a property over many ticks rather than a scenario: everything posted inside
- * the window is ingested exactly once, and the watermark keeps moving. A new
- * limit that conflicts with an existing one breaks that property without
- * anyone having to predict the conflict.
- */
-
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 type FakeMessage = { ts: string; text: string; user: string };
@@ -24,7 +6,6 @@ type FakeItem = { collectorId: string; itemId: string; slug: string };
 
 const workspace = vi.hoisted(() => ({
   channels: [] as FakeChannel[],
-  /** Channel ids whose next history read throws, to exercise failure paths. */
   failing: new Set<string>(),
   historyCalls: 0,
   syncState: new Map<
@@ -36,13 +17,10 @@ const workspace = vi.hoisted(() => ({
     }
   >(),
   brainPages: new Map<string, string>(),
-  /** The day-page inventory, as the engine would persist it. */
   items: new Map<string, FakeItem>(),
   retired: [] as string[],
 }));
 
-// The inventory module reaches for gbrain reads only in the census, which
-// these tests bypass by seeding its sync state as complete.
 vi.mock('@roomote/sdk/server', () => ({
   callBrainTool: vi.fn(async () => []),
   extractBrainCorpusPages: vi.fn(() => []),
@@ -120,11 +98,6 @@ vi.mock('@roomote/slack', () => ({
           is_private: false,
         })),
       }),
-      /**
-       * Slack's real contract, which is what makes this worth having:
-       * results are newest-first, `oldest`/`latest` bound the range, `limit`
-       * truncates, and `next_cursor` walks toward older messages.
-       */
       history: async ({
         channel,
         limit,
@@ -181,8 +154,6 @@ const CENSUS_STATE_ID = 'slack-public-channels:day-pages:census';
 const slackStateId = (channelId: string) =>
   `${slackPublicChannelsCollector.id}:T1/${channelId}`;
 
-/** Seed a page as the pre-tracking era left it: in the Brain and (as the
- * census would record it) in the inventory, with a batch-timestamp slug. */
 function seedLegacyPage(slug: string, content = 'legacy content') {
   workspace.brainPages.set(slug, content);
   workspace.items.set(slug, {
@@ -200,8 +171,6 @@ function legacyChunkSlug(
 ) {
   const part = (iso: string) =>
     (Date.parse(iso) / 1000).toFixed(6).replace('.', '-');
-  // Lowercase like the corpus stores it (and like the census seeds it),
-  // even though the fake Slack's team/channel ids are uppercase.
   return `slack/T1/${channelId}/${day}/${part(firstIso)}-${part(lastIso)}`.toLowerCase();
 }
 
@@ -215,7 +184,6 @@ function seedChannel(
   const messages: FakeMessage[] = [];
 
   for (let i = 0; i < count; i++) {
-    // Spread evenly across the span, oldest first.
     const at = endMs - spanMs + Math.floor((spanMs * i) / Math.max(count, 1));
     messages.push({
       ts: (at / 1000).toFixed(6),
@@ -227,12 +195,6 @@ function seedChannel(
   return { id, name, messages };
 }
 
-/**
- * Apply a successful engine write in the engine's order: pages land first,
- * then retirements soft-delete superseded pages and drop their inventory
- * rows, then fresh inventory rows persist, then every independent source
- * watermark advances.
- */
 function applyResult(result: {
   pages: Array<{ slug: string; content: string }>;
   stateUpdates?: Array<{ collectorId: string; watermark?: Date }>;
@@ -278,7 +240,6 @@ function ingestedMessages(): Set<string> {
   return ingested;
 }
 
-/** Run repeated engine-like ticks until no channel watermark moves. */
 async function drainToCaughtUp(from: Date | null = null, maxTicks = 60) {
   if (from) {
     for (const channel of workspace.channels) {
@@ -314,7 +275,6 @@ async function drainToCaughtUp(from: Date | null = null, maxTicks = 60) {
 
   return {
     ingested: ingestedMessages(),
-    // Channel watermarks only; the census state row is not one of them.
     watermarks: new Map(
       [...workspace.syncState].filter(([key]) => key !== CENSUS_STATE_ID),
     ),
@@ -337,7 +297,6 @@ beforeEach(() => {
   workspace.brainPages.clear();
   workspace.items.clear();
   workspace.retired = [];
-  // Collection holds until the one-time inventory census completes.
   seedCensusComplete();
 });
 
@@ -354,8 +313,6 @@ describe('slack collector against a fake Slack', () => {
     );
 
     expect(ingested.size).toBe(25);
-    // Emitted slugs are gbrain-canonical: the store lowercases on write, so
-    // tracking any other case would inventory pages that never exist.
     for (const slug of workspace.brainPages.keys()) {
       expect(slug).toBe(slug.toLowerCase());
     }
@@ -369,8 +326,6 @@ describe('slack collector against a fake Slack', () => {
   });
 
   it('loses nothing in a channel far busier than one page', async () => {
-    // The original bug: one page of a newest-first read, then the watermark
-    // jumps past everything older in the same window.
     const now = Date.now();
     workspace.channels = [seedChannel('C1', 'busy', 900, 3 * DAY_MS, now)];
 
@@ -380,8 +335,6 @@ describe('slack collector against a fake Slack', () => {
   });
 
   it('catches up across a long backlog without stalling', async () => {
-    // Watermark far behind, so the time-sliced window has to walk forward
-    // repeatedly rather than either skipping or spinning.
     const now = Date.now();
     workspace.channels = [seedChannel('C1', 'history', 400, 10 * DAY_MS, now)];
 
@@ -390,7 +343,6 @@ describe('slack collector against a fake Slack', () => {
     );
 
     expect(ingested.size).toBe(400);
-    // It should take several passes, and still terminate well short of the cap.
     expect(ticks).toBeGreaterThan(1);
     expect(ticks).toBeLessThan(60);
   });
@@ -448,13 +400,10 @@ describe('slack collector against a fake Slack', () => {
     workspace.failing.clear();
     const { ingested } = await drainToCaughtUp();
 
-    // Nothing was skipped by the earlier failure.
     expect(ingested.size).toBe(20);
   });
 
   it('does not advance past now when the watermark is already current', async () => {
-    // The window floor once pushed the watermark into the future, which would
-    // skip whatever was posted in the gap on every steady-state tick.
     const now = Date.now();
     workspace.channels = [seedChannel('C1', 'general', 3, 60 * 1000, now)];
     workspace.syncState.set(slackStateId('C1'), {
@@ -529,8 +478,6 @@ describe('slack collector against a fake Slack', () => {
     expect(ingestedMessages()).toEqual(
       new Set(['C1 message 0', 'C1 message 1']),
     );
-    // The later partial-day tick covers only its own window, so the earlier
-    // chunk's range is never contained and retirement must not fire.
     expect(workspace.retired).toEqual([]);
   });
 
@@ -563,7 +510,6 @@ describe('slack collector against a fake Slack', () => {
 
     expect(ingested.size).toBe(60);
     expect(workspace.retired).toEqual([]);
-    // Every emitted page is inventoried under its own slug.
     expect(new Set(workspace.items.keys())).toEqual(
       new Set(workspace.brainPages.keys()),
     );
@@ -600,9 +546,6 @@ describe('slack collector against a fake Slack', () => {
 
 describe('slug retirement heals pages from the incremental era', () => {
   it('a replay retires the partial-day chunks it fully supersedes', async () => {
-    // Phase 1: the incremental era. Two ticks land the same day as two
-    // immutable partial-day chunks, tracked in the inventory as the engine
-    // would have.
     workspace.channels = [
       {
         id: 'C1',
@@ -638,9 +581,6 @@ describe('slug retirement heals pages from the incremental era', () => {
     const legacySlugs = [...workspace.brainPages.keys()];
     expect(legacySlugs).toHaveLength(2);
 
-    // Phase 2: a version bump. Collector state starts over (the census has
-    // already run — the inventory survives, keyed off the unversioned id),
-    // and the fresh watermark re-reads the whole day in one window.
     workspace.syncState.clear();
     seedCensusComplete();
     workspace.syncState.set(slackStateId('C1'), {
@@ -655,8 +595,6 @@ describe('slug retirement heals pages from the incremental era', () => {
       }),
     );
 
-    // Both messages live in exactly one whole-day page; the superseded
-    // chunks are gone from the Brain and from the inventory.
     expect(workspace.retired.sort()).toEqual(legacySlugs.sort());
     expect(workspace.brainPages.size).toBe(1);
     expect(ingestedMessages()).toEqual(
@@ -668,17 +606,12 @@ describe('slug retirement heals pages from the incremental era', () => {
   });
 
   it('keeps a page whose range reaches outside what was re-read', async () => {
-    // A census-seeded legacy page claims messages from 09:00, but the only
-    // messages Slack still serves are later. Retiring it would discard the
-    // only record of whatever the 09:00 half described.
     const wide = legacyChunkSlug(
       'C1',
       '2026-08-13',
       '2026-08-13T09:00:00Z',
       '2026-08-13T10:20:00Z',
     );
-    // Strictly inside the re-read range and different from any re-emitted
-    // slug (a legacy batch boundary the replay does not reproduce).
     const inside = legacyChunkSlug(
       'C1',
       '2026-08-13',
@@ -722,9 +655,6 @@ describe('slug retirement heals pages from the incremental era', () => {
   });
 
   it('retires nothing for a day the re-read returns no messages for', async () => {
-    // Retention or upstream deletion can empty a day. No emission means no
-    // coverage, so the old pages — possibly the only surviving record —
-    // stay.
     const orphan = legacyChunkSlug(
       'C1',
       '2026-08-13',
@@ -750,9 +680,6 @@ describe('slug retirement heals pages from the incremental era', () => {
   });
 
   it('the deep backfill replay heals covered chunks and keeps straddlers', async () => {
-    // Anchor at UTC noon three days ago: old enough for the backfill window
-    // (which ends a day before now), and a two-minute span that can never
-    // straddle a UTC day boundary.
     const anchor = new Date(Date.now() - 3 * DAY_MS);
     anchor.setUTCHours(12, 0, 0, 0);
     const messageAt = (offsetMs: number) => anchor.getTime() + offsetMs;
@@ -786,8 +713,6 @@ describe('slug retirement heals pages from the incremental era', () => {
       cursor = step.nextCursor;
     }
 
-    // The chunk whose whole range was re-read is retired; the one reaching
-    // an hour before the earliest surviving message is kept.
     expect(workspace.retired).toEqual([covered]);
     expect(workspace.brainPages.has(straddler)).toBe(true);
     expect(ingestedMessages()).toEqual(
@@ -815,8 +740,6 @@ describe('deep backfill completion and re-arming', () => {
       cursor = step.nextCursor;
     }
 
-    // Honest completion, with the completed-channel set preserved in the
-    // final cursor so a later re-arm resumes instead of re-reading.
     expect(done).toBe(true);
     expect(JSON.parse(cursor!)).toMatchObject({ completed: ['T1/C1'] });
   });

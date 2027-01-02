@@ -11,10 +11,6 @@ import { buildTaskPreviewUrls } from '@/lib/preview-urls';
 
 import { Env } from './env';
 
-/**
- * A live preview URL exposed by a session-linked task, ready for the session
- * workspace to embed via the preview-iframe auth route.
- */
 export type SessionTaskPreview = {
   serviceName: string;
   url: string;
@@ -27,10 +23,6 @@ type SessionPreviewProxyConfig = {
   previewProxySubdomainSuffix: string | null;
 };
 
-/**
- * Resolve the effective preview-proxy config once per session read so every
- * linked task's preview URLs are built against the same deployment settings.
- */
 export async function getSessionPreviewProxyConfig(): Promise<SessionPreviewProxyConfig> {
   const resolvedConfig = await resolveEffectivePreviewRuntimeConfig({
     runtimeEnv: process.env,
@@ -59,8 +51,6 @@ type SessionPreviewRunFields = {
   snapshotId: string | null;
 };
 
-// Mirrors the task workspace's isTaskRunAsleep: once the sandbox is going to
-// sleep or already snapshotted, its preview domains no longer serve anything.
 function isRunAsleep(run: SessionPreviewRunFields): boolean {
   const isGoingToSleep =
     (!!run.sleepRequestedAt || !!run.snapshotRequestedAt) &&
@@ -70,11 +60,6 @@ function isRunAsleep(run: SessionPreviewRunFields): boolean {
   return isGoingToSleep || !!run.snapshotId;
 }
 
-/**
- * Live preview entries for one session-linked task, primary service first.
- * Exited or sleeping runs return no entries: their sandbox (and therefore the
- * preview origin) is gone, and the task page owns the wake-up flow.
- */
 export function buildSessionTaskPreviews(
   taskId: string,
   run: SessionPreviewRunFields | null | undefined,

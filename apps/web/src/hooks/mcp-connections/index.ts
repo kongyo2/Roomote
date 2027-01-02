@@ -1,11 +1,9 @@
-// Queries
 export { useDeploymentMcpEnablements } from './useDeploymentMcpEnablements';
 export { useUserMcpConnections } from './useUserMcpConnections';
 export { useMcpConnectionTools } from './useMcpConnectionTools';
 export { useEffectiveMcpIntegrations } from './useEffectiveMcpIntegrations';
 export { invalidateMcpIntegrationStatusQueries } from './invalidateMcpIntegrationStatusQueries';
 
-// Mutations
 export { useSetDeploymentMcpEnabled } from './useSetDeploymentMcpEnabled';
 export { useConnectMcp } from './useConnectMcp';
 export { useDisconnectMcp } from './useDisconnectMcp';

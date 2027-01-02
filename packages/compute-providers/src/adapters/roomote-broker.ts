@@ -38,21 +38,10 @@ export { BrokerRequestError } from './roomote-broker-transport';
 
 const SNAPSHOT_POLL_INTERVAL_MS = 5_000;
 const SNAPSHOT_POLL_TIMEOUT_MS = 25 * 60_000;
-// Keep each request's decoded file payload under the broker's 24 MiB cap.
 const FILE_BATCH_MAX_BYTES = 16 * 1024 * 1024;
 const FILE_WRITE_MAX_ATTEMPTS = 3;
 const FILE_WRITE_RETRY_DELAY_MS = 1_000;
 
-/**
- * Broker-backed engine for the deployment-managed `roomote` provider. The
- * deployment holds no Modal credentials; every sandbox operation is an
- * HMAC-signed HTTP request to the hosting operator's compute broker, which
- * owns the sole Modal token and enforces per-tenant scoping server-side.
- *
- * Behavioral reference: the direct Modal adapter (`./modal.ts`) — command,
- * detached-exit, and snapshot semantics must match it so the modal→broker
- * flip is invisible to the controller.
- */
 export class RoomoteBrokerClient implements ComputeProviderClient {
   public readonly vendor: ComputeProvider = 'roomote';
 
@@ -258,9 +247,6 @@ export class RoomoteBrokerClient implements ComputeProviderClient {
       })) as { status: string; snapshotId?: string; error?: string };
 
       if (operation.status === 'succeeded' && operation.snapshotId) {
-        // Record the id before returning. The broker has already snapshotted
-        // and torn down the sandbox by this point, so a stall between here
-        // and the caller's write loses the only handle to that snapshot.
         await input.onSnapshotCreated?.(operation.snapshotId);
 
         return { snapshotId: operation.snapshotId };
@@ -321,8 +307,6 @@ export class RoomoteBrokerClient implements ComputeProviderClient {
         ...(created.domains ? { domains: created.domains } : {}),
       };
     } catch (error) {
-      // The broker may have completed the create after a local abort. Replay
-      // the idempotent request without a signal and terminate the orphan.
       if (isAbortLike(error)) {
         this.reconcileAbortedCreate(idempotencyKey, body);
         throw toAbortError(

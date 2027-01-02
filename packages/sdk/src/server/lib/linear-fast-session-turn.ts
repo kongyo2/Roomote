@@ -16,16 +16,6 @@ function formatLinearComment(comment: {
   return `${author}${when}:\n${comment.body}`;
 }
 
-/**
- * What the Session reads with a Linear event: the issue, the discussion so
- * far on the first turn, and any agent guidance the workspace configured.
- */
-/**
- * Assigning an issue to the agent makes Linear author a stub comment such as
- * "This thread is for an agent session with @roomote." That is plumbing, not
- * a request: a Session handed the stub would acknowledge the thread instead
- * of working the issue, so it falls through to the work-on-issue prompt.
- */
 function isLinearDelegationStub(text: string): boolean {
   return /^this thread is for an agent session\b/i.test(text);
 }
@@ -70,8 +60,6 @@ export function buildLinearFastTurn(input: {
     ...(issue.project?.name ? [`Project: ${issue.project.name}`] : []),
     '</linear_issue>',
   ];
-  // Stub comments are plumbing on the issue too; keep them out of the
-  // discussion the Session reads.
   const previousComments = (
     firstTurn ? (agentSession.previousComments ?? []) : []
   ).filter((comment) => !isLinearDelegationStub(comment.body.trim()));
@@ -114,12 +102,6 @@ export type StartLinearFastSessionTurnResult =
   | { status: 'queued'; fastConversationId: string }
   | { status: 'unavailable'; reason: string };
 
-/**
- * Enters a Linear agent session event into its session. The first turn
- * links the Session page from Linear so the person can follow along; every
- * turn is queued so a busy Session steers or replays it instead of dropping
- * it.
- */
 export async function startLinearFastSessionTurn(input: {
   payload: AgentSessionEventPayload;
   agentSession: AgentSessionEventPayload['agentSession'];

@@ -58,13 +58,10 @@ export function resolveTaskRobotIconId({
   const orderedIndex = orderedTaskIds
     ? [...new Set(orderedTaskIds)].indexOf(taskId)
     : -1;
-  // Session task queries are ordered by attachment time and grow as a stable
-  // prefix. The 26th task intentionally reuses the first seeded icon.
   const slot =
     orderedIndex >= 0
       ? orderedIndex % TASK_ROBOT_ICON_COUNT
-      : // Lazy surfaces may learn about a task before the canonical list does.
-        // This fallback is stable, but uniqueness begins once the list includes it.
+      :
         hashString(`${canonicalSessionId}:${taskId}`) % TASK_ROBOT_ICON_COUNT;
 
   return formatIconId(permutation[slot]!);

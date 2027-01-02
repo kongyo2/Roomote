@@ -21,8 +21,6 @@ function getSlackAuthoredText(message: SlackMentionTextSource): string {
 }
 
 function isSlackRoutingQuotedOrCodeLine(line: string): boolean {
-  // We intentionally bail on the first fence-like line instead of tracking
-  // open/close fence state across the rest of the message.
   return (
     line.startsWith('>') || line.startsWith('```') || line.startsWith('~~~')
   );
@@ -109,11 +107,6 @@ export function mentionsSlackUserOtherThanBotWithoutMentioningBot(
   );
 }
 
-/**
- * Every user mention in `text`, as the judgment state's mention list. Unlike
- * the routing checks above this covers the whole text, quotes and code
- * included, since all of it is shown to the judgment model.
- */
 export function getSlackMentionsForJudgment(
   text: string | undefined,
   botUserId: string | null | undefined,

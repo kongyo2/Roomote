@@ -58,7 +58,6 @@ describe('procedure timing wiring', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    // Log every procedure so the assertions do not depend on real durations.
     process.env.R_SLOW_PROCEDURE_LOG_MS = '0';
     vi.spyOn(performance, 'now').mockReturnValue(0);
   });

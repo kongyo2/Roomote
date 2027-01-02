@@ -3,11 +3,6 @@ import { z } from 'zod';
 
 import { publicProcedure } from '../trpc';
 
-/**
- * Delete a queued follow-up prompt by id.
- *
- * This only affects prompts buffered while the runtime is busy.
- */
 export const deleteQueuedPrompt = publicProcedure
   .input(
     z.object({

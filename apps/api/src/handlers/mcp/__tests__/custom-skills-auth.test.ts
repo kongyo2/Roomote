@@ -29,7 +29,6 @@ const skill = {
 
 function app(authContext?: AuthTokenContext | RunTokenContext) {
   const app = new Hono<{ Variables: Variables }>();
-  // Only the upstream bearer-auth result is supplied; the real mount must set mcpAuth.
   app.use('*', async (c, next) => {
     c.set('authContext', authContext);
     await next();
@@ -145,7 +144,6 @@ it.each(['auth', 'run', 'deployment-run'] as const)(
     expect(updated.status).toBe(200);
     await expect(updated.json()).resolves.toMatchObject({ version: 2 });
 
-    // The same token must observe the current actor state, never its durable owner.
     if (authContext.tokenType === 'run') {
       await db
         .update(taskRuns)

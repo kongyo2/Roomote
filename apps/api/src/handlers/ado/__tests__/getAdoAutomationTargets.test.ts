@@ -106,8 +106,6 @@ describe('getAdoAutomationTargets', () => {
       targets: [
         {
           id: 'ado:pr_review:repo-1',
-          // The repo-linker fallback owner is gone: webhook launches carry an
-          // automation initiator instead of a forged owner.
           userId: null,
         },
       ],
@@ -164,9 +162,6 @@ describe('getAdoAutomationTargets', () => {
       payload: {
         ...payload,
         commentAuthor: {
-          // The webhook author id is a different Azure DevOps id namespace
-          // than the linked account, so matching must ignore it and use the
-          // normalized uniqueName instead.
           id: 'org-identity-id-that-never-matches',
           uniqueName: 'Alice@Acme.Example',
         },
@@ -296,9 +291,6 @@ describe('isRoomoteAdoIdentity', () => {
   });
 
   it('does not match humans whose email domain contains roomote', () => {
-    // Regression: a bare `@roomote` substring check treated every user in a
-    // `roomote.*` Entra tenant as Roomote's own bot and dropped their
-    // mentions.
     expect(isRoomoteAdoIdentity('grace@roomote.onmicrosoft.com')).toBe(false);
     expect(isRoomoteAdoIdentity('alice@roomote.dev')).toBe(false);
     expect(isRoomoteAdoIdentity('Grace Hopper')).toBe(false);

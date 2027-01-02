@@ -10,7 +10,6 @@ export function getBrowserNotificationCapability(): BrowserNotificationCapabilit
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
-  // Page-created notifications are not supported by the major mobile browsers.
   if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
     return 'unsupported';
   }

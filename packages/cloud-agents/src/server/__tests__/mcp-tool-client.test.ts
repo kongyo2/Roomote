@@ -30,8 +30,6 @@ describe('MCP tool client cancellation', () => {
       markRequestStarted();
       request.once('aborted', markRequestClosed);
       request.once('close', markRequestClosed);
-      // Deliberately leave MCP initialization unanswered until the caller
-      // aborts, reproducing a nonresponsive integration proxy.
     });
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -202,7 +200,7 @@ describe('callMcpTool with the real AI SDK and local MCP server', () => {
       const posts = endpoint.requests.filter(
         (request) => request.method === 'POST',
       );
-      expect(posts).toHaveLength(4); // initialize, initialized, two list pages
+      expect(posts).toHaveLength(4);
       expect(posts[0]?.headers['mcp-session-id']).toBeUndefined();
       const sessionId = posts[1]?.headers['mcp-session-id'];
       expect(sessionId).toEqual(expect.any(String));

@@ -8,43 +8,30 @@ import { DEFAULT_COMMAND_TIMEOUT } from '../trpc';
 import { resolveSafeTailFilePath } from './tail-file-path';
 
 interface ExecuteOptions {
-  /** Working directory */
   cwd: string;
 
-  /** Timeout in milliseconds */
   timeout?: number;
 
-  /** Abort signal for cancellation */
   signal?: AbortSignal;
 }
 
 interface ExecuteStreamOptions extends ExecuteOptions {
-  /** Callback for each output chunk */
   onChunk: (chunk: StreamChunk) => void;
 }
 
-/** Handle returned by executeStream for controlling the subprocess */
 export interface StreamHandle {
-  /** Promise that resolves when the command completes */
   promise: Promise<void>;
 
-  /** Kill the subprocess */
   kill: () => void;
 }
 
 export interface GitRepo {
-  /** Directory name of the repo (or '.' for root-level repos) */
   name: string;
 
-  /** Absolute path to the repo directory (parent of .git) */
   path: string;
 }
 
 export class CommandExecutor {
-  /**
-   * Execute 'git diff' against an optional base SHA and return the result.
-   * When no baseSha is provided, diffs against the working tree.
-   */
   static async gitDiff(
     options: ExecuteOptions & { baseSha?: string },
   ): Promise<CommandExecutionResult> {
@@ -55,23 +42,12 @@ export class CommandExecutor {
     return this.runCommand(args as [string, ...string[]], options);
   }
 
-  /**
-   * Run 'git add --intent-to-add .' to mark untracked files so they
-   * appear in subsequent git diff output.
-   */
   static async gitAddIntentToAdd(
     options: ExecuteOptions,
   ): Promise<CommandExecutionResult> {
     return this.runCommand(['git', 'add', '--intent-to-add', '.'], options);
   }
 
-  /**
-   * Discover git repos in the workspace root, direct child repos, or
-   * owner/repo-nested repos under a shared workspace root.
-   * Returns an array of { name, path } where name is the repo directory
-   * name (or '.' for a root-level repo) and path is the absolute path
-   * to the repo directory.
-   */
   static async gitFindRepos(options: ExecuteOptions): Promise<GitRepo[]> {
     const result = await this.runCommand(
       ['find', options.cwd, '-maxdepth', '3', '-name', '.git', '-type', 'd'],
@@ -94,24 +70,15 @@ export class CommandExecutor {
       });
   }
 
-  /**
-   * Stream 'tail -f' output on a file (follows new content).
-   * Validates the path to prevent injection and traversal attacks.
-   */
   static tailStream(
     filePath: string,
     options: ExecuteStreamOptions,
   ): StreamHandle {
-    // Resolve absolute /tmp paths (and their symlink targets) before tailing so
-    // the check and the stream use the same path.
     const safePath = resolveSafeTailFilePath(filePath);
 
     return this.runCommandStream(['tail', '-f', '--', safePath], options);
   }
 
-  /**
-   * Internal: Execute a command with an args array (no shell).
-   */
   private static async runCommand(
     args: [string, ...string[]],
     options: ExecuteOptions,
@@ -149,9 +116,6 @@ export class CommandExecutor {
     }
   }
 
-  /**
-   * Internal: Execute a command with streaming output (no shell).
-   */
   private static runCommandStream(
     args: [string, ...string[]],
     options: ExecuteStreamOptions,

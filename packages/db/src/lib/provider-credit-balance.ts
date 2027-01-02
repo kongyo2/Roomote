@@ -8,12 +8,6 @@ import { type DatabaseOrTransaction } from '../db';
 import { resolveModelProviderEnvValue } from './model-runtime-config';
 import { fingerprintProviderCredential } from './provider-credential-fingerprint';
 
-/**
- * Server-side credit-balance lookups for API-key inference providers that
- * expose a remaining-spend endpoint. Failures resolve to `null` — the settings
- * UI omits the balance line rather than erroring.
- */
-
 const BALANCE_FETCH_TIMEOUT_MS = 10_000;
 
 type BalanceFetchOptions = {
@@ -81,12 +75,6 @@ async function fetchJson(
   }
 }
 
-/**
- * Parse OpenRouter `GET /api/v1/key` payload.
- * Display only when `limit_remaining` is a number. Null/absent remaining
- * (uncapped key or unusable payload) yields null so the UI does not claim a
- * wallet balance.
- */
 export function parseOpenRouterKeyBalance(
   payload: unknown,
 ): Omit<ProviderCreditBalance, 'providerId' | 'fetchedAt'> | null {
@@ -184,11 +172,6 @@ async function fetchOpenRouterKeyPayload(
   return { apiKey, payload };
 }
 
-/**
- * Both balances come from OpenRouter's key endpoint — the Roomote trial is a
- * Roomote-minted OpenRouter key — so they share one fetcher and differ only
- * in which env var holds the credential and which provider row they report.
- */
 async function fetchOpenRouterBackedCreditBalance(
   providerId: ProviderCreditBalance['providerId'],
   envVarName: string,
@@ -231,10 +214,6 @@ export async function fetchRoomoteCreditBalance(
   );
 }
 
-/**
- * Fetch credit balances for every supported keyed provider. Providers that are
- * not connected, fail to respond, or return nothing displayable are omitted.
- */
 export async function getProviderCreditBalances(
   options: BalanceFetchOptions = {},
 ): Promise<ProviderCreditBalance[]> {

@@ -12,14 +12,7 @@ import {
   ROOMOTE_MCP_ID,
 } from '@roomote/types';
 
-/**
- * What the session behind a voice conversation can reach. GPT-Live gets
- * this so a repository or integration name is recognised as work to delegate
- * rather than something to ask about, and the transcript cleanup gets it as
- * vocabulary so misheard names are corrected to the real ones.
- */
 export type VoiceWorkspaceContext = {
-  /** Every active repository, the "All repositories" launch target. */
   repositoryNames: string[];
   environments: Array<{
     name: string;
@@ -41,7 +34,6 @@ const contextCache = new Map<
   { value: VoiceWorkspaceContext; expiresAt: number }
 >();
 
-/** Best effort: a failed lookup degrades to an empty section, never blocks voice. */
 export async function loadVoiceWorkspaceContext(
   userId: string,
 ): Promise<VoiceWorkspaceContext> {
@@ -116,7 +108,6 @@ function describeIntegration(id: string): string {
 
 const MAX_PROMPT_REPOSITORIES = 60;
 
-/** Prose section for the GPT-Live instructions. */
 export function formatVoiceWorkspaceContext(
   context: VoiceWorkspaceContext,
 ): string {
@@ -168,7 +159,6 @@ export function formatVoiceWorkspaceContext(
   return lines.join('\n');
 }
 
-/** Names worth spelling correctly when cleaning a transcript. */
 export function voiceContextVocabulary(
   context: VoiceWorkspaceContext,
 ): string[] {

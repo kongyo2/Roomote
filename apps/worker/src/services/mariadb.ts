@@ -30,11 +30,6 @@ function buildMariadbStartCommand({
   return `sudo ${args.join(' ')}`;
 }
 
-/**
- * Creates a MariaDB service definition.
- *
- * Ubuntu-based workers install `mariadb-server` from apt.
- */
 export function createMariadbService(_majorVersion: string): ServiceDefinition {
   const config = SERVICE_CONFIG.mariadb10;
 
@@ -42,7 +37,6 @@ export function createMariadbService(_majorVersion: string): ServiceDefinition {
     defaultPort: config.defaultPort,
 
     async install(executor) {
-      // Check if MariaDB is already installed (e.g., from a snapshot).
       const versionResult = await executor.execute({
         name: 'Check installed MariaDB version',
         run: `mysql --version 2>/dev/null || echo "not_installed"`,
@@ -63,7 +57,6 @@ export function createMariadbService(_majorVersion: string): ServiceDefinition {
       );
 
       if (clientInstalled && serverInstalled) {
-        // Still ensure data directory exists with correct ownership.
         await executor.execute({
           name: 'Ensure MariaDB data directory',
           run: `sudo mkdir -p ${config.dataDir} && sudo chown -R mysql:mysql ${config.dataDir}`,
@@ -94,7 +87,6 @@ export function createMariadbService(_majorVersion: string): ServiceDefinition {
         continue_on_error: true,
       });
 
-      // Initialize MariaDB data directory if needed.
       await executor.execute({
         name: 'Initialize MariaDB data directory',
         run: `[ -d "${config.dataDir}/mysql" ] || (command -v mariadb-install-db >/dev/null 2>&1 && sudo mariadb-install-db --user=mysql --datadir=${config.dataDir} || sudo mysql_install_db --user=mysql --datadir=${config.dataDir})`,
@@ -102,7 +94,6 @@ export function createMariadbService(_majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Ensure data directory has correct ownership (fixes permission issues after init).
       await executor.execute({
         name: 'Fix MariaDB data directory ownership',
         run: `sudo chown -R mysql:mysql ${config.dataDir}`,
@@ -130,7 +121,6 @@ export function createMariadbService(_majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Wait for the server to start.
       await executor.execute({
         name: 'Wait for MariaDB to start',
         run: `sleep 3 && for i in {1..30}; do sudo mysqladmin --protocol=socket --socket=${config.socketPath} ping -u root 2>/dev/null && break || sleep 1; done`,
@@ -138,20 +128,18 @@ export function createMariadbService(_majorVersion: string): ServiceDefinition {
         continue_on_error: false,
       });
 
-      // Configure passwordless root access (switch from unix_socket to mysql_native_password).
       await executor.execute({
         name: 'Configure passwordless root access',
         run: `sudo mysql --protocol=socket --socket=${config.socketPath} -e "ALTER USER 'root'@'localhost' IDENTIFIED VIA mysql_native_password USING '';"`,
         timeout: 30,
-        continue_on_error: true, // May fail on snapshot restore if already configured.
+        continue_on_error: true,
       });
 
-      // Create root user for remote connections with full privileges.
       await executor.execute({
         name: 'Create root user for remote connections',
         run: `sudo mysql --protocol=socket --socket=${config.socketPath} -e "CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY ''; GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION; FLUSH PRIVILEGES;"`,
         timeout: 30,
-        continue_on_error: true, // May fail on snapshot restore if already configured.
+        continue_on_error: true,
       });
     },
 

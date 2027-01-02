@@ -35,13 +35,11 @@ export type MockTelegramChat = {
   title?: string;
   username?: string;
   first_name?: string;
-  /** Forum-mode supergroups carry topics via `message_thread_id`. */
   is_forum?: boolean;
 };
 
 export type MockTelegramStoredMessage = {
   message_id: number;
-  /** Normalized to string so numeric and string chat ids compare equal. */
   chat_id: string;
   date: number;
   from: MockTelegramUser;
@@ -62,7 +60,6 @@ export type MockTelegramBot = {
   id: number;
   username: string;
   first_name: string;
-  /** Mirrors getMe.has_topics_enabled for private-chat Threaded Mode. */
   has_topics_enabled?: boolean;
 };
 
@@ -90,26 +87,14 @@ export type MockTelegramRichDraft = {
   rich_message: JsonRecord;
 };
 
-/**
- * Failure-injection knobs. Real Telegram rejects whole requests for these
- * cases; the flags let tests exercise provider error handling.
- */
 export type MockTelegramBehavior = {
-  /** Reject `parse_mode: 'HTML'` sends with "can't parse entities". */
   rejectHtmlParseMode?: boolean;
-  /** Reject `sendPhoto` as if Telegram could not fetch the photo URL. */
   rejectPhotos?: boolean;
-  /** Reject rich-message sends and edits as an older Bot API server would. */
   rejectRichMessages?: boolean;
 };
 
 export type MockTelegramState = {
   bot?: MockTelegramBot;
-  /**
-   * Bot tokens accepted on `/bot<token>/…` paths. Empty or omitted accepts
-   * any token — convenient for exploratory runs; set it to catch requests
-   * built with the wrong credential.
-   */
   acceptedBotTokens?: string[];
   chats: MockTelegramChat[];
   users: MockTelegramUser[];
@@ -127,12 +112,6 @@ export type MockTelegramRoomoteTarget = {
   secretToken: string;
 };
 
-/**
- * An inbound message as a scenario author writes it. `message_id` and `date`
- * are minted when omitted; `entities` are computed from the text (bot
- * commands and @mentions) when omitted, matching what real Telegram stamps
- * server-side — pass `entities` explicitly to override.
- */
 export type MockTelegramInboundMessage = JsonRecord & {
   chat: JsonRecord & { id: number | string; type: string };
   from?: JsonRecord & { id: number };
@@ -164,7 +143,6 @@ export type MockTelegramReplayEvent =
       };
     }
   | {
-      /** Escape hatch: dispatch a raw Update object verbatim. */
       kind: 'update';
       update: JsonRecord;
     };
@@ -245,12 +223,6 @@ function apiResult(response: ServerResponse, result: unknown) {
   json(response, 200, { ok: true, result });
 }
 
-/**
- * Real Telegram computes `entities` server-side; scenario authors should not
- * have to hand-count UTF-16 offsets. Detect bot commands and @mentions the
- * way Telegram does so `isTelegramBotMentioned` / `getTelegramNewTaskCommand`
- * behave against injected updates exactly as they do in production.
- */
 export function computeTelegramEntities(
   messageText: string,
 ): Array<{ type: string; offset: number; length: number }> {
@@ -276,8 +248,6 @@ export class MockTelegramServer {
   private readonly roomoteTarget?: MockTelegramRoomoteTarget;
   private port: number | null = null;
   private messageSequence: number;
-  // Seed from the clock so update ids never repeat across harness runs —
-  // Roomote dedups updates by update_id in Redis with a 5-minute TTL.
   private updateSequence = Math.floor(Date.now() / 1000);
 
   constructor({
@@ -929,7 +899,6 @@ export class MockTelegramServer {
         }
 
         const reactions = Array.isArray(body.reaction) ? body.reaction : [];
-        // setMessageReaction replaces the bot's reaction set on the message.
         message.reactions = reactions
           .map((entry) => String((entry as JsonRecord).emoji ?? ''))
           .filter(Boolean);
@@ -1033,10 +1002,6 @@ export class MockTelegramServer {
     );
   }
 
-  /**
-   * Validates chat + reply target and appends a bot-authored message.
-   * Writes the error response itself and returns undefined on failure.
-   */
   private storeOutgoingMessage(
     response: ServerResponse,
     body: JsonRecord,

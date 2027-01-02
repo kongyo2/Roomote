@@ -92,8 +92,6 @@ describe('getGiteaAutomationTargets', () => {
       targets: [
         {
           id: 'gitea:pr_review:repo-1',
-          // The repo-linker fallback owner is gone: webhook launches carry
-          // an automation initiator instead of a forged owner.
           userId: null,
         },
       ],

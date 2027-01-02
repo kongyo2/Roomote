@@ -10,9 +10,6 @@ import {
 } from '@/components/tasks/ModelReasoningPicker';
 import { useLaunchTaskModels } from '@/hooks/task-models/useLaunchTaskModels';
 
-/** Session composer model chip, mirroring the task composer's model switcher:
- * a ghost chip with the model and reasoning level that opens a popover with
- * the pickers. */
 export function SessionModelSwitcher({
   model,
   onModelChange,
@@ -28,12 +25,10 @@ export function SessionModelSwitcher({
   onModelChange: (model: string) => void;
   reasoningEffort: ReasoningEffort | null;
   onReasoningEffortChange: (effort: ReasoningEffort | null) => void;
-  /** Receives the combined model + effort selection atomically. */
   onModelSelectionChange?: (selection: {
     model: string;
     reasoningEffort: ReasoningEffort | null;
   }) => void;
-  /** The deployment's effective Fast (orchestration) model. */
   defaultModelId?: string | null;
   defaultReasoningEffort?: ReasoningEffort | null;
   disabled?: boolean;

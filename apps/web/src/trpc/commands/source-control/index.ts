@@ -91,13 +91,6 @@ export async function getSourceControlConfigStatusCommand(
   });
 }
 
-/**
- * Most provider webhooks are only auto-created for synced repositories that
- * are mapped to at least one environment. GitLab and Gitea are exceptions
- * because their OAuth callbacks immediately trigger the first repository
- * sync, before onboarding creates environment mappings; their provider
- * wrappers opt into registering hooks for the OAuth-visible projects.
- */
 async function getEnvironmentMappedRepositoryIds(): Promise<Set<string>> {
   const mappingRows = await db
     .select({ repositoryId: environmentRepositoryMappings.repositoryId })
@@ -106,12 +99,6 @@ async function getEnvironmentMappedRepositoryIds(): Promise<Set<string>> {
   return new Set(mappingRows.map((mapping) => mapping.repositoryId));
 }
 
-/**
- * Shared summary shape returned by every provider webhook-setup flow. Each
- * provider's `configureXWebhooks` wrapper reuses
- * {@link configureScopedProviderWebhooks} and narrows `failed` to its own
- * per-provider ensure-result type.
- */
 type WebhookSetupSummary<TFailed> =
   | {
       status: 'configured';
@@ -132,17 +119,6 @@ type BitbucketWebhookSetupSummary =
 type AdoWebhookSetupSummary =
   WebhookSetupSummary<Ado.AdoServiceHookEnsureResult>;
 
-/**
- * Owns the single source of truth for scoping a provider's webhook setup to
- * environment-mapped repositories: the mapped/unmapped split via
- * {@link getEnvironmentMappedRepositoryIds}, the provider-specific target
- * projection ({@link toTarget}), the best-effort unmapped-removal with a
- * `.catch(->[])` fallback that only warns, the `removed`/`skippedUnmapped`
- * accounting, and the {@link WebhookSetupSummary} shape. Each
- * `configureXWebhooks` wrapper shrinks to its loopback-URL skip check plus a
- * call into this helper, so the unmapped-removal policy lives in one place
- * instead of three near-identical orchestration blocks.
- */
 async function configureScopedProviderWebhooks<
   TRepository extends { id: string },
   TTarget,
@@ -228,9 +204,6 @@ async function configureScopedProviderWebhooks<
 function getSourceControlWebhookUrl(
   provider: 'gitlab' | 'gitea' | 'bitbucket' | 'ado',
 ): string | null {
-  // Match GitHub webhook URL selection: prefer TRPC_URL, but fall back to
-  // getPublicAppUrl (R_PUBLIC_URL ?? R_APP_URL) when TRPC_URL is loopback so
-  // self-hosted fleets with a public edge still register reachable webhooks.
   const trpcUrl = new URL(Env.TRPC_URL);
   const webhookBaseUrl = isLoopbackHostname(trpcUrl.hostname)
     ? getPublicAppUrl(Env)
@@ -307,9 +280,6 @@ async function configureGitLabWebhooks(
     actorUserId,
     logPrefix: '[configureGitLabWebhooks]',
     removalDescription: 'remove webhooks from unmapped projects',
-    // GitLab OAuth is followed immediately by the repository sync. At that
-    // point onboarding has not created environment mappings yet, so register
-    // hooks for the projects returned by OAuth instead of skipping them.
     scopeToEnvironmentMappings: false,
   });
 }
@@ -366,9 +336,6 @@ async function configureGiteaWebhooks(
     actorUserId,
     logPrefix: '[configureGiteaWebhooks]',
     removalDescription: 'remove webhooks from unmapped repositories',
-    // Gitea OAuth is followed immediately by the repository sync, before
-    // onboarding creates environment mappings. Register hooks for the
-    // repositories returned by OAuth instead of skipping them.
     scopeToEnvironmentMappings: false,
   });
 }
@@ -496,8 +463,6 @@ async function configureAdoWebhooks(
         : [];
     },
     removeWebhooks: async ({ targets, webhookUrl }) => {
-      // Keep project-scoped work-item hooks when any repository in that project
-      // is still environment-mapped; partial unmaps must not drop @roomote WI intake.
       const mappedRepositoryIds = await getEnvironmentMappedRepositoryIds();
       const retainProjectIds = new Set(
         repositories
@@ -549,9 +514,6 @@ export async function syncRepositoriesCommand(
           ),
         );
 
-        // Webhook setup failures should not fail the sync: repositories are
-        // usable for manual launches even when webhooks could not be
-        // created (for example a token identity below Maintainer).
         const webhooks = await configureGitLabWebhooks(
           auth.userId,
           syncResult.repositories,
@@ -648,9 +610,6 @@ export async function syncRepositoriesCommand(
 
     return {
       success: false as const,
-      // A rejected Azure DevOps credential reaches the admin as a toast, so
-      // replace the bare status with what to fix (usually missing or unsaved
-      // Entra API permissions) instead of echoing "401 Unauthorized".
       error:
         input.provider === 'ado'
           ? await Ado.describeAdoApiError(error)
@@ -789,10 +748,6 @@ export async function saveSourceControlConfigValues(params: {
   }
 
   if (params.provider === 'bitbucket') {
-    // Bitbucket deployments used to store API-token credentials under these
-    // names. OAuth is now the only supported deployment credential, so remove
-    // stale values even when the current OAuth client values come from runtime
-    // environment variables rather than this save request.
     await deleteDeploymentEnvironmentVariables(params.executor, [
       'BITBUCKET_TOKEN',
       'BITBUCKET_USERNAME',
@@ -835,12 +790,6 @@ export async function saveSourceControlConfigValues(params: {
   return providerStatus;
 }
 
-/**
- * Validates provider config values that can be checked against the provider
- * API before persisting. Called by config-save commands BEFORE they open a
- * database transaction so the external HTTP round-trip never holds a pooled
- * connection open.
- */
 export async function assertValidSourceControlConfigInput(params: {
   provider: SourceControlProvider;
   values?: Partial<Record<string, string>>;
@@ -952,16 +901,10 @@ export async function assertValidSourceControlConfigInput(params: {
     return;
   }
 
-  // `||`, not `??`, on every resolution above and below: the Settings form
-  // submits an empty string for each field already satisfied by a runtime env
-  // var, and `??` would keep that empty string instead of falling back to the
-  // configured value, which silently skipped the whole probe.
   const nextAdoOrganization =
     params.values?.['ADO_ORGANIZATION']?.trim() ||
     (await Ado.resolveAdoOrganization());
 
-  // Without an organization there is nothing to make a real API call against;
-  // the config-first setup step saves credentials before the org is known.
   if (!nextAdoOrganization) {
     return;
   }
@@ -973,11 +916,6 @@ export async function assertValidSourceControlConfigInput(params: {
     }
   };
 
-  // Every mode is verified with one real Azure DevOps call before the values
-  // are persisted. Both Entra modes request the `.default` scope, so a token
-  // is issued regardless of which API permissions the app registration was
-  // granted. Without this probe a permission-less registration saves cleanly
-  // and 401s on every later call.
   if (nextAdoAuthMode === 'pat') {
     if (nextAdoToken) {
       assertValid(
@@ -993,8 +931,6 @@ export async function assertValidSourceControlConfigInput(params: {
   }
 
   if (nextAdoAuthMode === 'delegated') {
-    // The linked account only exists after the Microsoft sign-in round trip,
-    // so the credentials-first save has nothing to probe yet.
     if (nextAdoLinkedAccountId) {
       assertValid(
         await Ado.validateAdoDelegatedCredentials({
@@ -1053,12 +989,6 @@ export async function saveSourceControlConfigCommand(
     };
   });
 
-  // A successful save means every required value is satisfied (the save
-  // throws otherwise), and `result.configSatisfied` reflects the state
-  // BEFORE this save — so kick unconditionally: repositories (and their PRs
-  // and issues) may have just become reachable, and Memory ingestion should
-  // start now rather than waiting out the 15-minute schedules. Harmless when
-  // nothing changed; the jobs are idempotent and no-op without Memory.
   void requestBrainBackfill('source-control-connected');
 
   return result;
@@ -1276,8 +1206,6 @@ export async function clearSourceControlConfigCommand(
   const adoLinkedAccountId = persistedValues['ADO_LINKED_ACCOUNT_ID'];
   const now = new Date();
 
-  // Serialize the full destructive path with setup completion so its final
-  // readiness check cannot race provider disconnect or repository teardown.
   const warnings = await db.transaction(async (tx) => {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext('setup-complete'))`,

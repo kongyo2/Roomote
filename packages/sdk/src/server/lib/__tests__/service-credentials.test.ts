@@ -326,7 +326,6 @@ it('shares an integration across every Session of its owner and rejects other ow
       revokeServiceCredential(actor, { secretRef: ref }),
     ).rejects.toThrow('Secret request unavailable');
   }
-  // Revoking from any owned Session retires it everywhere.
   await revokeServiceCredential(other, { secretRef });
   await expect(
     resolveOwnedServiceCredential(context, secretRef),
@@ -508,7 +507,6 @@ it('keeps integrations until revoked unless a lifetime is set, and manages them 
     }),
   ).rejects.toThrow('Secret request unavailable');
 
-  // The Session sees what Settings added, and Settings sees what the Session approved.
   expect(
     (await listServiceCredentials(context)).map((item) => item.label).sort(),
   ).toEqual(['From settings', 'Temporary', 'Test credential']);
@@ -552,7 +550,6 @@ it('blocks creation and use after archive while retaining owner list and revoke 
   );
   expect(await listServiceCredentials(context)).toHaveLength(1);
   await revokeServiceCredential(context, { secretRef });
-  // A revoked integration leaves every listing.
   expect(await listServiceCredentials(context)).toHaveLength(0);
 });
 

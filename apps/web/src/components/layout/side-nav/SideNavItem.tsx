@@ -91,7 +91,6 @@ export const SideNavItem = forwardRef<HTMLButtonElement, SideNavItemProps>(
         : onClick;
 
     const itemClasses = cn(
-      // The side navigation clips its overflow, so the focus outline goes inside.
       'focus-inset relative cursor-pointer flex items-center transition-all text-sm',
       '[&_svg]:size-5 [&_svg]:shrink-0',
       expanded

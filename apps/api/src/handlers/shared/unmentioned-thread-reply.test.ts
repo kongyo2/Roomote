@@ -395,8 +395,6 @@ describe('resolveUnmentionedThreadReplyRouting', () => {
     ).toEqual([
       '@Roomote please fix the bug',
       'I opened a PR with the fix.',
-      // U3 never wrote in the thread, so it takes the next label after the
-      // authors; an unresolved mention is still stripped of its id.
       'nice. @reply author and @participant 2, can you review? cc @someone else',
     ]);
     expect(state.reply).toEqual({

@@ -91,8 +91,6 @@ async function startMicrosoftOAuth({
     headers.set('cookie', cookie);
   }
 
-  // Better Auth rejects state-changing requests without an Origin header
-  // (MISSING_OR_NULL_ORIGIN), so this server-side call must carry one.
   headers.set('origin', new URL(callbackHost).origin);
 
   const authResponse = await handleAuthRequest(

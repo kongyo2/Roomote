@@ -7,8 +7,6 @@ import { SANDBOX_SERVER_PORT } from '@roomote/types';
 import { errorResult, jsonResult } from './tool-result.js';
 import type { RoomoteConfig, ToolResult } from './types.js';
 
-// The sandbox server clones with a 300s per-attempt timeout and a few
-// retries, so give the whole operation room before declaring it dead.
 const CLONE_REPOSITORY_TIMEOUT_MS = 20 * 60 * 1000;
 
 interface CloneRepositoryParams {
@@ -16,13 +14,6 @@ interface CloneRepositoryParams {
   branch?: string;
 }
 
-/**
- * Check out one of the deployment's repositories into the shared workspace.
- * Runs through the sandbox server in this same sandbox (which owns the
- * workspace manager, git credentials, and the repository manifest) rather
- * than the platform API, so a slow clone never holds a control-plane
- * request open.
- */
 export async function handleCloneRepository(
   params: CloneRepositoryParams,
   config: RoomoteConfig,

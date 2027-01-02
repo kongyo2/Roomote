@@ -731,7 +731,6 @@ describe('compute provider adapter contracts', () => {
       snapshot.snapshotId,
       20 * 60,
     );
-    // Snapshot path destroys the source sandbox after capture.
     expect(daytonaSandbox.delete).toHaveBeenCalledTimes(1);
 
     const resumeSandbox = {
@@ -770,7 +769,6 @@ describe('compute provider adapter contracts', () => {
   it('e2b adapter satisfies create/run/stream/status/destroy contract', async () => {
     const now = Date.now();
 
-    // Fake per-sandbox filesystem backing detached command log lookups.
     const sandboxFs = new Map<string, string>();
 
     const runCommandMock = vi
@@ -961,8 +959,6 @@ describe('compute provider adapter contracts', () => {
       'e2b-1',
       expect.objectContaining({ apiKey: 'e2b-key' }),
     );
-    // Snapshot creation kills the source sandbox to match the shared
-    // snapshot-destroys-sandbox contract.
     expect(e2bKillMock).toHaveBeenCalledWith(
       'e2b-1',
       expect.objectContaining({ apiKey: 'e2b-key' }),

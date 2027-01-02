@@ -1,17 +1,3 @@
-/**
- * Task creator filter encoding.
- *
- * Filter values encode the task initiator columns without an attribution
- * cascade:
- *
- * - `<userId>`                        linked human initiator (initiatorUserId)
- * - `automation:<key>`                automation initiator (initiatorAutomation)
- * - `automation:<key>:<encoded externalId>` one automation actor
- *                                            (actorExternalId)
- * - `external:<encoded externalId>`   unlinked external human actor
- *                                     (initiatorKind 'user' + actorExternalId)
- */
-
 import {
   LINEAR_AGENT_ACTOR_ID,
   normalizeExternalActorId,
@@ -118,8 +104,6 @@ export function parseCreatorFilterValue(
   return { kind: 'user', userId: value };
 }
 
-// `formatAutomationLabel` now lives in `@roomote/types` so web + server-side
-// stats share one implementation. Re-exported here for existing web callers.
 export {
   formatAutomationAttributionLabel,
   formatAutomationLabel,

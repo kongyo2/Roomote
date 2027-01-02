@@ -28,7 +28,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default horizontal separator
 export const Default: Story = {
   render: () => (
     <div className="w-96">
@@ -50,7 +49,6 @@ export const Default: Story = {
   ),
 };
 
-// Horizontal orientation
 export const Horizontal: Story = {
   render: () => (
     <div className="w-96 space-y-4">
@@ -78,7 +76,6 @@ export const Horizontal: Story = {
   ),
 };
 
-// Vertical orientation
 export const Vertical: Story = {
   render: () => (
     <div className="flex h-20 items-center space-x-4">
@@ -100,7 +97,6 @@ export const Vertical: Story = {
   ),
 };
 
-// With different spacing
 export const DifferentSpacing: Story = {
   render: () => (
     <div className="w-96">
@@ -128,7 +124,6 @@ export const DifferentSpacing: Story = {
   ),
 };
 
-// Custom styles
 export const CustomStyles: Story = {
   render: () => (
     <div className="w-96 space-y-8">
@@ -165,7 +160,6 @@ export const CustomStyles: Story = {
   ),
 };
 
-// In navigation menu
 export const InNavigation: Story = {
   render: () => (
     <nav className="w-64 border rounded-lg p-2">
@@ -202,7 +196,6 @@ export const InNavigation: Story = {
   ),
 };
 
-// In card layout
 export const InCard: Story = {
   render: () => (
     <div className="w-96 border rounded-lg">
@@ -252,7 +245,6 @@ export const InCard: Story = {
   ),
 };
 
-// In toolbar
 export const InToolbar: Story = {
   render: () => (
     <div className="flex items-center space-x-2 border rounded-lg p-2">
@@ -337,7 +329,6 @@ export const InToolbar: Story = {
   ),
 };
 
-// With text
 export const WithText: Story = {
   render: () => (
     <div className="w-96 space-y-8">
@@ -366,7 +357,6 @@ export const WithText: Story = {
   ),
 };
 
-// In list
 export const InList: Story = {
   render: () => (
     <ul className="w-96 border rounded-lg divide-y">
@@ -407,7 +397,6 @@ export const InList: Story = {
   ),
 };
 
-// In footer
 export const InFooter: Story = {
   render: () => (
     <footer className="w-full max-w-3xl">
@@ -450,7 +439,6 @@ export const InFooter: Story = {
   ),
 };
 
-// Playground
 export const Playground: Story = {
   args: {
     orientation: 'horizontal',

@@ -20,18 +20,12 @@ const t = initTRPC.context<Context>().create({
 
 export const router = t.router;
 
-/**
- * Type guard to check if an auth context is a run token.
- */
 export function isRunToken(
   auth: AuthTokenContext | RunTokenContext | null,
 ): auth is RunTokenContext {
   return auth !== null && 'runId' in auth;
 }
 
-/**
- * Requires authentication but allows any token type (auth or run).
- */
 export const authenticatedProcedure = t.procedure.use(async (opts) => {
   const { ctx } = opts;
 
@@ -47,9 +41,6 @@ export const authenticatedProcedure = t.procedure.use(async (opts) => {
   });
 });
 
-/**
- * Blocks run tokens entirely. For endpoints workers should never access.
- */
 export const userOnlyProcedure = t.procedure.use(async (opts) => {
   if (!opts.ctx.auth) {
     throw new TRPCError({
@@ -70,14 +61,6 @@ export const userOnlyProcedure = t.procedure.use(async (opts) => {
   });
 });
 
-/**
- * Procedure builder with runId enforcement. When a run token is used,
- * validates that the input's runId matches the token's runId.
- * Auth token callers are restricted to runs that exist in this deployment.
- *
- * @param schema - Zod schema for the input
- * @param extractRunId - Field name or extractor function to get runId from input
- */
 export function runScoped<T extends z.ZodType>(
   schema: T,
   extractRunId: keyof z.infer<T> | ((input: z.infer<T>) => number),

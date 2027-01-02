@@ -7,11 +7,6 @@ import { type SandboxLogEntry, STARTUP_HIDDEN_PREFIXES } from '@roomote/types';
 
 import { cn } from '@/lib/utils';
 
-/**
- * Returns true when a log entry is an internal operational message that
- * should be hidden from end users in the Startup UI. These lines are still
- * captured in the raw sandbox logs for developer inspection.
- */
 function isInternalLog(log: SandboxLogEntry): boolean {
   return STARTUP_HIDDEN_PREFIXES.some((prefix) => log.data.startsWith(prefix));
 }

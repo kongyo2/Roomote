@@ -24,7 +24,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// Default vertical scrolling
 export const Default: Story = {
   render: () => (
     <ScrollArea className="h-72 w-96 rounded-md border">
@@ -44,7 +43,6 @@ export const Default: Story = {
   ),
 };
 
-// Horizontal scrolling
 export const HorizontalScroll: Story = {
   render: () => (
     <div className="w-96 rounded-md border">
@@ -69,7 +67,6 @@ export const HorizontalScroll: Story = {
   ),
 };
 
-// Both scrollbars
 export const BothScrollbars: Story = {
   render: () => (
     <ScrollArea className="h-72 w-96 rounded-md border">
@@ -98,7 +95,6 @@ export const BothScrollbars: Story = {
   ),
 };
 
-// With custom height content
 export const DifferentContentHeights: Story = {
   render: () => (
     <div className="grid gap-4 grid-cols-2">
@@ -128,7 +124,6 @@ export const DifferentContentHeights: Story = {
   ),
 };
 
-// Code block example
 export const CodeBlock: Story = {
   render: () => (
     <ScrollArea className="h-72 w-[600px] rounded-md border bg-black p-4">
@@ -179,7 +174,6 @@ export default MyComponent;`}
   ),
 };
 
-// Chat/Messages example
 export const ChatMessages: Story = {
   render: () => {
     const messages = [
@@ -283,7 +277,6 @@ export const ChatMessages: Story = {
   },
 };
 
-// Table example
 export const DataTable: Story = {
   render: () => {
     const data = Array.from({ length: 50 }, (_, i) => ({
@@ -350,7 +343,6 @@ export const DataTable: Story = {
   },
 };
 
-// Playground
 export const Playground: Story = {
   args: {
     className: 'h-72 w-96 rounded-md border',

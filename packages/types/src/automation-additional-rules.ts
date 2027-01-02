@@ -41,7 +41,6 @@ export type AutomationAdditionalRules = z.infer<
   typeof automationAdditionalRulesSchema
 >;
 
-/** undefined preserves the shipped default; null is invalid and must fail closed. */
 export function getAutomationAdditionalRules(
   settings: Record<string, unknown> = {},
 ): AutomationAdditionalRules | null | undefined {

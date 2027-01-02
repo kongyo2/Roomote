@@ -268,9 +268,6 @@ export function ResultsPage() {
       setShowDetailSkeleton(false);
       return;
     }
-    // A rejected detail fetch falls back to the already-loaded list item so
-    // the pane never stays on a skeleton or goes blank; recovery retries the
-    // list query, which re-populates the detail cache.
     if (detailQuery.isError && selectedSummary) {
       setDisplayedResult(selectedSummary);
       setShowDetailSkeleton(false);

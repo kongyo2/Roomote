@@ -466,7 +466,6 @@ export function CommsProviderSection({
     setEditingSavedValues({});
     setClearedSavedValues({});
     setRemoveDialogOpen(false);
-    // nonSecretInitialValues is content-keyed to avoid identity-only resets.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- content-keyed
   }, [
     provider.id,

@@ -67,8 +67,6 @@ describe('validateTeamsBotCredentials', () => {
 
     expect(error.code).toBe('invalid_app_password');
     expect(error.field).toBe('app_password');
-    // Entra's advice sentence is dropped; the field guidance layered on top by
-    // the web save path restates it.
     expect(error.detail).toBe('AADSTS7000215: Invalid client secret provided.');
   });
 
@@ -93,8 +91,6 @@ describe('validateTeamsBotCredentials', () => {
   });
 
   it('strips inline trace ids from the detail (live AADSTS90002 shape)', async () => {
-    // Real Entra responses sometimes carry the diagnostics tail on the same
-    // line as the message instead of after \r\n.
     const error = await expectValidationError(
       validateTeamsBotCredentials({
         appId: 'app-id',

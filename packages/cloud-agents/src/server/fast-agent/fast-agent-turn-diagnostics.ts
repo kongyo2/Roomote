@@ -44,15 +44,12 @@ type NativeToolStats = {
   maxDurationMs: number;
 };
 
-/** Size of the model input this turn was built from; counts only, no content. */
 type FastAgentPromptContextStats = {
   systemPromptChars: number;
   environmentCount: number;
   integrationCount: number;
   integrationToolCount: number;
   activeTaskCount: number;
-  /** Bounded authorized skills listed in the system prompt; undefined when the
-   * catalog could not be loaded. */
   promptSkillCount?: number;
 };
 
@@ -71,12 +68,6 @@ function formatTerminalError(error: unknown): string {
     : `${redacted.slice(0, MAX_TERMINAL_ERROR_LENGTH - 1)}…`;
 }
 
-/**
- * Records one deployment-owned operational log for a Fast turn. This is not
- * anonymous product telemetry and does not itself export data from the process.
- * Keep this field set bounded: prompts, replies, tool arguments, tool results,
- * and integration payloads must never be added here.
- */
 export class FastAgentTurnDiagnostics {
   private readonly deployMarker: ReturnType<
     typeof resolveRoomoteDeployMarkerEnv
@@ -156,8 +147,6 @@ export class FastAgentTurnDiagnostics {
   }
 
   recordInferenceSetupTiming(timing: NonTaskOpenCodePromptSetupTiming): void {
-    // The first attempt's setup is the one that includes any server spawn
-    // or session rebuild; a retry attempt reuses both.
     this.setupTiming ??= timing;
   }
 
@@ -165,25 +154,18 @@ export class FastAgentTurnDiagnostics {
     this.promptContext = context;
   }
 
-  /** The trailing model request after the closeout was cut short. */
   recordCloseoutAbort(): void {
     this.abortedAfterCloseout = true;
   }
 
-  /** The model ended with nothing visible and the turn settled as ignored. */
   recordSilentCompletion(): void {
     this.silentCompletion = true;
   }
 
-  /** One model request per assistant message OpenCode starts in the turn. */
   recordAssistantMessageStarted(): void {
     this.modelRequestCount += 1;
   }
 
-  /**
-   * Accepts the same message from the event stream and from the final prompt
-   * result; the id keeps a message from being counted twice.
-   */
   recordAssistantMessageCompleted(
     message: NonTaskOpenCodeCompletedMessage,
   ): void {
@@ -410,8 +392,6 @@ export class FastAgentTurnDiagnostics {
       this.firstModelResponseAt === undefined
         ? undefined
         : this.firstModelResponseAt - this.inferenceStartedAt;
-    // Inference that ran after the last user-visible reply: with a closeout
-    // posted, this is time the user never benefits from.
     const postReplyInferenceDurationMs =
       this.lastVisibleReplyAt === undefined ||
       this.inferenceFinishedAt === undefined

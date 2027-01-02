@@ -167,8 +167,6 @@ export function registerLongLivedProxyStream(
     ...context,
   });
 
-  // Always start the interval while streams are active so we can detect
-  // when thresholds are eventually crossed as streams age.
   startWarningInterval();
   maybeWarnAboutLongLivedProxyStreams();
 

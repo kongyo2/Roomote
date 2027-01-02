@@ -73,12 +73,10 @@ function makeExecutor(
       const secretName = secretNameFromWhere(clause);
       return {
         limit: limit.bind({ __secretName: secretName }),
-        // delete().where() resolves directly
         then: undefined,
       };
     });
 
-  // delete uses where that resolves as a promise when awaited
   const delWhere = vi
     .fn()
     .mockImplementation(async (clause: { queryChunks?: unknown[] }) => {
@@ -274,7 +272,6 @@ describe('startXaiDeviceAuth', () => {
       executor,
       now: Date.now(),
     });
-    // Allow the early start to reserve its claim before the later start.
     await Promise.resolve();
     await Promise.resolve();
 
@@ -304,7 +301,6 @@ describe('startXaiDeviceAuth', () => {
     await expect(startXaiDeviceAuth(fetchImpl, { executor })).rejects.toThrow(
       'Failed to initiate xAI device authorization: 503',
     );
-    // Failed start clears its provisional claim.
     expect(store.has(XAI_SUBSCRIPTION_INTERNAL.pendingSecretName)).toBe(false);
   });
 });
@@ -327,7 +323,6 @@ describe('pollXaiDeviceAuth', () => {
     );
 
     expect(result).toEqual({ status: 'pending' });
-    // values may be unused for pending; subscription secret must stay empty
     expect(store.has(XAI_SUBSCRIPTION_INTERNAL.secretName)).toBe(false);
     expect(values).not.toHaveBeenCalled();
   });
@@ -379,8 +374,6 @@ describe('pollXaiDeviceAuth', () => {
     if (result.status !== 'success') {
       throw new Error('expected success');
     }
-    // The internal record has tokens for persistence, but the public status
-    // shape used by tRPC never includes them.
     expect(result.record).toMatchObject({
       access: 'access-secret',
       refresh: 'refresh-secret',
@@ -393,13 +386,11 @@ describe('pollXaiDeviceAuth', () => {
     ) as { access: string; refresh: string };
     expect(stored.access).toBe('access-secret');
     expect(stored.refresh).toBe('refresh-secret');
-    // Pending flow cleared after successful connect.
     expect(store.has(XAI_SUBSCRIPTION_INTERNAL.pendingSecretName)).toBe(false);
   });
 
   it('does not persist tokens for a superseded device code', async () => {
     const { executor, store } = makeExecutor({
-      // Active flow is a newer restart; old poll still holds device-1.
       [XAI_SUBSCRIPTION_INTERNAL.pendingSecretName]: activePending('device-2'),
     });
 
@@ -425,7 +416,6 @@ describe('pollXaiDeviceAuth', () => {
       error: XAI_SUBSCRIPTION_INTERNAL.supersededDeviceFlowError,
     });
     expect(store.has(XAI_SUBSCRIPTION_INTERNAL.secretName)).toBe(false);
-    // Active newer pending remains so the restart can complete.
     expect(
       JSON.parse(store.get(XAI_SUBSCRIPTION_INTERNAL.pendingSecretName)!)
         .deviceCode,
@@ -438,7 +428,6 @@ describe('pollXaiDeviceAuth', () => {
     });
 
     const fetchImpl = vi.fn().mockImplementation(async () => {
-      // Simulate cancel/reopen registering a newer device code mid-request.
       store.set(
         XAI_SUBSCRIPTION_INTERNAL.pendingSecretName,
         JSON.stringify(activePending('device-2')),
@@ -589,7 +578,6 @@ describe('disconnectXaiSubscription', () => {
       [XAI_SUBSCRIPTION_INTERNAL.pendingSecretName]: activePending('device-1'),
     });
 
-    // Before disconnect the record is still loadable.
     await expect(getXaiSubscriptionStatus(executor)).resolves.toMatchObject({
       connected: true,
       status: 'connected',
@@ -614,7 +602,6 @@ describe('disconnectXaiSubscription', () => {
     });
 
     const fetchImpl = vi.fn().mockImplementation(async () => {
-      // Operator disconnects while the device poll is awaiting xAI.
       await disconnectXaiSubscription(executor);
       return new Response(
         JSON.stringify({
@@ -671,7 +658,7 @@ describe('getFreshXaiAccessToken', () => {
 
   it('refreshes an expiring access token and replaces the stored record', async () => {
     const now = Date.now();
-    const expires = now + 30_000; // well inside the safety margin
+    const expires = now + 30_000;
     const existing = {
       refresh: 'old-rt',
       access: 'old-at',
@@ -744,7 +731,6 @@ describe('getFreshXaiAccessToken', () => {
     );
 
     const fetchImpl = vi.fn().mockImplementation(async () => {
-      // A concurrent device-code connect replaces the secret mid-refresh.
       store.set(
         XAI_SUBSCRIPTION_INTERNAL.secretName,
         JSON.stringify(reconnected),
@@ -785,7 +771,7 @@ describe('getFreshXaiAccessToken', () => {
 
   it('marks the record errored and returns null when refresh fails terminally', async () => {
     const now = Date.now();
-    const expires = now + 30_000; // inside the safety margin
+    const expires = now + 30_000;
     const existing = {
       refresh: 'stale-rt',
       access: 'stale-at',
@@ -817,13 +803,12 @@ describe('getFreshXaiAccessToken', () => {
     ) as { status: string; error?: string; access: string };
     expect(stored.status).toBe('error');
     expect(stored.error).toMatch(/xAI token refresh failed: 401/);
-    // Keep the prior tokens so reconnect can be distinguished from wipe.
     expect(stored.access).toBe('stale-at');
   });
 
   it('keeps connected status on a transient refresh failure and serves remaining access', async () => {
     const now = Date.now();
-    const expires = now + 30_000; // inside the safety margin but still valid
+    const expires = now + 30_000;
     const existing = {
       refresh: 'rt',
       access: 'still-usable',

@@ -7,7 +7,6 @@ type SchedulerQueue = Pick<Queue, 'getJobSchedulers' | 'removeJobScheduler'>;
 function fakeQueue(
   schedulers: Array<{ key: string; every?: number; offset?: number }>,
 ) {
-  // Mirrors bullmq: schedulers are read by rank and removal shifts later ones.
   const backing = [...schedulers];
   const removeJobScheduler = vi.fn(async (key: string) => {
     const index = backing.findIndex((s) => s.key === key);

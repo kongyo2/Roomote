@@ -72,7 +72,6 @@ describe('discoverClonedRepositoryPaths', () => {
     fs.mkdirSync(path.join(workspaceRoot, 'acme', 'api', '.git'), {
       recursive: true,
     });
-    // A directory without .git (interrupted clone) is not a checkout.
     fs.mkdirSync(path.join(workspaceRoot, 'acme', 'web'), { recursive: true });
 
     expect(discoverClonedRepositoryPaths(workspaceRoot, repositories)).toEqual({
@@ -170,7 +169,6 @@ describe('pageOnDemandRepositories', () => {
       defaultBranch: 'trunk',
       private: true,
     });
-    // JSON output keeps the pipe unescaped, unlike the Markdown manifest.
     expect(page.repositories[2]?.description).toMatch(
       /^Handles \| invoices x+…$/,
     );

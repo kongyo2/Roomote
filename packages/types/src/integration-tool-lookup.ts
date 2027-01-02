@@ -2,13 +2,6 @@ import { z } from 'zod';
 
 import { FAST_AGENT_NATIVE_TOOL_NAMES } from './fast-agent-tool-catalog';
 
-/**
- * Shared matching for the on-demand integration tool lookup that Fast
- * (`find_integration_tools`) and task sandboxes (`roomote_find_integration_tools`)
- * both expose. Each runtime gathers its catalog its own way; the selection,
- * ranking, and bounding of results are the same on both sides.
- */
-
 export type IntegrationToolCandidate = {
   integrationId: string;
   name: string;
@@ -39,11 +32,6 @@ export function getIntegrationToolLookupUnavailableGuidance(
   return `Could not list tools for ${integrationIds.join(', ')}. Retry with the exact integrationId${integrationIds.length === 1 ? '' : 's'} listed above. If the problem persists, check the integration connection and permissions.`;
 }
 
-/**
- * Select tools for a lookup. An exact tool name wins; otherwise every query
- * term must appear in the tool's name or description, with tools whose name
- * equals a term ranked first. Results are bounded by `limit`.
- */
 export function matchIntegrationTools(
   candidates: IntegrationToolCandidate[],
   params: IntegrationToolLookupParams,
@@ -103,13 +91,6 @@ export const CALL_INTEGRATION_TOOL_ARG_DESCRIPTIONS = {
   args: "Tool arguments matching the tool's input schema. Pass {} when the tool takes none.",
 } as const;
 
-/**
- * Argument values stay concrete but non-recursive on the wire. A recursive
- * `z.lazy` schema serializes to JSON-pointer `$ref`s that OpenCode and
- * provider schema rewrites leave dangling; gpt-5.x models then read `args`
- * as unsatisfiable and send `null` on every call. Nested values are
- * validated by the integration's own schema when the tool runs.
- */
 const integrationToolArgumentValueSchema = z.union([
   z.string(),
   z.number(),
@@ -119,16 +100,7 @@ const integrationToolArgumentValueSchema = z.union([
   z.record(z.string(), z.unknown()),
 ]);
 
-/**
- * The on-demand integration tools as the model sees them on every surface.
- * Fast mounts them as OpenCode custom tools; task sandboxes register them on
- * the Roomote member MCP server. Both take their names, descriptions, and
- * argument validation from here.
- */
 export const FIND_INTEGRATION_TOOLS_TOOL = {
-  // The Fast native tool catalog owns the names: Fast writes and routes its
-  // tool files by that catalog, and the sandbox member server registers the
-  // same names, so a rename happens in exactly one place.
   name: FAST_AGENT_NATIVE_TOOL_NAMES.findIntegrationTools,
   title: 'Find Integration Tools',
   description: `Look up tools on the on-demand integrations available to you by integration id, tool name, or keywords. Returns each match's integration id, name, description, and input schema so it can be run with ${FAST_AGENT_NATIVE_TOOL_NAMES.callIntegrationTool}. On-demand integrations are not mounted as individual tools.`,
@@ -182,10 +154,6 @@ export const CALL_INTEGRATION_TOOL_TOOL = {
       .trim()
       .min(1)
       .describe(CALL_INTEGRATION_TOOL_ARG_DESCRIPTIONS.toolName),
-    // Required on purpose: an optional field becomes `anyOf [object, null]`
-    // on the member MCP server (see NullableOptionalsMcpServer), and gpt-5.x
-    // models take the null branch for a property-less object even when the
-    // integration tool needs arguments.
     args: z
       .record(z.string(), integrationToolArgumentValueSchema)
       .describe(CALL_INTEGRATION_TOOL_ARG_DESCRIPTIONS.args),

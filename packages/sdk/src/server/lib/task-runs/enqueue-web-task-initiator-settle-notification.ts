@@ -10,7 +10,6 @@ export type WebTaskInitiatorSettleNotificationJob = {
   status: RunStatus.Completed | RunStatus.Failed | RunStatus.Canceled;
 };
 
-/** Requests a durable retry without letting queue outages fail task finalization. */
 export async function enqueueWebTaskInitiatorSettleNotification(
   job: WebTaskInitiatorSettleNotificationJob,
 ): Promise<boolean> {

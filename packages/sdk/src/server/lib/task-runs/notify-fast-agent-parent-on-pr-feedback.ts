@@ -71,18 +71,12 @@ function buildFeedbackId(params: {
     .slice(0, 24);
 }
 
-/**
- * Best-effort branch for the reusable-owner branch fallback. An empty string is
- * never a real branch, and `findReusableGitHubPrFollowUpOwner` skips the branch
- * lookup rather than matching payloads that stamped an empty branch.
- */
 function getPayloadBranchName(payload: TaskRun['payload']): string {
   const record = (payload ?? {}) as Record<string, unknown>;
   const branch = record.branchName ?? record.branch ?? record.headRef;
   return typeof branch === 'string' ? branch : '';
 }
 
-/** Pass triaged PR feedback to the Fast conversation that delegated the task. */
 export async function notifyFastAgentParentOnPrFeedback(params: {
   run: Pick<TaskRun, 'id' | 'taskId' | 'payload' | 'payloadKind'>;
   reviewTaskId?: string;
@@ -115,21 +109,10 @@ export async function notifyFastAgentParentOnPrFeedback(params: {
     return false;
   }
 
-  // An automatic review attached to a session for visibility does not forward
-  // PR feedback: the PR's implementation task already delivers it. A review
-  // the session requested itself is that session's only carrier for the
-  // outcome, so it delivers; when an implementation task in the same
-  // conversation also delivers, the conversation-scoped feedback claim keeps
-  // it to one announcement.
   if (isPrReviewRun(params.run) && !isSessionRequestedReviewRun(params.run)) {
     return false;
   }
 
-  // Attribution only. Whichever linked task wins the conversation-scoped claim
-  // delivers, so this must not gate delivery: the newest reusable owner is not
-  // guaranteed to reach its own delivery path (its notification job can defer
-  // past its cap and drop the pending activity, or suppress in its own triage),
-  // and a hard skip here would lose the feedback entirely.
   const reusableOwner = await findReusableGitHubPrFollowUpOwner({
     repoFullName: params.pullRequest.repository,
     prNumber: params.pullRequest.number,

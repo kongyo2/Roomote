@@ -3,17 +3,8 @@ import { TELEGRAM_PRIMARY_CHAT_ENV_VAR_NAME } from '@roomote/sdk/server/telegram
 
 import { apiLogger } from '../../logging.js';
 
-// The lookup half moved to @roomote/sdk so the web setup flow can target the
-// same proactive Telegram destination; this module keeps the historical
-// apps/api import path. The narrow subpath import keeps the full sdk server
-// barrel out of this handler's module graph.
 export { findTelegramPrimaryChatId } from '@roomote/sdk/server/telegram-primary-chat';
 
-/**
- * The operator's private chat with the bot is the destination for proactive
- * messages (onboarding, starter suggestions). The first private chat that
- * reaches the webhook wins; the value can be corrected later from settings.
- */
 export async function captureTelegramPrimaryChatBestEffort(input: {
   chatId: string;
   launchOwnerUserId: string;

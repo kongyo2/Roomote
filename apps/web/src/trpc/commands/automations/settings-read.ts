@@ -59,11 +59,6 @@ import {
   type SlackChannelDisplayNames,
 } from './types';
 
-/**
- * Automation run history is the tasks the automation launched
- * (tasks.initiator_automation = key). Announcer / manager stats launch no
- * tasks; their history surfaces from the automations row status instead.
- */
 type AutomationTaskRunSummary = {
   taskId: string;
   title: string | null;
@@ -195,7 +190,6 @@ async function resolveDestinationDisplayName(
       destination.channelId,
     );
 
-    // Null falls back to showing the raw channel id in the UI.
     return discordDestination?.channelName
       ? `#${discordDestination.channelName}`
       : null;
@@ -205,21 +199,13 @@ async function resolveDestinationDisplayName(
     return 'Telegram · Suggest Ideas topic';
   }
 
-  // Telegram chats have no reliable display name; the UI shows the chat id.
   return null;
 }
 
-/**
- * Resolves, per manager-reporting automation, where its next run will report
- * (destination waterfall: own target -> Manager Channel -> primary
- * conversation) so the settings page can show a "Reports to" line.
- */
 async function resolveAutomationDestinations(params: {
   slackConnected: boolean;
   notifier: SlackNotifier | null;
 }): Promise<ResolvedAutomationDestinations> {
-  // One batched read for every reporting automation instead of a runtime
-  // lookup (plus its deployment_settings read) per key.
   const runtimes = await getAutomationRuntimes(
     MANAGER_REPORTING_AUTOMATION_KEYS,
   );
@@ -227,8 +213,6 @@ async function resolveAutomationDestinations(params: {
   const entries = await Promise.all(
     MANAGER_REPORTING_AUTOMATION_KEYS.map(async (key) => {
       const runtime = runtimes[key];
-      // These event-driven notifications stop at their explicit or shared
-      // manager channel instead of falling through to a primary conversation.
       const destination =
         key === 'platform_issue_alerts'
           ? runtime.destination
@@ -314,10 +298,6 @@ export async function getBackgroundAgentSettingsCommand(
   automationStatus: Partial<
     Record<BackgroundAutomationKey, AutomationStatusSummary>
   >;
-  /**
-   * Recipient of a DM or Email default destination. Those targets are bound
-   * to the admin who saved them, who is not necessarily the viewer.
-   */
   defaultDestinationOwner: {
     userId: string;
     name: string | null;
@@ -382,8 +362,6 @@ export async function getBackgroundAgentSettingsCommand(
         (scope) => !grantedScopes.has(scope),
       )
     : [];
-  // Request-scoped memo (backed by the shared Redis cache) so the warning and
-  // display-name passes resolve each channel through Slack at most once.
   const notifier = slackInstallation
     ? new SlackNotifier(slackInstallation.botAccessToken, {
         channelInfoCache: new SlackChannelInfoCache(slackInstallation.teamId),
@@ -452,8 +430,6 @@ export async function getBackgroundAgentSettingsCommand(
     }),
   ]);
 
-  // The reviewer mapping derives its managed-login list synchronously from
-  // the cached configured app slug.
   await resolveConfiguredGitHubAppSlug();
 
   return {

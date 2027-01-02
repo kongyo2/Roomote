@@ -39,17 +39,10 @@ import {
   getFastAgentParentFromPayload,
 } from '@roomote/types';
 
-/** Fixed reaction for closed (not merged) PRs on the originating message. */
 export const PR_CLOSED_REACTION_EMOJI = 'file_cabinet';
 
 const LINEAR_MCP_URL = 'https://mcp.linear.app/mcp';
 
-/**
- * Discord renders backslash escapes literally inside masked-link labels, so
- * instead of escaping we drop the characters that let untrusted title text
- * break out of the label (`[`, `]`, `\`) and split the scheme of any embedded
- * URL with a zero-width space so Discord does not auto-link it.
- */
 function sanitizeDiscordLinkLabel(text: string): string {
   return text
     .replace(/[[\]\\]/g, '')
@@ -72,48 +65,16 @@ function formatDiscordPullRequestLink(label: string, url: string): string {
 }
 
 interface NotifyPullRequestTerminalStatusParams {
-  /**
-   * Source control provider that owns the terminal PR/MR. Used to scope the
-   * task-link lookup so the correct provider's tracked PRs are notified.
-   */
   sourceControlProvider: SourceControlProvider;
-  /**
-   * GitHub App installation gate. Omitted for non-GitHub providers (for
-   * example GitLab), whose handlers verify the repository is tracked before
-   * calling this notifier.
-   */
   installationId?: number;
   repository: string;
-  /**
-   * Optional FK to the provider-scoped `repositories` row. When set, rows with
-   * that `repositoryId` match, and legacy webhook-created `pr_review` links
-   * that still have a NULL `repositoryId` can still match on repository name
-   * (and host below). Exclusive ID-only lookup would drop those links.
-   */
   repositoryId?: string | null;
-  /**
-   * Optional source-control instance host (for example `gitlab.example.com`).
-   * Scopes the lookup so same-name hosts cannot notify each other's threads.
-   * Rows with an explicit host must equal this value. NULL-host legacy rows
-   * only match when their `prUrl` is on this same host.
-   */
   host?: string | null;
   prNumber: number;
   prTitle: string;
   prUrl: string;
-  /**
-   * Terminal PR status. Defaults to `merged` so existing merge-only callers
-   * keep their previous notification and checkmark reaction behavior.
-   */
   status?: 'merged' | 'closed';
-  /**
-   * Actor who merged or closed the PR (provider login).
-   */
   actorLogin?: string;
-  /**
-   * @deprecated Prefer `actorLogin`. Kept for merge-only call sites that have
-   * not been updated yet.
-   */
   mergedBy?: string;
 }
 
@@ -165,7 +126,6 @@ type TelegramTarget = {
 type DiscordTarget = {
   channelId: string;
   threadId?: string;
-  /** Valid Discord message+channel for platform reactions when present. */
   reaction?: {
     channelId: string;
     messageId: string;
@@ -333,14 +293,9 @@ async function deliverSlackTerminalStatus({
           },
         ],
         utmCampaign: 'slack.pr_status',
-        // Keep sticky placement on the latest message, but never claim the
-        // bot is still working once the PR is terminal.
         footerStyle: 'reply-only',
       });
 
-      // The status post completes user-visible delivery for this pass.
-      // Record it before best-effort reaction cleanup so duplicate task/run
-      // bindings cannot repost the same lifecycle message when cleanup fails.
       notifiedThreads.add(threadKey);
 
       const [terminalReactionResult, ackRemovalResult] =
@@ -578,7 +533,6 @@ async function deliverDiscordTerminalStatus({
     formatLink: formatDiscordPullRequestLink,
     formatStatus: (value) => `**${value}**`,
   });
-  // Use the same terminal mapping as Slack for closed PRs.
   const terminalReaction =
     status === 'closed' ? PR_CLOSED_REACTION_EMOJI : 'white_check_mark';
   const ackEmoji = 'eyes';
@@ -602,8 +556,6 @@ async function deliverDiscordTerminalStatus({
 
       const originReaction = target.reaction;
       if (originReaction && provider.addReaction) {
-        // Add and remove independently. Eyes may already be gone after worker
-        // onStart cleanup; a failed remove must not skip the terminal reaction.
         try {
           await provider.addReaction({
             channelId: originReaction.channelId,
@@ -718,18 +670,6 @@ async function deliverLinearTerminalStatus({
   }
 }
 
-/**
- * Notifies non-Fast Slack, Teams, Telegram, Discord, and Linear conversations
- * linked to a PR when that PR becomes terminal (merged or closed). Fast child
- * tasks receive the status through their parent-session platform event instead.
- *
- * Resolves the GitHub installation gate (when provided) and provider-scoped
- * task-PR links once, then fans out delivery per surface: Slack sticky-footer
- * posts plus reactions, Teams/Telegram/Discord via the shared communication adapter,
- * and Linear session responses as their own path.
- *
- * Fire-and-forget and best-effort; individual surface failures do not throw.
- */
 export async function notifyPullRequestTerminalStatus({
   sourceControlProvider,
   installationId,
@@ -826,9 +766,6 @@ export async function notifyPullRequestTerminalStatus({
       }),
     ]);
 
-    // The latest run owns the task's current routing mode. Fast child tasks
-    // receive this lifecycle event through their parent session, so exclude
-    // every direct surface binding for those tasks.
     const latestRunByTaskId = new Map<string, (typeof linkedRuns)[number]>();
     for (const run of linkedRuns) {
       if (!latestRunByTaskId.has(run.taskId)) {
@@ -956,9 +893,6 @@ export async function notifyPullRequestTerminalStatus({
   }
 }
 
-/**
- * Fire-and-forget wrapper for source-control webhook handlers.
- */
 export function scheduleNotifyPullRequestTerminalStatus(
   params: NotifyPullRequestTerminalStatusParams,
   logContext?: string,

@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { destroyDockerInstance, getDockerInstanceStatus } from './docker';
 
-/** The shape `execFile` rejects with when the docker CLI exits non-zero. */
 function dockerError(stderr: string) {
   return Object.assign(new Error(`Command failed: docker\n${stderr}`), {
     code: 1,
@@ -66,7 +65,6 @@ describe('destroyDockerInstance', () => {
     );
   });
 
-  /** Fails the matching command the way `docker` does, honouring allowFailure. */
   const failingDocker = (failingArgs: string[], error: Error) =>
     vi.fn(async (args: string[], options?: { allowFailure?: boolean }) => {
       if (args.join(' ') === failingArgs.join(' ') && !options?.allowFailure) {
@@ -126,7 +124,6 @@ describe('getDockerInstanceStatus', () => {
   });
 
   it('reports unknown for a missing container behind the Docker socket proxy', async () => {
-    // The proxy denies /plugins, which a bare `docker inspect` falls through to.
     const runDocker = vi.fn(async (args: string[]): Promise<string> => {
       throw dockerError(
         args[0] === 'container'

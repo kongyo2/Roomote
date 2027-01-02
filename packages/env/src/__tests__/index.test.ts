@@ -833,8 +833,6 @@ describe('Env', () => {
 
     try {
       const env = createRoomoteEnv(runtimeEnv);
-      // No committed keypair default ships in source; development leaves them
-      // empty for the boot-time auto-generation path to fill.
       expect(env.JOB_AUTH_PRIVATE_KEY).toBe('');
       expect(env.PREVIEW_AUTH_PRIVATE_KEY).toBe('');
     } finally {
@@ -923,7 +921,6 @@ describe('Env', () => {
       expect(createRoomoteEnv(unsetEnv).SLACK_AUTH_URI).toBe(
         'https://roomote.example.com/api/slack/auth',
       );
-      // Trailing slashes on R_APP_URL must not produce a double slash.
       expect(createRoomoteEnv(emptyEnv).SLACK_AUTH_URI).toBe(
         'https://roomote.example.com/api/slack/auth',
       );
@@ -1405,10 +1402,6 @@ describe('isBrainConfigured', () => {
   });
 
   it('counts the gateway token as Brain wiring', () => {
-    // The token means a Brain could be wired here (templates generate it as
-    // plumbing), so held-memory enqueueing may begin. It is NOT activation:
-    // user-visible Brain behavior additionally requires an explicit
-    // R_BRAIN_* provider key via isBrainProviderConfigured in @roomote/db.
     expect(isBrainConfigured({ R_BRAIN_GATEWAY_TOKEN: 'gateway-token' })).toBe(
       true,
     );
@@ -1435,12 +1428,6 @@ describe('isBrainConfigured', () => {
   });
 
   it('is not satisfied by a value that deployments default for you', () => {
-    // R_GBRAIN_URL is the Brain's address, and every compose file defaults it
-    // to a service name whether or not that service runs. Counting it here
-    // once made this true on every self-hosted deployment, which quietly
-    // enqueued a memory per completed task with nothing to ever drain them.
-    // Anything added to this signal has to be something an operator set on
-    // purpose.
     expect(
       isBrainConfigured({
         R_GBRAIN_URL: 'http://gbrain:8931',

@@ -21,8 +21,6 @@ const {
   mockGetValidAccessToken: vi.fn(),
 }));
 
-// No approval policies in these auth tests: the native approval guard stays
-// inert, exactly as for a deployment where nobody has made a choice.
 vi.mock('../tool-approval-enforcement', () => ({
   claimProxyTaskToolCall: vi.fn(async () => false),
   describeProxyToolApprovalBlock: vi.fn(() => ''),

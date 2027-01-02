@@ -209,7 +209,6 @@ describe('listRepositories procedure', () => {
         'acme/moved': 'gitlab',
       },
     });
-    // The live listing returns active repositories only.
     mockListRepositories.mockResolvedValue([
       repository('acme/api'),
       repository('acme/moved', { sourceControlProvider: 'github' }),

@@ -35,7 +35,6 @@ export const ACP_ENVELOPE_EVENT_TYPES = {
   CapabilityOffer: 'roomote_runtime.capability_offer',
   CapabilityOfferResponse: 'roomote_runtime.capability_offer_response',
   TaskCancelled: 'roomote_runtime.task_cancelled',
-  /** Voice call lifecycle marker persisted in a session transcript. */
   VoiceCall: 'roomote_runtime.voice_call',
   MemorySaved: 'roomote_runtime.memory_saved',
 } as const;
@@ -43,7 +42,6 @@ export const ACP_ENVELOPE_EVENT_TYPES = {
 export type AcpEnvelopeEventType =
   (typeof ACP_ENVELOPE_EVENT_TYPES)[keyof typeof ACP_ENVELOPE_EVENT_TYPES];
 
-/** Live-only event types that are streamed but never persisted. */
 export const ACP_LIVE_EVENT_TYPES = {
   UsageUpdate: 'roomote_runtime.usage_update',
   ProviderUsage: 'roomote_runtime.provider_usage',
@@ -56,10 +54,8 @@ export const ACP_LIVE_EVENT_TYPES = {
 export type AcpLiveEventType =
   (typeof ACP_LIVE_EVENT_TYPES)[keyof typeof ACP_LIVE_EVENT_TYPES];
 
-/** All known Roomote runtime event types — envelope (persisted) + live-only (streamed). */
 export type AcpEventType = AcpEnvelopeEventType | AcpLiveEventType;
 
-/** Restore separation between bold reasoning headings concatenated by a provider. */
 export function normalizeAcpReasoningText(text: string): string {
   return text.replace(/[^\r\n]+/g, (line) => {
     if (!line.startsWith('**') || !line.endsWith('**')) {
@@ -80,17 +76,10 @@ export function normalizeAcpReasoningText(text: string): string {
 
 export const ACP_LOGICAL_EVENT_ID_KEY = 'logicalEventId' as const;
 
-/**
- * Canonical transcript-only record of a trusted setup-card action. These
- * messages are visible as user choices but are never submitted to the model
- * or mirrored into Fast Agent compatibility history.
- */
 export const SETUP_RECEIPT_INPUT_KIND = 'setup_receipt' as const;
 
-/** Payload shared by canonical setup receipts persisted in transcript history. */
 export interface SetupReceiptPayload {
   kind: string;
-  /** Request-user-input event represented by this receipt, when applicable. */
   requestId?: string;
   presentation?: {
     label: string;
@@ -139,11 +128,6 @@ const CHUNK_LOGICAL_EVENT_TYPE_ALIASES: Record<string, string> = {
     ACP_ENVELOPE_EVENT_TYPES.AssistantThought,
 };
 
-/**
- * Streaming chunk events describe the same logical transcript item as their
- * consolidated counterpart (which is what gets persisted), so chunk-typed
- * logical ids collapse to the consolidated event type for reconciliation.
- */
 export function canonicalizeAcpLogicalEventId(
   logicalEventId: string | null,
 ): string | null {
@@ -182,7 +166,6 @@ export const ACP_REQUEST_USER_INPUT_METHOD =
 export const ACP_REQUEST_USER_INPUT_REQUEST_ID_PREFIX = 'rui' as const;
 
 export interface AcpRequestUserInputQuestionOption {
-  /** Canonical option identity supplied by trusted server presets. */
   id?: string;
   label: string;
   description: string;
@@ -195,7 +178,6 @@ export interface AcpRequestUserInputQuestion {
   isOther: boolean;
   isSecret: boolean;
   options?: AcpRequestUserInputQuestionOption[];
-  /** Multiple-choice questions default to one selection when absent. */
   multiple?: boolean;
 }
 
@@ -245,8 +227,6 @@ export function getAcpRequestUserInputValidationError(
   return null;
 }
 
-/** Normalize trusted option selections to stable IDs while accepting labels
- * persisted or submitted by clients from before option IDs were available. */
 export function normalizeAcpRequestUserInputAnswers(
   questions: AcpRequestUserInputQuestion[],
   answers: AcpRequestUserInputAnswers,
@@ -298,16 +278,9 @@ export interface AcpRequestUserInputResponsePayload {
   resolution: 'submitted' | 'cancelled';
 }
 
-/**
- * Payload of the persisted `task_cancelled` marker envelope emitted when a
- * user explicitly stops an in-flight turn. Internal aborts (steer replay,
- * env-var resumable stop) do not emit this marker.
- */
 export interface AcpTaskCancelledPayload {
   sessionId: string;
-  /** Display name of the user who stopped the task, when known. */
   cancelledByName?: string;
-  /** Surface the stop came from, e.g. `web`, `slack`, `telegram`, `api`. */
   source?: string;
 }
 
@@ -330,13 +303,8 @@ export function parseAcpTaskCancelledPayload(
   };
 }
 
-/**
- * Payload of the persisted `voice_call` marker written when a voice call on a
- * session starts or ends. Transcript-only: never sent to the model.
- */
 export interface AcpVoiceCallPayload {
   phase: 'started' | 'ended';
-  /** Call length, present on `ended`. */
   durationMs?: number;
 }
 
@@ -359,11 +327,6 @@ export function parseAcpVoiceCallPayload(
 export interface ParsedAcpRequestUserInputReply {
   answers: AcpRequestUserInputAnswers;
   resolution: 'submitted' | 'cancelled';
-  /**
-   * True when at least one answer to an options question was accepted only via
-   * the isOther free-text fallback (it matched no option number or label).
-   * Such replies are often conversational interjections rather than answers.
-   */
   usedFreeTextOptionFallback?: boolean;
 }
 
@@ -754,9 +717,6 @@ function parseMultiQuestionRequestUserInputReply(
     return null;
   }
 
-  // An explicitly numbered "1: ..." reply is strong evidence the user is
-  // answering the questions, so free-text entries in it are deliberate custom
-  // answers, not conversational interjections.
   let usedFreeTextOptionFallback = false;
   const answers = questions.reduce<AcpRequestUserInputAnswers>(
     (result, question, index) => {
@@ -823,11 +783,6 @@ export function parseAcpRequestUserInputReply(
   };
 }
 
-/**
- * Parse a reply as an answer to pending questions. When a question allows an
- * `isOther` answer, any non-empty free text is the custom answer; callers must
- * not guess intent from its wording and leave the elicitation pending.
- */
 export function parseAcpRequestUserInputAnswerReply(
   questions: AcpRequestUserInputQuestion[],
   responseText: string,
@@ -884,10 +839,6 @@ export function inferAcpMessageKind(
   }
 }
 
-/**
- * Extract display text from a Roomote runtime message, trying contentBlocks first,
- * then falling back to payload.content.text or payload.prompt blocks.
- */
 export function extractAcpMessageText(
   contentBlocks: TaskMessageContentBlock[],
   payload: Record<string, unknown> | null,
@@ -958,19 +909,12 @@ function stripXmlBlocksByTagName(text: string, tagName: string): string {
   return result;
 }
 
-/**
- * Detect prompt text that includes wrapper blocks injected by Roomote.
- */
 export function isSystemInjectedAcpPromptText(text: string): boolean {
   return (
     text.includes('<environment-instructions>') || text.includes('<workflow>')
   );
 }
 
-/**
- * Strip Roomote-injected wrapper blocks while preserving the user's
- * request text for downstream consumers such as task-title generation.
- */
 export function extractVisibleAcpPromptText(text: string): string {
   return stripXmlBlocksByTagName(
     stripXmlBlocksByTagName(text, 'environment-instructions'),
@@ -981,11 +925,6 @@ export function extractVisibleAcpPromptText(text: string): string {
     .trim();
 }
 
-/**
- * Extract the user-configured prompt from a trusted custom automation event.
- * Returns undefined for every other platform event or malformed envelope so
- * callers never need to expose the raw event as a fallback.
- */
 export function extractAutomationTriggeredPromptText(
   text: string,
 ): string | undefined {
@@ -1004,13 +943,6 @@ export function extractAutomationTriggeredPromptText(
   }
 }
 
-/**
- * Resolve transcript visibility for Roomote runtime envelopes.
- *
- * Newer envelopes rely on an explicit metadata flag written by the server.
- * Older persisted prompts predate that flag, so keep a narrow compatibility
- * fallback for Roomote-injected wrapper prompts until those rows age out.
- */
 export function resolveAcpTranscriptVisibility(input: {
   eventType: TaskMessageEventType;
   contentBlocks?: TaskMessageContentBlock[] | null;
@@ -1056,7 +988,6 @@ export type AcpToolCallPayloadKind =
   | string
   | null;
 
-/** Stable machine-level tool facts. User-facing labels and icons belong to UI clients. */
 export const ACP_TOOL_KINDS = {
   execute: 'execute',
   read: 'read',
@@ -1174,14 +1105,11 @@ export interface AcpToolCallPayload {
   isExecute: boolean;
   isRead: boolean;
   isMcp: boolean;
-  /** Trusted Roomote-native tool output persisted by the Fast runtime. */
   isRoomoteNativeTool?: boolean;
   mcpServerName: string | null;
   mcpToolName: string | null;
   command: string | null;
-  /** Alias for `mcpServerName` (UI convenience). */
   serverName?: string | null;
-  /** Alias for `mcpToolName` (UI convenience). */
   toolName?: string | null;
   isSubagentSpawn?: boolean;
   senderThreadId?: string | null;
@@ -1201,7 +1129,6 @@ export interface AcpToolResultPayload {
   isExecute: boolean;
   isRead?: boolean;
   isMcp: boolean;
-  /** Trusted Roomote-native tool output persisted by the Fast runtime. */
   isRoomoteNativeTool?: boolean;
   mcpServerName: string | null;
   mcpToolName: string | null;
@@ -1209,9 +1136,7 @@ export interface AcpToolResultPayload {
   exitCode: number | null;
   output: string;
   status: 'in_progress' | 'completed' | 'failed' | null;
-  /** Alias for `mcpServerName` (UI convenience). */
   serverName?: string | null;
-  /** Alias for `mcpToolName` (UI convenience). */
   toolName?: string | null;
   isSubagentSpawn?: boolean;
   senderThreadId?: string | null;
@@ -1273,11 +1198,6 @@ export interface AcpPersistedEnvelope {
   visibleInTranscript?: boolean;
 }
 
-/**
- * Unified message shape used for both live streaming events and persisted
- * envelopes loaded from the database. Matches the `task_messages` table
- * columns so DB records can be used directly without conversion.
- */
 export interface AcpMessage {
   id: string;
   ts: number;
@@ -1295,10 +1215,6 @@ export interface AcpMessage {
   userImageUrl?: string | null;
 }
 
-/**
- * Normalize a plan payload, handling the legacy `todos` → `entries` rename
- * for backwards compatibility with old persisted envelopes.
- */
 export function normalizePlanPayload(
   data: Record<string, unknown>,
 ): AcpPlanPayload {
@@ -1310,15 +1226,8 @@ export function normalizePlanPayload(
   return { entries };
 }
 
-// Name of the on-demand integration call tool (FAST_AGENT_NATIVE_TOOL_NAMES.callIntegrationTool;
-// the catalog module imports this one, so the literal lives here).
 const ON_DEMAND_INTEGRATION_CALL_TOOL_NAME = 'call_integration_tool';
 
-/**
- * `call_integration_tool` is transport, not what the agent did. When a tool
- * call is that wrapper, present the integration and tool it invoked, exactly
- * as a directly mounted MCP call would have been shown.
- */
 function unwrapOnDemandIntegrationCall(
   update: Record<string, unknown>,
 ): AcpMcpInvocation | null {
@@ -1338,8 +1247,6 @@ function unwrapOnDemandIntegrationCall(
     return null;
   }
   const rawInput = asRecordOrNull(update.rawInput);
-  // Fast records native tool arguments under `arguments`; sandbox ACP events
-  // carry the tool input directly.
   const args = asRecordOrNull(rawInput?.arguments) ?? rawInput;
   const integrationId = asStringOrNull(args?.integrationId);
   const toolName = asStringOrNull(args?.toolName);
@@ -1368,7 +1275,6 @@ export function extractAcpMcpInvocation(
     };
   }
 
-  // Native arguments and display titles are not MCP identity metadata.
   if (
     update.isMcp === false &&
     asStringOrNull(update.toolName)?.trim() &&
@@ -1616,8 +1522,6 @@ function matchesThreadActivityOnlyFrom(text: string, index: number): boolean {
   const openTag = '<thread_activity>';
   const closeTag = '</thread_activity>';
 
-  // Iterative DFS with explicit close backtracking so long sequences of valid
-  // thread_activity blocks cannot overflow the call stack.
   const alternateCloseFrom: number[] = [];
   let pos = index;
 
@@ -1667,15 +1571,6 @@ function isSlackThreadActivityOnlyBlock(text: string): boolean {
   return text.length > 0 && matchesThreadActivityOnlyFrom(text, 0);
 }
 
-/**
- * Extract slack_message content from:
- *   thread_activity* thread_context? thread_activity*
- *   replying_to? slack_turn_policy? slack_message_context? slack_message
- *
- * Implemented as the original recursive descent with per-(pos, phase) memoization,
- * executed on an explicit heap stack so thousands of sequential activity blocks
- * neither overflow the call stack nor O(n^2) re-scan.
- */
 function extractSlackTranscriptMessageContent(text: string): string | null {
   return parseSlackTranscriptFrom(text, 0);
 }
@@ -1774,11 +1669,9 @@ function extractSlackMessageAfterOptionalContext(
 }
 
 function parseSlackTranscriptFrom(text: string, start: number): string | null {
-  // phase: 0 = pre-context (leading activities), 1 = post-context (trailing + rest)
   type Frame = {
     pos: number;
     phase: 0 | 1;
-    /** 0 init/activity; 1 scanning activity closes; 2 after child (activity or post); 3 scanning context closes; 4 rest */
     mode: 0 | 1 | 2 | 3 | 4;
     scanFrom: number;
     childPos: number;
@@ -1812,7 +1705,6 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
         continue;
       }
 
-      // Prefer one thread_activity whose remainder solves in the same phase.
       const afterOpen = matchOpenTag(text, frame.pos, 'thread_activity', false);
       if (afterOpen !== null && text[afterOpen] === '\n') {
         frame.scanFrom = afterOpen + 1;
@@ -1820,9 +1712,7 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
         continue;
       }
 
-      // No activity open at this pos.
       if (frame.phase === 0) {
-        // Optional thread_context, else post phase at same pos.
         const ctxOpen = matchOpenTag(text, frame.pos, 'thread_context', false);
         if (ctxOpen !== null && text[ctxOpen] === '\n') {
           frame.scanFrom = ctxOpen + 1;
@@ -1848,7 +1738,6 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
         continue;
       }
 
-      // phase post: fall through to rest.
       frame.mode = 4;
       continue;
     }
@@ -1857,7 +1746,6 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
       const closeMarker = '\n</thread_activity>';
       const closeIndex = text.indexOf(closeMarker, frame.scanFrom);
       if (closeIndex === -1) {
-        // No more activity closes — fall through like mode 0 without activity.
         if (frame.phase === 0) {
           const ctxOpen = matchOpenTag(
             text,
@@ -1917,22 +1805,12 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
     }
 
     if (frame.mode === 2) {
-      // Child finished in lastResult.
       if (lastResult !== null) {
         memo.set(key, lastResult);
         stack.pop();
         continue;
       }
 
-      // Child failed. If we were probing activity closes, try next close;
-      // if we were probing context, try next context close; if post-at-pos failed, done.
-      // Distinguish via childPhase and whether scan is activity vs context:
-      // activity probe uses childPhase === frame.phase and scan on activity closes.
-      // We need a flag: use mode transitions carefully.
-
-      // Heuristic: if scanFrom was activity (mode came from 1), resume mode 1.
-      // If from context (mode 3), resume mode 3.
-      // If from post-at-pos fallback (childPos === pos && childPhase === 1 && phase === 0), fail.
       if (
         frame.phase === 0 &&
         frame.childPhase === 1 &&
@@ -1945,12 +1823,10 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
       }
 
       if (frame.childPhase === frame.phase) {
-        // activity child failed — next activity close
         frame.mode = 1;
         continue;
       }
 
-      // context child failed — next context close
       frame.mode = 3;
       continue;
     }
@@ -1959,7 +1835,6 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
       const closeMarker = '\n</thread_context>';
       const closeIndex = text.indexOf(closeMarker, frame.scanFrom);
       if (closeIndex === -1) {
-        // No more context — post at same position.
         frame.childPos = frame.pos;
         frame.childPhase = 1;
         frame.mode = 2;
@@ -2003,7 +1878,6 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
       continue;
     }
 
-    // mode 4: rest
     {
       const result = parseSlackRestFrom(text, frame.pos);
       memo.set(key, result);
@@ -2015,13 +1889,6 @@ function parseSlackTranscriptFrom(text: string, start: number): string | null {
   return memo.get(keyOf(start, 0)) ?? null;
 }
 
-/**
- * Non-Slack providers may prefix the user turn with Slack-parity blocks before
- * the communication_message wrapper:
- *   thread_context? replying_to? {provider}_turn_policy? communication_message
- *
- * Only the communication_message body is user-visible in the transcript.
- */
 const COMMUNICATION_TURN_POLICY_TAGS = [
   'discord_turn_policy',
   'teams_turn_policy',
@@ -2207,8 +2074,6 @@ function stripQuotedCommunicationPrefix(value: string): string {
     return value;
   }
 
-  // Match the previous pattern: <quoted(?:\s+[^>]*)?\/>
-  // The tag itself must end with "/>" — no bare ">" is allowed earlier.
   let cursor = index + open.length;
   const afterTagName = value[cursor];
   if (afterTagName === '/') {
@@ -2228,7 +2093,6 @@ function stripQuotedCommunicationPrefix(value: string): string {
     }
     const bareClose = value.indexOf('>', cursor);
     if (bareClose !== -1 && bareClose < closeIndex + 1) {
-      // bareClose == closeIndex + 1 is the ">" of "/>"; anything earlier rejects.
       if (bareClose < closeIndex) {
         return value;
       }
@@ -2254,13 +2118,6 @@ function normalizeCommunicationTranscriptContent(value: string): string {
   return stripQuotedCommunicationPrefix(decodeWrappedMessageEntities(value));
 }
 
-/**
- * Leading block prepended to a web-sent prompt to re-surface out-of-band
- * messages (e.g. PR review-feedback or PR status-change notifications) that
- * were persisted to task history without entering the harness session.
- * Stripped from user-visible transcript text by
- * {@link normalizeTranscriptUserText}.
- */
 function stripLeadingOutOfBandContextBlock(text: string): string {
   let index = 0;
   while (
@@ -2291,8 +2148,6 @@ function stripLeadingOutOfBandContextBlock(text: string): string {
   ) {
     end += 1;
   }
-  // Drop any leading whitespace that only preceded the OOB block so the
-  // remaining user prompt stays at offset 0 for downstream wrapper parsers.
   return text.slice(end);
 }
 
@@ -2303,10 +2158,6 @@ function escapeOutOfBandMessageContent(value: string): string {
     .replaceAll('>', '&gt;');
 }
 
-/**
- * Wraps out-of-band messages into the context block that gets prepended to
- * the user's next prompt. Returns undefined when there is nothing to wrap.
- */
 export function wrapOutOfBandContext(
   messages: Array<{ sentAtMs?: number | null; text: string }>,
 ): string | undefined {
@@ -2334,10 +2185,6 @@ export function wrapOutOfBandContext(
   return `<out_of_band_context>\nWhile this session was idle, the following message(s) were sent to the user on your behalf. They are not part of your conversation history, and the user's message below may be replying to them.\n\n${formattedMessages.join('\n\n')}\n</out_of_band_context>`;
 }
 
-/**
- * Strips a leading out-of-band context block from a delivered prompt so only
- * the user's own message remains.
- */
 export function stripLeadingOutOfBandContext(text: string): string {
   return stripLeadingOutOfBandContextBlock(text);
 }
@@ -2478,11 +2325,6 @@ export function parseLinkedReviewResults(
   };
 }
 
-/**
- * Strip Roomote communication wrappers and decode HTML entities for
- * user-visible transcript text. When an `eventType` is provided, only
- * UserPrompt events are processed; all other event types pass through unchanged.
- */
 export function normalizeTranscriptUserText(
   text: string | null | undefined,
   eventType?: AcpEventType | string,
@@ -2546,10 +2388,6 @@ export function normalizeTranscriptUserText(
 
   return text;
 }
-
-// ---------------------------------------------------------------------------
-// Request-user-input display helpers
-// ---------------------------------------------------------------------------
 
 export function getAnswerDisplayValue(
   question: AcpRequestUserInputQuestion | null,
@@ -2636,10 +2474,6 @@ export function formatRequestUserInputResponseText(
   return entries.map((entry) => `${entry.label}: ${entry.value}`).join('\n');
 }
 
-// ---------------------------------------------------------------------------
-// Snapshot-resume visible prompt field restoration
-// ---------------------------------------------------------------------------
-
 const SNAPSHOT_RESUME_VISIBLE_PROMPT_STRING_KEYS = [
   'description',
   'text',
@@ -2689,15 +2523,9 @@ export function restoreSnapshotResumeVisiblePromptFields(
   }
 }
 
-// ── Constants ────────────────────────────────────────────────────────────
-
-/** Maximum chars for tool output served over the API (DB read boundary). */
 export const ACP_API_TOOL_OUTPUT_MAX_CHARS = 32_000;
 
-/** Maximum chars for tool output rendered in the sandbox UI. */
 export const ACP_UI_TOOL_OUTPUT_MAX_CHARS = 20_000;
-
-// ── Types ────────────────────────────────────────────────────────────────
 
 export interface AcpOutputTruncation {
   originalChars: number;
@@ -2705,14 +2533,6 @@ export interface AcpOutputTruncation {
   strategy: 'head_tail';
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────
-
-/**
- * Extract a human-readable command string from runtime tool `rawInput`.
- *
- * Prefers `parsed_cmd` (array of `{ cmd }` objects) over the raw `command`
- * array. Returns `undefined` when no command can be extracted.
- */
 export function extractCommandFromRawInput(
   rawInput: unknown,
 ): string | undefined {
@@ -2734,12 +2554,6 @@ export function extractCommandFromRawInput(
   return asString(record.command) ?? undefined;
 }
 
-// ── Core truncation ──────────────────────────────────────────────────────
-
-/**
- * Truncate text using a head/tail strategy that preserves the beginning and
- * end of the output (where the most useful context usually lives).
- */
 export function truncateAcpOutputText(
   text: string,
   maxChars: number,
@@ -2763,8 +2577,6 @@ export function truncateAcpOutputText(
     },
   };
 }
-
-// ── Output text extraction ───────────────────────────────────────────────
 
 export function textFromContentBlock(
   block: Record<string, unknown>,
@@ -2835,10 +2647,6 @@ const RAW_OUTPUT_STRING_FIELDS = [
   'message',
 ] as const;
 
-/**
- * Extract display text from a tool's raw output, which may be a string,
- * an object with well-known fields, or a content block array.
- */
 export function extractOutputText(rawOutput: unknown): string | undefined {
   if (typeof rawOutput === 'string' && rawOutput.trim().length > 0) {
     return rawOutput;
@@ -2861,16 +2669,6 @@ export function extractOutputText(rawOutput: unknown): string | undefined {
   return fromContent.length > 0 ? fromContent : undefined;
 }
 
-// ── Tool call update sanitization ────────────────────────────────────────
-
-/**
- * Sanitize a `tool_call_update` for presentation.
- *
- * Normalizes output from the various source fields (`rawOutput`, `content`,
- * `output`) into a single `output` string and truncates it. The original
- * `rawOutput` and `content` fields are removed to avoid sending redundant
- * (potentially huge) data over the wire.
- */
 export function sanitizeAcpToolCallUpdate(
   update: Record<string, unknown>,
   options?: { maxOutputChars?: number },
@@ -2902,7 +2700,6 @@ export function sanitizeAcpToolCallUpdate(
 
   const rawCommand = extractCommandFromRawInput(rawInputRecord);
 
-  // Preserve all fields except the redundant source fields.
   const sanitized: Record<string, unknown> = {};
 
   for (const [key, value] of Object.entries(update)) {
@@ -2928,13 +2725,6 @@ export function sanitizeAcpToolCallUpdate(
   return { update: sanitized, truncation };
 }
 
-// ── Tool result payload sanitization ─────────────────────────────────────
-
-/**
- * Sanitize a `tool_result` payload for presentation.
- *
- * Truncates the `output` string field if it exceeds the limit.
- */
 export function sanitizeAcpToolResultPayload(
   payload: Record<string, unknown>,
   options?: { maxOutputChars?: number },
@@ -2960,21 +2750,12 @@ export function sanitizeAcpToolResultPayload(
   return { payload: { ...payload, output: text }, truncation };
 }
 
-// ── Envelope-level sanitization ──────────────────────────────────────────
-
 interface SanitizedEnvelopeFields {
   contentBlocks: TaskMessageContentBlock[];
   metadata: Record<string, unknown> | null;
   payload: Record<string, unknown> | null;
 }
 
-/**
- * Sanitize an envelope's mutable fields (contentBlocks, metadata, payload)
- * for a given output char limit.
- *
- * This is the single entry point used at read/emit boundaries. It inspects
- * the `eventType` to determine which sanitization strategy to apply.
- */
 export function sanitizeEnvelopeFields(
   eventType: string,
   contentBlocks: TaskMessageContentBlock[],
@@ -3023,8 +2804,6 @@ export function sanitizeEnvelopeFields(
 
   return { contentBlocks, metadata, payload };
 }
-
-// ── Helpers ──────────────────────────────────────────────────────────────
 
 function withTruncationMeta(
   metadata: Record<string, unknown> | null,

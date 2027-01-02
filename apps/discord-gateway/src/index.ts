@@ -18,10 +18,6 @@ async function shutdown(signal: string): Promise<void> {
   console.info(`[discord-gateway] ${signal} received; shutting down`);
   healthServer.close();
   await service.stop();
-  // run() releases the leader lease in its finally block; quitting Redis
-  // before that unwind finishes would strand the lease until its TTL and
-  // block failover for up to leaderLeaseTtlSeconds. The rejection (if any)
-  // was already logged by the run().catch handler below.
   await runPromise.catch(() => undefined);
   await redis.quit();
 }

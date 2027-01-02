@@ -47,8 +47,6 @@ export async function provisionSlackManagerChannel(
         .values({ slackInstallationId: installation.id, channelId })
         .onConflictDoNothing();
 
-      // Recheck in the write: another auth or an admin may have chosen a
-      // manager while Slack was responding. Never update automation targets.
       await tx
         .insert(deploymentSettings)
         .values({
@@ -71,7 +69,6 @@ export async function provisionSlackManagerChannel(
         });
     });
   } catch {
-    // Slack errors can contain request headers and bot tokens.
     console.warn(
       '[provisionSlackManagerChannel] Best-effort provisioning failed',
     );

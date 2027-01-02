@@ -18,31 +18,14 @@ import { type DatabaseOrTransaction, db } from '../db';
 import { decryptSecrets, encryptJSON } from '../encryption';
 import { deploymentSecrets } from '../schema';
 
-/**
- * Server-side lifecycle for the deployment-wide xAI Grok subscription OAuth
- * credential. Roomote owns token refresh; the inference gateway mints a fresh
- * access token per request so the OAuth record never enters sandboxes.
- */
-
 const XAI_SUBSCRIPTION_SECRET_NAME = 'XAI_SUBSCRIPTION_OAUTH';
 const XAI_SUBSCRIPTION_PENDING_SECRET_NAME = 'XAI_SUBSCRIPTION_PENDING_DEVICE';
 const XAI_SUBSCRIPTION_ADVISORY_LOCK_KEY = 'roomote-xai-subscription-refresh';
 const XAI_SUBSCRIPTION_DEVICE_LOCK_KEY = 'roomote-xai-subscription-device';
 
-/**
- * Tracks the single deployment-wide device-code flow that is allowed to
- * persist tokens. A newer start supersedes older codes so an in-flight poll
- * from a cancelled/restarted dialog cannot overwrite the active connection.
- *
- * `claimId` is reserved before the device-code HTTP call so a slower earlier
- * start cannot register after a newer start. `deviceCode` is set only after
- * that HTTP call completes while the claim is still current.
- */
 interface XaiPendingDeviceFlow {
   claimId: string;
-  /** Set after the device-code endpoint returns for the active claim. */
   deviceCode?: string;
-  /** Epoch milliseconds when the device code expires. */
   expiresAt: number;
   startedAt: string;
 }
@@ -55,20 +38,14 @@ export type XaiSubscriptionStatusValue = 'connected' | 'error' | 'disconnected';
 export interface XaiSubscriptionRecord {
   refresh: string;
   access: string;
-  /** Epoch milliseconds when the access token expires. */
   expires: number;
   email?: string;
   status: XaiSubscriptionStatusValue;
-  /** Last refresh/connect error message, populated when status is 'error'. */
   error?: string;
   connectedAt: string;
   updatedAt: string;
 }
 
-/**
- * Public, token-free status for the Settings UI. Never includes `refresh` or
- * `access`.
- */
 export interface XaiSubscriptionPublicStatus {
   connected: boolean;
   status: XaiSubscriptionStatusValue;
@@ -247,13 +224,6 @@ function isActivePendingDeviceFlow(
 
 type XaiLockKind = 'device' | 'refresh' | 'both';
 
-/**
- * Serialize subscription mutations. Unit-test executors may omit
- * `transaction`; fall back to running the body directly on the executor.
- *
- * Lock order is always refresh then device when both are needed, to avoid
- * deadlocks between disconnect, refresh, and device-code connect.
- */
 async function withXaiSubscriptionLock(
   executor: DatabaseOrTransaction,
   kind: XaiLockKind,
@@ -295,17 +265,11 @@ async function withDeviceAuthLock(
   await withXaiSubscriptionLock(executor, 'device', body);
 }
 
-/**
- * Terminal IdP failures should mark the subscription `error` and force
- * reconnect. Transient failures (5xx / network) keep `connected` so a brief
- * outage does not brick OAuth-only deploys while access may still be valid.
- */
 function isTerminalXaiRefreshFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '');
   if (/invalid_grant/i.test(message)) {
     return true;
   }
-  // 401/403 are auth failures; 400 with invalid_grant handled above.
   if (/xAI token refresh failed: (401|403)\b/.test(message)) {
     return true;
   }
@@ -377,8 +341,6 @@ export async function saveXaiSubscription(
 export async function disconnectXaiSubscription(
   executor: DatabaseOrTransaction = db,
 ): Promise<void> {
-  // Take both locks so neither an in-flight device poll nor a concurrent
-  // token refresh can re-persist credentials after the operator disconnects.
   await withXaiSubscriptionLock(executor, 'both', async (tx) => {
     await deleteSecretValue(tx, XAI_SUBSCRIPTION_SECRET_NAME);
     await clearPendingDeviceFlow(tx);
@@ -401,16 +363,6 @@ function toPublicAccessToken(
   };
 }
 
-/**
- * Refresh the access token when it is expiring within
- * `XAI_REFRESH_SAFETY_MARGIN_MS`. Lock critical sections only around reads and
- * writes; IdP HTTP runs outside the lock. CAS on the original refresh token
- * so a concurrent reconnect cannot be overwritten. On terminal failure, marks
- * the record `status: 'error'` instead of deleting it.
- *
- * Returns access credentials only (never the refresh token) so callers cannot
- * accidentally log or forward refresh material.
- */
 export async function getFreshXaiAccessToken(
   options: {
     executor?: DatabaseOrTransaction;
@@ -431,9 +383,6 @@ export async function getFreshXaiAccessToken(
     return toPublicAccessToken(existing);
   }
 
-  // Snapshot under lock, then refresh outside so disconnect/device-start are
-  // not blocked on IdP latency. Box the mutable state so TypeScript does not
-  // treat closure assignments as non-narrowing dead state.
   type RefreshSnapshot = {
     refresh: string;
     access: string;
@@ -554,7 +503,6 @@ export async function getFreshXaiAccessToken(
       current.status !== 'connected' ||
       current.refresh !== snapshot.refresh
     ) {
-      // Replaced by a newer connect/disconnect while we awaited xAI.
       writePhase.record = current?.status === 'connected' ? current : null;
       return;
     }
@@ -581,8 +529,6 @@ export async function getFreshXaiAccessToken(
       return;
     }
 
-    // Transient failure: keep status connected. Serve remaining access if
-    // it has not expired yet so OAuth-only deploys survive brief IdP blips.
     if (current.expires > now) {
       writePhase.record = current;
     }
@@ -595,15 +541,6 @@ export async function getFreshXaiAccessToken(
   return toPublicAccessToken(writePhase.record);
 }
 
-/**
- * Initiate the xAI device-code authorization flow. Returns the user code and
- * verification URL the operator enters in a browser. The caller polls
- * {@link pollXaiDeviceAuth} with the returned `deviceCode` until it resolves.
- *
- * Reserves a claim before the device-code HTTP request, then registers the
- * returned code only if that claim is still current. A slower earlier start
- * cannot overwrite a newer dialog's pending flow.
- */
 export async function startXaiDeviceAuth(
   fetchImpl: typeof fetch = fetch,
   options: {
@@ -621,11 +558,8 @@ export async function startXaiDeviceAuth(
   const now = options.now ?? Date.now();
   const clientId = resolveXaiOAuthClientId();
   const claimId = randomUUID();
-  // Provisional window until the device-code endpoint returns real expiry.
   const provisionalExpiresAt = now + 15 * 60 * 1000;
 
-  // Reserve the active claim before any network I/O so concurrent starts order
-  // by claim time, not by which HTTP response finishes first.
   await withDeviceAuthLock(executor, async (tx) => {
     await persistPendingDeviceFlow(tx, {
       claimId,
@@ -648,8 +582,6 @@ export async function startXaiDeviceAuth(
   });
 
   if (!response.ok) {
-    // Drop this claim if it is still active so a failed start does not block
-    // a later retry indefinitely under the provisional expiry.
     await withDeviceAuthLock(executor, async (tx) => {
       const pending = await loadPendingDeviceFlow(tx);
       if (pending?.claimId === claimId) {
@@ -678,7 +610,6 @@ export async function startXaiDeviceAuth(
   await withDeviceAuthLock(executor, async (tx) => {
     const pending = await loadPendingDeviceFlow(tx);
     if (!pending || pending.claimId !== claimId) {
-      // A newer start claimed the flow while we awaited xAI.
       return;
     }
     await persistPendingDeviceFlow(tx, {
@@ -702,15 +633,6 @@ export type XaiDevicePollResult =
   | { status: 'success'; record: XaiSubscriptionRecord }
   | { status: 'failed'; error: string };
 
-/**
- * Poll the xAI token endpoint once for a device-code grant. Returns `pending`
- * while the operator has not finished authorization, `success` with the
- * persisted record once tokens are exchanged, or `failed` on a terminal error.
- *
- * Token persistence is gated on the deployment's currently active pending
- * device code (set by {@link startXaiDeviceAuth}). A poll for a superseded
- * code never writes subscription tokens, even if xAI still returns them.
- */
 export async function pollXaiDeviceAuth(
   input: { deviceCode: string },
   options: {
@@ -724,7 +646,6 @@ export async function pollXaiDeviceAuth(
   const now = options.now ?? Date.now();
   const clientId = resolveXaiOAuthClientId();
 
-  // Cheap reject before talking to xAI when this code is already superseded.
   const pendingBefore = await loadPendingDeviceFlow(executor);
   if (!isActivePendingDeviceFlow(pendingBefore, input.deviceCode, now)) {
     return {
@@ -765,9 +686,6 @@ export async function pollXaiDeviceAuth(
       };
     }
 
-    // Re-check under both locks: cancel/reopen may have registered a newer
-    // code, and a concurrent refresh of the prior credential must not write
-    // after this persist without seeing the new record.
     let result: XaiDevicePollResult = {
       status: 'failed',
       error: SUPERSEDED_DEVICE_FLOW_ERROR,
@@ -787,8 +705,6 @@ export async function pollXaiDeviceAuth(
     return result;
   }
 
-  // Terminal failures for a superseded code should still fail closed without
-  // clearing a newer pending flow.
   const pendingAfter = await loadPendingDeviceFlow(executor);
   if (!isActivePendingDeviceFlow(pendingAfter, input.deviceCode, now)) {
     return {

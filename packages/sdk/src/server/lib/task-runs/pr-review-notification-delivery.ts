@@ -222,15 +222,7 @@ export type PrReviewTriageContext = {
     commentIds: string[];
     reviewIds?: string[];
   }>;
-  /**
-   * Per-check CI state for the PR head, when available. Fed into the
-   * triage LLM so the chat message can mention CI naturally.
-   */
   ciStatus: PrReviewCiStatus | null;
-  /**
-   * Whether the PR is currently mergeable. `false` means live merge conflicts
-   * need resolution; `null` means unknown/unavailable.
-   */
   mergeable: boolean | null;
 };
 
@@ -287,19 +279,9 @@ function cachePrReviewTriageDecision(
 export type PreparedPrReviewNotification =
   | {
       post: true;
-      /** Null when the owning task has no chat surface; history still records. */
       route: PrReviewNotificationRoute | null;
       text: string;
-      /**
-       * Short question offering to act on the feedback, or null when nothing
-       * is actionable. Button-capable surfaces render it with Yes/Dismiss
-       * buttons; text-only surfaces append it to the message.
-       */
       followUpQuestion: string | null;
-      /**
-       * Self-contained imperative instruction to inject into the task when
-       * the user accepts the offer. Null exactly when followUpQuestion is.
-       */
       followUpPrompt: string | null;
     }
   | { post: false; reason: 'not_worth_notifying' };
@@ -352,10 +334,6 @@ function mapCombinedStatusToCheckStatus(
   }
 }
 
-/**
- * Higher values win when the same full check name appears more than once
- * (re-runs or overlapping classic status contexts).
- */
 function ciCheckStatusSeverity(status: PrReviewCiCheckStatus): number {
   switch (status) {
     case 'failure':
@@ -388,11 +366,6 @@ function upsertCiCheck(
   }
 }
 
-/**
- * Collect per-check CI lines keyed by the full check/context name so distinct
- * matrix jobs that share a leaf segment stay separate (e.g. `CI / Lint` vs
- * `Docs / Lint`).
- */
 export function collectCiChecks({
   checkRuns,
   statusContexts,
@@ -438,12 +411,6 @@ export function collectCiChecks({
   return [...checksByName.values()];
 }
 
-/**
- * Resolve live PR head state for triage: CI check runs / classic commit
- * status (GitHub only) plus mergeability. Non-GitHub providers currently
- * skip CI; failures to fetch status are treated as unavailable, not as red
- * CI or as merge conflicts.
- */
 async function fetchPrReviewLiveHeadState({
   taskRun,
   repository,
@@ -548,8 +515,6 @@ async function fetchPrReviewLiveHeadState({
           },
         );
 
-      // GitHub returns an empty statuses list for Actions-only repos. Only
-      // include classic commit statuses when total_count is positive.
       if (combined.total_count > 0) {
         statusContexts = (combined.statuses ?? []).flatMap((status) => {
           if (!status.context) {
@@ -766,11 +731,6 @@ function describePrReviewEvent(
     : `- ${author}${automation} submitted a review${link}${body}`;
 }
 
-/**
- * Keeps the durable batch intact while placing a hard ceiling on the text sent
- * to inference. Once full bodies exhaust the budget, event metadata is kept
- * where it still fits and the omitted content is reported explicitly.
- */
 function describePrReviewEvents(events: PrReviewActivityEvent[]): string {
   const contentLimit =
     MAX_REVIEW_ACTIVITY_SECTION_LENGTH -
@@ -827,8 +787,6 @@ function hasPotentialActionableReviewContent(
       return true;
     }
 
-    // Automated reviewers only receive an action offer from live provider
-    // state (an open thread, failed CI, or conflicts), never from stale text.
     if (event.automatedAuthorId) {
       return false;
     }
@@ -1032,8 +990,6 @@ export async function gatherPrReviewTriageContext({
       };
     }
 
-    // Avoid starting the live-head request burst when discussion reads have
-    // already established that the installation is rate limited.
     const liveHeadState = await fetchPrReviewLiveHeadState({
       taskRun,
       repository,
@@ -1438,9 +1394,6 @@ export async function preparePrReviewNotificationDelivery({
     return triage;
   }
 
-  // Prefer the chat provider's link syntax when a conversation route exists.
-  // For web-only tasks (no chat route), keep markdown so the task transcript
-  // renders links cleanly in the web UI.
   const formatProvider = route?.provider ?? 'teams';
 
   return {

@@ -11,12 +11,6 @@ import {
   runSuggestedTasksOnboardingFollowupJob,
 } from './suggested-tasks-onboarding-followup';
 
-/**
- * Teams counterpart of the Slack/Telegram suggested-tasks onboarding
- * follow-up. Teams has no URL buttons without Adaptive Cards, so the
- * Automations link rides in the markdown text; the enqueue-side claim plus
- * BullMQ jobId dedup keep it to one send.
- */
 export const teamsSuggestedTasksOnboardingFollowupJob = async (
   job: Job,
 ): Promise<void> => {

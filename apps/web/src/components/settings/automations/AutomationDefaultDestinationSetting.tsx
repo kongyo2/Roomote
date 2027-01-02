@@ -21,7 +21,6 @@ import {
 } from './AutomationDestinationPicker';
 
 type DestinationOption = { id: string; name: string; label: string };
-/** Recipient a saved DM or Email default is bound to. */
 type DestinationOwner = { name: string | null; isViewer: boolean };
 
 export function AutomationDefaultDestinationSetting({
@@ -50,7 +49,6 @@ export function AutomationDefaultDestinationSetting({
   isDirty: boolean;
   isSaving: boolean;
   onChange: (value: AutomationDestinationValue) => void;
-  /** `onSaved` runs only once the server accepted the destination. */
   onSave: (onSaved: () => void) => void;
   onReset: () => void;
 }) {
@@ -170,11 +168,9 @@ function formatDestination(
   emailOptions: DestinationOption[],
 ) {
   if (value.provider === 'none') return 'Not configured';
-  // DM and Email defaults belong to the admin who saved them.
   const recipient =
     !owner || owner.isViewer ? 'you' : (owner.name ?? 'another admin');
   if (value.provider === 'email') {
-    // Another admin's identity is not in the viewer's own email options.
     if (owner && !owner.isViewer) return `Email to ${recipient}`;
     return (
       emailOptions.find((option) => option.id === value.channelId)?.name ??

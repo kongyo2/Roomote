@@ -13,11 +13,6 @@ const API_VERSION = '2026-02-01-preview';
 const DISK_IMAGE_POLL_INTERVAL_MS = 5_000;
 const DISK_IMAGE_POLL_TIMEOUT_MS = 10 * 60 * 1_000;
 
-/**
- * Default name prefix for the Roomote worker base disk image. The suffix is
- * derived from the worker image tag so each disk image name identifies exactly
- * one worker image build (Azure disk image names cannot contain colons).
- */
 export const AZURE_WORKER_DISK_IMAGE_NAME_PREFIX = 'roomote-worker';
 
 export function deriveAzureWorkerDiskImageName(imageRef: string): string {
@@ -31,50 +26,23 @@ export function deriveAzureWorkerDiskImageName(imageRef: string): string {
 }
 
 export interface RegisterAzureDiskImageOptions {
-  /** Azure subscription ID (`AZURE_SUBSCRIPTION_ID`). */
   subscriptionId: string;
-  /** Resource group containing the sandbox group (`AZURE_RESOURCE_GROUP`). */
   resourceGroup: string;
-  /** Sandbox group name (`AZURE_SANDBOX_GROUP`). */
   sandboxGroup: string;
-  /** Data-plane region (`AZURE_SANDBOX_REGION`), e.g. `canadacentral`. */
   region: string;
-  /**
-   * Registry-qualified worker image reference (e.g. `ghcr.io/...:tag`).
-   * Azure pulls this from the registry when baking the disk image; private
-   * registries require `registryCredentials`.
-   */
   imageRef: string;
-  /**
-   * Registry credentials for pulling private container images during the
-   * bake (`registryCredentials` on the data-plane PUT). For GHCR: the GitHub
-   * username that owns the token, and a PAT with `read:packages`.
-   */
   registryCredentials?: { username: string; token: string };
-  /** Overrides `roomote-worker-<image-tag>-r<schema>`. */
   name?: string;
-  /**
-   * Optional client ID of a user-assigned managed identity. When omitted,
-   * auth falls back to the ambient Azure credential chain (az login locally,
-   * system-assigned identity when deployed).
-   */
   managedIdentityClientId?: string;
-  /**
-   * Service principal credentials (`AZURE_TENANT_ID` + `AZURE_CLIENT_ID` +
-   * `AZURE_CLIENT_SECRET`). Preferred for containerized deployments where
-   * `az login` is impractical inside the container.
-   */
   servicePrincipal?: {
     tenantId: string;
     clientId: string;
     clientSecret: string;
   };
-  /** Test seam; defaults to global fetch. */
   fetchImpl?: typeof fetch;
 }
 
 export interface RegisteredAzureDiskImage {
-  /** Disk image id suitable for `AZURE_SANDBOX_DISK_IMAGE`. */
   diskImageId: string;
 }
 
@@ -84,13 +52,6 @@ interface AzureDiskImage {
   status?: { state?: string; message?: string };
 }
 
-/**
- * Registers the Roomote worker base disk image in the Azure sandbox group
- * from a published worker OCI image. Shared by the setup-time provisioning
- * flow; the PUT returns immediately and the bake finishes asynchronously, so
- * the disk image is polled until its status reaches `Ready`/`Succeeded`
- * (fail on `Failed`).
- */
 export async function registerAzureDiskImage(
   options: RegisterAzureDiskImageOptions,
 ): Promise<RegisteredAzureDiskImage> {

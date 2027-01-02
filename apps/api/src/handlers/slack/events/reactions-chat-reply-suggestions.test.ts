@@ -231,7 +231,6 @@ describe('chat reply suggestion reactions', () => {
       taskUrl: 'https://roomote.example/task/task-new',
     });
     mocks.liveTaskLauncher.mockReturnValue(mocks.launchTask);
-    // The pinned-launch primitive runs the surface launcher inside a Session.
     mocks.launchPinned.mockImplementation(
       async (input: {
         launchId: string;
@@ -283,7 +282,6 @@ describe('chat reply suggestion reactions', () => {
       },
     });
 
-    // Router cards let Fast decide, and Fast needs a linked person.
     expect(mocks.claimWorkItem).not.toHaveBeenCalled();
     expect(mocks.startFastAgentResponse).not.toHaveBeenCalled();
     expect(mocks.launchPinned).not.toHaveBeenCalled();
@@ -842,9 +840,6 @@ describe('chat reply suggestion reactions', () => {
   });
 
   it('reports an explicit environment target as unavailable after its column was cleared', async () => {
-    // The environment FK nulled the work item's column when the environment
-    // was deleted; the card still names it, so the resolver must be asked
-    // about that environment rather than reporting "no target repository".
     workItem.targetRepositoryFullName = null;
     workItem.targetEnvironmentId = null;
     mocks.trackedMessageFindFirst.mockResolvedValue({
@@ -931,7 +926,6 @@ describe('chat reply suggestion reactions', () => {
       },
     });
 
-    // No claim, no seeded thread, no launch of any kind: just the link prompt.
     expect(mocks.claimWorkItem).not.toHaveBeenCalled();
     expect(mocks.startFastAgentResponse).not.toHaveBeenCalled();
     expect(slack.postMessage).toHaveBeenCalledTimes(1);

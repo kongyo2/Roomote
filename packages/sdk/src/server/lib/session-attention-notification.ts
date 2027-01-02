@@ -198,9 +198,6 @@ async function deliverNotification(
 ): Promise<SessionAttentionNotificationResult> {
   await recordNotification(subject);
   return db.transaction(async (tx) => {
-    // Different attention events can settle concurrently. Serialize the
-    // Session/recipient chain so each delivery observes the last successful
-    // provider receipt and advances transcript coverage monotonically.
     await tx.execute(
       sql`select pg_advisory_xact_lock(hashtextextended(${`session-attention:${subject.sessionId}:${subject.userId}`}, 0))`,
     );
@@ -610,7 +607,6 @@ export async function findTaskAttentionMessage(
       ...(kind === 'input_needed'
         ? [sql`${taskMessages.payload} ->> 'requestId' = ${eventId}`]
         : [
-            // A failed subagent row is a notice, not the task's response.
             sql`not (${taskMessages.payload} ? ${SUBAGENT_MODELS_FAILED_PAYLOAD_KEY})`,
           ]),
     ),
@@ -949,7 +945,6 @@ export type BrowserAttentionEvent = {
   offerExpiresAt: Date | null;
 };
 
-/** Returns browser attention events recorded after this tab opened. */
 export async function listSessionBrowserAttentionEvents(input: {
   sessionId: string;
   userId: string;

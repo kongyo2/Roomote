@@ -79,9 +79,6 @@ export function createCommunicationMessageInterval({
     }
 
     try {
-      // AgentMail (email) answers arrive from one-click answer links or
-      // parsed reply emails; they queue through the same pending-input state
-      // as the chat providers.
       if (
         provider === 'discord' ||
         provider === 'telegram' ||
@@ -207,10 +204,6 @@ export function createCommunicationMessageInterval({
           !isActiveTaskPhase(state.phase) ||
           state.isConnected === false;
 
-        // The API performs a trusted pre-queue actor sync for these
-        // messages; a residual mismatch skips that message's content (with a
-        // resend notice) rather than running it under the server actor or
-        // stalling the queue.
         const msgPrep = await prepareActorScopedTurn(message.userId, {
           allowMcpReconnect,
           onMismatch: 'skip',
@@ -255,7 +248,6 @@ export function createCommunicationMessageInterval({
           images: message.images,
           autoSteerWhenQueued: true,
           source: provider,
-          // The delivered sender always equals the server-side acting user.
           userId: msgPrep.effectiveUserId ?? undefined,
           clientMessageId: getCommunicationClientMessageId(provider, message),
         });
@@ -288,11 +280,6 @@ export function createCommunicationMessageInterval({
           provider === 'teams' ||
           provider === 'discord'
         ) {
-          // Telegram, Teams, and Discord turns feed the same satisfaction
-          // machinery as Slack so ack/closeout enforcement and current-turn
-          // reactions work. AgentMail (email) is deliberately excluded:
-          // email must never get the ack/silence heartbeats that machinery
-          // enforces, and it has no reactions.
           recordChatTurnStart({
             turnMessageTs: message.ts,
             allowReaction: message.turnPolicy?.reactionsAllowed,

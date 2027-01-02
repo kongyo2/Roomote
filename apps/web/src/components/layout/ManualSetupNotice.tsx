@@ -1,8 +1,5 @@
 import Link from 'next/link';
 
-/**
- * Leads back to the manual setup checklist, which no session or redirect does.
- */
 export function ManualSetupNotice() {
   return (
     <div

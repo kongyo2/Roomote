@@ -20,13 +20,6 @@ function decodeBase64UrlJson(value: string): CallbackState | undefined {
   }
 }
 
-/**
- * Reads the presentation hints (`redirect`, `bg`) from the OAuth `state`
- * parameter. Install flows carry a plain encoded record; account-link flows
- * carry a signed `<base64url payload>.<signature>` state whose payload is
- * decoded here without verification because only cosmetic hints are read.
- * The server verifies the signature before acting on the state.
- */
 function readCallbackState(
   encodedState: string | null,
 ): CallbackState | undefined {

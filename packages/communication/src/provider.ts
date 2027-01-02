@@ -8,7 +8,6 @@ export type CommunicationMessageAttachment = {
   name: string;
   mimeType: string;
   size: number;
-  /** Signed CDN URL when the provider can still materialize the file. */
   url?: string;
 };
 
@@ -28,23 +27,17 @@ export type CommunicationMessage = {
 
 export type CommunicationMessageButton = {
   text: string;
-  /** Provider-specific action payload (Telegram: callback_data, max 64 bytes). */
   callbackData?: string;
-  /** Link button; mutually exclusive with callbackData. */
   url?: string;
 };
 
 export type CommunicationPostMessageInput = {
   channelId: string;
   threadId?: string;
-  /** Stable logical-send key used by providers that support deduplication. */
   idempotencyKey?: string;
   text?: string;
-  /** Provider-native HTML with `text` retained for splitting and bookkeeping. */
   htmlText?: string;
-  /** Footer text kept separate for providers with native footer presentation. */
   footerText?: string;
-  /** Provider-native footer HTML with `footerText` retained as source text. */
   footerHtmlText?: string;
   blocks?: unknown[];
   images?: Array<{ url: string; altText: string; contentType?: string }>;
@@ -55,7 +48,6 @@ export type CommunicationPostMessageInput = {
   teamId?: string;
   channelData?: Record<string, unknown>;
   attachments?: unknown[];
-  /** Rows of action buttons; honored by providers with button support. */
   buttons?: CommunicationMessageButton[][];
 };
 
@@ -63,7 +55,6 @@ export type CommunicationPostMessageResult = {
   provider: CommunicationProvider;
   channelId: string;
   messageId: string;
-  /** The final text-bearing message when a provider splits one post. */
   lastTextMessageId?: string;
   threadId?: string;
 };

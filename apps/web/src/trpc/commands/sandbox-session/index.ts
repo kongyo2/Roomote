@@ -157,8 +157,6 @@ async function retireTaskPrReviewOffersAfterReply(taskId: string) {
       status: 'dismissed',
     });
   } catch (error) {
-    // The prompt is already in the sandbox at this point. Cleanup must not
-    // make a successful user reply look failed and invite duplicate delivery.
     console.warn(
       `[sendSandboxPromptCommand] Failed to retire PR review offers for task ${taskId}: ${error instanceof Error ? error.message : String(error)}`,
     );
@@ -249,18 +247,6 @@ export async function handlePrReviewNotificationActionCommand(
   });
 }
 
-/**
- * Trusted actor switch, applied BEFORE the prompt reaches the sandbox.
- *
- * The worker refuses to run a turn whose sender does not match the
- * server-side `task_runs.actingUserId` (see prepareActorScopedTurn), so runs
- * that start without an acting user — e.g. automation-started tasks — would
- * otherwise reject every web prompt with an actor-scoped credentials error.
- * Mirrors `syncActingUserIdBeforeDelivery` in the API's sendMessageToTask:
- * the write must land before delivery so credential resolution and turn
- * attribution agree, and a failed delivery rolls the actor back via
- * {@link restoreActingUserIdAfterFailedSandboxDelivery}.
- */
 async function syncActingUserIdBeforeSandboxDelivery({
   runId,
   currentActingUserId,
@@ -281,11 +267,6 @@ async function syncActingUserIdBeforeSandboxDelivery({
   });
 }
 
-/**
- * Best-effort compare-and-set rollback for a trusted actor switch whose
- * sandbox delivery failed. The CAS avoids overwriting a newer sender that
- * won the race after this request changed the actor.
- */
 async function restoreActingUserIdAfterFailedSandboxDelivery({
   runId,
   previousActingUserId,
@@ -310,17 +291,10 @@ async function restoreActingUserIdAfterFailedSandboxDelivery({
   }
 }
 
-/**
- * Persists the user's in-progress prompt text so it survives sleep/wake cycles.
- * Also acts as an implicit keepalive signal (the caller should throttle on the
- * client side — ~10 s is a reasonable interval).
- */
 export async function saveDraftPromptCommand(
   auth: UserAuthSuccess,
   input: { runId: number; draftPrompt: string },
 ) {
-  // Draft prompts live on the task now (they survive run/resume boundaries);
-  // the input stays run-scoped so the tRPC procedure contract is unchanged.
   const run = await db.query.taskRuns.findFirst({
     where: eq(taskRuns.id, input.runId),
     columns: { taskId: true },
@@ -365,11 +339,6 @@ export async function sendSandboxPromptCommand(
     timeoutMs: SANDBOX_PROMPT_TOKEN_TIMEOUT_MS,
   });
 
-  // Re-surface messages posted to the task while the session was idle (e.g.
-  // PR review-feedback notifications) — they are in the transcript but not in
-  // the harness session, so the agent would otherwise have no idea what the
-  // user's reply refers to. Claimed after the reachability checks so every
-  // failure path below releases the claim via the catch block.
   const outOfBandContext =
     typeof parsed.prompt === 'string' && parsed.prompt.trim().length > 0
       ? await claimOutOfBandContextForPrompt(parsed.taskId)
@@ -403,9 +372,6 @@ export async function sendSandboxPromptCommand(
   try {
     await touchTaskActivity(db, parsed.taskId);
 
-    // The actor switch must land before the prompt reaches the sandbox so the
-    // worker's sender-vs-acting-user guard passes (critical for runs that
-    // start without an acting user, e.g. automation-started tasks).
     didSwitchActingUser = await syncActingUserIdBeforeSandboxDelivery({
       runId: taskRun.id,
       currentActingUserId: previousActingUserId,
@@ -458,8 +424,6 @@ export async function sendSandboxPromptCommand(
       clientMessageId: parsed.clientMessageId,
       userName: promptUserName,
       userImageUrl: parsed.userImageUrl,
-      // Do not leave the previous actor's turn running after the live
-      // credential identity changes (mirrors the API follow-up path).
       autoSteerWhenQueued: requiresActorHandoff
         ? true
         : parsed.autoSteerWhenQueued,
@@ -550,11 +514,6 @@ export async function answerSandboxUserInputRequestCommand(
   try {
     await touchTaskActivity(db, parsed.taskId);
 
-    // Same trusted pre-delivery actor switch as sendSandboxPromptCommand: the
-    // worker blocks answers whose sender is not the run's acting user. Note
-    // this resolves the actor before delivery rather than through the atomic
-    // winner claim (setTrustedRunActingUserOnSuccess) used for contended chat
-    // answers, so a losing concurrent answerer may briefly hold attribution.
     didSwitchActingUser = await syncActingUserIdBeforeSandboxDelivery({
       runId: taskRun.id,
       currentActingUserId: previousActingUserId,
@@ -618,10 +577,6 @@ type ResolvedSandboxTaskAccess = Extract<
   { kind: 'resolved' }
 >;
 
-/**
- * Runs no longer carry PR columns; the session view decorates the run with
- * the task-level pull-request association resolved by tasks/by-id.
- */
 type SandboxTaskRunDetail = TaskRunDetail & {
   prRepo: string | null;
   prNumber: number | null;
@@ -672,8 +627,6 @@ async function getResolvedSandboxTaskRunForTaskAccess(
     );
   }
 
-  // actingUserId is the only user column on runs; surface it as both `user`
-  // and `actingUser` on the detail shape.
   const { actingUser: runActingUser, ...run } = runRow;
 
   let taskRun: SandboxTaskRunDetail = applyResolvedTaskPullRequestFallback(
@@ -686,9 +639,6 @@ async function getResolvedSandboxTaskRunForTaskAccess(
     taskById.taskRun,
   );
 
-  // If the resolved task run has exited and has a snapshot, check for an active
-  // successor (e.g. a SnapshotResume run triggered from Linear). This ensures the
-  // web UI shows the running resumed session instead of the old "Went to sleep" state.
   if (isExitedRunStatus(taskRun.status) && taskRun.snapshotId) {
     const successor = await findActiveSuccessorTaskRun(
       taskRun.id,
@@ -708,9 +658,6 @@ async function getResolvedSandboxTaskRunForTaskAccess(
     task: taskById,
     taskRun: {
       ...taskRun,
-      // Whether `enqueueTaskRelaunch` would accept this run, so the
-      // failure UI can offer retry exactly where it works instead of
-      // approximating the command's rules client-side.
       canRetryFailedStart: await canRetryFailedStart(taskRun),
     },
   };
@@ -719,29 +666,15 @@ async function getResolvedSandboxTaskRunForTaskAccess(
 export const updateTaskModelSelectionInputSchema = z.object({
   taskId: z.string(),
   role: z.enum(['coding', ...TASK_MODEL_OVERRIDE_ROLES]),
-  /**
-   * Desired model for the role, or null for the deployment default (for the
-   * coding role this re-stamps the deployment's default launch model).
-   */
   model: z
     .string()
     .trim()
     .min(1)
     .regex(/^[^/\s]+\/.+$/u, 'Model must use provider/model format.')
     .nullable(),
-  /** Desired reasoning level, or null for the deployment role level. */
   reasoningEffort: z.enum(REASONING_EFFORT_VALUES).nullable(),
 });
 
-/**
- * Updates one model role for a task: persists the selection on the current
- * run's payload (the worker re-reads it at every harness spawn and snapshot
- * resumes inherit it), then asks the live sandbox to apply it. `application`
- * reports how the live sandbox took the change: `restarted` (idle harness
- * restarted now), `deferred` (applies at the next message), `unavailable`
- * (harness is shutting down), or `offline` (no live sandbox; applies on the
- * next resume).
- */
 export async function updateTaskModelSelectionCommand(
   auth: UserAuthSuccess,
   input: z.input<typeof updateTaskModelSelectionInputSchema>,
@@ -806,8 +739,6 @@ export async function updateTaskModelSelectionCommand(
         clearTimeout(timeoutId);
       }
     } catch (error) {
-      // The selection is persisted; a failed live apply only means it takes
-      // effect at the next resume instead of immediately.
       console.warn(
         `[updateTaskModelSelection] Live apply failed for task run ${taskRun.id}: ${
           error instanceof Error ? error.message : String(error)
@@ -863,10 +794,6 @@ export async function getSandboxSessionByTaskIdCommand(
   const { taskRun, task: taskById } =
     await getResolvedSandboxTaskRunForTaskAccess(auth, input, taskAccess);
 
-  // For snapshot-resume runs, the payload doesn't include the original user
-  // prompt fields. Resolve them from the source run so the web UI can
-  // display the same visible prompt after wake-up. This is runtime dispatch,
-  // so branching on payloadKind (not tasks.workflow) is correct here.
   if (
     taskRun.payloadKind === TaskPayloadKind.SnapshotResume &&
     taskRun.sourceRunId
@@ -882,8 +809,6 @@ export async function getSandboxSessionByTaskIdCommand(
     );
   }
 
-  // Runs no longer carry a separate owner userId; the acting user (already
-  // resolved onto the detail shape) is the only human associated with a run.
   const actingUser = taskRun.actingUser ?? taskRun.user;
 
   const task = taskById;
@@ -896,8 +821,6 @@ export async function getSandboxSessionByTaskIdCommand(
     ? getEnvironmentDefinitionIdFromPayload(taskRun.payload)
     : null;
 
-  // Artifacts are fetched by the client after the shell is visible. They can
-  // be numerous and are only needed by optional transcript links and panels.
   const onboardingEnvironment = onboardingEnvironmentId
     ? await db.query.environments.findFirst({
         where: eq(environments.id, onboardingEnvironmentId),
@@ -936,8 +859,6 @@ export async function getSandboxSessionByTaskIdCommand(
   const shouldCheckHarnessMessages =
     !isExitedRunStatus(taskRun.status) && !isBootingRunStatus(taskRun.status);
 
-  // Check whether the task ever produced messages. Used to distinguish boot
-  // failures (no messages) from runtime failures (has conversation history).
   const [bootFailureMessage, firstHarnessMessage] = await Promise.all([
     shouldCheckBootFailureMessages
       ? db.query.taskMessages.findFirst({
@@ -960,8 +881,6 @@ export async function getSandboxSessionByTaskIdCommand(
   const hasMessages = !!bootFailureMessage;
   const hasHarnessMessages = !!firstHarnessMessage;
   const payloadPrompt = getTaskRunVisiblePrompt(taskRun);
-  // Fall back to durable task-level prompt when the run payload has no visible
-  // prompt, so failure UIs can still show the original request.
   const prompt: {
     text?: string;
     images?: string[];
@@ -998,15 +917,11 @@ export async function getSandboxSessionByTaskIdCommand(
       defaultPreviewDomains: Env.PREVIEW_DOMAINS,
     });
 
-  // Dynamically shorten the poll interval when a snapshot is in progress
-  // so the client picks up snapshotCreatedAt as quickly as possible.
   const refetchInterval = (() => {
     if (shouldPollForAutomaticRetry) {
       return 2_000;
     }
 
-    // Keep polling quickly while waiting for the harness's first message so we
-    // can switch from Startup/resume to live chat as soon as output appears.
     if (
       shouldPollForFirstHarnessMessage({
         sessionState,
