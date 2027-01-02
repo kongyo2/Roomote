@@ -12,6 +12,7 @@ import {
   FastAgentDurableRetryScheduledError,
   getOrCreateFastAgentSession,
   postFastAgentAbandonedSetupTurnNotice,
+  releaseFastAgentDurableTurnClaim,
   requestFastAgentTurnStop,
   resolveApiBaseUrl,
   saveFastAgentModelSelection,
@@ -476,19 +477,32 @@ async function runWebFastAgentTurn({
     // Checked after admission: leaving guided setup stores the choice before
     // it looks for pending turns, so one side always sees the other.
     const setupEvent = { turnSource, platformEventKind, userActionAt };
-    if (
-      durableSessionId &&
-      isSetupOwnedEvent(setupEvent) &&
-      isClosedSetupEvent(
-        setupEvent,
-        await getSetupTurnsClosedAt(durableSessionId),
-      )
-    ) {
-      if (durableTurn) await discardClosedSetupTurn(durableTurn.id);
-      console.log(
-        `[Fast Web] Skipping turn ${turnMessageId} for ${conversation.conversationId}: setup left guided mode.`,
+    if (durableSessionId && isSetupOwnedEvent(setupEvent)) {
+      const closedAt = await getSetupTurnsClosedAt(durableSessionId).catch(
+        (error) => {
+          console.error(
+            `[Fast Web] Failed to check whether setup left guided mode for turn ${turnMessageId}: ${formatErrorForLog(error)}`,
+          );
+          return undefined;
+        },
       );
-      return;
+      if (closedAt === undefined) {
+        if (durableTurn) {
+          // The queue makes the same check. Without the claim, releasing the
+          // turn lock wakes it for this row at once.
+          await releaseFastAgentDurableTurnClaim(durableTurn.id);
+          return;
+        }
+        // Nothing can run this turn later. Only setup turns can be closed, so
+        // an answer in an ordinary session still runs here.
+        if (setupSession) return;
+      } else if (isClosedSetupEvent(setupEvent, closedAt)) {
+        if (durableTurn) await discardClosedSetupTurn(durableTurn.id);
+        console.log(
+          `[Fast Web] Skipping turn ${turnMessageId} for ${conversation.conversationId}: setup left guided mode.`,
+        );
+        return;
+      }
     }
     if (durableTurn && durableSessionId) {
       release.durableRowId = durableTurn.id;

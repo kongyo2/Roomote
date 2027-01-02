@@ -11,6 +11,7 @@ import {
   userFactory,
 } from '@roomote/db/server';
 import type { SetupMode } from '@roomote/types';
+import * as database from '@roomote/db/server';
 import * as cloudAgents from '@roomote/cloud-agents/server';
 import * as sdk from '@roomote/sdk/server';
 
@@ -94,7 +95,7 @@ describe('setup turns after guided setup was left', () => {
       platformEventVisibility: 'required',
       ...(input.userActionAt ? { userActionAt: input.userActionAt } : {}),
       currentMessageId: `${input.turnId}:${crypto.randomUUID()}`,
-      setupSession: true,
+      setupSession: !input.ordinarySession,
       durableSessionId: conversation!.id,
     });
     await mockAfter.mock.calls[0]![0]();
@@ -164,6 +165,64 @@ describe('setup turns after guided setup was left', () => {
     expect(answer).not.toHaveBeenCalled();
     expect(release).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    { name: 'a setup turn', platformEventKind: 'setup' as const },
+    {
+      name: 'an answer in an ordinary session',
+      platformEventKind: 'input_response' as const,
+      ordinarySession: true,
+    },
+  ])(
+    'hands $name to the queue when the setup choice cannot be read',
+    async ({ name: _, ...turn }) => {
+      vi.spyOn(database, 'getSetupTurnsClosedAt').mockRejectedValue(
+        new Error('database unavailable'),
+      );
+
+      const { answer, release, rows } = await run({ turnId: 'turn', ...turn });
+
+      expect(answer).not.toHaveBeenCalled();
+      expect(rows).toEqual([
+        expect.objectContaining({
+          claimedUntil: null,
+          deliveredAt: null,
+          discardedAt: null,
+        }),
+      ]);
+      // Wakes the queue for the unclaimed row once the lock is free.
+      expect(release).toHaveProperty('afterRelease', expect.any(Function));
+      expect(release).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    { name: 'skips a setup turn', ordinarySession: false, answers: 0 },
+    {
+      name: 'runs an answer in an ordinary session',
+      ordinarySession: true,
+      answers: 1,
+    },
+  ])(
+    '$name when neither admission nor the setup choice is available',
+    async ({ ordinarySession, answers }) => {
+      vi.spyOn(sdk, 'admitFastAgentInlineHumanTurn').mockRejectedValue(
+        new Error('database unavailable'),
+      );
+      vi.spyOn(database, 'getSetupTurnsClosedAt').mockRejectedValue(
+        new Error('database unavailable'),
+      );
+
+      const { answer, release } = await run({
+        turnId: 'turn',
+        platformEventKind: 'input_response',
+        ordinarySession,
+      });
+
+      expect(answer).toHaveBeenCalledTimes(answers);
+      expect(release).toHaveBeenCalledOnce();
+    },
+  );
 
   it.each(['setup', 'input_response'] as const)(
     'runs a %s turn that answers a later submission',
