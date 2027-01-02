@@ -20,7 +20,6 @@ import {
   TooltipContent,
   TooltipTrigger,
   Checkbox,
-  Spinner,
   FileText,
   DollarSign,
   Avatar,
@@ -30,6 +29,7 @@ import {
   WorkspaceBadge,
   PullRequestBadge,
 } from '@/components/sandbox';
+import { SessionStatusBadge } from '@/components/sessions/SessionStatusBadge';
 import { TaskAutomationIcon } from './TaskAutomationIcon';
 
 type TaskCardProps = {
@@ -72,8 +72,8 @@ export const TaskCard = ({
         'ph-no-capture relative flex items-start gap-3 w-full p-4',
         {
           'selected-surface': isSelected,
-          'cursor-pointer transition-colors hover:bg-accent/60':
-            !inSelectionMode,
+          'transition-colors hover:bg-accent/60': !isSelected,
+          'cursor-pointer': !inSelectionMode,
         },
       )}
       onClick={() => {
@@ -84,7 +84,12 @@ export const TaskCard = ({
     >
       {/* Avatars */}
       <div className="relative mt-1 shrink-0 h-8 w-12 flex justify-center">
-        <div className="flex items-center -space-x-2.5">
+        <div
+          className={cn(
+            'flex items-center -space-x-2.5',
+            inSelectionMode && 'opacity-0',
+          )}
+        >
           {showUserAvatar && task.user && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -134,7 +139,7 @@ export const TaskCard = ({
         {onSelectionChange && (
           <div
             className={cn(
-              'flex items-center justify-center absolute left-2 right-2 top-0 bottom-0 z-10 transition-transform rounded-full bg-card',
+              'flex items-center justify-center absolute left-2 right-2 top-0 bottom-0 z-10 transition-transform',
               inSelectionMode
                 ? 'scale-100 opacity-100'
                 : 'scale-0 opacity-0 pointer-events-none',
@@ -157,18 +162,21 @@ export const TaskCard = ({
 
       {/* Content */}
       <div className="flex flex-col min-w-0 flex-1">
-        <div className="flex items-start md:items-center gap-2 justify-between text-xs text-muted-foreground/75">
+        <div className="flex items-start md:items-center gap-2 justify-between text-xs text-muted-foreground">
           <div className="flex items-center gap-1 text-nowrap flex-wrap">
             <span className="ph-no-capture">{actorName}</span>
             <span>
               <span>started a task</span>
             </span>
-            <span>
-              {isActivelyRunningTask(
-                task.taskRun.status,
-                task.taskRun.taskPhase,
-              ) && <Spinner className="size-3 animate-spin text-info" />}
-            </span>
+            {isActivelyRunningTask(
+              task.taskRun.status,
+              task.taskRun.taskPhase,
+            ) ? (
+              <SessionStatusBadge
+                status="active"
+                className="ml-0.5 capitalize"
+              />
+            ) : null}
           </div>
           <Tooltip>
             <TooltipTrigger asChild>
