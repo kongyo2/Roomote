@@ -189,8 +189,16 @@ export function TaskStatusIndicator({
         <span
           className={cn(
             'text-xs sr-only @min-[430px]:not-sr-only',
+            // The one long label gives way to the model name beside it.
+            resolvedPhaseStatus === 'waiting_for_sandbox_provider' &&
+              '@min-[430px]:max-w-20 @min-[430px]:truncate @min-[560px]:max-w-none',
             labelClassName,
           )}
+          title={
+            resolvedPhaseStatus === 'waiting_for_sandbox_provider'
+              ? statusLabel
+              : undefined
+          }
         >
           {statusLabel}
         </span>

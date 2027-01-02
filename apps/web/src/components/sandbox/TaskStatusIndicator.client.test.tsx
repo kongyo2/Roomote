@@ -44,6 +44,21 @@ describe('TaskStatusIndicator', () => {
     expect(root?.querySelector('svg')).toHaveClass(icon);
   });
 
+  it('cuts the one long label where space is short and keeps its full text', () => {
+    const { rerender } = render(
+      <TaskStatusIndicator phase="waiting_for_sandbox_provider" />,
+    );
+    const label = screen.getByText('Waiting for sandbox provider');
+    expect(label).toHaveClass('@min-[430px]:truncate');
+    expect(label).toHaveAttribute('title', 'Waiting for sandbox provider');
+
+    rerender(<TaskStatusIndicator phase="running" />);
+    expect(screen.getByText('Working')).not.toHaveClass(
+      '@min-[430px]:truncate',
+    );
+    expect(screen.getByText('Working')).not.toHaveAttribute('title');
+  });
+
   it('shows an error in place of the phase', () => {
     render(
       <TaskStatusIndicator phase="running" lastErrorMessage="Out of memory" />,
