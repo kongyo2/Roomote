@@ -380,7 +380,7 @@ export function StepInferenceProvider({
           >
             <SelectTrigger
               aria-label="Model provider"
-              className="min-w-44 w-full md:w-auto"
+              className="w-full md:w-auto md:min-w-48 md:max-w-64 md:shrink-0 *:data-[slot=select-value]:block *:data-[slot=select-value]:truncate"
             >
               <SelectValue placeholder="Pick your provider" />
             </SelectTrigger>
@@ -477,7 +477,7 @@ export function StepInferenceProvider({
 
         {requiresConnectionName && !hasRuntimeProviderKey ? (
           <InferenceProviderRow>
-            <span className="w-44 shrink-0 text-sm text-muted-foreground">
+            <span className="w-48 shrink-0 text-sm text-muted-foreground">
               What to call this
             </span>
             <Input
@@ -541,7 +541,7 @@ export function StepInferenceProvider({
         {!hasRuntimeProviderKey &&
           additionalEnvFields.map((field) => (
             <InferenceProviderRow key={field.envVarName}>
-              <span className="w-44 shrink-0 text-sm text-muted-foreground">
+              <span className="w-48 shrink-0 text-sm text-muted-foreground">
                 {field.label}
                 {field.required ? '' : ' (optional)'}
               </span>
