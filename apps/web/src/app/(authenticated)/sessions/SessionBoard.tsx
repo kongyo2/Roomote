@@ -369,6 +369,7 @@ export function SessionBoard({ children }: { children: ReactNode }) {
       {activeDrag
         ? createPortal(
             // Outside the board, so that no scrolling column clips the card.
+            // Its edge is a ring: a border would take width from the title.
             <DragOverlay
               dropAnimation={null}
               transition={reducedMotion ? 'none' : undefined}
@@ -377,7 +378,7 @@ export function SessionBoard({ children }: { children: ReactNode }) {
                 inert
                 aria-hidden="true"
                 data-session-board-drag-overlay
-                className="overflow-hidden rounded-xl border border-input bg-card shadow-lg"
+                className="overflow-hidden rounded-xl bg-card shadow-lg ring-1 ring-input"
               >
                 {activeDrag.preview}
               </div>
