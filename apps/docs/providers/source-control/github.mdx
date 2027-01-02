@@ -187,7 +187,10 @@ choose GitHub in the setup conversation or checklist, and click **Use the
 configured GitHub App**. This button appears once all GitHub App values,
 including `R_GITHUB_APP_SLUG`, are configured. Click **Connect to GitHub** and
 confirm repository sync sees the expected repositories. **Configure GitHub**
-creates a new app and replaces the saved credentials instead.
+creates a new app and replaces the saved credentials instead. Values set as
+process environment variables stay in effect over saved ones, so this button is
+hidden when the configured app uses any of them; change those variables to use
+another app.
 
 If a repository stamped onto an existing task is later deleted or removed from
 the GitHub App, Roomote can resume the task using the stamped repositories that

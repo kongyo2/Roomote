@@ -137,6 +137,15 @@ export function SetupSessionSourceControlCardBody({
     sourceControlSetup.runtimeConfiguredProvider ??
     sourceControlSetup.preselectedProvider;
   const canUseConfiguredApp = provider === 'github' && githubAppConfigured;
+  // Process environment values take precedence over saved ones, so a newly
+  // created app would not replace an app that uses any of them.
+  const configuredAppUsesRuntimeEnv =
+    canUseConfiguredApp &&
+    sourceControlSetup.providers.some(
+      (candidate) =>
+        candidate.provider === 'github' &&
+        candidate.fields.some((field) => field.runtimeSatisfied),
+    );
   const providerLabel =
     sourceControlSetup.providers.find(
       (candidate) => candidate.provider === provider,
@@ -162,8 +171,9 @@ export function SetupSessionSourceControlCardBody({
       : stage === 'config'
         ? `Set up ${providerLabel}`
         : `Authorize ${providerLabel}`;
-  const configuredAppIntro =
-    'A GitHub App is already configured. Use it, or configure GitHub again to replace it.';
+  const configuredAppIntro = configuredAppUsesRuntimeEnv
+    ? "A GitHub App is already configured in the deployment's environment variables. Use it, or change those variables to use another app."
+    : 'A GitHub App is already configured. Use it, or configure GitHub again to replace it.';
   const conversationIntro =
     stage === 'provider'
       ? 'Connect the service that hosts your repositories so I can work on your code.'
@@ -195,14 +205,16 @@ export function SetupSessionSourceControlCardBody({
           <ArrowRight />
         </Button>
       ) : null}
-      <Button
-        type="button"
-        variant={canUseConfiguredApp ? 'outline' : 'default'}
-        onClick={() => setConfigOpen(true)}
-      >
-        Configure {providerLabel}
-        {canUseConfiguredApp ? null : <ArrowRight />}
-      </Button>
+      {configuredAppUsesRuntimeEnv ? null : (
+        <Button
+          type="button"
+          variant={canUseConfiguredApp ? 'outline' : 'default'}
+          onClick={() => setConfigOpen(true)}
+        >
+          Configure {providerLabel}
+          {canUseConfiguredApp ? null : <ArrowRight />}
+        </Button>
+      )}
     </>
   );
 

@@ -394,11 +394,13 @@ describe.each(['conversation', 'checklist'] as const)(
       preferredProvider,
       selectedProvider = explicitlySelectedProvider,
       configured = true,
+      runtimeFields = [],
     }: {
       explicitlySelectedProvider?: SourceControlProvider | null;
       preferredProvider?: SourceControlProvider;
       selectedProvider?: SourceControlProvider | null;
       configured?: boolean;
+      runtimeFields?: string[];
     }) {
       return render(
         <SetupSessionSourceControlCardBody
@@ -408,6 +410,12 @@ describe.each(['conversation', 'checklist'] as const)(
             providers: checklistSourceControlSetup.providers.map((status) => ({
               ...status,
               configStepSatisfied: configured,
+              fields: ['R_GITHUB_APP_SLUG', 'R_GITHUB_APP_ID'].map(
+                (envVarName) => ({
+                  envVarName,
+                  runtimeSatisfied: runtimeFields.includes(envVarName),
+                }),
+              ) as SetupSourceControlStatus['providers'][number]['fields'],
             })),
           }}
           explicitlySelectedProvider={explicitlySelectedProvider}
@@ -460,9 +468,31 @@ describe.each(['conversation', 'checklist'] as const)(
       ).toBe('github');
     });
 
-    it('still allows the configured credentials to be replaced', () => {
+    it.each([
+      ['every value', ['R_GITHUB_APP_SLUG', 'R_GITHUB_APP_ID']],
+      ['one value', ['R_GITHUB_APP_ID']],
+    ])(
+      'does not offer a replacement when the environment sets %s',
+      (_label, runtimeFields) => {
+        renderCard({ explicitlySelectedProvider: 'github', runtimeFields });
+
+        expect(
+          screen.getByText(/change those variables to use another app/),
+        ).toBeVisible();
+        expect(
+          screen.queryByRole('button', { name: 'Configure GitHub' }),
+        ).toBeNull();
+        fireEvent.click(screen.getByRole('button', configuredAppButton));
+        expect(screen.getByText('Connection stage')).toBeVisible();
+      },
+    );
+
+    it('still allows the saved credentials to be replaced', () => {
       renderCard({ explicitlySelectedProvider: 'github' });
 
+      expect(
+        screen.getByText(/configure GitHub again to replace it/),
+      ).toBeVisible();
       fireEvent.click(screen.getByRole('button', { name: 'Configure GitHub' }));
 
       expect(screen.getByText('Configuration stage')).toBeVisible();
