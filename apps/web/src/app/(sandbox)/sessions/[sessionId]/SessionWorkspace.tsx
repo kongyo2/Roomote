@@ -1226,12 +1226,6 @@ export function SessionWorkspace({
               <ResponsiveWorkspacePanels
                 layoutWidth={workspaceWidth}
                 isPanelOpen={panelOpen}
-                dimUnfocusedPanelIds={[
-                  'main',
-                  ...visibleTaskPanelIds
-                    .filter((taskId) => !taskArtifacts[taskId])
-                    .map((taskId) => `task:${taskId}`),
-                ]}
                 mainMinSize={mainMinSize}
                 panelMinSize={panelMinSize}
                 main={

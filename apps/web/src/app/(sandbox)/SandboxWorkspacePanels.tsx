@@ -70,7 +70,6 @@ interface ResponsiveWorkspacePanelsProps {
   panelSize?: number;
   mainMinSize?: number;
   panelMinSize?: number;
-  dimUnfocusedPanelIds?: readonly string[];
   /** Measured width used by consumers to derive panel capacity. */
   layoutWidth?: number;
 }
@@ -85,7 +84,6 @@ export function ResponsiveWorkspacePanels({
   panelSize = 50,
   mainMinSize = 30,
   panelMinSize = 20,
-  dimUnfocusedPanelIds = [],
   layoutWidth,
 }: ResponsiveWorkspacePanelsProps) {
   const isMdOrLarger = useMediaQuery('(min-width: 768px)', {
@@ -106,7 +104,6 @@ export function ResponsiveWorkspacePanels({
       panelSize={panelSize}
       mainMinSize={isMdOrLarger ? mainMinSize : 0}
       panelMinSize={isMdOrLarger ? panelMinSize : 0}
-      dimUnfocusedPanelIds={dimUnfocusedPanelIds}
       layoutWidth={layoutWidth}
       mobilePanelId={isMdOrLarger ? undefined : isPanelOpen ? panelId : null}
     />
@@ -121,7 +118,6 @@ interface DesktopPanelsProps {
   panelSize: number;
   mainMinSize: number;
   panelMinSize: number;
-  dimUnfocusedPanelIds: readonly string[];
   layoutWidth?: number;
   mobilePanelId: string | null | undefined;
 }
@@ -351,7 +347,7 @@ class DesktopWorkspacePanels extends Component<
   }
 
   render() {
-    const { main, dimUnfocusedPanelIds, mobilePanelId } = this.props;
+    const { main, mobilePanelId } = this.props;
     const { mainMinSize, panelMinSize } = this.state;
     const panelCount = this.state.activeIds.length;
     const equalPanelSize = 100 / (panelCount + 1);
@@ -383,11 +379,7 @@ class DesktopWorkspacePanels extends Component<
         <ResizablePanelGroup
           ref={this.group}
           direction="horizontal"
-          className={cn(
-            'min-h-0 flex-1',
-            dimUnfocusedPanelIds.length > 0 &&
-              '[&_[data-dim-when-unfocused=true]]:transition-opacity [&:has([data-dim-when-unfocused=true]:focus-within)_[data-dim-when-unfocused=true]:not(:focus-within)]:opacity-80',
-          )}
+          className="min-h-0 flex-1"
         >
           <ResizablePanel
             id="main"
@@ -400,9 +392,6 @@ class DesktopWorkspacePanels extends Component<
                   : 100
             }
             minSize={mainMinSize}
-            data-dim-when-unfocused={
-              dimUnfocusedPanelIds.includes('main') || undefined
-            }
             inert={mobilePanelId ? true : undefined}
             aria-hidden={mobilePanelId ? true : undefined}
             className={cn(
@@ -443,10 +432,6 @@ class DesktopWorkspacePanels extends Component<
                   maxSize={exiting ? 0 : undefined}
                   inert={exiting || hiddenOnMobile || undefined}
                   aria-hidden={hiddenOnMobile || undefined}
-                  data-dim-when-unfocused={
-                    dimUnfocusedPanelIds.includes(additionalPanel.id) ||
-                    undefined
-                  }
                   className={cn(
                     'flex min-h-0 min-w-0 flex-col border-sidebar max-md:!grow max-md:!basis-full',
                     additionalPanel.id !== mobilePanelId && 'max-md:hidden',
