@@ -642,7 +642,10 @@ test('edits made after a killed switch are kept in a copy', (t) => {
   const result = host.run(['--yes', '--version', 'develop-12345678'], {
     SIGNAL_START: 'TERM',
   });
-  assert.match(result.stderr, /could not download/);
+  assert.match(
+    result.stderr,
+    /v1\.25\.3 is running again\. No data was lost\.\n[^]*could not download/,
+  );
   assert.equal(host.snapshot(), before);
   assert.match(host.log(), /up with roocodeinc .*\n.* restart caddy\n/);
   assert.deepEqual(host.leftovers(), []);

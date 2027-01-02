@@ -329,6 +329,7 @@ if [ -f "$marker" ]; then
     explain_failed_recovery "$marked_dir" "$?"
     exit 1
   }
+  warn "${marked_from#*|} is running again. No data was lost."
   trap - HUP INT TERM PIPE
 fi
 

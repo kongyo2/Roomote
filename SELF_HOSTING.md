@@ -213,8 +213,8 @@ sudo docker image ls "ghcr.io/roocodeinc/roomote-*"
 Later, remove the old `roomote-app`, `roomote-worker`, `roomote-gbrain`, and
 `roomote-judgment` images with `sudo docker image rm <image>:<tag>`, but keep
 `roomote-minio`, which this fork also uses. Once you are satisfied, also delete
-the `switch-*` and `before-switch-*` entries in `/opt/roomote/backups`; they
-contain secrets.
+the `switch-*`, `before-switch-*`, and `replaced-*` entries in
+`/opt/roomote/backups`; they contain secrets.
 
 #### Go back
 
