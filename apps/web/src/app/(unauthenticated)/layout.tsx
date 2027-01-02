@@ -10,7 +10,7 @@ export default function AuthenticatedLayout({
   return (
     <FramedSurface
       variant="bold"
-      frameClassName="h-[calc(var(--effective-viewport-height)-0.25rem)] w-[calc(100svw-0.25rem)] scroll-minimal overflow-hidden"
+      frameClassName="h-[calc(var(--effective-viewport-height)-0.25rem)] w-full scroll-minimal overflow-hidden"
       surfaceClassName="flex flex-col !overflow-y-auto !overflow-x-hidden text-foreground md:items-center"
       style={{
         height: 'var(--effective-viewport-height)',

@@ -58,9 +58,8 @@ describe('Unauthenticated layout', () => {
     expect(framedSurfaceMock).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: 'bold',
-        frameClassName: expect.stringContaining(
-          'h-[calc(var(--effective-viewport-height)-0.25rem)]',
-        ),
+        frameClassName:
+          'h-[calc(var(--effective-viewport-height)-0.25rem)] w-full scroll-minimal overflow-hidden',
         surfaceClassName:
           'flex flex-col !overflow-y-auto !overflow-x-hidden text-foreground md:items-center',
         style: expect.objectContaining({

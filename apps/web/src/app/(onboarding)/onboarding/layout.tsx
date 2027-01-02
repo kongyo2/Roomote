@@ -90,7 +90,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <div ref={setUserMenuPortalContainer} className="text-foreground" />
       <FramedSurface
         variant="bold"
-        frameClassName="h-[calc(var(--effective-viewport-height)-0.25rem)] w-[calc(100svw-0.25rem)] scroll-minimal overflow-hidden"
+        frameClassName="h-[calc(var(--effective-viewport-height)-0.25rem)] w-full scroll-minimal overflow-hidden"
         surfaceClassName="flex flex-col !overflow-y-auto !overflow-x-hidden md:items-center"
       >
         <div className="z-50 flex w-full gap-2 justify-end px-4 pt-4 md:fixed md:right-9 md:top-9 md:w-auto md:px-0 md:pt-0">
