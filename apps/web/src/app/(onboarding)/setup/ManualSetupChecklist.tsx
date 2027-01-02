@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { SETUP_INTEGRATIONS, type SourceControlProvider } from '@roomote/types';
@@ -14,6 +14,7 @@ import { SetupSandboxCard } from '@/app/(sandbox)/sessions/[sessionId]/setup/Set
 import { SetupSessionSourceControlCardBody } from '@/app/(sandbox)/sessions/[sessionId]/setup/SetupSourceControlCard';
 
 import { FinishSetupButton } from './FinishSetupButton';
+import { ManualStarterTasks } from './ManualStarterTasks';
 import { getProviderLabel, SetupStartError } from './StepSetupMode';
 import { StepTitle } from './StepTitle';
 import type { useStartGuidedSetup } from './useStartGuidedSetup';
@@ -78,6 +79,7 @@ export function ManualSetupChecklist({
   startGuided: ReturnType<typeof useStartGuidedSetup>;
 }) {
   const trpc = useTRPC();
+  const [starterTaskStarted, setStarterTaskStarted] = useState(false);
   const { data: status } = useQuery(
     trpc.setupNew.status.queryOptions(undefined, {
       staleTime: 5_000,
@@ -155,6 +157,19 @@ export function ManualSetupChecklist({
           {sandboxReady ? null : (
             <SetupSandboxCard forceVisible presentation="checklist" />
           )}
+        </ChecklistRow>
+        <ChecklistRow
+          title="Starter tasks"
+          optional
+          // Tasks started before this page was opened are not known here.
+          done={starterTaskStarted || null}
+        >
+          <ManualStarterTasks
+            repositoryConnected={repositoryConnected}
+            sandboxReady={sandboxReady}
+            inferenceReady={status.modelSetup.setupSatisfied}
+            onStarted={() => setStarterTaskStarted(true)}
+          />
         </ChecklistRow>
       </ul>
 

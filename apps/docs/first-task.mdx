@@ -70,8 +70,8 @@ Choose one:
   inference provider and starts immediately. It is saved, so you can return
   to it to continue setup.
 - **Manual setup** opens a checklist where you connect source control,
-  integrations, and a sandbox yourself, in any order. It does not use your
-  inference provider unless you start a task.
+  integrations, and a sandbox yourself, in any order, and can start suggested
+  tasks. It does not use your inference provider unless you start a task.
 
 You can follow this guide with either one.
 
@@ -104,9 +104,16 @@ requests; the example below gives you a smaller first result to inspect.
 Automation recommendations are optional and can wait until your first task
 works.
 
-In the checklist, integrations are optional. Set up a sandbox as described in
+In the checklist, integrations and starter tasks are optional. Set up a
+sandbox as described in
 [the next section](#5-confirm-where-the-task-will-run), select **Finish
 setup**, and then open a **New Session**.
+
+The **Starter tasks** in the checklist are the same suggestions. They become
+available when a repository, a sandbox, and an inference provider are ready.
+Select the ones you want and choose **Start selected tasks**; each one runs as
+its own task and uses your inference provider. You can skip them for this
+guide.
 
 Enter this request in the message box of the setup conversation or the new
 session, replacing `owner/repository` with the repository you connected:
@@ -228,9 +235,10 @@ not turned on by manual setup. To turn them on, open **Review Code** in
 
 Only deployment administrators can configure providers through these
 controls. Other members should ask an administrator to connect anything
-their task needs. If you chose a suggested starter task and its launch
-failed, ask Roomote to retry that item after fixing the problem; you do not
-need to repeat setup.
+their task needs. If a suggested starter task could not be started, fix the
+problem first. Then ask Roomote to retry it in the conversation, or select
+**Start selected tasks** again in the checklist; you do not need to repeat
+setup.
 
 ## Add more when you need it
 

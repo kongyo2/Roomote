@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => {
   const mutations = {
     saveSourceControlProviderChoice: vi.fn(),
     saveComputeProviderChoice: vi.fn(),
+    startStarterTasks: vi.fn(),
   };
   const query = (key: string, queryFn: () => unknown) => ({
     queryKey: () => [key],
@@ -42,6 +43,7 @@ const mocks = vi.hoisted(() => {
         skipSourceControl: mutation(() => {
           throw new Error('unexpected');
         }),
+        startStarterTasks: mutation(mutations.startStarterTasks),
       },
       setupNew: {
         status: query('setupNew.status', loaders.setupStatus),
@@ -244,6 +246,55 @@ describe('ManualSetupChecklist', () => {
     expect(screen.queryByText(REVIEW_NOTE)).toBeNull();
     expect(screen.getByText('mcp-result-feedback')).toBeInTheDocument();
     expect(startGuidedState.mutate).not.toHaveBeenCalled();
+    expect(mocks.mutations.startStarterTasks).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ sandbox: true }, 'Connect a repository first.'],
+    [{ connected: true, repositoryCount: 1 }, 'Set up a sandbox first.'],
+    [
+      { connected: true, repositoryCount: 1, sandbox: true, inference: false },
+      'Configure an inference provider first.',
+    ],
+  ])('offers no starter task too early: %o', async (options, reason) => {
+    mocks.loaders.setupStatus.mockResolvedValue(setupStatus(options));
+    await renderChecklist();
+
+    const starterTasks = within(row('Starter tasks'));
+    expect(starterTasks.getByText('Optional')).toBeVisible();
+    expect(starterTasks.getByText(reason)).toBeVisible();
+    for (const checkbox of starterTasks.getAllByRole('checkbox')) {
+      expect(checkbox).toBeDisabled();
+    }
+  });
+
+  it('marks starter tasks as done once one has started', async () => {
+    mocks.loaders.setupStatus.mockResolvedValue(
+      setupStatus({ connected: true, repositoryCount: 1, sandbox: true }),
+    );
+    mocks.mutations.startStarterTasks.mockResolvedValue([
+      { starterTaskId: 'speed-up-ci', taskId: 'task-1' },
+      { starterTaskId: 'security-scan', error: 'Not started.' },
+    ]);
+    await renderChecklist();
+    const starterTasks = within(row('Starter tasks'));
+    expect(starterTasks.queryByText('Done')).toBeNull();
+
+    fireEvent.click(
+      starterTasks.getByRole('checkbox', { name: 'Speed up CI' }),
+    );
+    fireEvent.click(
+      starterTasks.getByRole('checkbox', { name: 'Security scan' }),
+    );
+    fireEvent.click(
+      starterTasks.getByRole('button', { name: 'Start selected tasks' }),
+    );
+
+    expect(await starterTasks.findByText('Done')).toBeVisible();
+    expect(
+      starterTasks.getByRole('link', { name: 'Speed up CI' }),
+    ).toHaveAttribute('href', '/task/task-1');
+    expect(screen.getByRole('button', { name: 'Finish setup' })).toBeEnabled();
   });
 
   it('marks what is connected as done', async () => {
