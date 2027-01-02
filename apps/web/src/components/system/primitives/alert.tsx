@@ -82,7 +82,8 @@ function Alert({
       role="alert"
       className={cn(
         alertVariants({ variant }),
-        'flex flex-col gap-1 md:flex-row md:gap-3',
+        'gap-x-2 gap-y-1 md:gap-x-3',
+        trailingChildren.length > 0 && 'flex-wrap md:flex-nowrap',
         className,
       )}
       {...props}
@@ -91,12 +92,19 @@ function Alert({
       {textChildren.length > 0 ? (
         <div
           data-slot="alert-content"
-          className="contents md:flex md:min-w-0 md:flex-1 md:flex-col md:gap-1"
+          className="flex min-w-0 flex-1 flex-col gap-1"
         >
           {textChildren}
         </div>
       ) : null}
-      {trailingChildren}
+      {trailingChildren.length > 0 ? (
+        <div
+          data-slot="alert-actions"
+          className="flex basis-full flex-col gap-1 md:contents"
+        >
+          {trailingChildren}
+        </div>
+      ) : null}
     </div>
   );
 }
