@@ -134,7 +134,7 @@ case "$*" in
   'ps --format {{.Names}}')
     printf '%s\\n' roomote-api-1 roomote-worker-image-1 other
     grep -q '^docker stop .*roomote-worker-1 ' "$LOG" || printf '%s\\n' roomote-worker-1 roomote-worker-1-docker ;;
-  'image inspect --format'*Digests*) echo sha ;;
+  'image inspect --format'*Digests*) [ "$5" = "\${LOCAL_IMAGE:-}" ] || echo sha ;;
   'image inspect --format'*) echo id ;;
   'image inspect'*) case " \${MISSING_IMAGES:-} " in *" $3 "*) exit 1 ;; esac ;;
   'manifest inspect'*) case "$3" in *:develop-00000000) exit 1 ;; esac ;;
@@ -906,6 +906,48 @@ test('an unfinished recovery keeps its marker for the next run', (t) => {
   assert.equal(host.snapshot(), before);
 });
 
+test('an image that the backup cannot record is refused early', (t) => {
+  const image = 'roomote-worker:local';
+  const host = createHost(t, {
+    env: upstreamEnv.replace(
+      /^DOCKER_WORKER_IMAGE=.*/m,
+      `DOCKER_WORKER_IMAGE=${image}`,
+    ),
+  });
+  const before = host.snapshot();
+  const env = { LOCAL_IMAGE: image };
+  const result = host.run(['--check'], env);
+  assertUntouched(host, before, result);
+  assert.match(result.stderr, /roomote-worker:local was built on this host/);
+  const skipped = host.run(['--check', '--skip-backup'], env);
+  assert.equal(skipped.status, 0, skipped.output);
+});
+
+test('a roomote command that cannot be replaced is refused early', (t) => {
+  const host = createHost(t);
+  const file = resolve(host.root, 'bin/roomote');
+  // Root ignores file modes, but not the immutable flag.
+  if (process.getuid() === 0) {
+    if (spawnSync('chattr', ['+i', file]).status !== 0) {
+      t.skip('this file system has no immutable flag');
+      return;
+    }
+  } else {
+    chmodSync(resolve(host.root, 'bin'), 0o555);
+  }
+  try {
+    const before = host.snapshot();
+    const result = host.run(['--yes']);
+    assertUntouched(host, before, result);
+    assert.match(result.stderr, /bin\/roomote cannot be replaced/);
+    assert.doesNotMatch(host.log(), / pull/);
+  } finally {
+    // The temporary directory has to be removable again.
+    if (process.getuid() === 0) spawnSync('chattr', ['-i', file]);
+    else chmodSync(resolve(host.root, 'bin'), 0o755);
+  }
+});
+
 test('a second run does not interfere with a running one', (t) => {
   const host = createHost(t);
   const before = host.snapshot();
@@ -1007,6 +1049,12 @@ for (const [name, args, env, message] of [
     ['--yes'],
     { FREE_MB: '12900', MISSING_IMAGES: forkImages },
     /not enough free disk space/,
+  ],
+  [
+    'two datasets of one storage pool',
+    ['--yes'],
+    { ...otherDisk, FREE_DOCKER_MB: '12900', FREE_MB: '12900' },
+    /on the same disk.*keep those tagged v1\.25\.3/,
   ],
   [
     'large database',
@@ -1181,6 +1229,12 @@ test('hosts without an installer deployment are left alone', (t) => {
   const lostEnv = host.run(['--yes'], { CHECKOUT: host.root });
   assert.equal(lostEnv.status, 1);
   assert.match(lostEnv.stderr, /Put the file back from a backup/);
+
+  // A checkout can be in the installer's directory, too.
+  host.write('docker-compose.self-host.yml', 'name: roomote\n');
+  const inRoot = host.run(['--yes'], { CHECKOUT: host.root });
+  assert.equal(inRoot.status, 1);
+  assert.match(inRoot.stderr, /SELF_HOSTING\.md#move-a-source-checkout/);
 
   const nothing = host.run(['--yes']);
   assert.equal(nothing.status, 1);

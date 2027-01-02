@@ -138,7 +138,8 @@ unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_FILE DATABASE_URL IMAGE_REGI
 if [ ! -f "$env_file" ]; then
   checkout="$(docker ps -a --filter label=com.docker.compose.project=roomote \
     --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u | sed -n '1p')"
-  [ "$checkout" != "$root" ] ||
+  # The installer never writes that Compose file; a checkout can be in $root, too.
+  [ "$checkout" != "$root" ] || [ -f "$root/docker-compose.self-host.yml" ] ||
     die "$env_file is missing, but its containers exist. Nothing was changed. Put the file back from a backup first; a new one would not match the existing data."
   if [ -n "$checkout" ]; then
     cat >&2 <<EOF
@@ -503,6 +504,10 @@ while read -r image; do
     die "image $image is not available; nothing was changed"
 done <<<"$(printf '%s\n' "$target_images" "$app_image" "$worker_image" | sort -u)"
 
+# The command is installed last, after the database migration.
+[ -w "$cli" ] && [ -w "$(dirname "$cli")" ] ||
+  die "$cli cannot be replaced: the file or its directory is not writable. Nothing was changed. Look for a read-only mount, or for an immutable flag with lsattr, then try again."
+
 # The backup ends by starting the old release and waiting for it, and so does a
 # recovery. Neither can succeed with a service that was broken before.
 broken="$(unhealthy_services)" || die 'could not read the state of the services; nothing was changed'
@@ -525,6 +530,14 @@ if [ "$skip_backup" = 'false' ]; then
   if [ -n "$old_worker_image" ] && ! have_image "$old_worker_image"; then
     images_mb=$((images_mb + images_estimate_mb * 3 / 4))
   fi
+  # It also refuses images that no registry knows, after the long download.
+  current_images="$(compose config --images)" || die 'could not list the current images; nothing was changed'
+  while read -r image; do
+    [ -n "$image" ] && have_image "$image" || continue
+    [ -n "$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image")" ] ||
+      die "image $image was built on this host, and the backup cannot record an image without a registry digest. Nothing was changed. Push it to a registry, or set the published image in $env_file, then try again. Or make a backup of your own and pass --skip-backup."
+  done <<<"$current_images
+$old_worker_image"
 fi
 
 postgres_image="$(awk '$1 == "image:" && $2 ~ /^pgvector\// { print $2; exit }' "$compose_file")"
@@ -600,12 +613,13 @@ else
     die "could not measure the free space of $docker_root and $root/backups; check it yourself and pass --skip-disk-check"
   disk_line="images need about $images_mb MB ($free_docker MB free)${other_images:+, not counting$other_images}, backup about $backup_mb MB ($free_backup MB free)"
   need_docker="$images_mb" need_backup="$backup_mb"
-  if [ "$(disk_of "$docker_root")" = "$(disk_of "$root/backups")" ]; then
+  # Datasets of one storage pool have different names, but share their free space.
+  if [ "$(disk_of "$docker_root")" = "$(disk_of "$root/backups")" ] || [ "$free_docker" = "$free_backup" ]; then
     need_docker=$((images_mb + backup_mb)) need_backup="$need_docker"
     disk_line="$disk_line, on the same disk"
   fi
   if [ "$free_docker" -lt "$need_docker" ] || [ "$free_backup" -lt "$need_backup" ]; then
-    die "not enough free disk space: $disk_line. Nothing was changed. Remove old images (docker image ls '$old_registry/$old_namespace/*') or old files in $root/backups, or pass --skip-disk-check."
+    die "not enough free disk space: $disk_line. Nothing was changed. Remove old images (docker image ls '$old_registry/$old_namespace/*'; keep those tagged $old_version, which are still in use) or old files in $root/backups, or pass --skip-disk-check."
   fi
 fi
 
@@ -671,7 +685,6 @@ log 'Downloading images; the running deployment is not affected'
 { target_compose pull && docker pull "$worker_image"; } ||
   die 'the download failed; nothing was changed and Roomote keeps running'
 if [ "$skip_backup" = 'false' ]; then
-  current_images="$(compose config --images)"
   # The CLI archives volumes with this image, by a tag that Compose, which pins
   # Redis by digest, does not create. Downloading it must not fail later, when
   # the services are already stopped.
