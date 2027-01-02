@@ -103,7 +103,11 @@ vi.mock(
   }),
 );
 vi.mock('./FinishSetupButton', () => ({
-  FinishSetupButton: () => <button type="button">Finish setup</button>,
+  FinishSetupButton: ({ disabled }: { disabled?: boolean }) => (
+    <button type="button" disabled={disabled}>
+      Finish setup
+    </button>
+  ),
 }));
 
 import { ManualSetupChecklist } from './ManualSetupChecklist';
@@ -494,6 +498,11 @@ describe('ManualSetupChecklist', () => {
     await waitFor(() => expect(startGuidedState.mutate).toHaveBeenCalledOnce());
   });
 
+  it('does not offer to finish while guided setup is starting', async () => {
+    await renderChecklist({ isPending: true });
+    expect(screen.getByRole('button', { name: 'Finish setup' })).toBeDisabled();
+  });
+
   it('explains a failed guided start', async () => {
     await renderChecklist({
       isError: true,
@@ -508,6 +517,7 @@ describe('ManualSetupChecklist', () => {
     expect(
       screen.getByRole('button', { name: 'Use guided setup' }),
     ).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Finish setup' })).toBeEnabled();
   });
 
   it('points to the model settings when inference is not usable', async () => {

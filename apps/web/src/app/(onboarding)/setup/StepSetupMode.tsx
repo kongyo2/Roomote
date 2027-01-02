@@ -170,7 +170,7 @@ export function StepSetupMode({
         ) : null}
 
         <SetupFooter>
-          <FinishSetupButton variant="outline" />
+          <FinishSetupButton variant="outline" disabled={busy} />
         </SetupFooter>
       </div>
     </div>

@@ -23,7 +23,8 @@ import {
 export function FinishSetupButton({
   variant,
   size,
-}: Pick<ComponentProps<typeof Button>, 'variant' | 'size'>) {
+  disabled = false,
+}: Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'disabled'>) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -65,6 +66,14 @@ export function FinishSetupButton({
         ...(status.data.computeSetup.setupSatisfied ? [] : ['a sandbox']),
       ]
     : null;
+  // Selected starter tasks wait for a sandbox, and only setup starts them.
+  const dropsStarterTasks =
+    status.isSuccess &&
+    !status.data.computeSetup.setupSatisfied &&
+    Boolean(
+      status.data.setupNewState.setupSession?.starterTaskSelection?.taskIds
+        .length,
+    );
 
   return (
     <>
@@ -73,6 +82,7 @@ export function FinishSetupButton({
         variant={variant}
         size={size}
         loading={finishing}
+        disabled={disabled}
         onClick={() => {
           if (missing?.length === 0) finishSetup.mutate(undefined);
           else setConfirming(true);
@@ -95,6 +105,9 @@ export function FinishSetupButton({
                 ? `Not set up yet: ${missing.join(' and ')}. `
                 : null}
               You can add what is missing later in Settings.
+              {dropsStarterTasks
+                ? ' The starter tasks you selected will not start.'
+                : null}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -109,6 +122,7 @@ export function FinishSetupButton({
             <Button
               type="button"
               loading={finishing}
+              disabled={disabled}
               onClick={() => finishSetup.mutate(undefined)}
             >
               Finish setup

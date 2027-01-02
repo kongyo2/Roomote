@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   act,
@@ -49,10 +50,12 @@ function setupStatus({
   repositoryCount = 1,
   connected = true,
   sandbox = true,
+  starterTaskIds,
 }: {
   repositoryCount?: number;
   connected?: boolean;
   sandbox?: boolean;
+  starterTaskIds?: string[];
 } = {}) {
   return {
     sourceControlSetup: {
@@ -62,25 +65,38 @@ function setupStatus({
       ],
     },
     computeSetup: { setupSatisfied: sandbox },
+    setupNewState: {
+      setupSession: {
+        starterTaskSelection: starterTaskIds
+          ? { taskIds: starterTaskIds }
+          : null,
+      },
+    },
   };
 }
 
-async function renderButton() {
+async function renderButton(
+  props: ComponentProps<typeof FinishSetupButton> = {},
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
-  render(
+  const ui = (current: typeof props) => (
     <QueryClientProvider client={queryClient}>
-      <FinishSetupButton />
-    </QueryClientProvider>,
+      <FinishSetupButton {...current} />
+    </QueryClientProvider>
   );
+  const view = render(ui(props));
   await waitFor(() => expect(mocks.loadStatus).toHaveBeenCalled());
   // Let the status query settle.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
-  return { invalidateQueries };
+  return {
+    invalidateQueries,
+    rerender: (next: typeof props) => view.rerender(ui(next)),
+  };
 }
 
 function clickFinish() {
@@ -125,6 +141,21 @@ describe('FinishSetupButton', () => {
       { sandbox: false },
       'Not set up yet: a sandbox. You can add what is missing later in Settings.',
     ],
+    [
+      'the sandbox that selected starter tasks wait for',
+      { sandbox: false, starterTaskIds: ['speed-up-ci'] },
+      'Not set up yet: a sandbox. You can add what is missing later in Settings. The starter tasks you selected will not start.',
+    ],
+    [
+      'the sandbox after no starter task was selected',
+      { sandbox: false, starterTaskIds: [] },
+      'Not set up yet: a sandbox. You can add what is missing later in Settings.',
+    ],
+    [
+      'repositories after the starter tasks could start',
+      { repositoryCount: 0, starterTaskIds: ['speed-up-ci'] },
+      'Not set up yet: source control. You can add what is missing later in Settings.',
+    ],
   ])('asks first when missing %s', async (_name, state, description) => {
     mocks.loadStatus.mockResolvedValue(setupStatus(state));
     await renderButton();
@@ -140,6 +171,24 @@ describe('FinishSetupButton', () => {
     );
     await waitFor(() => expect(mocks.router.replace).toHaveBeenCalledWith('/'));
     expect(mocks.complete).toHaveBeenCalledOnce();
+  });
+
+  it('can be disabled, also while it asks', async () => {
+    mocks.loadStatus.mockResolvedValue(setupStatus({ sandbox: false }));
+    const { rerender } = await renderButton();
+    clickFinish();
+
+    rerender({ disabled: true });
+
+    for (const button of screen.getAllByRole('button', {
+      name: 'Finish setup',
+      hidden: true,
+    })) {
+      expect(button).toBeDisabled();
+    }
+    expect(
+      screen.getAllByRole('button', { name: 'Finish setup', hidden: true }),
+    ).toHaveLength(2);
   });
 
   it('keeps setup open when the administrator decides to continue', async () => {

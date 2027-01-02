@@ -100,7 +100,11 @@ vi.mock('./StepInferenceProvider', () => ({
   }) => <div>step-inference-provider {openRouterOauthErrorReason}</div>,
 }));
 vi.mock('./FinishSetupButton', () => ({
-  FinishSetupButton: () => <button type="button">Finish setup</button>,
+  FinishSetupButton: ({ disabled }: { disabled?: boolean }) => (
+    <button type="button" disabled={disabled}>
+      Finish setup
+    </button>
+  ),
 }));
 
 vi.mock('./ManualSetupChecklist', () => ({
@@ -313,6 +317,7 @@ describe('SetupSignedInFlow', () => {
         screen.getByRole('button', { name: /^Guided setup/ }),
       ).toBeDisabled(),
     );
+    expect(screen.getByRole('button', { name: 'Finish setup' })).toBeDisabled();
     await act(async () =>
       started.resolve({ sessionId: 'session-1', created: true }),
     );
@@ -339,9 +344,7 @@ describe('SetupSignedInFlow', () => {
       'The setup conversation could not be started.',
     );
     expect(alert).toHaveTextContent('The session is unavailable.');
-    expect(
-      screen.getByRole('button', { name: 'Finish setup' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finish setup' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: /^Guided setup/ }));
     await waitFor(() =>
@@ -351,7 +354,9 @@ describe('SetupSignedInFlow', () => {
 
   it('opens the checklist when manual setup is chosen', async () => {
     mocks.loaders.flowStatus.mockResolvedValue(flowStatus({ satisfied: true }));
+    const chosen = deferred<void>();
     mocks.mutations.chooseManual.mockImplementation(async () => {
+      await chosen.promise;
       mocks.loaders.sessionStatus.mockResolvedValue(sessionStatus('manual'));
       return { success: true };
     });
@@ -360,6 +365,12 @@ describe('SetupSignedInFlow', () => {
     fireEvent.click(
       await screen.findByRole('button', { name: /^Manual setup/ }),
     );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Finish setup' }),
+      ).toBeDisabled(),
+    );
+    chosen.resolve();
 
     expect(await screen.findByText('manual-checklist')).toBeInTheDocument();
     expect(mocks.mutations.chooseManual).toHaveBeenCalledOnce();
@@ -381,6 +392,7 @@ describe('SetupSignedInFlow', () => {
     expect(alert).toHaveTextContent('Manual setup could not be opened.');
     expect(alert).toHaveTextContent('The database is unavailable.');
     expect(screen.getByRole('button', { name: /^Manual setup/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Finish setup' })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: /^Guided setup/ }));
     await waitFor(() =>

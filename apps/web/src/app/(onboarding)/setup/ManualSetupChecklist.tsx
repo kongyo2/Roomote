@@ -178,7 +178,7 @@ export function ManualSetupChecklist({
 
       <div className="space-y-6">
         <div className="space-y-2">
-          <FinishSetupButton />
+          <FinishSetupButton disabled={starting} />
           <p className="text-sm text-muted-foreground">
             Until you finish setup, anyone with the setup link can join as an
             administrator.
