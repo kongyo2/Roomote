@@ -8000,6 +8000,7 @@ describe('OpenCodeServerHarness model fallback', () => {
           await task.emitRetry({ attempt: 2, message });
           expect(task.requests).toEqual([]);
           await task.emitRetry({ attempt: 3, message });
+          await task.emitRetry({ attempt: 4, message });
 
           expect(task.requests).toEqual([
             expect.objectContaining({ trigger: 'after_retries' }),
@@ -8097,6 +8098,87 @@ describe('OpenCodeServerHarness model fallback', () => {
         task.harness.dispose();
       }
     });
+
+    it.each(['coding', 'explore'])(
+      'keeps queued messages for the next model of the %s role',
+      async (role) => {
+        const task = await startTask(NEXT);
+        const send = (text: string, autoSteerWhenQueued = false) =>
+          task.harness.sendCommand({
+            commandName: TaskCommandName.SendMessage,
+            data: { text, visibleInTranscript: true, autoSteerWhenQueued },
+          });
+        const queuedTexts = () =>
+          task.harness.getQueuedMessageSnapshots().map(({ text }) => text);
+        try {
+          if (role === 'explore') {
+            await task.client.emit({
+              type: 'message.part.updated',
+              properties: {
+                part: {
+                  id: 'prt_task_1',
+                  sessionID: 'ses_1',
+                  messageID: 'msg_1',
+                  type: 'tool',
+                  tool: 'task',
+                  callID: 'call_task_1',
+                  state: {
+                    status: 'running',
+                    input: {
+                      description: 'Explore',
+                      prompt: 'Inspect.',
+                      subagent_type: 'explore',
+                    },
+                    metadata: { sessionId: 'ses_child_1' },
+                  },
+                },
+              },
+            });
+          }
+          send('first');
+          send('second');
+          await vi.waitFor(() => {
+            expect(queuedTexts()).toEqual(['first', 'second']);
+          });
+
+          await task.client.emit({
+            type: 'session.error',
+            properties: {
+              sessionID: role === 'explore' ? 'ses_child_1' : 'ses_1',
+              error: REJECTED_KEY_ERROR,
+            },
+          });
+          await task.client.emit({
+            type: 'session.status',
+            properties: { sessionID: 'ses_1', status: { type: 'idle' } },
+          });
+          await task.client.emit({
+            type: 'session.idle',
+            properties: { sessionID: 'ses_1' },
+          });
+          await task.emitError(REJECTED_KEY_ERROR);
+          const abortsForSwitch = task.client.abort.mock.calls.length;
+          send('third');
+          send('urgent', true);
+          await vi.waitFor(() => {
+            expect(queuedTexts()).toEqual([
+              'urgent',
+              'first',
+              'second',
+              'third',
+            ]);
+          });
+
+          expect(task.requests).toEqual([expect.objectContaining({ role })]);
+          expect(task.client.promptAsync).toHaveBeenCalledTimes(1);
+          expect(task.client.abort).toHaveBeenCalledTimes(abortsForSwitch);
+          expect(task.eventNames).not.toContain(TaskEventName.TaskCompleted);
+          expect(task.eventNames).not.toContain(TaskEventName.TaskAborted);
+        } finally {
+          task.harness.dispose();
+        }
+      },
+    );
   });
 
   describe('subagents', () => {

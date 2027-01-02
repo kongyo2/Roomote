@@ -2444,6 +2444,7 @@ export class OpenCodeServerHarness
     if (
       command.data.queueOnly ||
       this.inFlight ||
+      this.isModelSwitchPending() ||
       this.isProviderRateLimitBackoffPending() ||
       this.providerErrorRecoveryQueuedPromptId !== null
     ) {
@@ -2460,6 +2461,7 @@ export class OpenCodeServerHarness
       // follow-up doesn't skip ahead of the automatic retry.
       if (
         this.inFlight &&
+        !this.isModelSwitchPending() &&
         !this.recoveringWedgedTurn &&
         command.data.autoSteerWhenQueued &&
         !command.data.queueOnly &&
@@ -2523,6 +2525,7 @@ export class OpenCodeServerHarness
         this.frontloadProviderRateLimitContinueIfQueued();
         this.frontloadProviderErrorRecoveryIfQueued();
         if (
+          !this.isModelSwitchPending() &&
           !this.isProviderRateLimitBackoffPending() &&
           this.providerErrorRecoveryQueuedPromptId === null
         ) {
@@ -4464,6 +4467,8 @@ export class OpenCodeServerHarness
         await this.stopForSafety('task_request_limit', sessionId);
         return;
       }
+      // The reconnect replaces this harness; nothing may end the turn first.
+      if (this.isModelSwitchPending()) return;
       const retryAttempt = asFiniteNumber(status?.attempt);
       const isTerminalProviderError = isOpenCodeTerminalProviderError(status);
       const exhaustedRetryBudget =
@@ -4586,6 +4591,7 @@ export class OpenCodeServerHarness
 
   /**
    * True from a fallback request until the reconnect replaces this harness.
+   * Queued messages wait for the new model meanwhile.
    */
   private isModelSwitchPending(): boolean {
     return this.fallbackRequested || this.agentFallbackRolesRequested.size > 0;
@@ -4938,6 +4944,7 @@ export class OpenCodeServerHarness
       await this.stopForSafety('task_request_limit', sessionId);
       return;
     }
+    if (this.isModelSwitchPending()) return;
 
     if (isOpenCodeContextOverflowError(error)) {
       if (this.pendingContextOverflowError === null) {
@@ -6010,7 +6017,7 @@ export class OpenCodeServerHarness
   private async finishCurrentTurn(
     source: 'session_status' | 'session_idle' = 'session_idle',
   ): Promise<void> {
-    if (this.safetyStopped) return;
+    if (this.safetyStopped || this.isModelSwitchPending()) return;
     if (!this.inFlight && !this.prompts.hasQueuedMessages()) {
       return;
     }
@@ -6476,6 +6483,7 @@ export class OpenCodeServerHarness
     if (
       this.inFlight ||
       this.disposed ||
+      this.isModelSwitchPending() ||
       this.isProviderRateLimitBackoffPending() ||
       this.providerErrorRecoveryQueuedPromptId !== null
     ) {
