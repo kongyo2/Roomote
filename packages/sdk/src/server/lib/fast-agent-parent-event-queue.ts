@@ -19,6 +19,7 @@ import {
   eq,
   fastAgentMessages,
   fastAgentParentEvents,
+  getSetupTurnsClosedAt,
   gt,
   isNull,
   lt,
@@ -37,6 +38,8 @@ import {
   exitedRunStatuses,
   formatErrorForLog,
   formatSingleLineLog,
+  isClosedSetupEvent,
+  isSetupOwnedEvent,
   type FastAgentParent,
   type FastAgentHumanFollowUpEvent,
 } from '@roomote/types';
@@ -633,6 +636,27 @@ async function reportAbandonedSetupTurn(
   }
 }
 
+/**
+ * Whether this is a turn Roomote would run for setup although the
+ * administrator has since left guided setup. Other events cost no query.
+ */
+async function isClosedSetupRow(
+  conversationId: string,
+  event: FastAgentParentEvent,
+): Promise<boolean> {
+  if (event.type !== 'human_follow_up' || !isSetupOwnedEvent(event)) {
+    return false;
+  }
+  return isClosedSetupEvent(event, await getSetupTurnsClosedAt(conversationId));
+}
+
+async function discardClosedSetupRow(id: string): Promise<void> {
+  console.info(
+    `[FastAgentParentEventQueue] Discarding setup turn ${id}: setup left guided mode.`,
+  );
+  await markDiscarded(id, 'Setup left guided mode.');
+}
+
 /** Drain one parent's durable inbox in creation order under one turn lock. */
 export async function drainFastAgentParentEvents(
   request: FastAgentParentEventQueueRequest,
@@ -684,6 +708,13 @@ export async function drainFastAgentParentEvents(
         !isFastAgentParentEvent(row.event)
       ) {
         await markDiscarded(row.id, 'Queued Fast parent event was invalid.');
+        continue;
+      }
+
+      // Checked before the attempt budget: an administrator who left guided
+      // setup is not waiting for this turn, so its end is not reported.
+      if (await isClosedSetupRow(request.conversationId, row.event)) {
+        await discardClosedSetupRow(row.id);
         continue;
       }
 
@@ -747,6 +778,14 @@ export async function drainFastAgentParentEvents(
         )
         .returning({ id: fastAgentParentEvents.id });
       if (!attempt) continue;
+
+      // Leaving guided setup commits the choice and then looks for running
+      // rows; the attempt is committed first and then the choice is read
+      // again. Whichever comes second sees the other, so no turn slips by.
+      if (await isClosedSetupRow(request.conversationId, row.event)) {
+        await discardClosedSetupRow(row.id);
+        continue;
+      }
 
       try {
         const retryTaskStart = await buildRetryTaskStart(
