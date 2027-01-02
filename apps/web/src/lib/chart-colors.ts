@@ -14,17 +14,21 @@ const CATEGORY_COLORS = [
 /**
  * Past the last color, the palette starts again with more of the text color
  * mixed in, so no two series share a color and the contrast against the card
- * only grows.
+ * only grows. Mixing moves the hues closer together, so the first half takes
+ * much of the text color and the second half little: similar hues, such as
+ * slate and periwinkle, then still differ in lightness.
  */
 export function getChartCategoryColor(index: number): string {
-  const color = CATEGORY_COLORS[index % CATEGORY_COLORS.length]!;
+  const position = index % CATEGORY_COLORS.length;
+  const color = CATEGORY_COLORS[position]!;
   const round = Math.floor(index / CATEGORY_COLORS.length);
 
   if (round === 0) {
     return color;
   }
 
-  const textShare = Math.round((100 * round) / (round + 1.2));
+  const slowness = position < CATEGORY_COLORS.length / 2 ? 1.2 : 4;
+  const textShare = Math.round((100 * round) / (round + slowness));
 
   return `color-mix(in oklab, ${color}, var(--color-foreground) ${textShare}%)`;
 }
