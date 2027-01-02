@@ -475,7 +475,7 @@ export function ComputeProviderSection({
               Not configured.{' '}
               <button
                 type="button"
-                className="underline underline-offset-4 hover:text-accent-foreground cursor-pointer"
+                className="cursor-pointer text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                 onClick={() => setExpanded(true)}
               >
                 Set it up
@@ -498,7 +498,7 @@ export function ComputeProviderSection({
                         ) : (
                           <a
                             key={index}
-                            className="underline underline-offset-4 hover:text-foreground"
+                            className="text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                             href={segment.href}
                             target="_blank"
                             rel="noopener noreferrer"

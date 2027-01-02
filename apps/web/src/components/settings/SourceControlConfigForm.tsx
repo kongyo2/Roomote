@@ -595,7 +595,7 @@ export function SourceControlConfigForm({
                     href={setupCopy.creationHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="underline underline-offset-4 hover:text-foreground"
+                    className="text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                   >
                     {setupCopy.setupLabel}
                     <ExternalLink className="ml-1 inline size-4 -translate-y-0.5" />

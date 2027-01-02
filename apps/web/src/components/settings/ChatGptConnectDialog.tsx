@@ -135,7 +135,7 @@ export function ChatGptConnectDialog({
                   href={deviceAuth.verificationUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-sm underline underline-offset-4"
+                  className="inline-flex items-center gap-1 text-sm text-secondary-foreground underline underline-offset-4 hover:text-foreground"
                 >
                   Open verification page
                   <ExternalLink className="size-4" />

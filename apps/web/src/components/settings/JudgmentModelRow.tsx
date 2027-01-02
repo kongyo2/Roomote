@@ -139,7 +139,7 @@ export function JudgmentModelRow() {
             {JUDGMENT_MODEL_DESCRIPTION}{' '}
             <Link
               href={JUDGMENT_DECISIONS_PATH}
-              className="underline underline-offset-2 hover:text-foreground"
+              className="text-secondary-foreground underline underline-offset-2 hover:text-foreground"
             >
               Test decisions
             </Link>

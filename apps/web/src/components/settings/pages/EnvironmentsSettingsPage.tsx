@@ -18,7 +18,7 @@ export function EnvironmentsSettingsPage() {
             href={DOCS_ENVIRONMENT_DEFINITION_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium underline underline-offset-4"
+            className="font-medium text-secondary-foreground underline underline-offset-4 hover:text-foreground"
           >
             docs
           </a>

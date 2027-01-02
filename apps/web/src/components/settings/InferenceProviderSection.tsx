@@ -577,7 +577,7 @@ function ProviderCredentialsDialog({
                         <p className="text-xs text-muted-foreground">
                           Stored encrypted and used only by the Roomote server.{' '}
                           <a
-                            className="font-medium underline underline-offset-2 hover:text-foreground"
+                            className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
                             href={TYPESAFE_PROVIDER.credentialHelp.url}
                             target="_blank"
                             rel="noreferrer"
@@ -656,7 +656,7 @@ function ProviderCredentialsDialog({
                         <p className="text-xs text-muted-foreground">
                           {selectedProvider.credentialHelp.text}{' '}
                           <a
-                            className="font-medium underline underline-offset-2 hover:text-foreground"
+                            className="font-medium text-secondary-foreground underline underline-offset-2 hover:text-foreground"
                             href={selectedProvider.credentialHelp.href}
                             target="_blank"
                             rel="noreferrer"

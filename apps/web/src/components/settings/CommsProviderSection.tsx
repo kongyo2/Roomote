@@ -657,7 +657,7 @@ export function CommsProviderSection({
             <button
               type="button"
               aria-label={`Set up ${provider.label}`}
-              className="underline underline-offset-4 hover:text-accent-foreground cursor-pointer"
+              className="cursor-pointer text-secondary-foreground underline underline-offset-4 hover:text-foreground"
               onClick={() => setExpanded(true)}
             >
               Set it up
