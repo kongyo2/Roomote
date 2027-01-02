@@ -3,10 +3,11 @@ const mocks = vi.hoisted(() => ({
   captureEvent: vi.fn(),
   enqueueTask: vi.fn(),
   requestStop: vi.fn(),
+  schedule: vi.fn(),
 }));
 vi.mock('next/server', () => ({ after: mocks.after }));
 vi.mock('../fast-sessions', () => ({
-  scheduleWebFastAgentTurn: vi.fn(),
+  scheduleWebFastAgentTurn: mocks.schedule,
   submitFastSessionUserInputCommand: vi.fn(),
 }));
 vi.mock('@roomote/cloud-agents/server', async (importOriginal) => ({
@@ -48,7 +49,13 @@ import {
 import type { UserAuthSuccess } from '@/types';
 import { registerExclusiveAutomationSettingsDatabaseLock } from '@/testing/exclusive-automation-settings-database-lock';
 import { completeSetupCommand } from './index';
-import { finishSetupCommand, mayTurnBeExecuting } from './setup-mode';
+import { reconcileSetupPlatformEvents } from './setup-session';
+import {
+  chooseManualSetupCommand,
+  continueGuidedSetupCommand,
+  finishSetupCommand,
+  mayTurnBeExecuting,
+} from './setup-mode';
 
 registerExclusiveAutomationSettingsDatabaseLock();
 
@@ -79,7 +86,7 @@ describe('mayTurnBeExecuting', () => {
   });
 });
 
-describe('finishSetupCommand', () => {
+describe('setup mode commands', () => {
   let auth: UserAuthSuccess;
   let conversationId: string;
   let identity: {
@@ -515,5 +522,225 @@ describe('finishSetupCommand', () => {
     await finishSetupCommand(auth);
     await expect(runAfterCallbacks()).resolves.toBeUndefined();
     expect(mocks.requestStop).toHaveBeenCalledOnce();
+  });
+
+  describe('chooseManualSetupCommand', () => {
+    it('is limited to administrators', async () => {
+      await expect(
+        chooseManualSetupCommand({ ...auth, isAdmin: false }),
+      ).rejects.toThrow('Unauthorized');
+
+      expect(await getSetupModeChoice()).toBeNull();
+    });
+
+    it('stores the choice and keeps the setup link', async () => {
+      const before = await readSettings();
+
+      await expect(chooseManualSetupCommand(auth)).resolves.toEqual({
+        success: true,
+      });
+
+      const settings = await readSettings();
+      expect(settings.setupCompletedAt).toBeNull();
+      expect(settings.setupNewState).toEqual(before.setupNewState);
+      expect(settings.metadata).toMatchObject({
+        other_setting: { kept: true },
+        setup_mode: {
+          mode: 'manual',
+          chosenAt: expect.any(String),
+          setupSessionId: sessionId,
+        },
+      });
+      expect(mocks.schedule).not.toHaveBeenCalled();
+    });
+
+    it('works before there is a setup session', async () => {
+      await resetSettings({});
+
+      await chooseManualSetupCommand(auth);
+
+      expect(await getSetupModeChoice()).toEqual({
+        mode: 'manual',
+        chosenAt: expect.any(String),
+        setupSessionId: null,
+      });
+    });
+
+    it('keeps the time of an earlier manual choice', async () => {
+      const choice = {
+        mode: 'manual' as const,
+        chosenAt: '2026-01-01T00:00:00.000Z',
+        setupSessionId: sessionId,
+      };
+      await setSetupModeChoice(choice);
+
+      await chooseManualSetupCommand(auth);
+
+      expect(await getSetupModeChoice()).toEqual(choice);
+    });
+
+    it('rejects a completed deployment', async () => {
+      await resetSettings({ setupCompletedAt: new Date() });
+      const row = await addRow(SETUP);
+
+      await expect(chooseManualSetupCommand(auth)).rejects.toThrow(
+        'Setup is already complete.',
+      );
+
+      expect(await getSetupModeChoice()).toBeNull();
+      expect((await readRow(row)).discardedAt).toBeNull();
+    });
+
+    it('discards waiting setup turns and stops the running one', async () => {
+      const waiting = await addRow(SETUP, { retryAt: fromNow(MINUTE_MS) });
+      const typed = await addRow({}, { retryAt: fromNow(MINUTE_MS) });
+      await addRow(SETUP, { attempts: 1 });
+
+      await chooseManualSetupCommand(auth);
+      await runAfterCallbacks();
+
+      expect((await readRow(waiting)).lastError).toBe(
+        'Setup left guided mode.',
+      );
+      expect((await readRow(typed)).discardedAt).toBeNull();
+      expect(mocks.requestStop).toHaveBeenCalledExactlyOnceWith(identity);
+    });
+  });
+
+  describe('continueGuidedSetupCommand', () => {
+    const turnIds = () =>
+      mocks.schedule.mock.calls.map(([turn]) => turn.currentMessageId);
+
+    it('is limited to the administrator who owns the setup session', async () => {
+      await expect(
+        continueGuidedSetupCommand({ ...auth, isAdmin: false }),
+      ).rejects.toThrow('Unauthorized');
+      const row = await addRow(SETUP);
+      await expect(
+        continueGuidedSetupCommand({ ...auth, userId: crypto.randomUUID() }),
+      ).rejects.toThrow('Only the setup session owner');
+
+      expect((await readRow(row)).discardedAt).toBeNull();
+      expect(mocks.schedule).not.toHaveBeenCalled();
+    });
+
+    it('is only available during guided setup', async () => {
+      await chooseManualSetupCommand(auth);
+      await expect(continueGuidedSetupCommand(auth)).rejects.toThrow(
+        'Guided setup is not in progress.',
+      );
+
+      await resetSettings({});
+      await expect(continueGuidedSetupCommand(auth)).rejects.toThrow(
+        'Guided setup is not in progress.',
+      );
+
+      await resetSettings({ setupCompletedAt: new Date() });
+      await expect(continueGuidedSetupCommand(auth)).rejects.toThrow(
+        'Setup is already complete.',
+      );
+      expect(mocks.schedule).not.toHaveBeenCalled();
+    });
+
+    it('starts a new turn even when setup has not changed', async () => {
+      await reconcileSetupPlatformEvents(auth);
+
+      await expect(continueGuidedSetupCommand(auth)).resolves.toEqual({
+        status: 'started',
+      });
+
+      // The turn for the unchanged state has settled and can never run again.
+      await reconcileSetupPlatformEvents(auth);
+      const [settled, continued, repeated] = turnIds();
+      expect(repeated).toBe(settled);
+      expect(continued).not.toBe(settled);
+    });
+
+    it('continues after a failed setup turn', async () => {
+      await db.insert(fastAgentMessages).values({
+        conversationId,
+        eventId: 'failed-turn',
+        turnId: 'failed-turn',
+        turnSeq: 1,
+        eventType: ACP_ENVELOPE_EVENT_TYPES.AssistantMessage,
+        role: 'assistant',
+        ts: Date.now(),
+        source: 'web',
+        metadata: { purpose: 'closeout', setupTurnFailed: true },
+        payload: {},
+      });
+
+      await expect(continueGuidedSetupCommand(auth)).resolves.toEqual({
+        status: 'started',
+      });
+
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+    });
+
+    it('reports completion when nothing was left to do', async () => {
+      vi.spyOn(
+        await import('./setup-session-completion'),
+        'completeConversationalSetupIfReady',
+      ).mockResolvedValueOnce(true);
+
+      await expect(continueGuidedSetupCommand(auth)).resolves.toEqual({
+        status: 'completed',
+      });
+    });
+
+    it('replaces waiting setup turns and keeps the rest', async () => {
+      const replaced = await Promise.all([
+        addRow(SETUP, { attempts: 1, retryAt: fromNow(60 * MINUTE_MS) }),
+        addRow(SETUP, {
+          admission: 'inline',
+          claimedUntil: fromNow(-MINUTE_MS),
+        }),
+      ]);
+      const parked = { retryAt: fromNow(MINUTE_MS) };
+      const kept = await Promise.all([
+        addRow({}, parked),
+        addRow(ANSWER, parked),
+        addRow({ type: 'task_settled' }, parked),
+      ]);
+      await addRetryNotice();
+
+      await expect(continueGuidedSetupCommand(auth)).resolves.toEqual({
+        status: 'started',
+      });
+
+      for (const id of replaced) {
+        expect(await readRow(id)).toMatchObject({
+          discardedAt: expect.any(Date),
+          lastError: 'Replaced when setup was continued.',
+        });
+      }
+      for (const id of kept) {
+        expect((await readRow(id)).discardedAt).toBeNull();
+      }
+      expect((await readRetryNotice()).metadata).toMatchObject({
+        inferenceRetryActive: false,
+      });
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+    });
+
+    it.each<[string, Record<string, unknown>, Row]>([
+      [
+        'a claimed setup turn',
+        SETUP,
+        { admission: 'inline', claimedUntil: fromNow(10 * MINUTE_MS) },
+      ],
+      ['a setup turn the worker delivers', SETUP, { attempts: 1 }],
+      ['a typed reply', {}, { attempts: 1 }],
+    ])('does not start another turn beside %s', async (_name, event, row) => {
+      await addRow(event, row);
+      const waiting = await addRow(SETUP, { retryAt: fromNow(MINUTE_MS) });
+
+      await expect(continueGuidedSetupCommand(auth)).resolves.toEqual({
+        status: 'already_running',
+      });
+
+      expect((await readRow(waiting)).discardedAt).toBeNull();
+      expect(mocks.schedule).not.toHaveBeenCalled();
+    });
   });
 });

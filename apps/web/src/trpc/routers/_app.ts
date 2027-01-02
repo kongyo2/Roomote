@@ -397,7 +397,11 @@ import {
   skipSetupSourceControlCommand,
   submitSetupSessionUserInputCommand,
 } from '../commands/setup/setup-session';
-import { finishSetupCommand } from '../commands/setup/setup-mode';
+import {
+  chooseManualSetupCommand,
+  continueGuidedSetupCommand,
+  finishSetupCommand,
+} from '../commands/setup/setup-mode';
 import { SETUP_STARTER_TASK_IDS } from '@/lib/setup-starter-tasks';
 import {
   getSetupNewStatusCommand,
@@ -3063,6 +3067,18 @@ export const appRouter = createRouter({
 
     getOrCreateSession: protectedProcedure.mutation(({ ctx: { auth } }) =>
       getOrCreateSetupSessionCommand(auth),
+    ),
+
+    startGuided: protectedProcedure.mutation(({ ctx: { auth } }) =>
+      getOrCreateSetupSessionCommand(auth),
+    ),
+
+    chooseManual: protectedProcedure.mutation(({ ctx: { auth } }) =>
+      chooseManualSetupCommand(auth),
+    ),
+
+    continueGuided: protectedProcedure.mutation(({ ctx: { auth } }) =>
+      continueGuidedSetupCommand(auth),
     ),
 
     sessionStatus: protectedProcedure.query(({ ctx: { auth } }) =>

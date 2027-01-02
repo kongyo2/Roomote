@@ -20,6 +20,7 @@ import {
   isNull,
   or,
   sessions,
+  setSetupModeChoice,
   sql,
   taskRuns,
 } from '@roomote/db/server';
@@ -75,7 +76,8 @@ import {
   submitFastSessionUserInputCommand,
 } from '../fast-sessions';
 
-const SETUP_SESSION_ADVISORY_LOCK = 'setup-session';
+export const SETUP_SESSION_ADVISORY_LOCK = 'setup-session';
+export const SETUP_ALREADY_COMPLETE_MESSAGE = 'Setup is already complete.';
 const SETUP_SESSION_TITLE = 'Set up Roomote';
 
 type SetupPlatformEventKind =
@@ -1416,6 +1418,10 @@ export async function getSetupSessionStatusCommand(auth: UserAuthSuccess) {
   };
 }
 
+/**
+ * Choose guided setup: open the administrator's setup session, creating it
+ * when there is none, and let Roomote take the next step there.
+ */
 export async function getOrCreateSetupSessionCommand(
   auth: UserAuthSuccess,
 ): Promise<{ sessionId: string; created: boolean }> {
@@ -1427,15 +1433,28 @@ export async function getOrCreateSetupSessionCommand(
     );
   }
 
-  const result = await db.transaction(async (tx) => {
+  const result = await db.transaction<{
+    sessionId: string;
+    created: boolean;
+    runKey?: string;
+  }>(async (tx) => {
     await tx.execute(
       sql`SELECT pg_advisory_xact_lock(hashtext(${SETUP_SESSION_ADVISORY_LOCK}))`,
     );
+    // Completion does not always take the lock above, but always writes this
+    // row, so the row lock keeps a choice from being stored after it.
     const [settings] = await tx
-      .select({ setupNewState: deploymentSettings.setupNewState })
+      .select({
+        setupCompletedAt: deploymentSettings.setupCompletedAt,
+        setupNewState: deploymentSettings.setupNewState,
+      })
       .from(deploymentSettings)
       .where(eq(deploymentSettings.id, 'default'))
-      .limit(1);
+      .limit(1)
+      .for('update');
+    if (settings?.setupCompletedAt) {
+      throw new Error(SETUP_ALREADY_COMPLETE_MESSAGE);
+    }
     const state = normalizeSetupNewState(settings?.setupNewState ?? {});
     const existing = normalizeSetupNewSetupSession(state.setupSession);
     if (existing) {
@@ -1453,7 +1472,20 @@ export async function getOrCreateSetupSessionCommand(
           ),
         )
         .limit(1);
-      if (session) return { sessionId: session.id, created: false };
+      if (session) {
+        const choice = await getSetupModeChoice(tx);
+        if (!choice || choice.mode === 'guided') {
+          return { sessionId: session.id, created: false };
+        }
+        const chosenAt = new Date().toISOString();
+        await setSetupModeChoice(
+          { mode: 'guided', chosenAt, setupSessionId: session.id },
+          tx,
+        );
+        // The turn for the current state may have settled before guided setup
+        // was left, and a settled turn never runs again.
+        return { sessionId: session.id, created: false, runKey: chosenAt };
+      }
     }
 
     const identity = `setup:first-admin:${auth.userId}`;
@@ -1488,12 +1520,21 @@ export async function getOrCreateSetupSessionCommand(
       .update(sessions)
       .set({ title: SETUP_SESSION_TITLE, titleEditedByUserAt: new Date() })
       .where(eq(sessions.id, session.id));
+    const startedAt = new Date().toISOString();
+    // First, because this also creates a missing settings row.
+    await setSetupModeChoice(
+      { mode: 'guided', chosenAt: startedAt, setupSessionId: session.id },
+      tx,
+    );
     await tx
       .update(deploymentSettings)
       .set({
         setupNewState: {
           ...state,
-          setupSession: createSetupNewSetupSession({ sessionId: session.id }),
+          setupSession: createSetupNewSetupSession({
+            sessionId: session.id,
+            startedAt,
+          }),
         },
         updatedAt: new Date(),
       })
@@ -1506,9 +1547,22 @@ export async function getOrCreateSetupSessionCommand(
       userId: auth.userId,
       properties: {},
     });
+    // Repositories synchronized before there was a setup session have not been
+    // scored for automation suggestions yet.
+    if (hasSynchronizedSourceControl(status)) {
+      try {
+        const { startSetupRecommendationsCommand } =
+          await import('../setup-new');
+        await startSetupRecommendationsCommand(auth);
+      } catch (error) {
+        console.error(
+          `[Setup] Failed to start automation recommendations: ${formatErrorForLog(error)}`,
+        );
+      }
+    }
   }
-  await reconcileSetupPlatformEvents(auth);
-  return result;
+  await reconcileSetupPlatformEvents(auth, { runKey: result.runKey });
+  return { sessionId: result.sessionId, created: result.created };
 }
 
 async function persistSetupPresetResponse(input: {

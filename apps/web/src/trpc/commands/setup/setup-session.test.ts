@@ -7,10 +7,11 @@ const mocks = vi.hoisted(() => ({
   schedule: vi.fn(),
   submit: vi.fn(),
   complete: vi.fn(),
+  startRecommendations: vi.fn(),
 }));
 vi.mock('../setup-new', () => ({
   getSetupNewStatusCommand: mocks.getStatus,
-  startSetupRecommendationsCommand: vi.fn(),
+  startSetupRecommendationsCommand: mocks.startRecommendations,
 }));
 vi.mock('../fast-sessions', () => ({
   scheduleWebFastAgentTurn: mocks.schedule,
@@ -46,6 +47,7 @@ import {
   fastAgentConversations,
   fastAgentMessages,
   fastAgentParentEvents,
+  getSetupModeChoice,
   sessions,
   setSetupModeChoice,
   sql,
@@ -72,6 +74,7 @@ import {
   skipSetupSourceControlCommand,
   submitSetupSessionUserInputCommand,
 } from './setup-session';
+import { chooseManualSetupCommand } from './setup-mode';
 
 registerExclusiveAutomationSettingsDatabaseLock();
 
@@ -1306,6 +1309,7 @@ describe('optional setup integration discovery', () => {
       sessionId,
       created: false,
     });
+    expect(await getSetupModeChoice()).toBeNull();
     expect(
       mocks.schedule.mock.calls.some(([turn]) =>
         turn.question.includes('starter_request'),
@@ -1580,6 +1584,148 @@ describe('optional setup integration discovery', () => {
 
       expect(turnId(2)).toBe(turnId(1));
       expect(new Set([turnId(0), turnId(1), turnId(3)]).size).toBe(3);
+    });
+  });
+
+  describe('choosing guided setup', () => {
+    async function unlink() {
+      await db
+        .update(deploymentSettings)
+        .set({
+          setupNewState: normalizeSetupNewState({}),
+        })
+        .where(eq(deploymentSettings.id, 'default'));
+    }
+    async function removeSession(id: string) {
+      const [session] = await db
+        .delete(sessions)
+        .where(eq(sessions.id, id))
+        .returning({ fastConversationId: sessions.fastConversationId });
+      await db
+        .delete(fastAgentConversations)
+        .where(eq(fastAgentConversations.id, session!.fastConversationId!));
+    }
+
+    it('returns from manual setup to the same session with one new turn', async () => {
+      await getOrCreateSetupSessionCommand(auth);
+      const earlierTurnId = mocks.schedule.mock.calls[0]![0].currentMessageId;
+      await chooseManualSetupCommand(auth);
+      const manual = await getSetupModeChoice();
+      mocks.schedule.mockClear();
+
+      await expect(getOrCreateSetupSessionCommand(auth)).resolves.toEqual({
+        sessionId,
+        created: false,
+      });
+
+      const guided = await getSetupModeChoice();
+      expect(guided).toMatchObject({
+        mode: 'guided',
+        setupSessionId: sessionId,
+      });
+      expect(Date.parse(guided!.chosenAt)).toBeGreaterThanOrEqual(
+        Date.parse(manual!.chosenAt),
+      );
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      // The earlier turn may have been discarded, so its id cannot run again.
+      expect(mocks.schedule.mock.calls[0]![0].currentMessageId).not.toBe(
+        earlierTurnId,
+      );
+
+      // Opening guided setup once more is not another choice.
+      await getOrCreateSetupSessionCommand(auth);
+      expect(await getSetupModeChoice()).toEqual(guided);
+      expect(mocks.schedule.mock.calls[1]![0].currentMessageId).toBe(
+        earlierTurnId,
+      );
+    });
+
+    it('corrects a missed card again after returning from manual setup', async () => {
+      await reconcileSetupPlatformEvents(auth);
+      const { onTurnSettled } =
+        mocks.schedule.mock.calls[0]![0].adapterExtensions;
+      await onTurnSettled();
+      const discarded = mocks.schedule.mock.calls[1]![0].currentMessageId;
+      await chooseManualSetupCommand(auth);
+      await getOrCreateSetupSessionCommand(auth);
+      const resumed = mocks.schedule.mock.calls[2]![0];
+      mocks.schedule.mockClear();
+
+      await resumed.adapterExtensions.onTurnSettled();
+
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      const correction = mocks.schedule.mock.calls[0]![0];
+      expect(correction.question).toContain('capability_milestone_correction');
+      expect(correction.currentMessageId).not.toBe(discarded);
+    });
+
+    it('records the choice with a new session and scores synchronized repositories', async () => {
+      await unlink();
+      mocks.startRecommendations.mockRejectedValueOnce(new Error('offline'));
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await getOrCreateSetupSessionCommand(auth);
+
+      error.mockRestore();
+      expect(result).toEqual({ sessionId: expect.any(String), created: true });
+      expect(result.sessionId).not.toBe(sessionId);
+      const { setupSession } = await readState();
+      expect(setupSession?.sessionId).toBe(result.sessionId);
+      expect(await getSetupModeChoice()).toEqual({
+        mode: 'guided',
+        chosenAt: setupSession?.startedAt,
+        setupSessionId: result.sessionId,
+      });
+      expect(mocks.startRecommendations).toHaveBeenCalledOnce();
+      expect(mocks.schedule).toHaveBeenCalledOnce();
+      await removeSession(result.sessionId);
+    });
+
+    it('creates a session after the retained one was deleted in manual setup', async () => {
+      await chooseManualSetupCommand(auth);
+      await removeSession(sessionId);
+      expect((await getSetupModeChoice())?.mode).toBe('manual');
+
+      const result = await getOrCreateSetupSessionCommand(auth);
+
+      expect(result.created).toBe(true);
+      expect(await getSetupModeChoice()).toMatchObject({
+        mode: 'guided',
+        setupSessionId: result.sessionId,
+      });
+      await removeSession(result.sessionId);
+    });
+
+    it('gives another administrator a session of their own', async () => {
+      await chooseManualSetupCommand(auth);
+      const other = await userFactory.create({ role: 'admin' });
+
+      const result = await getOrCreateSetupSessionCommand({
+        ...auth,
+        userId: other.id,
+      });
+
+      expect(result.created).toBe(true);
+      expect(result.sessionId).not.toBe(sessionId);
+      expect((await readState()).setupSession?.sessionId).toBe(
+        result.sessionId,
+      );
+      await removeSession(result.sessionId);
+      await db.delete(users).where(eq(users.id, other.id));
+    });
+
+    it('rejects a completed deployment', async () => {
+      await db
+        .update(deploymentSettings)
+        .set({ setupCompletedAt: new Date() })
+        .where(eq(deploymentSettings.id, 'default'));
+
+      await expect(getOrCreateSetupSessionCommand(auth)).rejects.toThrow(
+        'Setup is already complete.',
+      );
+
+      expect(await getSetupModeChoice()).toBeNull();
+      expect(mocks.schedule).not.toHaveBeenCalled();
     });
   });
 });
