@@ -395,20 +395,20 @@ export function Analytics({
               onResetFilters={handleResetFilters}
             />
 
-            <div className="hidden grow md:block" />
-
-            <AnalyticsControlRow
-              object={object}
-              viewBy={chart?.viewBy ?? viewBy}
-              metric={chart?.metric ?? metric}
-              timePeriod={timePeriod}
-              granularity={granularity}
-              availableGranularities={availableGranularities}
-              onViewByChange={handleViewByChange}
-              onMetricChange={handleMetricChange}
-              onTimePeriodChange={handleTimePeriodChange}
-              onGranularityChange={handleGranularityChange}
-            />
+            <div className="contents md:ml-auto md:flex md:flex-wrap md:items-center md:gap-2">
+              <AnalyticsControlRow
+                object={object}
+                viewBy={chart?.viewBy ?? viewBy}
+                metric={chart?.metric ?? metric}
+                timePeriod={timePeriod}
+                granularity={granularity}
+                availableGranularities={availableGranularities}
+                onViewByChange={handleViewByChange}
+                onMetricChange={handleMetricChange}
+                onTimePeriodChange={handleTimePeriodChange}
+                onGranularityChange={handleGranularityChange}
+              />
+            </div>
           </div>
           {object === 'pullRequests' ? (
             <PullRequestSummaryCards
