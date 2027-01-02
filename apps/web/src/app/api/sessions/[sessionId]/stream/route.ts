@@ -106,6 +106,7 @@ export async function GET(
         try {
           const {
             messages,
+            removedEventIds,
             queuedMessages,
             cursor: nextCursor,
           } = await getFastSessionMessagesSince(session.id, cursor);
@@ -147,9 +148,9 @@ export async function GET(
               })
             : null;
           const goal: SessionGoal | null = conversation?.goal ?? null;
-          if (messages.length > 0) {
+          if (messages.length > 0 || removedEventIds.length > 0) {
             await sseSession.push(
-              { messages, conversationResponding },
+              { messages, removedEventIds, conversationResponding },
               'messages',
             );
           }

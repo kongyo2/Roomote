@@ -15331,6 +15331,86 @@ describe('answerFastAgentQuestion native OpenCode tools', () => {
     }
   });
 
+  it.each([
+    ['this run posted', null],
+    [
+      'the parked run posted',
+      {
+        eventId: '100.2:retry-notice:0',
+        ts: 1_000,
+        text: 'Retrying automatically…',
+        platformMessageId: null,
+        visibleInTranscript: true,
+        retryState: null,
+      },
+    ],
+  ])(
+    'keeps a retry notice without a message id visible until the reply when %s it',
+    async (_case, inherited) => {
+      vi.useFakeTimers();
+      try {
+        if (inherited) {
+          mocks.findActiveRetryNotice.mockResolvedValueOnce(inherited);
+        }
+        const noticeWrites = () =>
+          mocks.upsertMessage.mock.calls
+            .map(([input]) => input.message)
+            .filter((message) => message.eventId === '100.2:retry-notice:0');
+        let whileRetrying: unknown;
+        mocks.generateText.mockImplementationOnce(
+          async (params, _session, options) => {
+            await options.onSessionReady('opencode-session-1');
+            options.onPromptStarted?.();
+            const message = 'Provider temporarily unavailable';
+            if (!inherited) {
+              await params.onProviderRetry?.({ attempt: 1, message });
+              await new Promise((resolve) => setTimeout(resolve, 40_000));
+            }
+            await params.onProviderRetry?.({ attempt: 2, message });
+            await params.onProviderRetry?.({ attempt: 3, message });
+            whileRetrying = noticeWrites().at(-1)?.metadata;
+            await invokeTool(nativeToolNames.sendChatReply, {
+              purpose: 'closeout',
+              message: 'Connection restored.',
+            });
+            return '';
+          },
+        );
+
+        // Like the web adapter, which neither returns a handle nor edits.
+        const resultPromise = answerFastAgentQuestion({
+          ...baseParams,
+          adapter: callbacks({
+            postReply: vi.fn().mockResolvedValue(undefined),
+            replaceReply: undefined,
+          }),
+          ...(inherited
+            ? {
+                durableAdmission: {
+                  eventId: 'durable-row-1',
+                  inferenceRetries: 1,
+                },
+                resumedAfterInferenceRetry: true,
+              }
+            : {}),
+        });
+        await vi.advanceTimersByTimeAsync(40_000);
+        await resultPromise;
+
+        expect(whileRetrying).toMatchObject({
+          visibleInTranscript: true,
+          inferenceRetryActive: true,
+        });
+        expect(noticeWrites().at(-1)?.metadata).toMatchObject({
+          visibleInTranscript: false,
+          inferenceRetryActive: false,
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it('edits one retry notice through recovery and the final reply', async () => {
     vi.useFakeTimers();
     try {

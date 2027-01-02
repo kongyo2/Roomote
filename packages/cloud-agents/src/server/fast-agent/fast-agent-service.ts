@@ -2318,6 +2318,9 @@ export async function answerFastAgentQuestion({
     instructionVersion = currentInstructionVersion,
   ) => closedInstructionVersions.has(instructionVersion);
   let inferenceRetryReply: FastAgentReplyHandle | undefined;
+  // Whether the transcript shows the notice. The web posts through the
+  // transcript alone and has no message handle that could tell.
+  let inferenceRetryNoticeVisible = false;
   let inferenceRetryMessageIndex: number | undefined;
   let inferenceRetryCanonicalEvent:
     | { eventId: string; turnSeq: number }
@@ -3536,6 +3539,7 @@ export async function answerFastAgentQuestion({
       ) {
         turnVisibleMessages.splice(retryMessageIndex, 1);
       }
+      inferenceRetryNoticeVisible = false;
       await persistAssistantReply({
         reply,
         event: retryEvent,
@@ -3574,6 +3578,7 @@ export async function answerFastAgentQuestion({
       ) {
         turnVisibleMessages.splice(retryMessageIndex, 1);
       }
+      inferenceRetryNoticeVisible = false;
       await persistAssistantReply({
         reply,
         event: retryEvent,
@@ -4034,6 +4039,7 @@ export async function answerFastAgentQuestion({
       inferenceRetryReply = inheritedRetryNotice.platformMessageId
         ? { messageId: inheritedRetryNotice.platformMessageId }
         : undefined;
+      inferenceRetryNoticeVisible = inheritedRetryNotice.visibleInTranscript;
       inferenceRecoveryEpisodeStartedAt = inheritedRetryNotice.ts;
       const { retryState } = inheritedRetryNotice;
       if (retryState) {
@@ -4614,12 +4620,16 @@ export async function answerFastAgentQuestion({
       // The upsert replaces metadata, so a notice that is already visible
       // (posted by this run or inherited from a parked predecessor) keeps
       // its message id and visibility; otherwise a later run could not
-      // find the message to edit and would post a second notice.
+      // find the message to edit and would post a second notice. Without a
+      // message to edit, a model switch leaves nothing for it to announce.
+      inferenceRetryNoticeVisible =
+        Boolean(inferenceRetryReply) ||
+        (inferenceRetryNoticeVisible && !switchingModel);
       await persistAssistantReply({
         reply,
         event: inferenceRetryCanonicalEvent,
         inferenceRetryNotice: true,
-        visibleInTranscript: Boolean(inferenceRetryReply),
+        visibleInTranscript: inferenceRetryNoticeVisible,
         platformMessageId: inferenceRetryReply?.messageId,
         ts: inferenceRecoveryEpisodeStartedAt,
       });
@@ -4660,6 +4670,7 @@ export async function answerFastAgentQuestion({
           inferenceRetryNotice: true,
           ts: inferenceRecoveryEpisodeStartedAt,
         });
+        inferenceRetryNoticeVisible = true;
       }
       diagnostics.recordVisibleReply({ assistantResponse: false });
     };
@@ -7818,7 +7829,8 @@ export async function answerFastAgentQuestion({
                   // A visible retry notice says something that is no longer
                   // true. It becomes the announcement, and later the reply.
                   const replacedNotice =
-                    inferenceRetryReply !== undefined &&
+                    (inferenceRetryReply !== undefined ||
+                      inferenceRetryNoticeVisible) &&
                     (await replaceInferenceRetryReply(
                       { purpose: 'progress', message: announcement },
                       true,

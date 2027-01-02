@@ -529,6 +529,57 @@ describe('Session queries', () => {
     },
   );
 
+  it('reports a retry notice that is hidden again to pages that still show it', async () => {
+    const owner = await userFactory.create();
+    const session = await createFastSession({
+      userId: owner.id,
+      conversationId: 'hidden-retry-notice',
+      updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    const notice = await createFastMessage({
+      conversationId: session.id,
+      eventId: 'turn-1:retry-notice:0',
+      turnSeq: 1,
+      metadata: {
+        visibleInTranscript: true,
+        inferenceRetryNotice: true,
+        inferenceRetryActive: true,
+      },
+    });
+    await createFastMessage({
+      conversationId: session.id,
+      eventId: 'turn-1:hidden',
+      turnSeq: 2,
+      metadata: { visibleInTranscript: false },
+    });
+
+    const shown = await getFastSessionMessagesSince(session.id, 0);
+    expect(shown.messages.map((message) => message.eventId)).toEqual([
+      notice.eventId,
+    ]);
+    expect(shown.removedEventIds).toEqual([]);
+
+    await db
+      .update(fastAgentMessages)
+      .set({
+        metadata: {
+          visibleInTranscript: false,
+          inferenceRetryNotice: true,
+          inferenceRetryActive: false,
+        },
+        updatedAt: sql`now() + interval '1 second'`,
+      })
+      .where(eq(fastAgentMessages.id, notice.id));
+
+    const hidden = await getFastSessionMessagesSince(session.id, shown.cursor);
+    expect(hidden.messages).toEqual([]);
+    expect(hidden.removedEventIds).toEqual([notice.eventId]);
+    expect(
+      (await getFastSessionMessagesSince(session.id, hidden.cursor))
+        .removedEventIds,
+    ).toEqual([]);
+  });
+
   it('reports a pending turn only while it can hold the responding lease', async () => {
     const owner = await userFactory.create();
     const conversation = await createFastSession({

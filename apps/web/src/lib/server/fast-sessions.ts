@@ -1042,13 +1042,16 @@ function prepareFastSessionMessageRow<
 /**
  * Rows created or rewritten after `sinceMs` (epoch millis of the row
  * updatedAt), sanitized for the client. Rows mutate in place (tool results
- * replace their call slot), so consumers merge by eventId, not append.
+ * replace their call slot), so consumers merge by eventId, not append. A
+ * retry notice is hidden again once its turn moves on, so those rows are
+ * reported in `removedEventIds` for a page that still shows them.
  */
 export async function getFastSessionMessagesSince(
   sessionId: string,
   sinceMs: number,
 ): Promise<{
   messages: FastSessionMessage[];
+  removedEventIds: string[];
   queuedMessages: FastSessionQueuedMessage[];
   cursor: number;
 }> {
@@ -1065,7 +1068,10 @@ export async function getFastSessionMessagesSince(
     .where(
       and(
         eq(fastAgentMessages.conversationId, sessionId),
-        fastSessionTranscriptVisibilityWhere,
+        or(
+          fastSessionTranscriptVisibilityWhere,
+          sql`${fastAgentMessages.metadata} ->> 'inferenceRetryNotice' = 'true'`,
+        ),
         sql`extract(epoch from ${fastAgentMessages.updatedAt}) * 1000 > ${sinceMs}`,
       ),
     )
@@ -1077,10 +1083,18 @@ export async function getFastSessionMessagesSince(
     );
 
   let cursor = sinceMs;
+  const removedEventIds: string[] = [];
   const messages = await attachFastSessionReplyImages(
     sessionId,
     rows.flatMap(({ updatedAtMs, ...row }) => {
       cursor = Math.max(cursor, Number(updatedAtMs));
+      if (
+        row.metadata?.inferenceRetryNotice === true &&
+        row.metadata.visibleInTranscript === false
+      ) {
+        removedEventIds.push(row.eventId);
+        return [];
+      }
       const prepared = prepareFastSessionMessageRow(row);
       return prepared ? [prepared] : [];
     }),
@@ -1089,6 +1103,7 @@ export async function getFastSessionMessagesSince(
 
   return {
     messages: await attachFastSessionTaskTitles(messages),
+    removedEventIds,
     queuedMessages,
     cursor,
   };

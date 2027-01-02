@@ -3745,6 +3745,7 @@ describe('Fast conversation repository', () => {
       ts: 100,
       text: 'Retrying in 45s',
       platformMessageId: 'notice-1',
+      visibleInTranscript: true,
       retryState: { modelId: 'provider-a/model', settledParks: 1 },
     });
     await expect(

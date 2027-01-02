@@ -4271,6 +4271,40 @@ describe('FastSessionTranscript', () => {
       ).not.toBeInTheDocument();
     });
 
+    it('removes a retry notice that the server hid again', async () => {
+      const notice = textMessage({
+        id: 'retry-1',
+        role: 'assistant',
+        text: 'Retrying automatically…',
+        ts: 2,
+      });
+      renderSession({
+        initialMessages: [
+          textMessage({ id: 'user-1', role: 'user', text: 'Hi', ts: 1 }),
+          {
+            ...notice,
+            metadata: {
+              ...notice.metadata,
+              inferenceRetryNotice: true,
+              inferenceRetryActive: true,
+            },
+          },
+        ],
+      });
+      expect(screen.getByText('Retrying automatically…')).toBeInTheDocument();
+      expect(screen.getByText('Working')).toBeInTheDocument();
+
+      await emit('messages', {
+        messages: [],
+        removedEventIds: [notice.eventId, 'never-shown'],
+        conversationResponding: true,
+      });
+
+      expect(
+        screen.queryByText('Retrying automatically…'),
+      ).not.toBeInTheDocument();
+    });
+
     it('shows a fallback as soon as its notice arrives during a turn', async () => {
       fetchMessages.mockResolvedValue({
         model: 'provider/b',

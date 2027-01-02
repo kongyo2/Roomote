@@ -1229,6 +1229,8 @@ export type FastAgentActiveInferenceRetryNotice = {
   ts: number;
   text: string;
   platformMessageId: string | null;
+  /** Whether the transcript shows it. Not every surface returns a message id. */
+  visibleInTranscript: boolean;
   /** Null for a notice that an earlier release stored. */
   retryState: FastAgentInferenceRetryState | null;
 };
@@ -1272,6 +1274,7 @@ export async function findFastAgentActiveInferenceRetryNotice(
       .join('\n'),
     platformMessageId:
       typeof platformMessageId === 'string' ? platformMessageId : null,
+    visibleInTranscript: notice.metadata?.visibleInTranscript !== false,
     retryState: retryState ?? null,
   };
 }

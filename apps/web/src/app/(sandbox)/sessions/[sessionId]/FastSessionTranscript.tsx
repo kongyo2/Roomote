@@ -865,10 +865,13 @@ export function FastSessionTranscript({
     };
     const onMessages = (event: MessageEvent) => {
       try {
-        const { messages, conversationResponding: responding } = JSON.parse(
-          event.data,
-        ) as {
+        const {
+          messages,
+          removedEventIds = [],
+          conversationResponding: responding,
+        } = JSON.parse(event.data) as {
           messages: TranscriptMessage[];
+          removedEventIds?: string[];
           conversationResponding?: boolean | null;
         };
         const previous = serverMessagesRef.current;
@@ -900,6 +903,7 @@ export function FastSessionTranscript({
         );
         const pendingOptimistic = [...optimisticMessagesRef.current];
         const next = new Map(previous);
+        for (const eventId of removedEventIds) next.delete(eventId);
         for (const message of messages) {
           const existing = previous.get(message.eventId);
           let renderId = existing?.id;
