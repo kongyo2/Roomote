@@ -100,7 +100,7 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           // Mobile: Bottom sheet with rounded top corners
-          'fixed inset-x-0 bottom-0 z-dialog grid w-full gap-4 border-t border-x bg-popover p-6 shadow-lg',
+          'fixed inset-x-0 bottom-0 z-dialog grid w-full gap-4 rounded-t-xl border-t border-x bg-popover p-6 shadow-lg',
           // Scrollable by default
           'max-h-[calc(var(--effective-viewport-height)-3rem)] md:max-h-[calc(var(--effective-viewport-height)-5rem)] overflow-y-auto',
           // Mobile animations
