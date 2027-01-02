@@ -54,7 +54,7 @@ vi.mock('streamdown', () => ({
 }));
 
 vi.mock('@streamdown/code', () => ({
-  code: () => null,
+  createCodePlugin: () => ({}),
 }));
 
 vi.mock('@streamdown/mermaid', () => ({

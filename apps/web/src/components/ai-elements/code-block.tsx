@@ -41,6 +41,8 @@ import {
   SelectValue,
 } from '@/components/system';
 
+import { CODE_THEMES, makeCommentsReadable } from './code-themes';
+
 // Shiki uses bitflags for font styles: 1=italic, 2=bold, 4=underline.
 
 const isItalic = (fontStyle: number | undefined) => fontStyle && fontStyle & 1;
@@ -223,7 +225,7 @@ const getHighlighter = (
 
   const createForLanguage = (lang: BundledLanguage) =>
     createHighlighter({
-      themes: ['github-light', 'github-dark'],
+      themes: Object.values(CODE_THEMES),
       langs: [lang],
     });
 
@@ -308,10 +310,12 @@ function highlightCode(
       const availableLangs = highlighter.getLoadedLanguages();
       const langToUse = availableLangs.includes(language) ? language : 'text';
 
-      const result = highlighter.codeToTokens(code, {
-        lang: langToUse,
-        themes: { light: 'github-light', dark: 'github-dark' },
-      });
+      const result = makeCommentsReadable(
+        highlighter.codeToTokens(code, {
+          lang: langToUse,
+          themes: CODE_THEMES,
+        }),
+      );
 
       const tokenized: TokenizedCode = {
         tokens: result.tokens,
