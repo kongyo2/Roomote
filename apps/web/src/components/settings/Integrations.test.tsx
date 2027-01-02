@@ -1193,9 +1193,10 @@ describe('Integrations settings', () => {
       screen.getByRole('heading', { name: 'Add from the catalog' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Asana')).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: 'Add Asana' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Asana' })).toHaveAttribute(
+      'variant',
+      'outline',
+    );
     expect(
       screen.queryByRole('button', { name: 'Add' }),
     ).not.toBeInTheDocument();
