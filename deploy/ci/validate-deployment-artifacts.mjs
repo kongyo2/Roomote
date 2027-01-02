@@ -756,6 +756,7 @@ for (const script of [
   'deploy/ci/resolve-published-baseline.sh',
   'deploy/ci/upgrade-compatibility.sh',
   'deploy/host/tests/backup-brain-probe.sh',
+  'deploy/host/tests/backup-failure.sh',
   'deploy/host/tests/backup-restore.integration.sh',
   'deploy/host/tests/upgrade-failed-pull.sh',
   '.docker/gbrain/entrypoint.sh',
