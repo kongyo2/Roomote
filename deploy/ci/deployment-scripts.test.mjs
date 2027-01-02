@@ -967,6 +967,8 @@ test('an installer rerun loads a changed Caddyfile', (t) => {
   )?.[0];
   const start = installer.match(/^log "Starting Roomote"\n[\s\S]*?^fi$/m)?.[0];
   assert.ok(fetchCaddyfile && start, 'install.sh must compare the Caddyfile');
+  // Run below for real, so it must not reach the lines that install the command.
+  assert.doesNotMatch(fetchCaddyfile, /\/usr\/local/);
   const installRoot = resolve(host.workDir, 'install');
   const target = resolve(installRoot, 'caddy/Caddyfile');
   mkdirSync(resolve(installRoot, 'caddy'), { recursive: true });
